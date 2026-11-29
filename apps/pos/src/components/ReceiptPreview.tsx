@@ -184,7 +184,7 @@ export function ReceiptPreview({
                       key={cellIndex}
                       dir="auto"
                       className={
-                        cell.align === 'end' ? 'text-end' : 'text-start'
+                        cell.align === 'end' ? 'text-right' : 'text-left'
                       }
                     >
                       {cell.text}

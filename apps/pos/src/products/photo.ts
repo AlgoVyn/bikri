@@ -1,3 +1,8 @@
+import type { Photo } from '../data/photo.ts';
+
+export type { Photo } from '../data/photo.ts';
+export { photoKey } from '../data/photo.ts';
+
 /** Product photo (screens/08): square crop, 512×512 WebP q 0.8, ≤ 150 KB. */
 export const PHOTO_SIZE = 512;
 export const PHOTO_MAX_BYTES = 150 * 1024;
@@ -10,8 +15,6 @@ export class PhotoError extends Error {
   }
 }
 
-export type Photo = { blob: Blob; sha256: string; ext: 'webp' | 'jpg' };
-
 export async function sha256Hex(blob: Blob): Promise<string> {
   const digest = await crypto.subtle.digest(
     'SHA-256',
@@ -20,14 +23,6 @@ export async function sha256Hex(blob: Blob): Promise<string> {
   return [...new Uint8Array(digest)]
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
-}
-
-/** Relative key stored in `products.image_key` (no tenant; the server adds `t/<tenant_id>/`). */
-export function photoKey(
-  productId: string,
-  photo: Pick<Photo, 'sha256' | 'ext'>,
-): string {
-  return `products/${productId}/${photo.sha256}.${photo.ext}`;
 }
 
 /** Centre square of a w×h image. */

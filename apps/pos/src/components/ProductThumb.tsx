@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { getDb } from '../data/db.ts';
-import { fileUrlFor, getFile, subscribeFileReady } from '../data/fileCache.ts';
+import {
+  fileUrlFor,
+  getFile,
+  releaseFileUrl,
+  retainFileUrl,
+  subscribeFileReady,
+} from '../data/fileCache.ts';
 import { TILE_BG, tileBg } from '../lib/tiles.ts';
 import { fetchRemoteFile } from '../sync/files.ts';
 
@@ -29,6 +35,7 @@ export function useFileUrl(key: string | null | undefined): string | null {
     if (!key) return;
     let alive = true;
     const db = getDb();
+    retainFileUrl(db.tenantId, key);
     const run = () => {
       void fileUrlFor(db.tenantId, key, () =>
         getFile(db.tenantId, key).then(
@@ -59,6 +66,7 @@ export function useFileUrl(key: string | null | undefined): string | null {
     run();
     return () => {
       alive = false;
+      releaseFileUrl(db.tenantId, key);
       unsubscribe();
       window.removeEventListener('online', online);
     };

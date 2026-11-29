@@ -22,7 +22,15 @@ describe('operator export', () => {
         if (url.includes('tbl=products')) {
           return json({
             tbl: 'products',
-            rows: [{ id: 'p1', name_en: 'Phone', price: 100 }],
+            rows: [
+              {
+                id: 'p1',
+                name_en: 'Phone',
+                price: 100,
+                bundle_since: 1_700_000_000_000,
+                on_hand_milli: 5000,
+              },
+            ],
             next_after: 'p1',
             has_more: false,
           });
@@ -58,6 +66,12 @@ describe('operator export', () => {
     );
     expect(csv).toContain('Phone');
     expect(csv).toContain('1.00');
+    expect(csv).not.toContain('bundle_since');
+    expect(csv).not.toContain('on_hand_milli');
+    const productJson = new TextDecoder().decode(
+      files.find((file) => file.name === 'json/products.json')?.data,
+    );
+    expect(productJson).toContain('bundle_since');
     expect(calls.some((url) => url.includes('before=1700000000000'))).toBe(
       true,
     );

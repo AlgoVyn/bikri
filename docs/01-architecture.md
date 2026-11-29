@@ -204,7 +204,7 @@ bikri/
 
 The Hono app is created with `new Hono().basePath('/bikri/api')`, so route files declare `/health`, `/sync/push` etc. The Worker's default export is `{ fetch: app.fetch, scheduled }`; `scheduled()` runs the nightly prune ([03 §4.4](03-sync.md#44-retention-pruning-and-stale-tills)).
 
-`deviceAuth`: reads `Authorization: Bearer <token>`, computes SHA-256, looks up `devices.token_hash` joined with `tenants` (one query), rejects if missing, `revoked_at` not null, or a support device past `expires_at` (`401 DEVICE_REVOKED`), sets `c.var.device` and **`c.var.tenant`** (id, status, db_shard, budget, restore_epoch). Nothing else in a till request can choose the tenant. Updates `devices.last_seen_at` at most once per 5 minutes (to save D1 writes).
+`deviceAuth`: reads `Authorization: Bearer <token>`, computes SHA-256, looks up `devices.token_hash` joined with `tenants` (one query), rejects if missing, `revoked_at` not null, or a support device past `expires_at` (`401 DEVICE_REVOKED`), sets `c.var.device` and **`c.var.tenant`** (id, status, db_shard, budget, restore_epoch). Nothing else in a till request can choose the tenant. Updates `devices.last_seen_at` at most once per 15 minutes (to save D1 writes).
 
 `tenantGate`: `status` `suspended`/`deleting` → `403 TENANT_SUSPENDED`; `maintenance` → `503 MAINTENANCE`; `read_only` → reads and sign-in pass, writes of business data get `403 TENANT_READ_ONLY` (push applies only ops made before the device learned it, [13 §7.2](13-multi-tenancy.md#72-shop-status-active-read-only-suspended-d-080)); support devices may not push or upload (`403 FORBIDDEN`); on `/sync/push` also the daily write budget → `503 TENANT_QUOTA` ([13 §6](13-multi-tenancy.md#6-free-tier-budget-per-shop)). Every `/me`, pull and push response carries `tenant_status` and `support`.
 
@@ -395,7 +395,7 @@ Status on 27 Oct 2026: **fails** (`https://cdn.tailwindcss.com` script on `/`); 
 
 ### 7.2 CI/CD
 
-- `ci.yml` (PR): a fast `quality` job runs `pnpm biome ci` → `pnpm typecheck` → `pnpm test` → i18n/contrast/docs checks → destructive-migration check → build → bundle size, in parallel with four Playwright shards against `wrangler dev` with local D1 (one worker per shard, so the timing budgets still measure the app) and a `print_agent` job (`gofmt`/`go vet`/Go tests plus Windows, macOS and Linux cross-builds). The `ci` aggregator job passes only when all three are green; use it as the required check.
+- `ci.yml` (PR): a fast `quality` job runs `pnpm biome ci` → `pnpm typecheck` → `pnpm test` → i18n/contrast/docs checks → `pnpm versions:check` → destructive-migration check → build → bundle size, in parallel with four Playwright shards against `wrangler dev` with local D1 (one worker per shard, so the timing budgets still measure the app) and a `print_agent` job (`gofmt`/`go vet`/Go tests plus Windows, macOS and Linux cross-builds). The `ci` aggregator job passes only when all three are green; use it as the required check.
 - `deploy.yml` (successful `ci` workflow_run for a **push** to this repository's `main`; fork PR runs are rejected): `node tools/check-website.mjs` (§5.5) → build `apps/pos` → `wrangler d1 migrations apply bikri --remote` → `wrangler deploy` → smoke test. The deploy job runs only when the repository variable `DEPLOY_ENABLED` is `true` (set after §7.1) and refuses the placeholder `database_id`; the website check runs on every push to `main` regardless (D-060). There is no separate preview Worker: a branch or PR is tested locally with `wrangler dev` against local D1, and only `main` deploys.
 - Migrations live in `packages/db/migrations/000N_<name>.sql` (the `migrations_dir` in `wrangler.jsonc`). They must stay backward compatible with tills running the previous app version for at least **14 days** (add columns nullable or with defaults; never rename/drop in v1), because tills may run the old cached app for a while. Bump `SCHEMA_VERSION` when a migration changes columns or the wire shape; index-only migrations (e.g. T-062's `0003_perf_indexes.sql`) do not need a client version bump. Raise `MIN_CLIENT_SCHEMA` only for a breaking change ([03 §4.1](03-sync.md#41-push--post-apisyncpush)). Dexie schema versions are bumped in the same PR (`db.version(n).stores(...)` with an `upgrade()` when local data must change).
 
@@ -408,7 +408,7 @@ Limits read from Cloudflare docs on 27 Oct 2026 (sources in [13 §2](13-multi-te
 | Worker requests | 100,000/day per account (reset 00:00 UTC) | ~1,560 pulls (60 s × 2 tills × 13 h) + ~300 pushes + ~200 file/other ≈ 2,100/day | ≈ 33 shops at 70 % of the limit |
 | Worker CPU | 10 ms per request | push of 200 ops ≈ 2–5 ms | watch |
 | Worker subrequests | 50/request (1,000 to internal services) | 1 D1 batch + ≤ 2 R2 calls | fine |
-| D1 rows written | 100,000/day per account | ≈ 14,500/day (a 3-line reference bill is ~97 rows after D-231 dropped unused indexes and added the hot-path ones; 150 reference bills incl. indexes and sync) | **≈ 3.6 shops** at the 70 % share with the 19,500 default budget |
+| D1 rows written | 100,000/day per account | ≈ 9,000/day (a 3-line reference bill is **60 rows** after D-315's per-transaction receipt; 150 reference bills incl. indexes and sync) | **≈ 7.8 shops** at the 70 % share with a ~10,000 budget |
 | D1 rows read | 5,000,000/day per account | indexed pulls ≈ 25,000/day | > 100 shops |
 | D1 DB size | 500 MB per DB, 10 DBs and 5 GB per account | ≈ 153 MB/year (T-062 measured 1.9 KB/bill) | ≈ 3.3 shop-years per database, then a shard or Workers Paid |
 | D1 queries per Worker invocation | 50 | `db.batch()` counts as 1 | fine |
@@ -422,6 +422,6 @@ Limits read from Cloudflare docs on 27 Oct 2026 (sources in [13 §2](13-multi-te
 Rules that keep usage low:
 - Reports and lists are computed on the device from IndexedDB, never from D1.
 - Pull every `poll_after_ms` (default 60 s, per tenant) while the tab is open, including hidden tabs (D-238), plus immediately after a push.
-- `devices.last_seen_at` updated at most every 5 minutes.
+- `devices.last_seen_at` updated at most every 15 minutes.
 - Every query uses an index that starts with `tenant_id`, so one shop's queries never scan other shops' rows (D1 bills rows scanned).
 - Per-tenant daily write budget with `503 TENANT_QUOTA` ([13 §6](13-multi-tenancy.md#6-free-tier-budget-per-shop)). If the account limit itself is hit, D1 returns errors until 00:00 UTC (05:00 PKT) for every shop; tills keep selling offline and sync later. Upgrade path: Workers Paid, USD 5/month.

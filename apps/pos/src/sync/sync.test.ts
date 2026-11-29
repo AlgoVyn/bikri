@@ -2214,10 +2214,9 @@ describe('pull (03 §4.2)', () => {
       tbl: 'customers',
     });
     expect(byRow('p-new')).toHaveLength(1);
-    expect(byRow('sup-del')[0]).toMatchObject({
-      kind: 'delete',
-      tbl: 'suppliers',
-    });
+    // The server snapshot has no supplier with this id, so sending a delete would
+    // fail; the recovered delete is pruned (POS-H3).
+    expect(byRow('sup-del')).toHaveLength(0);
     // A row already queued keeps its original op and is not queued twice.
     expect(byRow('c-queued')).toHaveLength(1);
     expect(byRow('c-queued')[0]?.op_id).toBe('op-queued');
@@ -2450,7 +2449,28 @@ describe('pull (03 §4.2)', () => {
       line('ql2', 'q2'),
       line('ql3', 'q3'),
       { ...line('ql4', 'q4'), updated_at: NOW + 1 },
+      {
+        ...line('ql5', 'q1'),
+        created_at: NOW + 1,
+        updated_at: NOW + 2,
+        deleted_at: NOW + 2,
+      },
     ] as never);
+    await db.audit_log.add({
+      id: 'audit-q1',
+      action: 'override',
+      entity: 'quotations',
+      entity_id: 'q1',
+      before_json: null,
+      after_json: JSON.stringify({
+        permission: 'sale.discount',
+        approved_by: 'st-1',
+        bound_cart: 'cart',
+      }),
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      created_at: NOW + 1,
+    } as never);
     server.tables = {};
     await restoreRecovery(db, NOW + 1, 'epoch-quotes');
     const entries = await db.outbox.toArray();
@@ -2462,6 +2482,19 @@ describe('pull (03 §4.2)', () => {
     );
     expect(openHeader?.tx_id).toBe(openLine?.tx_id);
     expect(openHeader?.row).toMatchObject({ status: 'open' });
+    // The quote's override audit row must travel in the same transaction, or the
+    // Worker rejects the quote for a missing manager approval (POS-H3).
+    const openAudit = entries.find(
+      (entry) => entry.tbl === 'audit_log' && entry.row_id === 'audit-q1',
+    );
+    expect(openAudit?.tx_id).toBe(openHeader?.tx_id);
+    // A line created after the restore point and then deleted has no server row;
+    // its delete must not be queued (POS-H3).
+    expect(
+      entries.some(
+        (entry) => entry.tbl === 'quotation_lines' && entry.row_id === 'ql5',
+      ),
+    ).toBe(false);
     const convertedOpen = entries.find(
       (entry) =>
         entry.tbl === 'quotations' &&

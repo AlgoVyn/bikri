@@ -96,5 +96,7 @@ export function reasonLabel(
   key: ReasonKey,
   area: 'void' | 'refund',
 ): string {
-  return t(`office.${area}.reason_${key}`);
+  return area === 'void'
+    ? t(`office.void.reason_${key}`)
+    : t(`office.refund.reason_${key}`);
 }

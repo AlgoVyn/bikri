@@ -20,7 +20,6 @@
     "submitting": "Sending…",
     "success_title": "Request received",
     "success_body": "We’ll review it first. If it looks good, watch for an email from Cloudflare and click the verification link. Your registration code has not been issued yet.",
-    "check_status": "Check request status",
     "error_rate": "Too many requests. Try again in a minute.",
     "error_generic": "Could not send the request. Try again.",
     "status_pending": "Waiting for review",

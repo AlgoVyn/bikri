@@ -260,6 +260,43 @@ describe('sale recipe (02 §5)', () => {
     expect((await udhaarCheck(db, 'nobody', 1)).limit).toBeNull();
   });
 
+  it('refuses a customer soft-deleted after the cart was opened', async () => {
+    const { db, ctx, phone, buds } = await shopWithStock('deleted-customer');
+    const customer = await createCustomer(
+      db,
+      { name: 'Bilal', phone: '' },
+      'st-1',
+      NOW,
+    );
+    const cart = { ...t2Cart(phone, buds), customer_id: customer.id };
+    await db.customers.update(customer.id, {
+      deleted_at: NOW + 1,
+      updated_at: NOW + 1,
+      rev: 2,
+    });
+    await expect(
+      completeSale(
+        db,
+        sale(cart, [{ method: 'cash', amount: 4_300_000 }]),
+        ctx,
+        NOW + 2,
+      ),
+    ).rejects.toThrow('customer deleted');
+  });
+
+  it('refuses a customer id that no longer exists', async () => {
+    const { db, ctx, phone, buds } = await shopWithStock('missing-customer');
+    const cart = { ...t2Cart(phone, buds), customer_id: 'missing' };
+    await expect(
+      completeSale(
+        db,
+        sale(cart, [{ method: 'cash', amount: 4_300_000 }]),
+        ctx,
+        NOW + 2,
+      ),
+    ).rejects.toThrow('customer deleted');
+  });
+
   it('re-prices cart lines with the current cost before the below-cost check', async () => {
     const { db, ctx, phone } = await shopWithStock('sale-reprice');
     const cart = addProduct(emptyCart('c1'), phone, 1000, 'avg');

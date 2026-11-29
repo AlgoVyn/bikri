@@ -600,7 +600,21 @@ export async function reconcileRecoveredMasterFields(
           id: entry.row_id,
           row: local,
         });
-      if (entry.kind !== 'upsert' || !entry.row) continue;
+      if (entry.kind !== 'upsert' || !entry.row) {
+        // A recovered delete is valid only when the restored row still exists and is
+        // not already deleted. The restore snapshot may not contain a row created
+        // after the restore point (POS-H3); sending its delete would fail the whole
+        // quotation transaction with CONSTRAINT_FAILED.
+        if (
+          entry.kind === 'delete' &&
+          (!local ||
+            (local.deleted_at !== null && local.deleted_at !== undefined))
+        ) {
+          if (entry.seq !== undefined) await db.outbox.delete(entry.seq);
+          await db.pull_shadow.delete([entry.tbl, entry.row_id]);
+        }
+        continue;
+      }
       // A row created after the restore point has no server copy: keep the full upsert.
       if (!local) continue;
       const localUpdatedAt = Number(local.updated_at ?? 0);
@@ -1197,6 +1211,25 @@ async function restoreRecoveryUnlocked(
       const quoteLineItems = masterRows.filter(
         (item) => item.tbl === 'quotation_lines',
       );
+      // Quote overrides are part of the quote document: the Worker's header check reads
+      // them from the same transaction. Pull them out of the generic audit group and
+      // attach them to the quote unit (POS-H3).
+      const quoteAuditByQuote = new Map<string, RecoveredOp[]>();
+      const otherLedger = recoveredRows.filter(({ tbl, row }) => {
+        if (row.source_type === 'opening') return false;
+        if (
+          tbl === 'audit_log' &&
+          row.action === 'override' &&
+          row.entity === 'quotations' &&
+          typeof row.entity_id === 'string'
+        ) {
+          const list = quoteAuditByQuote.get(row.entity_id) ?? [];
+          list.push({ tbl, row });
+          quoteAuditByQuote.set(row.entity_id, list);
+          return false;
+        }
+        return true;
+      });
       const quoteTransitions: RecoveredMaster[] = [];
       const addQuoteDocument = async (
         quote: SyncedRow,
@@ -1223,8 +1256,16 @@ async function restoreRecoveryUnlocked(
           (line) => line.deleted_at === null || line.deleted_at === undefined,
         );
         const deletedLines = quoteLineItems.filter(
-          (line) => String(line.row.quote_id ?? '') === quoteId && line.deleted,
+          (line) =>
+            String(line.row.quote_id ?? '') === quoteId &&
+            line.deleted &&
+            // A line created after the restore point does not exist in the restored
+            // snapshot. Re-sending its delete rejects the quote (POS-H3).
+            !isNew &&
+            Number(line.row.created_at ?? 0) < restorePointAt,
         );
+        const auditRows = quoteAuditByQuote.get(quoteId) ?? [];
+        quoteAuditByQuote.delete(quoteId);
         const openRow: SyncedRow =
           status === 'open'
             ? quote
@@ -1245,11 +1286,13 @@ async function restoreRecoveryUnlocked(
             ),
           ),
           ...deletedLines.map((line) => masterDraft(line, now)),
+          ...auditRows.map(({ row }) => ledgerDraft(row, 'audit_log', now)),
         ];
         addUnit(drafts, [
           openRow,
           ...activeLines,
           ...deletedLines.map((line) => line.row),
+          ...auditRows.map(({ row }) => row),
         ]);
         if (status !== 'open' && transition) quoteTransitions.push(transition);
       };
@@ -1281,9 +1324,14 @@ async function restoreRecoveryUnlocked(
         });
       }
 
-      const otherLedger = recoveredRows.filter(
-        ({ row }) => row.source_type !== 'opening',
-      );
+      // An override audit row whose quote had no recoverable header (for example the
+      // quote was already open on the server) still has to reach the server.
+      for (const rows of quoteAuditByQuote.values()) {
+        addUnit(
+          rows.map(({ row }) => ledgerDraft(row, 'audit_log', now)),
+          rows.map(({ row }) => row),
+        );
+      }
       for (const group of recoveryGroups(otherLedger)) {
         addUnit(
           group.map(({ tbl, row }) => ledgerDraft(row, tbl, now)),

@@ -10,6 +10,7 @@ import {
 } from '@bikri/core';
 import type { BikriDb, Cart, CartLine, MasterRow, SyncedRow } from '@bikri/db';
 import { csvCell, qtyCsv, rupeesCsv } from '../lib/csv.ts';
+import { formatBusinessDate } from '../lib/date.ts';
 import { addDays, isBusinessDate } from './backdate.ts';
 import {
   bundleNetPrice,
@@ -825,13 +826,48 @@ export async function queueQuotePrint(
   return id;
 }
 
+export type QuoteShareLabels = {
+  quotationTitle?: string;
+  validUntil?: string;
+  customer?: string;
+  subtotal?: string;
+  discount?: string;
+  tax?: string;
+  rounding?: string;
+  total?: string;
+  terms?: string;
+  quotationOnly?: string;
+};
+
+export type QuoteShareOptions = {
+  /** Receipt language for the date; labels come from the receipt input. */
+  language?: string;
+  timeZone?: string;
+  showShopName?: boolean;
+  labels?: QuoteShareLabels;
+};
+
 /** Plain-text quote for WhatsApp/OS share. Prices are already snapshot on the quote. */
 export function quoteShareText(
   quote: SyncedRow,
   lines: readonly SyncedRow[],
   shopName: string,
   numberGrouping: NumberGrouping = 'intl',
+  options: QuoteShareOptions = {},
 ): string {
+  const labels: Required<QuoteShareLabels> = {
+    quotationTitle: 'QUOTATION',
+    validUntil: 'Valid until',
+    customer: 'Customer',
+    subtotal: 'Subtotal',
+    discount: 'Discount',
+    tax: 'Sales tax',
+    rounding: 'Rounding',
+    total: 'Total',
+    terms: 'Terms',
+    quotationOnly: 'This is a quotation, not a tax invoice.',
+    ...options.labels,
+  };
   const format = (paisa: number): string => formatMoney(paisa, numberGrouping);
   const qty = (milli: number): string => formatQtyFromMilli(milli, '');
   const blocks: string[] = [];
@@ -868,19 +904,41 @@ export function quoteShareText(
         `  ${String(component.name_snapshot)} × ${qty(Number(component.qty_milli))}`,
       );
   }
+  const subtotal = Number(quote.subtotal ?? quote.total ?? 0);
+  const billDiscount = Number(quote.bill_discount ?? 0);
+  const tax = Number(quote.tax ?? 0);
+  const taxInclusive = Number(quote.tax_inclusive ?? 0) === 1;
+  const rounding = Number(quote.rounding ?? 0);
+  const hasBreakdown =
+    billDiscount > 0 || (tax > 0 && !taxInclusive) || rounding !== 0;
+  const validUntil = formatBusinessDate(
+    String(quote.valid_until ?? ''),
+    options.language ?? 'en',
+    options.timeZone,
+  );
   const rows = [
-    shopName,
-    `QUOTATION ${String(quote.quote_no)}`,
-    `Valid until ${String(quote.valid_until)}`,
+    ...(options.showShopName === false || shopName === '' ? [] : [shopName]),
+    `${labels.quotationTitle} ${String(quote.quote_no)}`,
+    `${labels.validUntil} ${validUntil}`,
     ...(quote.customer_name
-      ? [`Customer: ${String(quote.customer_name)}`]
+      ? [`${labels.customer}: ${String(quote.customer_name)}`]
       : []),
     ...blocks,
-    `Total ${format(Number(quote.total))}`,
-    ...(String(quote.note ?? '').trim()
-      ? [`Terms: ${String(quote.note).trim()}`]
+    ...(hasBreakdown
+      ? [
+          `${labels.subtotal} ${format(subtotal)}`,
+          ...(billDiscount > 0
+            ? [`${labels.discount} ${format(billDiscount)}`]
+            : []),
+          ...(tax > 0 && !taxInclusive ? [`${labels.tax} ${format(tax)}`] : []),
+          ...(rounding !== 0 ? [`${labels.rounding} ${format(rounding)}`] : []),
+        ]
       : []),
-    'This is a quotation, not a tax invoice.',
+    `${labels.total} ${format(Number(quote.total ?? 0))}`,
+    ...(String(quote.note ?? '').trim()
+      ? [`${labels.terms}: ${String(quote.note).trim()}`]
+      : []),
+    labels.quotationOnly,
   ];
   return rows.join('\n');
 }

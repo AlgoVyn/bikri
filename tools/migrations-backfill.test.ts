@@ -337,7 +337,16 @@ describe('incremental migration backfills (OPS-M1)', () => {
     ).not.toThrow();
   });
 
-  it('applies every migration through 0038 and records schema 10', () => {
+  it('applies every migration, drops the legacy receipt and records schema 10', () => {
+    applyThrough('0040');
+    // A pre-0041 legacy receipt must be present while the drop migration runs.
+    insert('applied_ops', {
+      op_id: 'legacy-op',
+      device_id: 'dev1',
+      applied_at: T,
+      result: 'applied',
+      error_code: null,
+    });
     applyThrough('9999');
     expect(applied).toBe(FILES.length);
     expect(
@@ -360,9 +369,23 @@ describe('incremental migration backfills (OPS-M1)', () => {
       )
       .all();
     expect(dropped).toEqual([]);
+    expect(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'applied_ops'",
+        )
+        .all(),
+    ).toEqual([]);
+    expect(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('enrolment_codes_expiry','owner_email_codes_expiry','change_log_watermarks_day') ORDER BY name",
+        )
+        .all(),
+    ).toHaveLength(3);
     const triggers = db
       .prepare(
-        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'quotation%' ORDER BY name",
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND (name LIKE 'quotation%' OR name = 'products_bundle_since_clear') ORDER BY name",
       )
       .all()
       .map((row) => String(row.name));
@@ -371,6 +394,10 @@ describe('incremental migration backfills (OPS-M1)', () => {
       'quotation_lines_bundle_metadata_complete_insert',
     );
     expect(triggers).toContain('quotation_lines_no_bundle_product_insert');
+    expect(triggers).toContain(
+      'quotation_lines_bundle_product_required_insert',
+    );
+    expect(triggers).toContain('products_bundle_since_clear');
   });
 
   it('leaves a costed product on hand and the database consistent', () => {

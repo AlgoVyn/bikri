@@ -19,12 +19,12 @@ import { getDb } from '../data/db.ts';
 import { getKv } from '../data/kv.ts';
 import { ReadOnlyError } from '../data/write.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
+import { escapeLabelHtml } from '../lib/labelEscape.ts';
+import { printLabelHtml } from '../lib/labelPrint.ts';
 import { formatShopMoney } from '../lib/money';
 import type { LabelSettings } from '../settings/LabelsPage.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
-import { escapeLabelHtml } from './escape.ts';
-import { printLabelHtml } from './printLabels.ts';
 
 export type LabelSeed = { productId: string; copies: number };
 

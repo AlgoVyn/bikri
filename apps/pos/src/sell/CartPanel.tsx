@@ -489,14 +489,14 @@ export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
           onClick={
             p.quote && p.quote.mode !== 'convert'
               ? p.onSaveQuote
-              : isEmptyCart(cart)
+              : cart.lines.length === 0
                 ? p.onAddItem
                 : p.onPay
           }
         >
           {p.quote && p.quote.mode !== 'convert'
             ? t('sell.save_quote')
-            : isEmptyCart(cart)
+            : cart.lines.length === 0
               ? t('sell.add_items')
               : t('sell.sell')}
         </button>

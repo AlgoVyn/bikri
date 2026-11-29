@@ -1022,4 +1022,54 @@ describe('quotes (D-305)', () => {
       status: 'queued',
     });
   });
+
+  it('shares the bill breakdown, hides the shop name and accepts receipt labels', () => {
+    const text = quoteShareText(
+      {
+        id: 'q',
+        quote_no: 'QTN-1',
+        valid_until: '2026-11-10',
+        subtotal: 196000,
+        bill_discount: 4000,
+        tax: 9800,
+        rounding: -100,
+        total: 201700,
+        note: '',
+      } as never,
+      [],
+      'Shop',
+      'intl',
+      {
+        showShopName: false,
+        labels: {
+          quotationTitle: 'QUOTE',
+          subtotal: 'Sub',
+          discount: 'Disc',
+          tax: 'Tax',
+          rounding: 'Round',
+          total: 'Due',
+          quotationOnly: 'Only a quote',
+        },
+      },
+    );
+    expect(text).not.toContain('Shop');
+    expect(text).toContain('QUOTE QTN-1');
+    expect(text).toContain('Sub Rs 1,960');
+    expect(text).toContain('Disc Rs 40');
+    expect(text).toContain('Tax Rs 98');
+    expect(text).toContain('Round');
+    expect(text).toContain('Due Rs 2,017');
+    expect(text).toContain('Only a quote');
+    const noShop = quoteShareText(
+      {
+        id: 'q',
+        quote_no: 'QTN-2',
+        valid_until: '2026-11-10',
+        total: 100,
+      } as never,
+      [],
+      '',
+    );
+    expect(noShop.startsWith('QUOTATION')).toBe(true);
+  });
 });

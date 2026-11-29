@@ -104,7 +104,10 @@ func (b *cupsBackend) ListPrinters(ctx context.Context) ([]Printer, error) {
 	if refreshErr != nil && hasStale {
 		return stale, nil
 	}
-	return list, refreshErr
+	if refreshErr != nil {
+		return nil, refreshErr
+	}
+	return list, nil
 }
 
 // wait blocks until the singleflight finishes or the caller's deadline wins.

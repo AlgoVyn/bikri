@@ -7,6 +7,8 @@ import {
   fileCacheUrl,
   fileUrlFor,
   putFile,
+  releaseFileUrl,
+  retainFileUrl,
   subscribeFileReady,
 } from './fileCache.ts';
 
@@ -138,6 +140,80 @@ describe('file URL cache', () => {
       expect(revoke).toHaveBeenCalledWith('blob:1');
     } finally {
       clearFileUrls('t2');
+    }
+  });
+
+  it('keeps every URL when every cached URL is retained', async () => {
+    const create = vi.fn((blob: Blob) => `blob:${blob.size}`);
+    const revoke = vi.fn();
+    class FakeURL extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = revoke;
+    }
+    vi.stubGlobal('URL', FakeURL);
+    try {
+      retainFileUrl('t-all', 'k0');
+      retainFileUrl('t-all', 'k0');
+      releaseFileUrl('t-all', 'k0');
+      for (let index = 0; index <= FILE_URL_CACHE_MAX; index += 1) {
+        retainFileUrl('t-all', `k${index}`);
+        await fileUrlFor(
+          't-all',
+          `k${index}`,
+          async () => new Blob(['x'.repeat(index + 1)]),
+        );
+      }
+      await Promise.resolve();
+      expect(revoke).not.toHaveBeenCalled();
+    } finally {
+      clearFileUrls('t-all');
+    }
+  });
+
+  it('clears every tenant when no tenant is given', async () => {
+    const create = vi.fn((blob: Blob) => `blob:${blob.size}`);
+    const revoke = vi.fn();
+    class FakeURL extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = revoke;
+    }
+    vi.stubGlobal('URL', FakeURL);
+    try {
+      await fileUrlFor('t-a', 'k', async () => new Blob(['a']));
+      await fileUrlFor('t-b', 'k', async () => new Blob(['bb']));
+      clearFileUrls();
+      await Promise.resolve();
+      expect(revoke).toHaveBeenCalledWith('blob:1');
+      expect(revoke).toHaveBeenCalledWith('blob:2');
+    } finally {
+      clearFileUrls();
+    }
+  });
+
+  it('does not revoke a URL retained by a mounted preview', async () => {
+    const create = vi.fn((blob: Blob) => `blob:${blob.size}`);
+    const revoke = vi.fn();
+    class FakeURL extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = revoke;
+    }
+    vi.stubGlobal('URL', FakeURL);
+    try {
+      retainFileUrl('t-retained', 'k0');
+      await fileUrlFor('t-retained', 'k0', async () => new Blob(['x']));
+      for (let index = 1; index <= FILE_URL_CACHE_MAX; index += 1) {
+        await fileUrlFor(
+          't-retained',
+          `k${index}`,
+          async () => new Blob(['x'.repeat(index + 1)]),
+        );
+      }
+      await Promise.resolve();
+      expect(revoke).not.toHaveBeenCalledWith('blob:1');
+      expect(revoke).toHaveBeenCalledWith('blob:2');
+      releaseFileUrl('t-retained', 'k0');
+    } finally {
+      clearFileUrls('t-retained');
     }
   });
 

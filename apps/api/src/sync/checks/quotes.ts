@@ -549,11 +549,12 @@ function assertQuotePolicy(
       const bundle = look.products.get(line.bundle_id);
       if (!bundle) continue;
       const priceKnown =
-        Number(bundle.updated_at ?? 0) <= deviceSeenAt &&
-        entryAt >= Number(bundle.updated_at ?? 0);
+        (bundle as { pushed?: boolean }).pushed === true ||
+        (Number(bundle.updated_at ?? 0) <= deviceSeenAt &&
+          entryAt >= Number(bundle.updated_at ?? 0));
       if (!priceKnown) continue;
-      const net = n(line.bundle_price ?? 0) - n(line.bundle_discount ?? 0);
-      if (net >= Number(bundle.price ?? 0)) continue;
+      const bundlePrice = n(line.bundle_price ?? 0);
+      if (bundlePrice >= Number(bundle.price ?? 0)) continue;
       const approved = lines.some(
         (candidate) =>
           candidate.bundle_group === line.bundle_group &&
@@ -563,7 +564,7 @@ function assertQuotePolicy(
             'quotations',
             quoteId,
             candidate.id,
-            net,
+            bundlePrice,
           ),
       );
       if (!canEditPrice && !approved) throw new Reject('FORBIDDEN');
@@ -572,8 +573,9 @@ function assertQuotePolicy(
     if (!product || line.unit_price >= Number(product.price ?? 0)) continue;
     if (priceLineIds !== undefined && !priceLineIds.has(line.id)) continue;
     const priceKnown =
-      Number(product.updated_at ?? 0) <= deviceSeenAt &&
-      entryAt >= Number(product.updated_at ?? 0);
+      (product as { pushed?: boolean }).pushed === true ||
+      (Number(product.updated_at ?? 0) <= deviceSeenAt &&
+        entryAt >= Number(product.updated_at ?? 0));
     if (!priceKnown) continue;
     if (
       !canEditPrice &&
@@ -816,7 +818,7 @@ export function checkQuoteHeader(
       totals,
       editor,
       n(header.updated_at ?? op.created_at),
-      ctx.deviceSeenAt ?? 0,
+      Number(ctx.deviceSeenAt ?? ctx.device.last_seen_at ?? 0),
       current ? new Set<string>() : undefined,
     );
   }
@@ -880,7 +882,7 @@ export function checkQuoteLine(
       totals,
       editor,
       n(header.updated_at ?? op.created_at),
-      ctx.deviceSeenAt ?? 0,
+      Number(ctx.deviceSeenAt ?? ctx.device.last_seen_at ?? 0),
       priceLineIds,
     );
   }

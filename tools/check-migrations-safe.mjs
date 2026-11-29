@@ -250,7 +250,7 @@ export function main(dir = DIR) {
     return;
   }
   console.log(
-    `Checked ${files.length} migration files: no destructive DDL, no >32-argument function.`,
+    `Checked ${files.length} migration files: no unreviewed destructive DDL, no >32-argument function.`,
   );
 }
 

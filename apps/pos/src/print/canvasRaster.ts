@@ -104,7 +104,7 @@ export function createCanvasRasterRenderer(
             : "'JetBrains Mono', ui-monospace, monospace"
         }`;
         ctx.direction = o.rtl ? 'rtl' : 'ltr';
-        const align = o.rtl && o.align === 'left' ? 'right' : o.align;
+        const align = o.align;
         ctx.textAlign = align;
         const x =
           align === 'center' ? o.dots / 2 : align === 'right' ? o.dots : 0;

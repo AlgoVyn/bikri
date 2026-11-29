@@ -25,6 +25,7 @@ import { MoneyText } from '../components/MoneyText.tsx';
 import { OverrideDialog } from '../components/OverrideDialog.tsx';
 import { isRapidBarcode } from '../components/SearchBox.tsx';
 import { useToast } from '../components/Toast.tsx';
+import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { addDays } from '../data/backdate.ts';
 import {
   addBundle,
@@ -137,6 +138,7 @@ export function SellPage() {
   const [sheet, setSheet] = useState(false);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [quoteSaving, setQuoteSaving] = useState(false);
+  const quoteGuard = useSubmitGuard();
   const [dialog, setDialog] = useState<
     | null
     | 'quick'
@@ -733,11 +735,13 @@ export function SellPage() {
         setOverride({
           permission: 'sale.discount',
           onApproved: (by) => {
+            const bound = cartSignature(current);
             void mutate((c) =>
               addOverride(c, {
                 permission: 'sale.discount',
                 approved_by: by,
                 approved_at: Date.now(),
+                bound_cart: bound,
               }),
             ).then(() => openQuoteDialog());
           },
@@ -793,6 +797,7 @@ export function SellPage() {
       toast.push(t('tenant.readOnly.blocked'), 'error');
       return;
     }
+    if (!quoteGuard.lock()) return;
     const hadQuote = Boolean(cart.quote);
     setQuoteSaving(true);
     try {
@@ -832,6 +837,7 @@ export function SellPage() {
         await mutate((c) => ({ ...c, quote: null })).catch(() => undefined);
       toast.push(t('errors.generic'), 'error');
     } finally {
+      quoteGuard.unlock();
       setQuoteSaving(false);
     }
   };
@@ -916,7 +922,7 @@ export function SellPage() {
   const stableCancelQuoteMode = useStableCallback(cancelQuoteMode);
 
   // --- hotkeys (screens/05) ---
-  const ready = dialog === null && override === null;
+  const ready = dialog === null && override === null && !quoteOpen;
   useHotkey(
     (e) =>
       e.key === 'F2' ||
@@ -1115,7 +1121,11 @@ export function SellPage() {
               <p className="font-medium">
                 {cart.quote.mode === 'edit' && cart.quote.quote_no
                   ? t('sell.quote_editing', { quote: cart.quote.quote_no })
-                  : t('sell.quote_new')}
+                  : cart.quote.mode === 'convert' && cart.quote.quote_no
+                    ? t('sell.quote_converting', {
+                        quote: cart.quote.quote_no,
+                      })
+                    : t('sell.quote_new')}
               </p>
               <p className="truncate">
                 {t('sell.quote_valid_until', {
@@ -1385,6 +1395,7 @@ export function SellPage() {
             defaultTerms={cart.quote?.terms ?? ''}
             editing={cart.quote?.mode === 'edit'}
             saving={quoteSaving}
+            hotkeysBlocked={dialog !== null}
             onSave={(input) => void onSaveQuote(input)}
             onCustomer={() => {
               setDialog('customer');

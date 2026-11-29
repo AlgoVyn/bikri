@@ -141,6 +141,14 @@ export default defineConfig({
               minSize: 20_000,
             },
             {
+              // A core helper used by both settings and products must not drag the
+              // whole products feature into a settings first-route closure.
+              name: 'app-data',
+              test: /packages[\\/]core[\\/]src[\\/]percent\.ts/u,
+              priority: 6,
+              minSize: 0,
+            },
+            {
               // All modules the shell statically needs, except the entry module.
               // main.tsx has a top-level `await initI18n()`; if it shared a chunk
               // with modules a lazy chunk imports, that lazy chunk would wait on an

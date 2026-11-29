@@ -15,7 +15,7 @@ import {
   type ShopExportProgress,
 } from '../data/shopExport.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
-import { downloadBlob } from '../print/receiptImage.ts';
+import { downloadBlob } from '../lib/download.ts';
 import { rememberPersistentStorage } from '../pwa/persist.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { OwnerSigninRequired } from '../sync/shopApi.ts';
@@ -82,7 +82,7 @@ function BackupContent() {
       const result = await buildShopExport(getDb(), {
         onProgress: setProgress,
       });
-      downloadBlob(result.blob, result.filename);
+      downloadBlob(result.filename, result.blob);
       setDone(result.filename);
       toast.push(t('office.backup.done'));
     } catch {
@@ -106,7 +106,7 @@ function BackupContent() {
               `${progress.table} (${progress.rows > 0 ? `${progress.done}/${progress.rows}` : progress.done})`,
             ),
         });
-        downloadBlob(result.blob, result.filename);
+        downloadBlob(result.filename, result.blob);
         clearServerExportSession();
         setServerDone(result.filename);
         toast.push(t('office.backup.server_done'));

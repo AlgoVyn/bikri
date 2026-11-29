@@ -11,7 +11,7 @@ const SCANNED = /\.(?:ts|tsx|css)$/u;
 // logo raster and the token declarations themselves.
 const ALLOW = new Set([
   'components/QrCode.tsx',
-  'labels/printLabels.ts',
+  'lib/labelPrint.ts',
   'lib/palette.ts',
   'print/canvasRaster.ts',
   'print/receiptImage.ts',

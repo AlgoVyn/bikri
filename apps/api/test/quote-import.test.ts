@@ -75,4 +75,58 @@ describe('quotation import backstops', () => {
       await maintenance(shop.tenantId, false);
     }
   });
+
+  it('CORE-M1: an imported historical line survives a simple-to-bundle conversion', async () => {
+    const shop = await seedShop('Quote import history');
+    const quote = quoteOps(shop, shop.till, 1);
+    await maintenance(shop.tenantId, true);
+    try {
+      expect(
+        (await importRows(shop.tenantId, 'quotations', [quote.row])).status,
+      ).toBe(200);
+      await env.DB.prepare(
+        "UPDATE products SET kind = 'bundle', track_stock = 0, updated_at = ?3 WHERE tenant_id = ?1 AND id = ?2",
+      )
+        .bind(
+          shop.tenantId,
+          quote.line.product_id,
+          Number(quote.line.created_at) + 1000,
+        )
+        .run();
+      const line = await importRows(shop.tenantId, 'quotation_lines', [
+        quote.line,
+      ]);
+      expect(line.status, await line.text()).toBe(200);
+    } finally {
+      await maintenance(shop.tenantId, false);
+    }
+  });
+
+  it('CORE-L2: /import rejects a bundle line without a component product', async () => {
+    const shop = await seedShop('Quote import bundle product');
+    const quote = quoteOps(shop, shop.till, 1);
+    await maintenance(shop.tenantId, true);
+    try {
+      expect(
+        (await importRows(shop.tenantId, 'quotations', [quote.row])).status,
+      ).toBe(200);
+      const line = await importRows(shop.tenantId, 'quotation_lines', [
+        {
+          ...quote.line,
+          id: newId(),
+          product_id: null,
+          bundle_id: 'bundle-only',
+          bundle_group: 'group-only',
+          bundle_name: 'Bundle',
+          bundle_qty: 1,
+          bundle_price: 1000,
+          bundle_component_qty_milli: 1000,
+        },
+      ]);
+      expect(line.status).toBe(400);
+      expect((await json<Err>(line)).error.code).toBe('CONSTRAINT_FAILED');
+    } finally {
+      await maintenance(shop.tenantId, false);
+    }
+  });
 });

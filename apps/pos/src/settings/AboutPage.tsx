@@ -29,10 +29,12 @@ function AboutContent() {
   const [result, setResult] = useState<UpdateCheck | null>(null);
 
   // A reload would drop an open cart; held bills are already saved. Keep the
-  // restart disabled until every cart is empty.
-  const cartActive =
-    carts === undefined ||
+  // restart disabled until every cart is empty. A still-loading cart list is not an
+  // open sale, but it must not enable Restart before the check completes.
+  const hasOpenCart =
+    carts !== undefined &&
     Object.values(carts).some((cart) => cart.lines.length > 0);
+  const cartActive = hasOpenCart;
 
   const check = async () => {
     if (checking) return;
@@ -48,7 +50,7 @@ function AboutContent() {
   };
 
   const restart = () => {
-    if (applying || cartActive) return;
+    if (applying || carts === undefined || cartActive) return;
     setApplying(true);
     applyUpdate();
     // If the controller never changes, let the button retry instead of staying
@@ -80,7 +82,7 @@ function AboutContent() {
             <button
               type="button"
               className={`${buttonPrimary} self-start`}
-              disabled={applying || cartActive}
+              disabled={applying || carts === undefined || cartActive}
               onClick={restart}
             >
               {applying
@@ -107,16 +109,22 @@ function AboutContent() {
         )}
 
         {result === 'latest' && !updateReady ? (
-          <p className="text-text-muted">{t('office.about.latest')}</p>
+          <p className="text-text-muted" role="status">
+            {t('office.about.latest')}
+          </p>
         ) : null}
         {result === 'offline' ? (
-          <p className="text-text-muted">{t('office.about.offline')}</p>
+          <p className="text-text-muted" role="status">
+            {t('office.about.offline')}
+          </p>
         ) : null}
         {result === 'error' ? (
-          <p className="text-danger">{t('office.about.error')}</p>
+          <p className="text-danger" role="alert">
+            {t('office.about.error')}
+          </p>
         ) : null}
         {result === 'unavailable' ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2" role="status">
             <p className="text-text-muted">{t('office.about.unavailable')}</p>
             <button
               type="button"

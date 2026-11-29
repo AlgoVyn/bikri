@@ -22,6 +22,7 @@ export function QuoteDialog({
   defaultTerms,
   editing,
   saving,
+  hotkeysBlocked = false,
   onSave,
   onCustomer,
 }: {
@@ -37,6 +38,8 @@ export function QuoteDialog({
   defaultTerms: string;
   editing: boolean;
   saving?: boolean;
+  /** A stacked dialog owns the keyboard; the quote dialog must not submit underneath it. */
+  hotkeysBlocked?: boolean;
   onSave: (input: { validUntil: string; terms: string }) => void;
   onCustomer: () => void;
 }) {
@@ -57,7 +60,8 @@ export function QuoteDialog({
       !event.altKey &&
       event.key.toLowerCase() === 's',
     () => {
-      if (validUntil) onSave({ validUntil, terms });
+      if (!saving && !hotkeysBlocked && validUntil)
+        onSave({ validUntil, terms });
     },
     { enabled: open, inFields: true, inDialog: true },
   );
@@ -80,7 +84,8 @@ export function QuoteDialog({
         className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (validUntil) onSave({ validUntil, terms });
+          if (!saving && !hotkeysBlocked && validUntil)
+            onSave({ validUntil, terms });
         }}
       >
         <div className="rounded-control border border-divider bg-surface-2/60 px-3 py-2 text-small">

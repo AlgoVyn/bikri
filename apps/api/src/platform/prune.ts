@@ -253,7 +253,12 @@ export async function pruneAll(env: Env, now: number): Promise<PruneReport> {
       lastTenant = nextTenant;
       continue;
     }
-    while (floor < target && budget > 0 && calls.ok(3)) {
+    while (
+      floor < target &&
+      budget > 0 &&
+      calls.ok(3) &&
+      calls.used + 3 <= LOG_PHASE_CALLS
+    ) {
       const limit = Math.min(
         LOG_CHUNK,
         budget,
@@ -308,7 +313,10 @@ export async function pruneAll(env: Env, now: number): Promise<PruneReport> {
   }
 
   // 3–4. applied_tx (90 days), expired codes, old usage rows.
-  const cleanupLimit = calls.used + CLEANUP_PHASE_CALLS;
+  const cleanupLimit = Math.min(
+    calls.used + CLEANUP_PHASE_CALLS,
+    MAX_CRON_CALLS - DELETION_RESERVE,
+  );
   if (calls.used < cleanupLimit && calls.hasWrites(3)) {
     let appliedLeft = APPLIED_MAX_PER_RUN;
     while (appliedLeft > 0 && calls.used < cleanupLimit && calls.hasWrites(3)) {

@@ -91,6 +91,24 @@ function fileCacheStore(): Promise<Cache> | null {
  */
 export const FILE_URL_CACHE_MAX = 200;
 const FILE_URLS = new Map<string, Promise<string | null>>();
+/** Mounted previews per cache key; eviction must not revoke an in-use URL. */
+const FILE_REFS = new Map<string, number>();
+
+const cacheKeyOf = (tenantId: string, key: string): string =>
+  `${tenantId}\u0000${key}`;
+
+/** Mark a mounted preview as using this key. Pair with `releaseFileUrl`. */
+export function retainFileUrl(tenantId: string, key: string): void {
+  const cacheKey = cacheKeyOf(tenantId, key);
+  FILE_REFS.set(cacheKey, (FILE_REFS.get(cacheKey) ?? 0) + 1);
+}
+
+export function releaseFileUrl(tenantId: string, key: string): void {
+  const cacheKey = cacheKeyOf(tenantId, key);
+  const next = (FILE_REFS.get(cacheKey) ?? 0) - 1;
+  if (next <= 0) FILE_REFS.delete(cacheKey);
+  else FILE_REFS.set(cacheKey, next);
+}
 
 function revokeWhenReady(pending: Promise<string | null>): void {
   void pending
@@ -102,7 +120,13 @@ function revokeWhenReady(pending: Promise<string | null>): void {
 
 function evictOldestUrl(): void {
   while (FILE_URLS.size > FILE_URL_CACHE_MAX) {
-    const oldest = FILE_URLS.keys().next().value;
+    let oldest: string | undefined;
+    for (const key of FILE_URLS.keys()) {
+      if ((FILE_REFS.get(key) ?? 0) === 0) {
+        oldest = key;
+        break;
+      }
+    }
     if (oldest === undefined) return;
     const pending = FILE_URLS.get(oldest);
     FILE_URLS.delete(oldest);
@@ -115,7 +139,7 @@ export function fileUrlFor(
   key: string,
   load: () => Promise<Blob | null>,
 ): Promise<string | null> {
-  const cacheKey = `${tenantId}\u0000${key}`;
+  const cacheKey = cacheKeyOf(tenantId, key);
   const cached = FILE_URLS.get(cacheKey);
   if (cached !== undefined) {
     // A Map keeps insertion order; re-inserting marks this URL as most recently used.
@@ -150,7 +174,11 @@ export function clearFileUrls(tenantId?: string): void {
   for (const [key, pending] of FILE_URLS) {
     if (prefix !== null && !key.startsWith(prefix)) continue;
     FILE_URLS.delete(key);
+    FILE_REFS.delete(key);
     revokeWhenReady(pending);
+  }
+  for (const key of FILE_REFS.keys()) {
+    if (prefix === null || key.startsWith(prefix)) FILE_REFS.delete(key);
   }
 }
 
@@ -189,10 +217,11 @@ export async function getFile(
 }
 
 export async function deleteFile(tenantId: string, key: string): Promise<void> {
-  const cacheKey = `${tenantId}\u0000${key}`;
+  const cacheKey = cacheKeyOf(tenantId, key);
   const pending = FILE_URLS.get(cacheKey);
   if (pending !== undefined) {
     FILE_URLS.delete(cacheKey);
+    FILE_REFS.delete(cacheKey);
     revokeWhenReady(pending);
   }
   const cache = await fileCacheStore();

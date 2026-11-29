@@ -61,7 +61,26 @@ export function cellBoxes(
       },
     ];
   }
-  const leftWidth = Math.max(1, Math.floor(width * 0.6));
+  if (cells.length === 1) return [{ ...box(cells, 0), maxWidth: width }];
+  const chars =
+    Number.isInteger(charsPerLine) && charsPerLine >= 24 ? charsPerLine : 48;
+  // Reserve one character cell between the two columns; a fixed 60/40 split
+  // squashed time stamps and names on 58 mm paper (PRT-M4).
+  const gap = Math.max(4, Math.round(width / chars));
+  const available = Math.max(2, width - gap);
+  const weight = (text: string): number => {
+    const count = [...text.trim()].length;
+    return Math.max(1, Math.round(count * (lineNeedsRtl(text) ? 1.25 : 1)));
+  };
+  const leftWeight = weight(cells[0]?.text ?? '');
+  const rightWeight = weight(cells[1]?.text ?? '');
+  const leftWidth = Math.max(
+    1,
+    Math.min(
+      available - 1,
+      Math.round((available * leftWeight) / (leftWeight + rightWeight)),
+    ),
+  );
   return [
     { ...box(cells, 0), maxWidth: leftWidth },
     ...(cells.length > 1
@@ -70,7 +89,7 @@ export function cellBoxes(
             ...box(cells, 1),
             x: width,
             align: 'right' as const,
-            maxWidth: Math.max(1, width - leftWidth),
+            maxWidth: Math.max(1, available - leftWidth),
           },
         ]
       : []),

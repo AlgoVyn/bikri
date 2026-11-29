@@ -244,9 +244,20 @@ function writeBill(db, tenant, bill, products, customer, day) {
       day,
     );
   }
+  const results = Array.from({ length: 9 }, (_, index) => ({
+    op_id: `op-${tenant}-${bill}-${index}`,
+    result: 'applied',
+  }));
   db.prepare(
     'INSERT INTO applied_tx (tenant_id, tx_id, device_id, applied_at, result, results_json) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(tenant, `tx-${tenant}-${bill}`, `d-${tenant}`, day, 'applied', '[]');
+  ).run(
+    tenant,
+    `tx-${tenant}-${bill}`,
+    `d-${tenant}`,
+    day,
+    'applied',
+    JSON.stringify(results),
+  );
 }
 
 export function measure({ bills = 20_000, days = 120 } = {}) {
