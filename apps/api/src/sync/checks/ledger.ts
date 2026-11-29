@@ -11,11 +11,11 @@ import {
   partyExists,
   partyUsableAt,
   Reject,
+  rowInGroup,
   type StaffRow,
   saleOf,
 } from '../applyOpsShared.ts';
 import type { PushOp } from '../opSchema.ts';
-import { sourceInGroup } from './shared.ts';
 
 /** A party row created in this action (opening balances are sent with the new customer/supplier). */
 function partyInGroup(
@@ -110,7 +110,7 @@ export function checkLedgerEntry(
     throw new Reject('CONSTRAINT_FAILED');
   const table = sourceTable[source];
   if (!table || sourceId === null) throw new Reject('CONSTRAINT_FAILED');
-  const src = sourceInGroup(group, table, sourceId);
+  const src = rowInGroup(group, table, sourceId);
   if (!src) throw new Reject('CONSTRAINT_FAILED');
   switch (source) {
     case 'sale':

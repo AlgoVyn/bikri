@@ -7,7 +7,7 @@ import {
 } from '@bikri/core';
 import type { BikriDb, MasterRow } from '@bikri/db';
 import { csvCell } from '../lib/csv.ts';
-import { productAudit } from './catalog.ts';
+import { productAudit, trackStockAudit } from './catalog.ts';
 import { createProduct, type LedgerContext } from './products.ts';
 import { type WriteOptions, writeAction, writeScope } from './write.ts';
 
@@ -671,31 +671,17 @@ export async function runImport(
           const beforeTrack = Number(before.track_stock) === 1 ? 1 : 0;
           const afterTrack =
             p.track_stock === null ? beforeTrack : p.track_stock ? 1 : 0;
-          if (beforeTrack !== afterTrack) {
-            const minBefore = Number(before.min_stock_milli ?? 0);
-            const minAfter =
-              p.min_stock_milli !== null
-                ? p.min_stock_milli
-                : Number(before.min_stock_milli ?? 0);
-            const auditBefore: Record<string, number> = {
-              track_stock: beforeTrack,
-            };
-            const auditAfter: Record<string, number> = {
-              track_stock: afterTrack,
-            };
-            if (minBefore !== minAfter) {
-              auditBefore.min_stock_milli = minBefore;
-              auditAfter.min_stock_milli = minAfter;
-            }
-            await productAudit(
-              w,
-              ctx,
-              'track_stock_change',
-              id,
-              auditBefore,
-              auditAfter,
-            );
-          }
+          await trackStockAudit(
+            w,
+            ctx,
+            id,
+            beforeTrack,
+            afterTrack,
+            Number(before.min_stock_milli ?? 0),
+            p.min_stock_milli !== null
+              ? p.min_stock_milli
+              : Number(before.min_stock_milli ?? 0),
+          );
           const have = new Set(
             (
               await w

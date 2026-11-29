@@ -1,5 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
+import type { TFunction } from 'i18next';
 import {
   lazy,
   Suspense,
@@ -45,6 +46,7 @@ import { plainKey, useHotkey } from '../lib/hotkeys.ts';
 import { rememberListScroll } from '../lib/listScroll.ts';
 import { isLatinName, marginText, qtyWithUnit } from '../lib/productFormat.ts';
 import type { SortDirection } from '../lib/sort.ts';
+import { useSearchHotkey } from '../lib/useSearchHotkey.ts';
 import { useCatalogueRows, useSold30 } from '../state/catalogue.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -168,13 +170,7 @@ export function ProductList({
   useHotkey(plainKey('n'), () => void navigate({ to: '/products/new' }), {
     enabled: canEdit,
   });
-  useHotkey(
-    (event) =>
-      event.key === 'F2' ||
-      ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f'),
-    () => searchRef.current?.focus(),
-    { inFields: true },
-  );
+  useSearchHotkey(searchRef);
 
   const more: PageActionItem[] = [];
   if (canLabel) {
@@ -647,6 +643,98 @@ function VirtualRows({
   );
 }
 
+function ProductRowDetails({
+  p,
+  row,
+  showCost,
+  embedded,
+  categoryText,
+  stockText,
+  stockTone,
+  cost,
+  untracked,
+  margin,
+  unit,
+  t,
+}: {
+  p: ProductListRow['product'];
+  row: ProductListRow;
+  showCost: boolean;
+  embedded: boolean;
+  categoryText: string;
+  stockText: string;
+  stockTone: string;
+  cost: number;
+  untracked: boolean;
+  margin: string | null;
+  unit: string;
+  t: TFunction;
+}) {
+  return (
+    <>
+      <span className="min-w-0">
+        <span
+          className={`data-name ${isLatinName(String(p.name_en)) ? 'ltr-name' : ''} line-clamp-2 font-medium leading-tight! max-lg:text-small`}
+          title={String(p.name_en)}
+        >
+          {String(p.name_en)}
+          {p.kind === 'bundle' ? (
+            <span className="ms-1.5 inline-block rounded-full bg-surface-2 px-1.5 text-caption font-medium align-middle text-text-muted">
+              {t('products.bundle_pill')}
+            </span>
+          ) : null}
+        </span>
+        <span className="block truncate text-small leading-tight! text-text-muted max-lg:text-caption">
+          {[p.brand, p.sku].filter(Boolean).map(String).join(' · ')}
+        </span>
+      </span>
+      {embedded ? null : (
+        <span className="hidden truncate text-text-muted lg:block">
+          {categoryText}
+        </span>
+      )}
+      <span className="text-start max-lg:row-start-1 max-lg:col-start-3">
+        <MoneyText paisa={Number(p.price)} />
+        <span
+          className={`block whitespace-nowrap text-small ${embedded ? 'hidden' : 'lg:hidden'} ${stockTone}`}
+        >
+          {stockText}
+        </span>
+      </span>
+      {embedded ? (
+        <span className={`whitespace-nowrap text-start ${stockTone}`}>
+          {stockText}
+        </span>
+      ) : (
+        <>
+          <span
+            className={`hidden whitespace-nowrap text-start lg:block ${stockTone}`}
+          >
+            {stockText}
+          </span>
+          {showCost ? (
+            <span className="hidden text-start lg:block">
+              {untracked ? '—' : <MoneyText paisa={cost} />}
+            </span>
+          ) : null}
+          {showCost ? (
+            <span className="hidden text-start lg:block">
+              <bdi dir="ltr">{margin ?? '—'}</bdi>
+            </span>
+          ) : null}
+          <span className="hidden text-start lg:block">
+            {row.bundle
+              ? t('products.bundle_count', {
+                  count: Math.round(row.sold30 / 1000),
+                })
+              : qtyWithUnit(t, row.sold30, unit)}
+          </span>
+        </>
+      )}
+    </>
+  );
+}
+
 function ProductRow({
   row,
   showCost,
@@ -712,65 +800,20 @@ function ProductRow({
           >
             {selected ? '✓' : ''}
           </span>
-          <span className="min-w-0">
-            <span
-              className={`data-name ${isLatinName(String(p.name_en)) ? 'ltr-name' : ''} line-clamp-2 font-medium leading-tight! max-lg:text-small`}
-              title={String(p.name_en)}
-            >
-              {String(p.name_en)}
-              {p.kind === 'bundle' ? (
-                <span className="ms-1.5 inline-block rounded-full bg-surface-2 px-1.5 text-caption font-medium align-middle text-text-muted">
-                  {t('products.bundle_pill')}
-                </span>
-              ) : null}
-            </span>
-            <span className="block truncate text-small leading-tight! text-text-muted max-lg:text-caption">
-              {[p.brand, p.sku].filter(Boolean).map(String).join(' · ')}
-            </span>
-          </span>
-          {embedded ? null : (
-            <span className="hidden truncate text-text-muted lg:block">
-              {categoryText}
-            </span>
-          )}
-          <span className="text-start max-lg:row-start-1 max-lg:col-start-3">
-            <MoneyText paisa={Number(p.price)} />
-            <span
-              className={`block whitespace-nowrap text-small ${embedded ? 'hidden' : 'lg:hidden'} ${stockTone}`}
-            >
-              {stockText}
-            </span>
-          </span>
-          {embedded ? (
-            <span className={`whitespace-nowrap text-start ${stockTone}`}>
-              {stockText}
-            </span>
-          ) : (
-            <>
-              <span
-                className={`hidden whitespace-nowrap text-start lg:block ${stockTone}`}
-              >
-                {stockText}
-              </span>
-              {showCost ? (
-                <span className="hidden text-start lg:block">
-                  {untracked ? '—' : <MoneyText paisa={cost} />}
-                </span>
-              ) : null}
-              {showCost ? (
-                <span className="hidden text-start lg:block">
-                  <bdi dir="ltr">{margin ?? '—'}</bdi>
-                </span>
-              ) : null}
-              <span className="hidden text-start lg:block">
-                {row.bundle
-                  ? t('products.bundle_count', {
-                      count: Math.round(row.sold30 / 1000),
-                    })
-                  : qtyWithUnit(t, row.sold30, unit)}
-              </span>
-            </>
-          )}
+          <ProductRowDetails
+            p={p}
+            row={row}
+            showCost={showCost}
+            embedded={embedded}
+            categoryText={categoryText}
+            stockText={stockText}
+            stockTone={stockTone}
+            cost={cost}
+            untracked={untracked}
+            margin={margin}
+            unit={unit}
+            t={t}
+          />
         </button>
       ) : (
         <Link
@@ -787,65 +830,20 @@ function ProductRow({
             color={row.category?.color}
             size="row"
           />
-          <span className="min-w-0">
-            <span
-              className={`data-name ${isLatinName(String(p.name_en)) ? 'ltr-name' : ''} line-clamp-2 font-medium leading-tight! max-lg:text-small`}
-              title={String(p.name_en)}
-            >
-              {String(p.name_en)}
-              {p.kind === 'bundle' ? (
-                <span className="ms-1.5 inline-block rounded-full bg-surface-2 px-1.5 text-caption font-medium align-middle text-text-muted">
-                  {t('products.bundle_pill')}
-                </span>
-              ) : null}
-            </span>
-            <span className="block truncate text-small leading-tight! text-text-muted max-lg:text-caption">
-              {[p.brand, p.sku].filter(Boolean).map(String).join(' · ')}
-            </span>
-          </span>
-          {embedded ? null : (
-            <span className="hidden truncate text-text-muted lg:block">
-              {categoryText}
-            </span>
-          )}
-          <span className="text-start max-lg:row-start-1 max-lg:col-start-3">
-            <MoneyText paisa={Number(p.price)} />
-            <span
-              className={`block whitespace-nowrap text-small ${embedded ? 'hidden' : 'lg:hidden'} ${stockTone}`}
-            >
-              {stockText}
-            </span>
-          </span>
-          {embedded ? (
-            <span className={`whitespace-nowrap text-start ${stockTone}`}>
-              {stockText}
-            </span>
-          ) : (
-            <>
-              <span
-                className={`hidden whitespace-nowrap text-start lg:block ${stockTone}`}
-              >
-                {stockText}
-              </span>
-              {showCost ? (
-                <span className="hidden text-start lg:block">
-                  {untracked ? '—' : <MoneyText paisa={cost} />}
-                </span>
-              ) : null}
-              {showCost ? (
-                <span className="hidden text-start lg:block">
-                  <bdi dir="ltr">{margin ?? '—'}</bdi>
-                </span>
-              ) : null}
-              <span className="hidden text-start lg:block">
-                {row.bundle
-                  ? t('products.bundle_count', {
-                      count: Math.round(row.sold30 / 1000),
-                    })
-                  : qtyWithUnit(t, row.sold30, unit)}
-              </span>
-            </>
-          )}
+          <ProductRowDetails
+            p={p}
+            row={row}
+            showCost={showCost}
+            embedded={embedded}
+            categoryText={categoryText}
+            stockText={stockText}
+            stockTone={stockTone}
+            cost={cost}
+            untracked={untracked}
+            margin={margin}
+            unit={unit}
+            t={t}
+          />
         </Link>
       )}
     </li>

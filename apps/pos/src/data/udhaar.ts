@@ -1,4 +1,4 @@
-import { businessDate, can, newId, type Role } from '@bikri/core';
+import { addDays, businessDate, can, newId, type Role } from '@bikri/core';
 import type {
   BikriDb,
   MasterRow,
@@ -161,12 +161,6 @@ export class PromiseError extends Error {
     this.name = 'PromiseError';
     this.code = code;
   }
-}
-
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
 }
 
 async function balancesOf(
@@ -972,7 +966,6 @@ export async function refreshPromises(
     return 0;
   // Opening the chase list must never write in a read-only shop or on a support device.
   if (await isReadOnly(db)) return 0;
-  if ((await db.kv.get('device_kind'))?.value === 'support') return 0;
   // The docstring says once a day, but every Udhaar screen used to run it on mount.
   // Gate on the business date before reading promises or payments.
   const gate = (await db.kv.get('promises_refreshed_on'))?.value;

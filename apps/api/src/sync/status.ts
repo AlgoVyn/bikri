@@ -75,6 +75,22 @@ export function revokeSupportDeviceStatements(
   ];
 }
 
+/** Statements shared by the owner and operator "end support access" routes. */
+export function endSupportAccessStatements(
+  env: Env,
+  db: TenantDb,
+  tenantId: string,
+  now: number,
+): D1PreparedStatement[] {
+  return [
+    endSupportStatement(env, tenantId, now),
+    db.prepare(
+      "DELETE FROM enrolment_codes WHERE tenant_id = ?1 AND kind = 'support' AND used_at IS NULL",
+    ),
+    ...revokeSupportDeviceStatements(db, now),
+  ];
+}
+
 /**
  * Support time ran out but support devices are still live: revoke them and write
  * `support_access_end` (ended_by 'expiry'), once (13 §7.5). Returns true when it ended access.

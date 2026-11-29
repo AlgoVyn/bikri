@@ -3,9 +3,12 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { ApiError } from '../errors.ts';
 import { readJsonBody } from '../middleware/body.ts';
-import { createShopRequest, statusByToken } from '../platform/shopRequests.ts';
-
-const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/u;
+import {
+  createShopRequest,
+  EMAIL_RE,
+  statusByToken,
+} from '../platform/shopRequests.ts';
+import { rateLimited } from './rateLimit.ts';
 
 const RequestBody = z.object({
   shop_name: z.string().trim().min(1).max(60),
@@ -38,14 +41,7 @@ async function limit(
   if (!limiter) return;
   const ip = c.req.header('cf-connecting-ip') ?? 'local';
   const { success } = await limiter.limit({ key: `${key}:${ip}` });
-  if (!success)
-    throw new ApiError(
-      'RATE_LIMITED',
-      429,
-      'Too many requests. Try again later.',
-      { retry_after: 60 },
-      { 'Retry-After': '60' },
-    );
+  if (!success) throw rateLimited('Too many requests. Try again later.', 60);
 }
 
 publicShopRequests.post('/shop-requests', async (c) => {

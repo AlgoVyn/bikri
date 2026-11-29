@@ -33,7 +33,9 @@ import {
   updateBundleQty,
 } from './cart.ts';
 import { deviceInfo } from './localTenant.ts';
+import { queuePrintJob } from './printJobs.ts';
 import type { LedgerContext } from './products.ts';
+import { shopTimeZoneValue } from './shopTimeZone.ts';
 import { computeVoid, writeVoidRows } from './voids.ts';
 import { WRITE_SCOPE_BASE, writeAction } from './write.ts';
 
@@ -287,8 +289,7 @@ export async function completeSale(
   const branch = await db.branches.get(ctx.branch_id);
   if (!device || !branch) throw new SaleInvalidError('device not set up');
   const shop = await db.shop.get('shop');
-  const timeZone =
-    ctx.timeZone ?? (String(shop?.timezone ?? '').trim() || 'Asia/Karachi');
+  const timeZone = ctx.timeZone ?? shopTimeZoneValue(shop);
   const reissue = cart.reissue ?? null;
   const backdate = cart.backdate ?? null;
   if (backdate && reissue) throw new SaleInvalidError('backdate reissue');
@@ -901,15 +902,9 @@ export async function completeSale(
   if (!created) return { sale, created: false };
   // 06 §9: the print job is a separate, best-effort write; the sale is already committed.
   if (input.print)
-    await db.print_jobs
-      .put({
-        id: newId(now),
-        sale_id: input.saleId,
-        kind: 'sale',
-        status: 'queued',
-        created_at: now,
-      })
-      .catch(() => undefined);
+    await queuePrintJob(db, { sale_id: input.saleId, kind: 'sale' }, now).catch(
+      () => undefined,
+    );
   return { sale, created: true };
 }
 

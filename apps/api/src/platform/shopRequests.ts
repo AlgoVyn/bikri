@@ -85,7 +85,7 @@ export type ApproveInput = {
 };
 
 const CF_API = 'https://api.cloudflare.com/client/v4';
-const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/u;
+export const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/u;
 
 const normaliseEmail = (email: string) => email.trim().toLowerCase();
 

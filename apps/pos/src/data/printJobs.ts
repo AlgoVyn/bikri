@@ -1,4 +1,30 @@
+import { newId } from '@bikri/core';
 import type { BikriDb, PrintJob } from '@bikri/db';
+
+/** Queue one document for the print agent; returns the new job id. */
+export async function queuePrintJob(
+  db: BikriDb,
+  input: Pick<
+    PrintJob,
+    | 'kind'
+    | 'sale_id'
+    | 'refund_id'
+    | 'quotation_id'
+    | 'day_close_id'
+    | 'supplier_return_id'
+  > & { reprint?: boolean },
+  now = Date.now(),
+): Promise<string> {
+  const id = newId(now);
+  await db.print_jobs.put({
+    id,
+    ...input,
+    status: 'queued',
+    created_at: now,
+    ...(input.reprint === undefined ? {} : { reprint: input.reprint }),
+  });
+  return id;
+}
 
 /** Puts a failed job back in the queue (T-020); kept separate from the receipt code. */
 export async function retryPrintJob(db: BikriDb, id: string): Promise<void> {

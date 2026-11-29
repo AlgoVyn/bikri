@@ -51,6 +51,7 @@ import { readDateFilter, rememberDateFilter } from '../lib/dateFilter.ts';
 import { downloadText } from '../lib/download.ts';
 import { interactiveTarget, plainKey, useHotkey } from '../lib/hotkeys.ts';
 import { rememberListScroll } from '../lib/listScroll.ts';
+import { useSearchHotkey } from '../lib/useSearchHotkey.ts';
 import { useSellStore } from '../sell/sellStore.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -465,13 +466,7 @@ function QuotesListContent({
     () => void newQuote(),
     { enabled: !readOnly && canQuote },
   );
-  useHotkey(
-    (event) =>
-      event.key === 'F2' ||
-      ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f'),
-    () => searchRef.current?.focus(),
-    { inFields: true },
-  );
+  useSearchHotkey(searchRef);
   const moveSelection = (delta: number) => {
     if (rows.length === 0) return;
     const index = rows.findIndex((row) => row.id === selectedId);

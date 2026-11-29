@@ -191,58 +191,19 @@ function PeekContent({ target }: { target: PeekTarget }) {
     data: PeekResult & { status: 'ok' },
   ) => {
     event.preventDefault();
-    if (origin !== null) {
-      if (data.kind === 'product') {
-        void navigate({
-          to: '/products/$id',
-          params: { id: target.id },
-          search: {},
-          replace: true,
-          state: (previous) => ({ ...previous, bikriReturn: origin }),
-        });
-      } else if (data.kind === 'bill') {
-        void navigate({
-          to: '/sales/$id',
-          params: { id: target.id },
-          search: {},
-          replace: true,
-          state: (previous) => ({ ...previous, bikriReturn: origin }),
-        });
-      } else if (data.kind === 'quotation') {
-        void navigate({
-          to: '/quotations/$id',
-          params: { id: target.id },
-          search: {},
-          replace: true,
-          state: (previous) => ({ ...previous, bikriReturn: origin }),
-        });
-      } else if (data.kind === 'customer') {
-        void navigate({
-          to: '/udhaar/$customerId',
-          params: { customerId: target.id },
-          search: {},
-          replace: true,
-          state: (previous) => ({ ...previous, bikriReturn: origin }),
-        });
-      } else {
-        void navigate({
-          to: '/suppliers/$supplierId',
-          params: {
-            supplierId: String(data.data.detail.purchase.supplier_id),
-          },
-          search: { delivery: target.id },
-          replace: true,
-          state: (previous) => ({ ...previous, bikriReturn: origin }),
-        });
-      }
-      return;
-    }
     if (data.kind === 'product') {
       void navigate({
         to: '/products/$id',
         params: { id: target.id },
         search: {},
         replace: true,
+        state:
+          origin === null
+            ? undefined
+            : (previous) => ({
+                ...previous,
+                bikriReturn: origin,
+              }),
       });
     } else if (data.kind === 'bill') {
       void navigate({
@@ -250,6 +211,13 @@ function PeekContent({ target }: { target: PeekTarget }) {
         params: { id: target.id },
         search: {},
         replace: true,
+        state:
+          origin === null
+            ? undefined
+            : (previous) => ({
+                ...previous,
+                bikriReturn: origin,
+              }),
       });
     } else if (data.kind === 'quotation') {
       void navigate({
@@ -257,6 +225,13 @@ function PeekContent({ target }: { target: PeekTarget }) {
         params: { id: target.id },
         search: {},
         replace: true,
+        state:
+          origin === null
+            ? undefined
+            : (previous) => ({
+                ...previous,
+                bikriReturn: origin,
+              }),
       });
     } else if (data.kind === 'customer') {
       void navigate({
@@ -264,13 +239,29 @@ function PeekContent({ target }: { target: PeekTarget }) {
         params: { customerId: target.id },
         search: {},
         replace: true,
+        state:
+          origin === null
+            ? undefined
+            : (previous) => ({
+                ...previous,
+                bikriReturn: origin,
+              }),
       });
     } else {
       void navigate({
         to: '/suppliers/$supplierId',
-        params: { supplierId: String(data.data.detail.purchase.supplier_id) },
+        params: {
+          supplierId: String(data.data.detail.purchase.supplier_id),
+        },
         search: { delivery: target.id },
         replace: true,
+        state:
+          origin === null
+            ? undefined
+            : (previous) => ({
+                ...previous,
+                bikriReturn: origin,
+              }),
       });
     }
   };

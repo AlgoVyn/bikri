@@ -1,4 +1,4 @@
-import { businessDate, newId, type Role } from '@bikri/core';
+import { addDays, businessDate, newId, type Role } from '@bikri/core';
 import type { BikriDb, MasterRow, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
 import { csvCell, rupeesCsv } from '../lib/csv.ts';
@@ -44,12 +44,6 @@ export class ExpenseError extends Error {
     this.name = 'ExpenseError';
     this.code = code;
   }
-}
-
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
 }
 
 /** Expenses for one range with the category totals (screens/14). */

@@ -1,4 +1,4 @@
-import { businessDate, newId } from '@bikri/core';
+import { addDays, businessDate, lastMonthRange, newId } from '@bikri/core';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -62,12 +62,6 @@ const PRESETS: Preset[] = [
   'custom',
 ];
 
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
 /** Expenses list (screens/14). */
 export function ExpensesPage() {
   const ready = useShopTimeZoneReady();
@@ -102,15 +96,7 @@ function ExpensesPageContent() {
     if (preset === 'today') return { from: today, to: today };
     if (preset === '7d') return { from: addDays(today, -6), to: today };
     if (preset === '30d') return { from: addDays(today, -29), to: today };
-    if (preset === 'last_month') {
-      const [year = 1970, month = 1] = today.split('-').map(Number);
-      const first = new Date(Date.UTC(year, month - 2, 1));
-      const last = new Date(Date.UTC(year, month - 1, 0));
-      return {
-        from: first.toISOString().slice(0, 10),
-        to: last.toISOString().slice(0, 10),
-      };
-    }
+    if (preset === 'last_month') return lastMonthRange(today);
     if (preset === 'custom')
       return customValid ? custom : { from: today, to: today };
     return { from: `${today.slice(0, 7)}-01`, to: today };

@@ -29,6 +29,7 @@ import {
   partyUsableAt,
   Reject,
   removesOwner,
+  rowInGroup,
   saleOf,
   staffForHistory,
   staffOf,
@@ -51,7 +52,6 @@ import {
   checkSaleInsert,
   checkSalePolicy,
 } from './checks/sales.ts';
-import { sourceInGroup } from './checks/shared.ts';
 import { checkStockMovement } from './checks/stock.ts';
 import { checkPurchase, checkSupplierReturn } from './checks/suppliers.ts';
 import type { PushOp } from './opSchema.ts';
@@ -377,7 +377,7 @@ export function checkOp(
         break;
       case 'refund_lines':
         if (
-          !sourceInGroup(
+          !rowInGroup(
             group,
             'refunds',
             typeof row.refund_id === 'string' ? row.refund_id : '',
@@ -387,7 +387,7 @@ export function checkOp(
         break;
       case 'supplier_return_lines': {
         if (
-          !sourceInGroup(
+          !rowInGroup(
             group,
             'supplier_returns',
             typeof row.return_id === 'string' ? row.return_id : '',
@@ -452,7 +452,7 @@ export function checkOp(
       }
       case 'sale_lines': {
         if (
-          !sourceInGroup(
+          !rowInGroup(
             group,
             'sales',
             typeof row.sale_id === 'string' ? row.sale_id : '',
@@ -570,7 +570,7 @@ export function checkOp(
         break;
       case 'purchase_lines': {
         if (
-          !sourceInGroup(
+          !rowInGroup(
             group,
             'purchases',
             typeof row.purchase_id === 'string' ? row.purchase_id : '',
@@ -678,7 +678,7 @@ export function checkOp(
         if (
           document &&
           (typeof document[1] !== 'string' ||
-            !sourceInGroup(group, document[0], document[1]))
+            !rowInGroup(group, document[0], document[1]))
         )
           throw new Reject('CONSTRAINT_FAILED');
         if (purpose === 'void') {
@@ -760,15 +760,6 @@ export function checkOp(
           previous &&
           (Number(row.period_start) !== previous.period_end ||
             Number(row.opening_cash) !== previous.counted_cash)
-        )
-          throw new Reject('CONSTRAINT_FAILED');
-        if (
-          (stored &&
-            stored.id !== closeId &&
-            stored.period_end === periodEnd) ||
-          (look.pushedCloses.get(deviceId) ?? []).some(
-            (close) => close.id !== closeId && close.period_end === periodEnd,
-          )
         )
           throw new Reject('CONSTRAINT_FAILED');
         // Recompute the drawer from the cash rows, including rows in this push (a

@@ -19,6 +19,7 @@ import {
 import { DateField } from '../components/DateField.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { PrinterIcon, SalesIcon, SearchIcon } from '../components/icons.tsx';
+import { ListPager } from '../components/ListPager.tsx';
 import { ListSurface } from '../components/ListSurface.tsx';
 import { Metric } from '../components/Metric.tsx';
 import { MoneyText, useDisplayMoney } from '../components/MoneyText.tsx';
@@ -64,7 +65,6 @@ import {
 } from '../data/useShopTimeZone.ts';
 import { readDateFilter, rememberDateFilter } from '../lib/dateFilter.ts';
 import { downloadText } from '../lib/download.ts';
-import { useHotkey } from '../lib/hotkeys.ts';
 import { rememberListScroll } from '../lib/listScroll.ts';
 import {
   dayHeading,
@@ -75,6 +75,7 @@ import {
   timeText,
 } from '../lib/salesFormat.ts';
 import { type SortDirection, toggleSortDirection } from '../lib/sort.ts';
+import { useSearchHotkey } from '../lib/useSearchHotkey.ts';
 import { useSellStore } from '../sell/sellStore.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -216,13 +217,7 @@ function SalesListContent({
   const activeFilters =
     [method, status, staffId, deviceId].filter(Boolean).length +
     (sort === 'time' && direction === 'desc' ? 0 : 1);
-  useHotkey(
-    (event) =>
-      event.key === 'F2' ||
-      ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f'),
-    () => searchRef.current?.focus(),
-    { inFields: true },
-  );
+  useSearchHotkey(searchRef);
   const applySort = (next: SaleSort) => {
     if (next === sort) {
       setDirection(toggleSortDirection);
@@ -974,35 +969,7 @@ function SalesListContent({
             </section>
           ))}
 
-          {pageData && pageCount > 1 ? (
-            <nav
-              className="flex items-center justify-between gap-2 border-t border-divider p-3"
-              aria-label={t('office.sales.pagination')}
-            >
-              <button
-                type="button"
-                className={buttonQuiet}
-                disabled={page === 0}
-                onClick={() => goToPage(Math.max(0, page - 1))}
-              >
-                {t('office.sales.previous')}
-              </button>
-              <span className="text-small text-text-muted" role="status">
-                {t('office.sales.page_of', {
-                  page: page + 1,
-                  pages: pageCount,
-                })}
-              </span>
-              <button
-                type="button"
-                className={buttonQuiet}
-                disabled={page >= pageCount - 1}
-                onClick={() => goToPage(Math.min(pageCount - 1, page + 1))}
-              >
-                {t('office.sales.next')}
-              </button>
-            </nav>
-          ) : null}
+          <ListPager page={page} pageCount={pageCount} onPage={goToPage} />
         </ListSurface>
       </div>
       <BackdateDialog

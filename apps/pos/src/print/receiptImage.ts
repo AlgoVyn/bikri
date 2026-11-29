@@ -268,6 +268,20 @@ export function canvasBlob(
   });
 }
 
+/** Wrap a canvas as a one-page JPEG-backed PDF at `widthMm`. */
+export async function canvasToPdfBlob(
+  canvas: HTMLCanvasElement,
+  widthMm: number,
+): Promise<Blob> {
+  const jpeg = new Uint8Array(
+    await (await canvasBlob(canvas, 'image/jpeg', 0.92)).arrayBuffer(),
+  );
+  return new Blob(
+    [jpegToPdf(jpeg, canvas.width, canvas.height, widthMm) as BlobPart],
+    { type: 'application/pdf' },
+  );
+}
+
 /**
  * Minimal one-page PDF that shows a JPEG at the receipt's paper width
  * (no PDF library: catalog, pages, page, content stream, DCT image).

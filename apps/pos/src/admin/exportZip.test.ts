@@ -64,6 +64,9 @@ describe('operator export', () => {
     const csv = new TextDecoder().decode(
       files.find((file) => file.name === 'csv/products.csv')?.data,
     );
+    expect(csv.replace(/^\uFEFF/u, '').split('\r\n')[0]).toBe(
+      'id,name_en,price',
+    );
     expect(csv).toContain('Phone');
     expect(csv).toContain('1.00');
     expect(csv).not.toContain('bundle_since');

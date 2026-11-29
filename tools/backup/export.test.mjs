@@ -64,6 +64,17 @@ describe('nightly D1 export', () => {
     expect([...BACKUP_TABLES].sort()).toEqual(expected.sort());
   });
 
+  it('keeps the stable manifest order for existing tables', () => {
+    expect(BACKUP_TABLES.slice(0, 5)).toEqual([
+      'tenant_usage',
+      'change_log',
+      'change_log_watermarks',
+      'applied_tx',
+      'sync_conflicts',
+    ]);
+    expect(BACKUP_TABLES.at(-1)).toBe('audit_log');
+  });
+
   it('classifies every money/time column and hides server-only fields', () => {
     const columns = new Set(Object.values(TABLE_COLUMNS).flat());
     for (const field of MONEY_FIELDS)

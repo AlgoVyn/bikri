@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { businessDate, DEFAULT_TIME_ZONE, isTimeZone } from './dates.ts';
+import {
+  addDays,
+  businessDate,
+  DEFAULT_TIME_ZONE,
+  isTimeZone,
+  lastMonthRange,
+} from './dates.ts';
 import { generateSku } from './sku.ts';
 
 describe('businessDate', () => {
@@ -16,6 +22,20 @@ describe('businessDate', () => {
       '2026-10-28',
     );
     expect(businessDate(Date.UTC(2026, 9, 27, 19, 0), '')).toBe('2026-10-28');
+  });
+
+  it('adds whole days across month, year and leap boundaries', () => {
+    expect(addDays('2026-11-29', -7)).toBe('2026-11-22');
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2024-02-28', 1)).toBe('2024-02-29');
+    expect(addDays('2024-02-29', 1)).toBe('2024-03-01');
+  });
+
+  it('returns the previous calendar month', () => {
+    expect(lastMonthRange('2026-01-05')).toEqual({
+      from: '2025-12-01',
+      to: '2025-12-31',
+    });
   });
 
   it('recognises IANA zones and rejects junk', () => {

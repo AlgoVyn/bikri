@@ -6,6 +6,7 @@ import {
 } from '@bikri/core';
 import type { BikriDb, MasterRow, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
+import { byIds, rowsAnyOfChunked } from './bulk.ts';
 import type { TableSource } from './caches.ts';
 import type { LedgerContext } from './products.ts';
 import { writeAction, writeScope } from './write.ts';
@@ -58,16 +59,7 @@ export type SupplierReturnData = {
   products: MasterRow[];
 };
 
-/** D1/Dexie `anyOf` builds one bound parameter per key; keep batches well under it. */
-const ANYOF_CHUNK = 400;
 const DAY_MS = 86_400_000;
-
-function chunksOf<T>(values: readonly T[], size = ANYOF_CHUNK): T[][] {
-  const chunks: T[][] = [];
-  for (let i = 0; i < values.length; i += size)
-    chunks.push(values.slice(i, i + size));
-  return chunks;
-}
 
 /** Deliveries from the last 180 days with their remaining returnable quantities. */
 export async function supplierReturnData(
@@ -95,30 +87,17 @@ export async function supplierReturnData(
     .filter((purchase) => String(purchase.business_date) >= cutoffDate)
     .sort((a, b) => n(b.created_at) - n(a.created_at));
   const purchaseIds = purchases.map((purchase) => String(purchase.id));
-  const purchaseLines =
-    purchaseIds.length === 0
-      ? []
-      : (
-          await Promise.all(
-            chunksOf(purchaseIds).map((ids) =>
-              db.purchase_lines.where('purchase_id').anyOf(ids).toArray(),
-            ),
-          )
-        ).flat();
+  const purchaseLines = await rowsAnyOfChunked(
+    db.purchase_lines,
+    'purchase_id',
+    purchaseIds,
+  );
   const lineIds = purchaseLines.map((line) => String(line.id));
-  const returns =
-    lineIds.length === 0
-      ? []
-      : (
-          await Promise.all(
-            chunksOf(lineIds).map((ids) =>
-              db.supplier_return_lines
-                .where('purchase_line_id')
-                .anyOf(ids)
-                .toArray(),
-            ),
-          )
-        ).flat();
+  const returns = await rowsAnyOfChunked(
+    db.supplier_return_lines,
+    'purchase_line_id',
+    lineIds,
+  );
   const returned = new Map<string, number>();
   for (const line of returns) {
     const key = String(line.purchase_line_id);
@@ -127,11 +106,7 @@ export async function supplierReturnData(
   const productIds = [
     ...new Set(purchaseLines.map((line) => String(line.product_id))),
   ];
-  const products = new Map(
-    (await db.products.bulkGet(productIds))
-      .filter((product): product is MasterRow => product !== undefined)
-      .map((product) => [product.id, product]),
-  );
+  const products = await byIds(db.products, productIds);
   const byPurchase = new Map<string, ReturnableLine[]>();
   for (const line of purchaseLines) {
     const product = products.get(String(line.product_id));

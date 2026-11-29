@@ -10,10 +10,63 @@ import {
   key,
   type Lookups,
   type QuoteLineInfo,
+  type SaleInfo,
   type ShopRules,
   type StaffRow,
 } from './applyOpsShared.ts';
 import type { PushOp } from './opSchema.ts';
+
+type SaleLineLookup = Parameters<Lookups['saleLinesBySale']['set']>[1][number];
+type SaleLineByIdLookup = Parameters<Lookups['saleLineById']['set']>[1];
+
+function saleLineFromRow(r: Record<string, unknown>): SaleLineLookup {
+  return {
+    id: String(r.id),
+    product_id: typeof r.product_id === 'string' ? r.product_id : null,
+    qty_milli: Number(r.qty_milli ?? 0),
+    bundle_group: typeof r.bundle_group === 'string' ? r.bundle_group : null,
+    bundle_component_qty_milli: Number(r.bundle_component_qty_milli ?? 0),
+    bundle_qty: Number(r.bundle_qty ?? 0),
+    bundle_id: typeof r.bundle_id === 'string' ? r.bundle_id : null,
+    bundle_name: typeof r.bundle_name === 'string' ? r.bundle_name : null,
+    bundle_price: Number(r.bundle_price ?? 0),
+    bundle_discount: Number(r.bundle_discount ?? 0),
+    name_snapshot: typeof r.name_snapshot === 'string' ? r.name_snapshot : null,
+    net: Number(r.net ?? 0),
+    unit_price: Number(r.unit_price ?? 0),
+  };
+}
+
+function saleLineByIdFrom(
+  line: SaleLineLookup,
+  saleId: string,
+): SaleLineByIdLookup {
+  return {
+    sale_id: saleId,
+    product_id: line.product_id,
+    qty_milli: line.qty_milli,
+    bundle_group: line.bundle_group,
+    bundle_component_qty_milli: line.bundle_component_qty_milli,
+    bundle_qty: line.bundle_qty,
+    bundle_id: line.bundle_id,
+    bundle_name: line.bundle_name,
+    bundle_price: line.bundle_price,
+    bundle_discount: line.bundle_discount,
+    name_snapshot: line.name_snapshot,
+    net: line.net,
+    unit_price: line.unit_price,
+  };
+}
+
+function saleInfoFromRow(r: Record<string, unknown>): SaleInfo {
+  return {
+    business_date: String(r.business_date ?? ''),
+    branch_id: String(r.branch_id ?? ''),
+    customer_id: typeof r.customer_id === 'string' ? r.customer_id : null,
+    udhaar_amount: Number(r.udhaar_amount ?? 0),
+    paid_total: Number(r.paid_total ?? 0),
+  };
+}
 
 function quoteLineFromRow(r: Record<string, unknown>): QuoteLineInfo {
   return {
@@ -821,13 +874,7 @@ export async function loadLookups(
           updated_by: typeof r.updated_by === 'string' ? r.updated_by : null,
         });
       } else if ('sales' in k) {
-        look.sales.set(String(r.id), {
-          business_date: String(r.business_date),
-          branch_id: String(r.branch_id),
-          customer_id: typeof r.customer_id === 'string' ? r.customer_id : null,
-          udhaar_amount: Number(r.udhaar_amount ?? 0),
-          paid_total: Number(r.paid_total ?? 0),
-        });
+        look.sales.set(String(r.id), saleInfoFromRow(r));
       } else if ('refundUdhaar' in k) {
         look.refundUdhaar.set(String(r.id), Number(r.n ?? 0));
         look.refundAmount.set(String(r.id), Number(r.amount ?? 0));
@@ -852,41 +899,11 @@ export async function loadLookups(
         look.saleLineSale.set(String(r.id), String(r.sale_id));
       } else if ('saleLines' in k) {
         const saleId = String(r.sale_id);
-        const line = {
-          id: String(r.id),
-          product_id: typeof r.product_id === 'string' ? r.product_id : null,
-          qty_milli: Number(r.qty_milli),
-          bundle_group:
-            typeof r.bundle_group === 'string' ? r.bundle_group : null,
-          bundle_component_qty_milli: Number(r.bundle_component_qty_milli ?? 0),
-          bundle_qty: Number(r.bundle_qty ?? 0),
-          bundle_id: typeof r.bundle_id === 'string' ? r.bundle_id : null,
-          bundle_name: typeof r.bundle_name === 'string' ? r.bundle_name : null,
-          bundle_price: Number(r.bundle_price ?? 0),
-          bundle_discount: Number(r.bundle_discount ?? 0),
-          name_snapshot:
-            typeof r.name_snapshot === 'string' ? r.name_snapshot : null,
-          net: Number(r.net ?? 0),
-          unit_price: Number(r.unit_price ?? 0),
-        };
+        const line = saleLineFromRow(r);
         const list = look.saleLinesBySale.get(saleId) ?? [];
         list.push(line);
         look.saleLinesBySale.set(saleId, list);
-        look.saleLineById.set(line.id, {
-          sale_id: saleId,
-          product_id: line.product_id,
-          qty_milli: line.qty_milli,
-          bundle_group: line.bundle_group,
-          bundle_component_qty_milli: line.bundle_component_qty_milli,
-          bundle_qty: line.bundle_qty,
-          bundle_id: line.bundle_id,
-          bundle_name: line.bundle_name,
-          bundle_price: line.bundle_price,
-          bundle_discount: line.bundle_discount,
-          name_snapshot: line.name_snapshot,
-          net: line.net,
-          unit_price: line.unit_price,
-        });
+        look.saleLineById.set(line.id, saleLineByIdFrom(line, saleId));
       } else if ('saleMoved' in k) {
         const saleId = String(r.sale_id);
         const moved = look.saleMoved.get(saleId) ?? new Map<string, number>();
@@ -1065,45 +1082,14 @@ export function applyLookupChanges(
     )
       look.pushedCreates.add(key(op.tbl, id));
     if (op.tbl === 'sales') {
-      look.pushedSales.set(id, {
-        business_date: String(op.row.business_date ?? ''),
-        branch_id: String(op.row.branch_id ?? ''),
-        customer_id:
-          typeof op.row.customer_id === 'string' ? op.row.customer_id : null,
-        udhaar_amount: Number(op.row.udhaar_amount ?? 0),
-        paid_total: Number(op.row.paid_total ?? 0),
-      });
+      look.pushedSales.set(id, saleInfoFromRow(op.row));
       continue;
     }
     if (op.tbl === 'sale_lines' && op.kind === 'insert') {
       const saleId = typeof op.row.sale_id === 'string' ? op.row.sale_id : '';
       if (saleId === '' || look.saleLineById.has(id)) continue;
-      const line = {
-        id,
-        sale_id: saleId,
-        product_id:
-          typeof op.row.product_id === 'string' ? op.row.product_id : null,
-        qty_milli: Number(op.row.qty_milli ?? 0),
-        bundle_group:
-          typeof op.row.bundle_group === 'string' ? op.row.bundle_group : null,
-        bundle_component_qty_milli: Number(
-          op.row.bundle_component_qty_milli ?? 0,
-        ),
-        bundle_qty: Number(op.row.bundle_qty ?? 0),
-        bundle_id:
-          typeof op.row.bundle_id === 'string' ? op.row.bundle_id : null,
-        bundle_name:
-          typeof op.row.bundle_name === 'string' ? op.row.bundle_name : null,
-        bundle_price: Number(op.row.bundle_price ?? 0),
-        bundle_discount: Number(op.row.bundle_discount ?? 0),
-        name_snapshot:
-          typeof op.row.name_snapshot === 'string'
-            ? op.row.name_snapshot
-            : null,
-        net: Number(op.row.net ?? 0),
-        unit_price: Number(op.row.unit_price ?? 0),
-      };
-      look.saleLineById.set(id, line);
+      const line = saleLineFromRow({ ...op.row, id });
+      look.saleLineById.set(id, saleLineByIdFrom(line, saleId));
       look.saleLineSale.set(id, saleId);
       const list = look.saleLinesBySale.get(saleId) ?? [];
       list.push(line);

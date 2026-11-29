@@ -1,4 +1,4 @@
-import { businessDate, mulDivRound } from '@bikri/core';
+import { businessDate, lastMonthRange, mulDivRound } from '@bikri/core';
 import type { MasterRow } from '@bikri/db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -801,18 +801,8 @@ function reportRange(
   timeZone: string,
   custom: { from: string; to: string },
 ): { from: string; to: string } {
-  if (preset === 'last_month') {
-    const today = businessDate(now, timeZone);
-    const firstThisMonth = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
-    const end = new Date(firstThisMonth.getTime() - 86_400_000);
-    const start = new Date(
-      Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1),
-    );
-    return {
-      from: start.toISOString().slice(0, 10),
-      to: end.toISOString().slice(0, 10),
-    };
-  }
+  if (preset === 'last_month')
+    return lastMonthRange(businessDate(now, timeZone));
   if (preset === 'custom') return custom;
   return rangeFor(preset, now, timeZone);
 }

@@ -19,7 +19,7 @@ import { clearSearchCache } from '../data/search.ts';
 import { clearSoldCache, clearWarmCatalogue } from '../state/catalogue.ts';
 import { jsonBytes, MAX_BATCH_OPS, nextTxBatch } from './chunk.ts';
 import { tillRequest } from './client.ts';
-import { syncLockName } from './lock.ts';
+import { withSyncLock } from './lock.ts';
 import { applyStatus, type StatusPayload } from './status.ts';
 
 export { MAX_BATCH_BYTES, MAX_BATCH_OPS } from './chunk.ts';
@@ -134,12 +134,9 @@ export async function pushAll(
   db: BikriDb,
   maxRounds = 20,
 ): Promise<PushOutcome> {
-  const locks = globalThis.navigator?.locks;
-  if (locks?.request)
-    return locks.request(syncLockName(db.tenantId), () =>
-      pushAllUnlocked(db, maxRounds, true),
-    ) as Promise<PushOutcome>;
-  return pushAllUnlocked(db, maxRounds, false);
+  return withSyncLock(db, (exclusive) =>
+    pushAllUnlocked(db, maxRounds, exclusive),
+  );
 }
 
 async function pushAllUnlocked(

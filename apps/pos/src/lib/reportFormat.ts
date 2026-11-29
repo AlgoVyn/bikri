@@ -5,11 +5,7 @@ import { formatBusinessDate, formatTimestamp } from './date.ts';
 
 export const DAY = 86_400_000;
 
-export function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
+export { addDays } from '@bikri/core';
 
 export function daysBetween(from: string, to: string): number {
   const start = Date.parse(`${from}T00:00:00Z`);

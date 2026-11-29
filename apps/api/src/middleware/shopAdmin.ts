@@ -26,6 +26,7 @@ type ExportPageToken = {
   tenant_id: string;
   device_id: string;
   exp: number;
+  before?: number;
 };
 
 export const shopAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -48,6 +49,7 @@ export const shopAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
       token.device_id === device.id &&
       token.exp > Date.now()
     ) {
+      c.set('exportToken', token);
       await next();
       return;
     }

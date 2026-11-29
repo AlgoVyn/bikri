@@ -3,7 +3,8 @@ import { type StatementItem, statementItemLabel } from '../data/udhaar.ts';
 import { canvasFont, prepareCanvasFonts } from '../lib/canvasFont.ts';
 import { formatShopMoney } from '../lib/money';
 import { CANVAS } from '../lib/palette.ts';
-import { canvasBlob, jpegToPdf } from '../print/receiptImage.ts';
+import { fitText } from '../print/canvasText.ts';
+import { canvasBlob, canvasToPdfBlob } from '../print/receiptImage.ts';
 
 export type StatementFileRow = {
   date: string;
@@ -88,21 +89,6 @@ function rounded(
   ctx.lineTo(x, y + r);
   ctx.quadraticCurveTo(x, y, x + r, y);
   ctx.closePath();
-}
-
-function fitText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let end = text.length;
-  while (end > 0) {
-    const candidate = `${text.slice(0, end).trimEnd()}…`;
-    if (ctx.measureText(candidate).width <= maxWidth) return candidate;
-    end -= 1;
-  }
-  return '…';
 }
 
 /** Scales a gray/RGBA bitmap with nearest-neighbour sampling; no network or Image decode. */
@@ -419,9 +405,5 @@ export async function statementPng(meta: StatementFileMeta): Promise<Blob> {
 
 export async function statementPdf(meta: StatementFileMeta): Promise<Blob> {
   const canvas = await draw(meta);
-  const jpeg = new Uint8Array(
-    await (await canvasBlob(canvas, 'image/jpeg', 0.92)).arrayBuffer(),
-  );
-  const pdf = jpegToPdf(jpeg, canvas.width, canvas.height, 210);
-  return new Blob([pdf as BlobPart], { type: 'application/pdf' });
+  return canvasToPdfBlob(canvas, 210);
 }

@@ -16,7 +16,7 @@ import type { D1Table } from '@bikri/db/tables';
 import type { SqlValue, TenantDb } from '../db/tenantDb.ts';
 import type { DeviceRow, TenantRow } from '../types.ts';
 import type { OpResult, PushOp } from './opSchema.ts';
-import { columnsOf, rowJsonExpr } from './tables.ts';
+import { columnsOf } from './tables.ts';
 
 /** D1 calls one push may make (Free plan: 50 per invocation; 03 §4.1 step 5). */
 export const MAX_D1_CALLS = 40;
@@ -508,24 +508,7 @@ export function writableColumns(
   );
 }
 
-export function changeLog(
-  db: TenantDb,
-  tbl: D1Table,
-  rowId: string,
-  op: 'upsert' | 'delete',
-  deviceId: string | null,
-  at: number,
-  onlyIfChanged: boolean,
-): D1PreparedStatement {
-  return db.prepare(
-    `INSERT INTO change_log (tenant_id, tbl, row_id, op, row_json, device_id, at) SELECT ?1, ?2, id, ?3, ${rowJsonExpr(tbl)}, ?4, ?5 FROM ${tbl} WHERE tenant_id = ?1 AND id = ?6${onlyIfChanged ? ' AND changes() = 1' : ''}`,
-    tbl,
-    op,
-    deviceId,
-    at,
-    rowId,
-  );
-}
+export { changeLogStatement as changeLog } from './changeLog.ts';
 
 /** The guard shared by every write: this transaction is not applied yet. */
 export function notAppliedSql(tenant: string, tx: string): string {
@@ -1089,8 +1072,9 @@ function indexFor(group: PushOp[]): GroupIndex {
 export function rowInGroup(
   group: PushOp[],
   tbl: string,
-  id: string,
+  id: string | null,
 ): Record<string, unknown> | undefined {
+  if (id === null) return undefined;
   return indexFor(group).rows.get(`${tbl}\u0000${id}`);
 }
 

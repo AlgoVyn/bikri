@@ -26,6 +26,29 @@ class ExportStuck extends Error {
   }
 }
 
+/**
+ * The server selects every table column for every page, so the first page's keys are
+ * the full CSV header. Deriving from observed keys keeps pre-migration rows from
+ * adding empty schema columns and preserves the pre-refactor header order.
+ */
+function pageColumns(
+  tbl: string,
+  rows: readonly Record<string, unknown>[],
+): string[] {
+  const hidden = new Set(EXPORT_HIDDEN_COLUMNS[tbl] ?? []);
+  const columns: string[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    for (const field of Object.keys(row)) {
+      if (field === 'tenant_id' || hidden.has(field) || seen.has(field))
+        continue;
+      seen.add(field);
+      columns.push(field);
+    }
+  }
+  return columns;
+}
+
 async function eachPage(
   tenantId: string,
   tbl: string,
@@ -69,9 +92,13 @@ export async function buildTenantExport(
   const tables: { tbl: string; rows: number }[] = [];
   for (const table of start.tables) {
     onProgress({ tbl: table.tbl, done: 0, total: table.rows });
-    // First pass: learn the CSV column union without retaining a whole table.
-    const fields = new Set<string>();
-    const hidden = new Set(EXPORT_HIDDEN_COLUMNS[table.tbl] ?? []);
+    // Stream JSON and CSV into per-page Blobs, so a 200k-row table never exists as
+    // one JS array plus one JSON string plus one CSV string. The first page supplies
+    // the observed columns (including local-only fields).
+    const json = new JsonStream();
+    const csv = new ExportStream();
+    let columns: string[] | null = null;
+    let csvStarted = false;
     let count = 0;
     await eachPage(
       tenantId,
@@ -79,13 +106,16 @@ export async function buildTenantExport(
       table.rows,
       exportedAt,
       (rows, done) => {
-        for (const row of rows) {
-          for (const field of Object.keys(row)) {
-            if (field === 'tenant_id' || hidden.has(field)) continue;
-            fields.add(field);
+        json.push(rows);
+        if (rows.length > 0) {
+          columns ??= pageColumns(table.tbl, rows);
+          if (!csvStarted) {
+            csv.push(exportCsvHeader(columns));
+            csvStarted = true;
           }
+          csv.push(exportCsvRows(rows, columns, 'Asia/Karachi'));
+          count += rows.length;
         }
-        count += rows.length;
         onProgress({
           tbl: table.tbl,
           done,
@@ -93,21 +123,6 @@ export async function buildTenantExport(
         });
       },
     );
-    const columns = [...fields];
-    // Second pass: stream JSON and CSV into per-page Blobs, so a 200k-row table
-    // never exists as one JS array plus one JSON string plus one CSV string.
-    const json = new JsonStream();
-    const csv = new ExportStream();
-    let csvStarted = false;
-    await eachPage(tenantId, table.tbl, table.rows, exportedAt, (rows) => {
-      json.push(rows);
-      if (rows.length === 0) return;
-      if (!csvStarted) {
-        csv.push(exportCsvHeader(columns));
-        csvStarted = true;
-      }
-      csv.push(exportCsvRows(rows, columns, 'Asia/Karachi'));
-    });
     if (table.rows === 0 && count === 0) csv.push('\uFEFF');
     json.addTo(writer, `json/${table.tbl}.json`);
     csv.addTo(writer, `csv/${table.tbl}.csv`);

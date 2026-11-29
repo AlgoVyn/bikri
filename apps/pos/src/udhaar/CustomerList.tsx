@@ -41,6 +41,7 @@ import {
   dateText,
   limitPercent,
 } from '../lib/udhaarFormat.ts';
+import { useSearchHotkey } from '../lib/useSearchHotkey.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { CustomerDialog } from './CustomerDialog.tsx';
@@ -125,13 +126,7 @@ export function UdhaarList({
   useHotkey(plainKey('n'), () => setNewOpen(true), {
     enabled: can('party.edit') && !readOnly,
   });
-  useHotkey(
-    (event) =>
-      event.key === 'F2' ||
-      ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f'),
-    () => searchRef.current?.focus(),
-    { inFields: true },
-  );
+  useSearchHotkey(searchRef);
   const activeFilterCount =
     (filter === 'all' ? 0 : 1) +
     (sort === 'balance' && direction === 'desc' ? 0 : 1);

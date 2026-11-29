@@ -133,60 +133,6 @@ export async function usagePage(
   };
 }
 
-export function usageHistoryStatement(
-  env: Env,
-  tenantId: string,
-  days = 7,
-): D1PreparedStatement {
-  return env.DB.prepare(
-    'SELECT day, pushes, rows_written, rows_read FROM tenant_usage WHERE tenant_id = ?1 ORDER BY day DESC LIMIT ?2',
-  ).bind(tenantId, days);
-}
-
-export async function usageHistory(env: Env, tenantId: string, days = 7) {
-  const { results } = await usageHistoryStatement(env, tenantId, days).all<{
-    day: string;
-    pushes: number;
-    rows_written: number;
-    rows_read: number;
-  }>();
-  return results.reverse();
-}
-
-/** Account-wide figures for the console Overview (screens/19). */
-export async function accountOverview(env: Env, now: number) {
-  const day = utcDay(now);
-  const [size, statuses, budgets] = await env.DB.batch([
-    env.DB.prepare(
-      'SELECT COALESCE(SUM(rows_written), 0) AS w, COALESCE(SUM(rows_read), 0) AS r FROM tenant_usage WHERE day = ?1',
-    ).bind(day),
-    env.DB.prepare('SELECT status, COUNT(*) AS n FROM tenants GROUP BY status'),
-    env.DB.prepare(
-      "SELECT COALESCE(SUM(daily_write_budget), 0) AS b FROM tenants WHERE status = 'active'",
-    ),
-  ]);
-  const totals = (size?.results?.[0] ?? { w: 0, r: 0 }) as {
-    w: number;
-    r: number;
-  };
-  const by: Record<string, number> = {};
-  for (const row of (statuses?.results ?? []) as {
-    status: string;
-    n: number;
-  }[])
-    by[row.status] = row.n;
-  const budgetTotal = Number(
-    (budgets?.results?.[0] as { b?: number } | undefined)?.b ?? 0,
-  );
-  return {
-    db_size_bytes: size?.meta.size_after ?? null,
-    today: { rows_written: totals.w, rows_read: totals.r },
-    tenants_by_status: by,
-    budget_total: budgetTotal,
-    budget_alert: budgetTotal > 70_000,
-  };
-}
-
 export type TenantPatch = {
   display_name?: string;
   daily_write_budget?: number;
@@ -327,12 +273,6 @@ export function restoreEpochStatement(
   return env.DB.prepare(
     'UPDATE tenants SET restore_epoch = ?2, restore_point_at = ?3, updated_at = ?4 WHERE id = ?1',
   ).bind(tenantId, String(now), restorePointAt, now);
-}
-
-export function ownerExportStatement(env: Env, tenantId: string, now: number) {
-  return env.DB.prepare(
-    'UPDATE tenants SET last_owner_export_at = ?2 WHERE id = ?1',
-  ).bind(tenantId, now);
 }
 
 /** Claim the once-per-24-hours owner export; zero changes means another request won. */

@@ -4,7 +4,7 @@ import { formatTimestamp } from '../lib/date.ts';
 import { formatShopMoney } from '../lib/money';
 import { CANVAS } from '../lib/palette.ts';
 import { shortDate } from '../lib/reportFormat.ts';
-import { canvasBlob, jpegToPdf } from '../print/receiptImage.ts';
+import { canvasBlob, canvasToPdfBlob } from '../print/receiptImage.ts';
 
 export type ReportFileLabels = {
   title: string;
@@ -216,9 +216,5 @@ export async function reportPng(meta: ReportFileMeta): Promise<Blob> {
 
 export async function reportPdf(meta: ReportFileMeta): Promise<Blob> {
   const canvas = await draw(meta);
-  const jpeg = new Uint8Array(
-    await (await canvasBlob(canvas, 'image/jpeg', 0.92)).arrayBuffer(),
-  );
-  const pdf = jpegToPdf(jpeg, canvas.width, canvas.height, 210);
-  return new Blob([pdf as BlobPart], { type: 'application/pdf' });
+  return canvasToPdfBlob(canvas, 210);
 }

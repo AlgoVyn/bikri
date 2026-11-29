@@ -7,6 +7,7 @@ import {
 } from '@bikri/core';
 import type { BikriDb, MasterRow, SyncedRow } from '@bikri/db';
 import { csvCell } from '../lib/csv.ts';
+import { parseJsonObject } from '../lib/jsonObject.ts';
 import { isBusinessDate } from './dates.ts';
 import { deviceInfo } from './localTenant.ts';
 import { type LogoData, SHOP_GOVT_ID_MAX } from './setup.ts';
@@ -185,7 +186,6 @@ export async function updateShopSettings(
           : value.trim()
         : value;
   }
-  if (patch.tax_rate_bp === 0) clean.tax_mode = 'exclusive';
   if (clean.tax_rate_bp !== undefined && clean.tax_rate_bp === 0)
     clean.tax_mode = 'exclusive';
   const device = await deviceInfo(db);
@@ -479,18 +479,6 @@ for (const action of [
 
 export const AUDIT_ACTIONS = Object.keys(ACTION_LABELS);
 
-function asObject(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== 'string' || value.trim() === '') return null;
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed !== null && typeof parsed === 'object'
-      ? (parsed as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 function displayValue(value: unknown): string {
   if (value === null || value === undefined) return '—';
   if (typeof value === 'object') return JSON.stringify(value);
@@ -499,8 +487,8 @@ function displayValue(value: unknown): string {
 
 /** Short human summary of the before/after JSON (screens/17 Activity). */
 export function auditSummary(row: SyncedRow): string {
-  const before = asObject(row.before_json);
-  const after = asObject(row.after_json);
+  const before = parseJsonObject(row.before_json);
+  const after = parseJsonObject(row.after_json);
   if (after) {
     const keys = Object.keys(after);
     const parts = keys

@@ -6,15 +6,6 @@
  */
 import type { DeviceRow, TenantRow } from '../types.ts';
 
-export async function getTenant(
-  env: Env,
-  id: string,
-): Promise<TenantRow | null> {
-  return env.DB.prepare('SELECT * FROM tenants WHERE id = ?1')
-    .bind(id)
-    .first<TenantRow>();
-}
-
 export type DeviceWithTenant = {
   device: DeviceRow & { tenant_id: string };
   tenant: TenantRow;
@@ -194,16 +185,6 @@ export function usageTodayStatement(
   return env.DB.prepare(
     'SELECT pushes, rows_written, rows_read FROM tenant_usage WHERE tenant_id = ?1 AND day = ?2',
   ).bind(tenantId, utcDay(now));
-}
-
-/** A direct usage read for paths outside the device-auth pipeline (ops import, admin). */
-export async function usageToday(
-  env: Env,
-  tenantId: string,
-  now: number,
-): Promise<UsageRow> {
-  const row = await usageTodayStatement(env, tenantId, now).first<UsageRow>();
-  return row ?? { pushes: 0, rows_written: 0, rows_read: 0 };
 }
 
 /** The usage upsert that ends every push batch (03 §4.1 step 6). */

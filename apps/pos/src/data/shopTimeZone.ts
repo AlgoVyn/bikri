@@ -4,6 +4,13 @@ import type { Table } from 'dexie';
 
 type ShopSource = { table(name: string): Table };
 
+/** The stored time zone with the documented default, before IANA validation. */
+export function shopTimeZoneValue(shop: unknown): string {
+  const timezone = (shop as { timezone?: unknown } | null | undefined)
+    ?.timezone;
+  return String(timezone ?? '').trim() || 'Asia/Karachi';
+}
+
 /**
  * The shop's time zone, with the documented default. Kept in its own module so the
  * shell/Banners do not pull the whole sales-history data layer into the initial bundle.

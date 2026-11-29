@@ -13,10 +13,12 @@ export function syncLockName(tenantId: string): string {
 
 export async function withSyncLock<T>(
   db: BikriDb,
-  task: () => Promise<T>,
+  task: (exclusive: boolean) => Promise<T>,
 ): Promise<T> {
   const locks = globalThis.navigator?.locks;
   if (locks?.request)
-    return locks.request(syncLockName(db.tenantId), task) as Promise<T>;
-  return task();
+    return locks.request(syncLockName(db.tenantId), () =>
+      task(true),
+    ) as Promise<T>;
+  return task(false);
 }

@@ -1,4 +1,5 @@
 import {
+  addDays,
   businessDate,
   isTimeZone,
   mulDivRound,
@@ -7,7 +8,7 @@ import {
   refundedTax,
 } from '@bikri/core';
 import type { BikriDb, MasterRow, SyncedRow } from '@bikri/db';
-import type { Table } from 'dexie';
+import { byIds, rowsAnyOfChunked } from './bulk.ts';
 import {
   clampReportRange,
   firstBusinessDay,
@@ -17,7 +18,6 @@ import { lineRevenue, type ReportRange } from './reports.ts';
 
 const DAY = 86_400_000;
 const n = (v: unknown): number => Number(v ?? 0);
-const CHUNK = 2_000;
 
 export type PaymentMix = {
   cash: number;
@@ -231,11 +231,7 @@ export type ReportOptions = {
   slowMoversOnly?: boolean;
 };
 
-export function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
+export { addDays } from '@bikri/core';
 
 /** Every business date in the inclusive range, oldest first. */
 export function reportDays(from: string, to: string): string[] {
@@ -261,39 +257,6 @@ function inRange(row: SyncedRow, range: ReportRange): boolean {
 
 function unique(ids: readonly string[]): string[] {
   return [...new Set(ids.filter((id) => id !== ''))];
-}
-
-async function byIds<T extends { id: string }>(
-  table: Table<T, string>,
-  ids: readonly string[],
-): Promise<Map<string, T>> {
-  const out = new Map<string, T>();
-  const list = unique(ids);
-  // `bulkGet` is one native request for a whole key array. The old "scan above
-  // 200 ids" rule (D-119) was measured against one index range per key, not a
-  // bulk get, and turned a report over a lifetime `sale_lines` table into a full
-  // scan of every line the shop ever wrote (D-231).
-  for (let at = 0; at < list.length; at += CHUNK) {
-    const rows = await table.bulkGet(list.slice(at, at + CHUNK));
-    for (const row of rows) if (row) out.set(row.id, row);
-  }
-  return out;
-}
-
-async function byAnyOf<T>(
-  table: Table<T, string>,
-  index: string,
-  ids: readonly string[],
-): Promise<T[]> {
-  const list = unique(ids);
-  if (list.length === 0) return [];
-  // Bounded to the page/range being reported; never fall back to a table scan.
-  const out: T[] = [];
-  for (let at = 0; at < list.length; at += 100) {
-    const chunk = list.slice(at, at + 100);
-    out.push(...(await table.where(index).anyOf(chunk).toArray()));
-  }
-  return out;
 }
 
 function emptyMix(): PaymentMix {
@@ -546,7 +509,7 @@ export async function reportBundle(
       const touchedLineIds = unique(
         refundLines.map((line) => String(line.sale_line_id)),
       );
-      const relatedRefundLines = await byAnyOf(
+      const relatedRefundLines = await rowsAnyOfChunked(
         db.refund_lines,
         'sale_line_id',
         touchedLineIds,
@@ -1025,15 +988,7 @@ async function stockReport(
   const negativeStock = items
     .filter((row) => row.status === 'negative')
     .sort((a, b) => a.onHand - b.onHand);
-  const value = products
-    .filter((product) => product.track_stock === 1)
-    .reduce((total, product) => {
-      const onHand = levels.get(String(product.id)) ?? 0;
-      return (
-        total +
-        (onHand > 0 ? mulDivRound(onHand, n(product.avg_cost), 1000) : 0)
-      );
-    }, 0);
+  const value = items.reduce((total, item) => total + item.value, 0);
 
   const movementMap = new Map<string, MovementSummaryRow>();
   // Aggregate one calendar month at a time. A multi-year stock report must not hold
@@ -1069,7 +1024,7 @@ async function stockReport(
       .between(range.from, range.to, true, true)
       .toArray()
   ).filter((row) => inRange(row, range));
-  const returnLines = await byAnyOf(
+  const returnLines = await rowsAnyOfChunked(
     db.supplier_return_lines,
     'return_id',
     returns.map((row) => row.id),

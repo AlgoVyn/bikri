@@ -21,7 +21,9 @@ import {
   unitCostOf,
 } from './cart.ts';
 import { deviceInfo } from './localTenant.ts';
+import { queuePrintJob } from './printJobs.ts';
 import { belowCataloguePrices } from './sale.ts';
+import { shopTimeZoneValue } from './shopTimeZone.ts';
 import { WRITE_SCOPE_BASE, writeAction } from './write.ts';
 
 export const QUOTE_PREFIX = 'QTN';
@@ -137,7 +139,7 @@ export async function saveQuote(
   const device = await deviceInfo(db);
   if (!device) throw new QuoteError('missing');
   const shop = await db.shop.get('shop');
-  const timeZone = String(shop?.timezone ?? '').trim() || 'Asia/Karachi';
+  const timeZone = shopTimeZoneValue(shop);
   const today = businessDate(now, timeZone);
   const existingId = cart.quote?.mode === 'edit' ? cart.quote.quote_id : null;
   const existing = existingId ? await db.quotations.get(existingId) : null;
@@ -458,7 +460,7 @@ export async function startQuoteCart(
       .map((row) => [row.id, row]),
   );
   const shop = await db.shop.get('shop');
-  const timeZone = String(shop?.timezone ?? '').trim() || 'Asia/Karachi';
+  const timeZone = shopTimeZoneValue(shop);
   const today = businessDate(now, timeZone);
   const money = {
     tax_rate_bp: Number(quote.tax_rate_bp ?? 0),
@@ -789,7 +791,7 @@ export async function startNewQuote(
   if (existing && (existing.lines.length > 0 || existing.quote))
     throw new QuoteError('changed');
   const shop = await db.shop.get('shop');
-  const timeZone = String(shop?.timezone ?? '').trim() || 'Asia/Karachi';
+  const timeZone = shopTimeZoneValue(shop);
   const today = businessDate(now, timeZone);
   const cart: Cart = {
     ...(existing ?? emptyCart(cartId, now)),
@@ -813,17 +815,15 @@ export async function queueQuotePrint(
   quoteId: string,
   options: { reprint?: boolean; now?: number } = {},
 ): Promise<string> {
-  const now = options.now ?? Date.now();
-  const id = newId(now);
-  await db.print_jobs.put({
-    id,
-    quotation_id: quoteId,
-    kind: 'quotation',
-    status: 'queued',
-    reprint: options.reprint === true,
-    created_at: now,
-  });
-  return id;
+  return queuePrintJob(
+    db,
+    {
+      quotation_id: quoteId,
+      kind: 'quotation',
+      reprint: options.reprint === true,
+    },
+    options.now,
+  );
 }
 
 export type QuoteShareLabels = {
