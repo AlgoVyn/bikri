@@ -105,9 +105,14 @@ test.describe('Products (T-014)', () => {
       .getByLabel('Search products', { exact: true })
       .fill('cable white');
     await expect(page.getByText('1 product', { exact: true })).toBeVisible();
-    await expect(
-      page.getByRole('link', { name: /Type-C cable 1 m white/ }),
-    ).toBeVisible();
+    const productRow = page.getByRole('link', {
+      name: /Type-C cable 1 m white/,
+    });
+    await expect(productRow).toBeVisible();
+    // The shared row body must keep the name, brand, price and stock cells.
+    await expect(productRow).toContainText('Anker');
+    await expect(productRow).toContainText('Rs 1,499');
+    await expect(productRow).toContainText('20 pc');
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       (async () => {

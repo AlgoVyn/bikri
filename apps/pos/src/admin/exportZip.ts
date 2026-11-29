@@ -1,7 +1,6 @@
-import { APP_VERSION } from '@bikri/core';
+import { APP_VERSION, EXPORT_HIDDEN_COLUMNS } from '@bikri/core';
 import {
   ExportStream,
-  exportCsvColumns,
   exportCsvHeader,
   exportCsvRows,
   JsonStream,
@@ -25,6 +24,29 @@ class ExportStuck extends Error {
     super('export page guard');
     this.name = 'ExportStuck';
   }
+}
+
+/**
+ * The server selects every table column for every page, so the first page's keys are
+ * the full CSV header. Deriving from observed keys keeps pre-migration rows from
+ * adding empty schema columns and preserves the pre-refactor header order.
+ */
+function pageColumns(
+  tbl: string,
+  rows: readonly Record<string, unknown>[],
+): string[] {
+  const hidden = new Set(EXPORT_HIDDEN_COLUMNS[tbl] ?? []);
+  const columns: string[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    for (const field of Object.keys(row)) {
+      if (field === 'tenant_id' || hidden.has(field) || seen.has(field))
+        continue;
+      seen.add(field);
+      columns.push(field);
+    }
+  }
+  return columns;
 }
 
 async function eachPage(
@@ -72,7 +94,7 @@ export async function buildTenantExport(
     onProgress({ tbl: table.tbl, done: 0, total: table.rows });
     // Stream JSON and CSV into per-page Blobs, so a 200k-row table never exists as
     // one JS array plus one JSON string plus one CSV string. The first page supplies
-    // the local-only columns; D1 columns come from the generated table metadata.
+    // the observed columns (including local-only fields).
     const json = new JsonStream();
     const csv = new ExportStream();
     let columns: string[] | null = null;
@@ -86,7 +108,7 @@ export async function buildTenantExport(
       (rows, done) => {
         json.push(rows);
         if (rows.length > 0) {
-          columns ??= exportCsvColumns(table.tbl, rows);
+          columns ??= pageColumns(table.tbl, rows);
           if (!csvStarted) {
             csv.push(exportCsvHeader(columns));
             csvStarted = true;
