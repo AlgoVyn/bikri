@@ -13,6 +13,7 @@ import {
   useRouter,
 } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
+import type { ChangeEvent } from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
@@ -57,6 +58,7 @@ import { getDb } from '../data/db.ts';
 import { categoryName } from '../lib/category.ts';
 import { composing, useHotkey } from '../lib/hotkeys.ts';
 import { qtyWithUnit } from '../lib/productFormat.ts';
+import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { bundleComponentsFromProducts } from './bundlePrice.ts';
@@ -185,6 +187,7 @@ export function ProductFormPage({
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const coarsePointer = useMediaQuery('(pointer: coarse)');
   const existingUrl = useFileUrl(existingKey);
   useEffect(
     () => () => {
@@ -363,6 +366,26 @@ export function ProductFormPage({
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDirty(true);
     setDraft((d) => (d ? { ...d, [key]: value } : d));
+  };
+
+  const pickPhoto = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    // Clearing lets the same file be picked again after a remove or replace.
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const photo = await processPhoto(file);
+      setPhotoError(false);
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+      setPhotoUrl(URL.createObjectURL(photo.blob));
+      set('photo', photo);
+    } catch (error) {
+      setPhotoError(true);
+      // An event handler cannot rethrow into React; anything other than a
+      // decode failure still needs visible feedback, not a console rejection.
+      if (!(error instanceof PhotoError))
+        toast.push(t('errors.generic'), 'error');
+    }
   };
 
   const warrantyDays = () =>
@@ -608,36 +631,37 @@ export function ProductFormPage({
                 className="size-20 rounded-card border border-dashed border-border-strong"
               />
             )}
+            {coarsePointer ? (
+              <label
+                className={`${buttonQuiet} cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary`}
+              >
+                {t('form.photo_take')}
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="sr-only"
+                  data-testid="photo-take"
+                  aria-describedby={
+                    photoError ? `${fieldId('photo')}-error` : undefined
+                  }
+                  onChange={pickPhoto}
+                />
+              </label>
+            ) : null}
             <label
-              className={`${buttonQuiet} cursor-pointer focus-within:outline-2`}
+              className={`${buttonQuiet} cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary`}
             >
-              {t('form.photo_pick')}
+              {t('form.photo_choose')}
               <input
                 type="file"
                 accept="image/*"
-                capture="environment"
                 className="sr-only"
+                data-testid="photo-choose"
                 aria-describedby={
                   photoError ? `${fieldId('photo')}-error` : undefined
                 }
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (!file) return;
-                  try {
-                    const photo = await processPhoto(file);
-                    setPhotoError(false);
-                    if (photoUrl) URL.revokeObjectURL(photoUrl);
-                    setPhotoUrl(URL.createObjectURL(photo.blob));
-                    set('photo', photo);
-                  } catch (error) {
-                    setPhotoError(true);
-                    // An event handler cannot rethrow into React; anything other than a
-                    // decode failure still needs visible feedback, not a console rejection.
-                    if (!(error instanceof PhotoError))
-                      toast.push(t('errors.generic'), 'error');
-                  }
-                }}
+                onChange={pickPhoto}
               />
             </label>
             {(draft.photo === undefined && existingKey) || draft.photo ? (

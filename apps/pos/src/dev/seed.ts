@@ -1,11 +1,17 @@
 import { businessDate, hashPin, newId } from '@bikri/core';
 import { deleteTenantDb } from '@bikri/db';
-import { ledgerContext, saveNewProduct } from '../data/catalog.ts';
+import {
+  ledgerContext,
+  saveNewProduct,
+  saveProductEdit,
+} from '../data/catalog.ts';
 import { closeDb, getDb } from '../data/db.ts';
 import { ensureLocalTenant } from '../data/localTenant.ts';
 import { finishSetup } from '../data/setup.ts';
 import { createSupplier } from '../data/suppliers.ts';
 import { writeAction } from '../data/write.ts';
+import { tileBg } from '../lib/tiles.ts';
+import { type Photo, processPhoto } from '../products/photo.ts';
 import { clearSoldCache, clearWarmCatalogue } from '../state/catalogue.ts';
 import { useSession } from '../state/session.ts';
 import { seedSampleDay } from './sampleDay.ts';
@@ -291,7 +297,8 @@ export const DEMO_PRODUCTS: TestProduct[] = [
  */
 export async function seedDemoShop(): Promise<void> {
   await seedReadyShop();
-  await seedProducts(DEMO_PRODUCTS);
+  const products = await seedProducts(DEMO_PRODUCTS);
+  await seedDemoPhotos(products.slice(0, 4));
   await seedStarterPack();
   await seedCustomer({
     name: 'Bilal Ahmed',
@@ -307,6 +314,104 @@ export async function seedDemoShop(): Promise<void> {
     opening: 8500000,
   });
   await seedTodaySales();
+}
+
+const DEMO_PHOTO_COLORS = ['t1', 't3', 't5', 't7'] as const;
+
+/** Read a design token from a throwaway element; demo photos never hard-code colours. */
+function tokenColor(
+  className: string,
+  property: 'background-color' | 'color',
+): string {
+  const probe = document.createElement('span');
+  probe.className = className;
+  probe.style.display = 'none';
+  document.body.append(probe);
+  const color = getComputedStyle(probe).getPropertyValue(property).trim();
+  probe.remove();
+  if (!color) throw new Error(`Missing colour token: ${className}`);
+  return color;
+}
+
+/** A simple branded placeholder so the demo shop exercises every photo surface. */
+async function demoPhoto(label: string, tile: string): Promise<Photo> {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas is unavailable');
+  const gradient = ctx.createLinearGradient(0, 0, 512, 512);
+  gradient.addColorStop(0, tokenColor(tileBg(tile), 'background-color'));
+  gradient.addColorStop(1, tokenColor('bg-t2', 'background-color'));
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillStyle = tokenColor('text-tile-ink', 'color');
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const words = label.split(/\s+/).filter(Boolean);
+  const lines =
+    words.length > 2
+      ? [words.slice(0, 2).join(' '), words.slice(2).join(' ')]
+      : [label];
+  let fontSize = 58;
+  ctx.font = `bold ${fontSize}px sans-serif`;
+  while (
+    fontSize > 24 &&
+    lines.some((line) => ctx.measureText(line).width > 432)
+  ) {
+    fontSize -= 4;
+    ctx.font = `bold ${fontSize}px sans-serif`;
+  }
+  for (const [index, line] of lines.entries())
+    ctx.fillText(line, 256, 256 + (index - (lines.length - 1) / 2) * 72);
+  const png = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (blob) =>
+        blob ? resolve(blob) : reject(new Error('Could not draw demo photo')),
+      'image/png',
+    );
+  });
+  return processPhoto(png);
+}
+
+async function seedDemoPhotos(ids: readonly string[]): Promise<void> {
+  const db = getDb();
+  const owner = (await db.staff.toArray()).find(
+    (staff) => staff.role === 'owner',
+  );
+  const ctx = await ledgerContext(db, owner?.id ?? '');
+  for (const [index, id] of ids.entries()) {
+    const product = await db.products.get(id);
+    if (!product) continue;
+    const color = DEMO_PHOTO_COLORS[index % DEMO_PHOTO_COLORS.length] ?? 't1';
+    try {
+      const photo = await demoPhoto(String(product.name_en), color);
+      await saveProductEdit(
+        db,
+        id,
+        {
+          name_en: String(product.name_en),
+          name_ur: String(product.name_ur ?? ''),
+          brand: String(product.brand ?? ''),
+          category_id: product.category_id ? String(product.category_id) : null,
+          sku: String(product.sku),
+          unit: String(product.unit ?? 'pc'),
+          price: Number(product.price),
+          cost: Number(product.last_cost ?? 0),
+          track_stock: Number(product.track_stock) === 1,
+          min_stock_milli: Number(product.min_stock_milli ?? 0),
+          warranty_days: Number(product.warranty_days ?? 0),
+          notes: String(product.notes ?? ''),
+          kind: product.kind === 'bundle' ? 'bundle' : 'simple',
+          photo,
+        },
+        ctx,
+      );
+    } catch (error) {
+      // Demo photos are a convenience; the catalogue seed must still finish.
+      console.warn('demo photo skipped', error);
+    }
+  }
 }
 
 /** Supplier for E2E admin screens; returns its id. */

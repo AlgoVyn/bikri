@@ -7,6 +7,7 @@ import {
   fileCacheUrl,
   fileUrlFor,
   putFile,
+  subscribeFileReady,
 } from './fileCache.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -34,6 +35,27 @@ describe('file cache keys', () => {
     vi.stubGlobal('caches', { open: async () => store });
     await putFile('t-first', 'k', new Blob(['x']));
     expect(keyCalls).toBe(0);
+  });
+
+  it('notifies mounted previews after a file is cached', async () => {
+    const store = {
+      put: async () => undefined,
+      match: async () => undefined,
+      delete: async () => true,
+      keys: async () => [],
+    };
+    vi.stubGlobal('caches', { open: async () => store });
+    const listener = vi.fn();
+    const unsubscribe = subscribeFileReady(listener);
+    try {
+      await putFile('t-ready', 'products/p1/x.webp', new Blob(['x']));
+      expect(listener).toHaveBeenCalledWith('t-ready', 'products/p1/x.webp');
+      unsubscribe();
+      await putFile('t-ready', 'products/p1/y.webp', new Blob(['y']));
+      expect(listener).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+    }
   });
 
   it('retries caches.open after a rejection instead of caching it (SYNC-L4)', async () => {

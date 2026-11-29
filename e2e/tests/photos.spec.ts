@@ -26,14 +26,11 @@ test.describe('Product photos (T-015)', () => {
     await page.evaluate(() => window.__bikriTest?.navigate('/products/new'));
     await page.getByLabel('Name (English)').fill('Earbuds Pro');
     await page.getByLabel('Sale price').fill('2500');
-    await page
-      .getByText('Take or choose photo')
-      .locator('input[type=file]')
-      .setInputFiles({
-        name: 'earbuds.png',
-        mimeType: 'image/png',
-        buffer: png,
-      });
+    await page.getByTestId('photo-choose').setInputFiles({
+      name: 'earbuds.png',
+      mimeType: 'image/png',
+      buffer: png,
+    });
     const preview = page.getByTestId('form-photo');
     await expect(preview).toBeVisible();
     await page.keyboard.press('Control+s');
@@ -45,6 +42,10 @@ test.describe('Product photos (T-015)', () => {
       .getByTestId('products-detail')
       .getByTestId('product-photo');
     await expect(photo).toBeVisible();
+    await page.getByTestId('product-photo-button').click();
+    await expect(page.getByTestId('product-photo-view')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('product-photo-view')).toHaveCount(0);
     const size = await photo.evaluate((img) => [
       (img as HTMLImageElement).naturalWidth,
       (img as HTMLImageElement).naturalHeight,
@@ -103,20 +104,46 @@ test.describe('Product photos (T-015)', () => {
     await context.setOffline(false);
   });
 
+  test('photo controls are split on touch devices and use one picker on desktop', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/products/new');
+    const coarse = await page.evaluate(
+      () => matchMedia('(pointer: coarse)').matches,
+    );
+    await expect(page.getByTestId('photo-choose')).toHaveCount(1);
+    if (!coarse) {
+      await expect(page.getByTestId('photo-take')).toHaveCount(0);
+      return;
+    }
+    await expect(page.getByTestId('photo-take')).toHaveCount(1);
+    await expect(page.getByTestId('photo-take')).toHaveAttribute(
+      'capture',
+      'environment',
+    );
+    await expect(page.getByTestId('photo-choose')).not.toHaveAttribute(
+      'capture',
+    );
+    const png = await makePng(page, 400, 400);
+    await page.getByTestId('photo-take').setInputFiles({
+      name: 'camera.png',
+      mimeType: 'image/png',
+      buffer: png,
+    });
+    await expect(page.getByTestId('form-photo')).toBeVisible();
+  });
+
   test('Urdu: replace and remove a photo on edit', async ({ page }) => {
     await openReadyShop(page, '/bikri/products/new');
     const png = await makePng(page, 600, 900);
     await setLanguage(page, 'ur');
     await page.getByLabel('نام (انگریزی)').fill('Cover');
     await page.getByLabel('فروخت کی قیمت').fill('300');
-    await page
-      .getByText('تصویر لیں یا چنیں')
-      .locator('input[type=file]')
-      .setInputFiles({
-        name: 'c.png',
-        mimeType: 'image/png',
-        buffer: png,
-      });
+    await page.getByTestId('photo-choose').setInputFiles({
+      name: 'c.png',
+      mimeType: 'image/png',
+      buffer: png,
+    });
     await expect(page.getByTestId('form-photo')).toBeVisible();
     await page
       .getByRole('button', { name: /^محفوظ کریں/ })
