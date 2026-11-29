@@ -312,8 +312,8 @@ func TestSpoolIDPatternRejectsControlCharacters(t *testing.T) {
 }
 
 func TestClonePrintersKeepsEmptyNonNil(t *testing.T) {
-	if list := clonePrinters(nil); list == nil || len(list) != 0 {
-		t.Fatalf("nil source = %#v, want non-nil empty", list)
+	if list := clonePrinters(nil); list != nil {
+		t.Fatalf("nil source = %#v, want nil", list)
 	}
 	if list := clonePrinters([]Printer{}); list == nil || len(list) != 0 {
 		t.Fatalf("empty source = %#v, want non-nil empty", list)

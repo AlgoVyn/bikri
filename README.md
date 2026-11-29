@@ -49,7 +49,7 @@ Build and checks:
 pnpm build
 pnpm lint && pnpm typecheck && pnpm test
 pnpm e2e   # first: pnpm --filter @bikri/e2e exec playwright install chromium
-pnpm i18n:check && pnpm contrast:check && pnpm docs:check && pnpm size
+pnpm i18n:check && pnpm contrast:check && pnpm docs:check && pnpm versions:check && pnpm size
 ```
 
 ## Repository layout

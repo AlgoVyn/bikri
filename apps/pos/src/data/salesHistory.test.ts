@@ -92,7 +92,7 @@ describe('sales history (screens/10)', () => {
   });
 
   it('counts a refund on the date it happens, not the sale date', async () => {
-    const { db } = await twoBills();
+    const { db, firstId } = await twoBills();
     const refund = await db.refunds.toCollection().first();
     if (!refund) throw new Error('no refund');
     await db.refunds.update(refund.id, { business_date: '2026-10-28' });
@@ -103,6 +103,10 @@ describe('sales history (screens/10)', () => {
       refunds: 0,
       sold: 8500000,
     });
+    // The bill row still reports the money returned for that bill (POS-M1).
+    expect(history.rows.find((row) => row.sale.id === firstId)?.refunded).toBe(
+      346000,
+    );
   });
 
   it('filters by method, status, cashier and device, and searches invoice, customer and product', async () => {

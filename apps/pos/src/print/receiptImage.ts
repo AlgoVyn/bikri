@@ -62,12 +62,9 @@ export function receiptRows(blocks: Block[], options: ImageOptions): Row[] {
         rows.push({
           kind: 'text',
           text: c.text,
-          // Only plain left-aligned Urdu flips to right; centred headers and
-          // titles stay centred in the picture.
-          align:
-            rtl && (c.align ?? 'left') === 'left'
-              ? 'right'
-              : (c.align ?? 'left'),
+          // `dir="rtl"` keeps Urdu shaping and bidi order; a plain left line stays
+          // anchored at the left column (PRT-M3).
+          align: c.align ?? 'left',
           bold: c.bold ?? false,
           size,
           height: Math.round(line * scale * (rtl ? 1.4 : 1)),

@@ -265,6 +265,14 @@ export async function completeSale(
   const s = settle(totals.total, rows);
   if (!s.valid) throw new SaleInvalidError('payments do not cover the total');
   const customerId = cart.customer_id ?? null;
+  if (customerId) {
+    const customer = await db.customers.get(customerId);
+    if (!customer || customer.deleted_at) {
+      // A customer soft-deleted from another till is a constraint failure on D1
+      // (partyUsableAt); reject before writing a paid sale that cannot sync.
+      throw new SaleInvalidError('customer deleted');
+    }
+  }
   if (s.udhaar > 0 && !customerId)
     throw new SaleInvalidError('udhaar needs a customer');
   if (s.udhaar > 0) {

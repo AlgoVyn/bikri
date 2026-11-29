@@ -107,13 +107,14 @@ function csvCell(value) {
   return /[",\n\r]/u.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-export function tableCsv(rows, timeZone = DEFAULT_TIME_ZONE) {
+export function tableCsv(rows, timeZone = DEFAULT_TIME_ZONE, table = '') {
   const zone = isTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
   if (rows.length === 0) return '\uFEFF';
+  const hidden = new Set(EXPORT_HIDDEN_COLUMNS[table] ?? []);
   const fields = [];
   for (const row of rows)
     for (const field of Object.keys(row))
-      if (!fields.includes(field)) fields.push(field);
+      if (!hidden.has(field) && !fields.includes(field)) fields.push(field);
   const lines = [fields.map(csvCell).join(',')];
   for (const row of rows)
     lines.push(
@@ -244,7 +245,7 @@ export async function main(argv = process.argv.slice(2)) {
     });
     files.push({
       name: `csv/${table}.csv`,
-      data: encoder.encode(tableCsv(rowsPage, timeZone)),
+      data: encoder.encode(tableCsv(rowsPage, timeZone, table)),
     });
   }
   const now = Date.now();

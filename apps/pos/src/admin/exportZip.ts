@@ -1,4 +1,4 @@
-import { APP_VERSION } from '@bikri/core';
+import { APP_VERSION, EXPORT_HIDDEN_COLUMNS } from '@bikri/core';
 import {
   ExportStream,
   exportCsvHeader,
@@ -71,6 +71,7 @@ export async function buildTenantExport(
     onProgress({ tbl: table.tbl, done: 0, total: table.rows });
     // First pass: learn the CSV column union without retaining a whole table.
     const fields = new Set<string>();
+    const hidden = new Set(EXPORT_HIDDEN_COLUMNS[table.tbl] ?? []);
     let count = 0;
     await eachPage(
       tenantId,
@@ -79,7 +80,10 @@ export async function buildTenantExport(
       exportedAt,
       (rows, done) => {
         for (const row of rows) {
-          for (const field of Object.keys(row)) fields.add(field);
+          for (const field of Object.keys(row)) {
+            if (field === 'tenant_id' || hidden.has(field)) continue;
+            fields.add(field);
+          }
         }
         count += rows.length;
         onProgress({

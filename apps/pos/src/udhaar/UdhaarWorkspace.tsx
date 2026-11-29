@@ -23,7 +23,11 @@ export function UdhaarWorkspace({
       }
       detail={
         customerId ? (
-          <CustomerStatement customerId={customerId} embedded />
+          <CustomerStatement
+            key={customerId}
+            customerId={customerId}
+            embedded
+          />
         ) : undefined
       }
       showDetail={customerId !== undefined}

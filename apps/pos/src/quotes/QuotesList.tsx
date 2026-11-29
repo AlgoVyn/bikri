@@ -1,3 +1,4 @@
+import { formatQtyFromMilli } from '@bikri/core';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -177,7 +178,9 @@ const QuoteListItem = memo(function QuoteListItem({
             </span>
             <span className="hidden text-small text-text-muted lg:block">
               {t('office.quotations.items', {
-                count: quote.items_qty_milli / 1000,
+                count: Number(
+                  formatQtyFromMilli(Number(quote.items_qty_milli), ''),
+                ),
               })}
             </span>
           </>

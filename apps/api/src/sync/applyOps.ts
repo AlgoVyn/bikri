@@ -804,7 +804,7 @@ function applyCurrentChanges(look: Lookups, ops: PushOp[], now: number): void {
 }
 
 /** Keep quote lookups current for a quote created earlier in the same push. */
-function applyQuoteChanges(look: Lookups, ops: PushOp[]): void {
+function applyQuoteChanges(look: Lookups, ops: PushOp[], now: number): void {
   for (const op of ops) {
     if (op.tbl === 'quotations') {
       const id = op.kind === 'delete' ? op.row_id : op.row?.id;
@@ -835,7 +835,16 @@ function applyQuoteChanges(look: Lookups, ops: PushOp[]): void {
     if (op.kind === 'delete') {
       const id = op.row_id;
       if (!id) continue;
-      look.quoteLineById.delete(id);
+      const stored = look.quoteLineById.get(id);
+      if (!stored) continue;
+      // Keep the soft-deleted row visible to checkQuoteLine in later transactions of
+      // this push. Removing it made a resurrection look like a fresh insert and
+      // bypassed the re-parent guard (API-H1).
+      look.quoteLineById.set(id, {
+        ...stored,
+        deleted_at: now,
+        rev: stored.rev + 1,
+      });
       for (const [quoteId, lines] of look.quoteLinesByQuote)
         look.quoteLinesByQuote.set(
           quoteId,
@@ -1021,7 +1030,7 @@ export async function applyOps(
         applyShopChanges(look, appliedOps);
         applyLedgerChanges(look, appliedOps);
         applyCloseChanges(look, appliedOps);
-        applyQuoteChanges(look, appliedOps);
+        applyQuoteChanges(look, appliedOps, ctx.now);
         groupAvg.commit();
       } catch (error) {
         if (!(error instanceof Reject)) throw error;
@@ -1071,10 +1080,7 @@ export async function applyOps(
           let lostGroup = false;
           for (const p of g.planned) {
             const s0 = start.get(p) ?? 0;
-            if (
-              p.guard !== null &&
-              (res[s0 + p.guard]?.meta.changes ?? 0) !== 1
-            )
+            if (p.guard !== null && (res[s0 + p.guard]?.meta.changes ?? 0) < 1)
               lostGroup = true;
           }
           for (const p of g.planned) {

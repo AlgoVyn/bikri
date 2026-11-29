@@ -12,9 +12,9 @@ import Dexie from 'dexie';
 import { categoryName } from '../lib/category.ts';
 import { csvCell, qtyCsv, rupeesCsv } from '../lib/csv.ts';
 import type { SortDirection } from '../lib/sort.ts';
-import { type Photo, photoKey } from '../products/photo.ts';
 import { putFile } from './fileCache.ts';
 import { defaultBranch, deviceInfo } from './localTenant.ts';
+import { type Photo, photoKey } from './photo.ts';
 import {
   createProduct,
   type LedgerContext,

@@ -153,6 +153,14 @@ for (const file of files) {
     const value = match[2];
     if (keys.has(value)) mark(value);
   }
+  // Dynamic keys built outside a direct `t(\`…\`)` call (a ternary, a helper argument,
+  // an object field) still name a catalog branch. Mark that branch used so the unused
+  // audit does not propose deleting live translations.
+  for (const match of source.matchAll(/`([A-Za-z0-9_.-]+)\$\{/gu)) {
+    const prefix = match[1];
+    if (prefix === undefined || prefix === '') continue;
+    for (const key of keys) if (key.startsWith(prefix)) used.add(key);
+  }
 }
 if (missing.length > 0) {
   console.error(`i18n key usage: ${missing.length} missing key(s)`);

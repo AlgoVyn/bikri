@@ -1,5 +1,6 @@
 import { formatQtyFromMilli } from '@bikri/core';
 import type { SyncedRow } from '@bikri/db';
+import { fill } from '@bikri/printer';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Fragment, type ReactNode, useState } from 'react';
@@ -257,11 +258,33 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
         return;
       }
       const png = await receiptPng(receipt);
+      const receiptLabels = receipt.input.labels;
+      const subtotalLabel = receiptLabels?.subtotalCount
+        ? fill(receiptLabels.subtotalCount, {
+            n: String(Number(quote.line_count ?? 0)),
+          })
+        : undefined;
+      const taxLabel = receiptLabels?.salesTax
+        ? fill(receiptLabels.salesTax, {
+            label: receipt.input.shop.taxLabel || 'Sales tax',
+            rate: String(Number(quote.tax_rate_bp ?? 0) / 100),
+          })
+        : undefined;
       const text = quoteShareText(
         quote,
         lines,
         data.shopName,
         data.numberGrouping,
+        {
+          language: i18n.language,
+          timeZone: receipt.input.shop.timeZone,
+          showShopName: receipt.input.shop.showShopName !== false,
+          labels: {
+            ...receiptLabels,
+            ...(subtotalLabel ? { subtotal: subtotalLabel } : {}),
+            ...(taxLabel ? { tax: taxLabel } : {}),
+          },
+        },
       );
       const phone = quote.customer_phone ? String(quote.customer_phone) : null;
       const link = phone ? waLink(phone, text) : null;
@@ -705,7 +728,7 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
                     ) : null}
                   </td>
                   <td className="p-2 tabular-nums">
-                    {Number(line.qty_milli) / 1000}
+                    {formatQtyFromMilli(Number(line.qty_milli), '')}
                   </td>
                   <td
                     className={
@@ -814,19 +837,25 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
 
       <Modal
         open={cancelOpen}
-        onOpenChange={setCancelOpen}
+        onOpenChange={(open) => {
+          setCancelOpen(open);
+          if (!open) setReason('');
+        }}
         title={t('office.quotations.cancel_title')}
       >
         <p className="text-small text-text-muted">
           {t('office.quotations.cancel_body')}
         </p>
-        <textarea
-          className="min-h-24 w-full rounded-control border border-border-strong bg-surface px-3 py-2"
-          value={reason}
-          maxLength={120}
-          placeholder={t('office.quotations.cancel_reason')}
-          onChange={(event) => setReason(event.target.value)}
-        />
+        <label className="flex flex-col gap-1 text-small">
+          <span>{t('office.quotations.cancel_reason')}</span>
+          <textarea
+            className="min-h-24 w-full rounded-control border border-border-strong bg-surface px-3 py-2"
+            value={reason}
+            maxLength={120}
+            placeholder={t('office.quotations.cancel_reason')}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </label>
         <DialogFooter>
           <button
             type="button"

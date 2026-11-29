@@ -8,7 +8,7 @@ import {
   json,
   seedShop,
 } from './helpers/fixtures.ts';
-import { op, pullAll, pushOk, quoteOps, saleOps } from './helpers/ops.ts';
+import { op, pullAll, push, pushOk, quoteOps, saleOps } from './helpers/ops.ts';
 
 const count = async (sql: string, ...params: unknown[]) =>
   Number(
@@ -268,6 +268,69 @@ describe('quotations (D-305)', () => {
     ).not.toHaveLength(0);
   });
 
+  it('API-M1: a cashier bundle discount within the limit is not a price override', async () => {
+    const shop = await seedShop('Quote bundle discount');
+    const bundle = await addBundleFixture(shop, 'Discount');
+    const base = quoteOps(shop, shop.till, 2, { staffId: IDS.cashier });
+    const tx = newId();
+    const group = newId();
+    const total = 196_000;
+    const header = {
+      ...base.row,
+      line_count: 4,
+      items_qty_milli: 4000,
+      gross_total: total,
+      subtotal: total,
+      total,
+    };
+    const line = (index: number) => ({
+      ...base.line,
+      id: newId(),
+      line_no: index + 1,
+      product_id: bundle.componentIds[index],
+      name_snapshot: `Component ${index + 1}`,
+      unit_price: 49_000,
+      gross: 49_000,
+      net: 49_000,
+      bundle_id: bundle.bundleId,
+      bundle_group: group,
+      bundle_name: 'Bundle',
+      bundle_qty: 1,
+      bundle_price: 200_000,
+      bundle_discount: 4_000,
+      bundle_component_qty_milli: 1000,
+    });
+    // The device must have seen the bundle row so the price floor is checked.
+    await env.DB.prepare(
+      'UPDATE devices SET last_seen_at = ?2 WHERE tenant_id = ?1',
+    )
+      .bind(shop.tenantId, Date.now() + 1000)
+      .run();
+    const res = await pushOk(shop.till, [
+      op('quotations', 'upsert', header, { tx_id: tx, base_rev: 0 }),
+      ...[0, 1, 2, 3].map((index) =>
+        op('quotation_lines', 'upsert', line(index), {
+          tx_id: tx,
+          base_rev: 0,
+        }),
+      ),
+    ]);
+    expect(res.results.map((row) => row.result)).toEqual([
+      'applied',
+      'applied',
+      'applied',
+      'applied',
+      'applied',
+    ]);
+    expect(
+      await count(
+        'SELECT COUNT(*) AS n FROM quotation_lines WHERE tenant_id = ?1 AND bundle_group = ?2',
+        shop.tenantId,
+        group,
+      ),
+    ).toBe(4);
+  });
+
   it('deletes a quote line together with the updated header', async () => {
     const shop = await seedShop('Quote line delete');
     const base = quoteOps(shop, shop.till, 1);
@@ -338,6 +401,128 @@ describe('quotations (D-305)', () => {
         base.quoteId,
       ),
     ).toBe(1);
+  });
+
+  it('API-H1: a second transaction cannot resurrect a line deleted in the first', async () => {
+    const shop = await seedShop('Quote resurrection');
+    const q = quoteOps(shop, shop.till, 1);
+    const line2 = {
+      ...q.line,
+      id: newId(),
+      line_no: 2,
+      name_snapshot: 'Phone 2',
+    };
+    const twoLineHeader = {
+      ...q.row,
+      line_count: 2,
+      items_qty_milli: 2000,
+      gross_total: 300000,
+      subtotal: 300000,
+      total: 300000,
+    };
+    const firstTx = newId();
+    await pushOk(shop.till, [
+      op('quotations', 'upsert', twoLineHeader, {
+        tx_id: firstTx,
+        base_rev: 0,
+      }),
+      op('quotation_lines', 'upsert', q.line, {
+        tx_id: firstTx,
+        base_rev: 0,
+      }),
+      op('quotation_lines', 'upsert', line2, {
+        tx_id: firstTx,
+        base_rev: 0,
+      }),
+    ]);
+
+    const tx1 = newId();
+    const tx2 = newId();
+    const res = await json<{ results: Array<{ result: string }> }>(
+      await push(shop.till, [
+        op('quotation_lines', 'delete', { id: q.line.id }, { tx_id: tx1 }),
+        op(
+          'quotations',
+          'upsert',
+          {
+            ...twoLineHeader,
+            line_count: 1,
+            items_qty_milli: 1000,
+            gross_total: 150000,
+            subtotal: 150000,
+            total: 150000,
+          },
+          {
+            tx_id: tx1,
+            base_rev: 1,
+            changed_fields: [
+              'line_count',
+              'items_qty_milli',
+              'gross_total',
+              'subtotal',
+              'total',
+            ],
+          },
+        ),
+        op(
+          'quotation_lines',
+          'upsert',
+          { ...q.line, deleted_at: null, updated_at: Date.now() },
+          {
+            tx_id: tx2,
+            base_rev: 2,
+            changed_fields: ['deleted_at'],
+          },
+        ),
+        op('quotation_lines', 'delete', { id: line2.id }, { tx_id: tx2 }),
+        op(
+          'quotations',
+          'upsert',
+          {
+            ...twoLineHeader,
+            line_count: 1,
+            items_qty_milli: 1000,
+            gross_total: 150000,
+            subtotal: 150000,
+            total: 150000,
+          },
+          {
+            tx_id: tx2,
+            base_rev: 2,
+            changed_fields: [
+              'line_count',
+              'items_qty_milli',
+              'gross_total',
+              'subtotal',
+              'total',
+            ],
+          },
+        ),
+      ]),
+    );
+    // The delete transaction is valid; the resurrection transaction is rejected.
+    expect(res.results.slice(0, 2).map((row) => row.result)).toEqual([
+      'applied',
+      'applied',
+    ]);
+    expect(res.results.slice(2).map((row) => row.result)).toEqual([
+      'rejected',
+      'rejected',
+      'rejected',
+    ]);
+    expect(
+      await count(
+        'SELECT COUNT(*) AS n FROM quotation_lines WHERE tenant_id = ?1 AND quote_id = ?2 AND deleted_at IS NULL',
+        shop.tenantId,
+        q.quoteId,
+      ),
+    ).toBe(1);
+    const header = await env.DB.prepare(
+      'SELECT line_count, total FROM quotations WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, q.quoteId)
+      .first<{ line_count: number; total: number }>();
+    expect(header).toEqual({ line_count: 1, total: 150000 });
   });
 
   it('hides quotation tables from clients below schema 10', async () => {

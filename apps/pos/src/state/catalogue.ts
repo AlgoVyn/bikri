@@ -1,6 +1,12 @@
 import type { BikriDb, MasterRow } from '@bikri/db';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import Dexie, { type ObservabilitySet } from 'dexie';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   type BundleInfo,
   buildBundleInfoMap,
@@ -32,6 +38,8 @@ export type CatalogueMaster = {
 let catalogueRevision = 0;
 /** Stock-only writes (a sale) bump this, so the master rows are not rebuilt. */
 let stockRevision = 0;
+/** React subscriptions for the two revisions above. */
+const revisionListeners = new Set<() => void>();
 let masterCache: {
   tenant: string;
   revision: number;
@@ -44,6 +52,71 @@ let levelsCache: {
 } | null = null;
 const HOOKED_DBS = new WeakSet<BikriDb>();
 
+function notifyRevisions(): void {
+  for (const listener of revisionListeners) listener();
+}
+
+function bumpCatalogue(): void {
+  catalogueRevision += 1;
+  masterCache = null;
+  warmCatalogue = null;
+  notifyRevisions();
+}
+
+function bumpStock(): void {
+  stockRevision += 1;
+  levelsCache = null;
+  notifyRevisions();
+}
+
+function subscribeRevisions(listener: () => void): () => void {
+  revisionListeners.add(listener);
+  return () => {
+    revisionListeners.delete(listener);
+  };
+}
+
+const WARM_TABLE_NAMES = new Set([
+  'products',
+  'product_barcodes',
+  'bundle_items',
+  'categories',
+  'shop',
+]);
+
+/** `idb://<db>/<table>/<index>` → table name, or '' for a non-table part. */
+function tableFromPart(part: string): string {
+  return /^idb:\/\/[^/]+\/([^/]+)(?:\/|$)/u.exec(part)?.[1] ?? '';
+}
+
+let crossTabHooked = false;
+
+/**
+ * Dexie broadcasts mutations from other tabs through `storagemutated`. The table
+ * hooks below only see this tab's writes; without this listener a Sell/Product tab
+ * would keep showing another tab's old price or stock until remount.
+ */
+function installCrossTabRevisions(): void {
+  if (crossTabHooked) return;
+  crossTabHooked = true;
+  Dexie.on('storagemutated', (parts: ObservabilitySet) => {
+    if (parts.all) {
+      bumpCatalogue();
+      bumpStock();
+      return;
+    }
+    let structure = false;
+    let stock = false;
+    for (const part of Object.keys(parts)) {
+      const table = tableFromPart(part);
+      if (table === 'stock_levels') stock = true;
+      else if (WARM_TABLE_NAMES.has(table)) structure = true;
+    }
+    if (structure) bumpCatalogue();
+    if (stock) bumpStock();
+  });
+}
+
 /**
  * Direct Dexie writes (the dev/e2e seeders, pull pages, operator restores) do not go
  * through `writeAction`, so `onLocalWrite` alone would leave the revision caches stale.
@@ -52,10 +125,9 @@ const HOOKED_DBS = new WeakSet<BikriDb>();
 function installCatalogueHooks(db: BikriDb): void {
   if (HOOKED_DBS.has(db)) return;
   HOOKED_DBS.add(db);
+  installCrossTabRevisions();
   const structure = () => {
-    catalogueRevision += 1;
-    masterCache = null;
-    warmCatalogue = null;
+    bumpCatalogue();
   };
   for (const table of [
     'products',
@@ -70,8 +142,7 @@ function installCatalogueHooks(db: BikriDb): void {
     t.hook('deleting', structure);
   }
   const stock = () => {
-    stockRevision += 1;
-    levelsCache = null;
+    bumpStock();
   };
   const levels = db.table('stock_levels');
   levels.hook('creating', stock);
@@ -83,10 +154,8 @@ export async function loadCatalogueMaster(
   db: BikriDb,
 ): Promise<CatalogueMaster> {
   installCatalogueHooks(db);
-  if (
-    masterCache?.tenant === db.tenantId &&
-    masterCache.revision === catalogueRevision
-  )
+  const startedAt = catalogueRevision;
+  if (masterCache?.tenant === db.tenantId && masterCache.revision === startedAt)
     return masterCache.value;
   const [products, categories, barcodeRows, bundleItems] = await Promise.all([
     db.products.toArray(),
@@ -113,23 +182,47 @@ export async function loadCatalogueMaster(
     barcodes,
     bundleItems: bundleItems.filter((row) => !row.deleted_at),
   };
-  masterCache = { tenant: db.tenantId, revision: catalogueRevision, value };
+  // A write that landed while these tables were being read bumped the revision and
+  // cleared the cache. Do not stamp the stale snapshot with the new revision; the
+  // subscription re-runs this read.
+  if (startedAt === catalogueRevision)
+    masterCache = { tenant: db.tenantId, revision: startedAt, value };
   return value;
 }
 
 export function useCatalogueMaster(): CatalogueMaster | undefined {
-  const warm = getWarmCatalogue(getDb().tenantId)?.master;
-  return useLiveQuery(() => loadCatalogueMaster(getDb()), [], warm);
+  const revision = useSyncExternalStore(
+    subscribeRevisions,
+    () => catalogueRevision,
+    () => 0,
+  );
+  const [value, setValue] = useState<CatalogueMaster | undefined>(
+    () => getWarmCatalogue(getDb().tenantId)?.master,
+  );
+  useEffect(() => {
+    // `revision` is the subscription key; reading it keeps Biome's dep check honest.
+    void revision;
+    let alive = true;
+    void loadCatalogueMaster(getDb())
+      .then((next) => {
+        if (alive) setValue(next);
+      })
+      .catch(() => {
+        if (alive) setValue(undefined);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [revision]);
+  return value;
 }
 
 export async function loadStockLevels(
   db: BikriDb,
 ): Promise<Map<string, number>> {
   installCatalogueHooks(db);
-  if (
-    levelsCache?.tenant === db.tenantId &&
-    levelsCache.revision === stockRevision
-  )
+  const startedAt = stockRevision;
+  if (levelsCache?.tenant === db.tenantId && levelsCache.revision === startedAt)
     return levelsCache.value;
   const value = new Map(
     (await db.stock_levels.toArray()).map((level) => [
@@ -137,13 +230,35 @@ export async function loadStockLevels(
       level.on_hand_milli,
     ]),
   );
-  levelsCache = { tenant: db.tenantId, revision: stockRevision, value };
+  if (startedAt === stockRevision)
+    levelsCache = { tenant: db.tenantId, revision: startedAt, value };
   return value;
 }
 
 export function useStockLevels(): Map<string, number> | undefined {
-  const warm = getWarmCatalogue(getDb().tenantId)?.levels;
-  return useLiveQuery(() => loadStockLevels(getDb()), [], warm);
+  const revision = useSyncExternalStore(
+    subscribeRevisions,
+    () => stockRevision,
+    () => 0,
+  );
+  const [value, setValue] = useState<Map<string, number> | undefined>(
+    () => getWarmCatalogue(getDb().tenantId)?.levels,
+  );
+  useEffect(() => {
+    void revision;
+    let alive = true;
+    void loadStockLevels(getDb())
+      .then((next) => {
+        if (alive) setValue(next);
+      })
+      .catch(() => {
+        if (alive) setValue(undefined);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [revision]);
+  return value;
 }
 
 /** A short-lived prewarm from the lock screen; the live queries still own freshness. */
@@ -179,6 +294,7 @@ export function prewarmSellCatalogue(
   if (warmInFlight?.tenant === db.tenantId) return warmInFlight.promise;
   const tenant = db.tenantId;
   const startedAtRevision = catalogueRevision;
+  const startedAtStockRevision = stockRevision;
   let promise!: Promise<WarmCatalogue>;
   promise = (async () => {
     const [master, levels, sold] = await Promise.all([
@@ -202,7 +318,8 @@ export function prewarmSellCatalogue(
     // reading; never publish a snapshot from an older catalogue revision.
     if (
       warmInFlight?.promise === promise &&
-      startedAtRevision === catalogueRevision
+      startedAtRevision === catalogueRevision &&
+      startedAtStockRevision === stockRevision
     )
       warmCatalogue = result;
     return result;
@@ -227,16 +344,13 @@ export function getWarmCatalogue(
 export function clearWarmCatalogue(): void {
   warmCatalogue = null;
   warmInFlight = null;
-  catalogueRevision += 1;
-  stockRevision += 1;
-  masterCache = null;
-  levelsCache = null;
+  bumpCatalogue();
+  bumpStock();
 }
 
 /** A stock-level write only invalidates the levels cache, not the whole catalogue. */
 export function clearStockLevelsCache(): void {
-  stockRevision += 1;
-  levelsCache = null;
+  bumpStock();
 }
 
 const SOLD_TTL_MS = 5 * 60_000;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { escapeLabelHtml } from './escape.ts';
+import { escapeLabelHtml } from '../lib/labelEscape.ts';
 
 describe('label HTML escaping', () => {
   it('escapes quotes (including apostrophes) and markup', () => {

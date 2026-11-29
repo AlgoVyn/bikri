@@ -1,9 +1,12 @@
 package backend
 
-// clonePrinters copies the cached list and keeps an empty list non-nil, so the
-// JSON/HTTP layer returns [] rather than null and a waiter on a failed refresh
-// serves the cached "no printers" answer instead of a 502.
+// clonePrinters copies the cached list. A nil cache stays nil so a cold-cache
+// waiter can report the enumeration error; an explicitly empty list stays
+// non-nil so the JSON/HTTP layer returns [] rather than null.
 func clonePrinters(src []Printer) []Printer {
+	if src == nil {
+		return nil
+	}
 	out := make([]Printer, len(src))
 	copy(out, src)
 	return out

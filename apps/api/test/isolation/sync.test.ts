@@ -422,6 +422,7 @@ describe('sync isolation', () => {
     const bOps = saleOps(b, b.admin, 1).map((o, i) => ({
       ...o,
       op_id: ops[i]?.op_id ?? o.op_id,
+      tx_id: ops[i]?.tx_id ?? o.tx_id,
     }));
     expect((await pushOk(a.admin, ops)).results.map((r) => r.result)).toEqual([
       'applied',
@@ -433,6 +434,29 @@ describe('sync isolation', () => {
       'applied',
       'applied',
     ]);
+    // Both tenants accept the same tx_id and keep separate receipts/results.
+    expect((await pushOk(a.admin, ops)).results.map((r) => r.result)).toEqual([
+      'applied',
+      'applied',
+      'applied',
+    ]);
+    expect((await pushOk(b.admin, bOps)).results.map((r) => r.result)).toEqual([
+      'applied',
+      'applied',
+      'applied',
+    ]);
+    const receipts = await env.DB.prepare(
+      'SELECT tenant_id, results_json FROM applied_tx WHERE tx_id = ?1',
+    )
+      .bind(ops[0]?.tx_id)
+      .all<{ tenant_id: string; results_json: string }>();
+    expect(receipts.results).toHaveLength(2);
+    expect(new Set(receipts.results.map((row) => row.tenant_id))).toEqual(
+      new Set([a.tenantId, b.tenantId]),
+    );
+    expect(new Set(receipts.results.map((row) => row.results_json)).size).toBe(
+      1,
+    );
     const invoices = await env.DB.prepare(
       "SELECT COUNT(*) AS n FROM sales WHERE invoice_no = 'INV-A-1' AND tenant_id IN (?1, ?2)",
     )

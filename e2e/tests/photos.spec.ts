@@ -106,11 +106,12 @@ test.describe('Product photos (T-015)', () => {
 
   test('photo controls are split on touch devices and use one picker on desktop', async ({
     page,
-  }) => {
+  }, testInfo) => {
     await openReadyShop(page, '/bikri/products/new');
     const coarse = await page.evaluate(
       () => matchMedia('(pointer: coarse)').matches,
     );
+    expect(coarse).toBe(testInfo.project.name === 'phone');
     await expect(page.getByTestId('photo-choose')).toHaveCount(1);
     if (!coarse) {
       await expect(page.getByTestId('photo-take')).toHaveCount(0);
@@ -153,6 +154,13 @@ test.describe('Product photos (T-015)', () => {
       page.getByTestId('products-detail').getByTestId('product-photo'),
     ).toBeVisible();
     await clickPageAction(page, 'تبدیل کریں');
+    await expect(page.getByTestId('form-photo')).toBeVisible();
+    const replacement = await makePng(page, 500, 500);
+    await page.getByTestId('photo-choose').setInputFiles({
+      name: 'replacement.png',
+      mimeType: 'image/png',
+      buffer: replacement,
+    });
     await expect(page.getByTestId('form-photo')).toBeVisible();
     await page.getByRole('button', { name: 'تصویر ہٹائیں' }).click();
     await expect(page.getByTestId('form-photo')).toHaveCount(0);

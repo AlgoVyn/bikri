@@ -233,7 +233,7 @@ export function SyncStatusPill({ sync }: { sync: SyncStatus }) {
       data-testid="sync-pill"
       data-state={sync.state}
       title={sync.detail}
-      className="inline-flex min-h-8 max-w-28 items-center gap-1.5 rounded-full border border-warning/40 bg-warning-subtle px-2 text-caption font-medium text-warning-subtle-ink"
+      className="inline-flex min-h-11 max-w-28 items-center gap-1.5 rounded-full border border-warning/40 bg-warning-subtle px-2 text-caption font-medium text-warning-subtle-ink"
     >
       <span
         aria-hidden="true"

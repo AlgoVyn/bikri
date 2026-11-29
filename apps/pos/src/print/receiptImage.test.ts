@@ -48,7 +48,7 @@ describe('receipt picture (screens/07 AC 2)', () => {
       itemLayout: 'columns',
       logo: null,
     });
-    expect(left[0]).toMatchObject({ kind: 'text', align: 'right' });
+    expect(left[0]).toMatchObject({ kind: 'text', align: 'left' });
 
     const ctx = {
       createImageData: (width: number, height: number) => ({

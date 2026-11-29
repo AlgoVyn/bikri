@@ -50,6 +50,23 @@ describe('tenant extraction', () => {
     expect(APP_VERSION).toBe(process.env.APP_VERSION ?? CORE_APP_VERSION);
   });
 
+  it('hides server-only product columns from the CSV copy', () => {
+    const csv = tableCsv(
+      [
+        {
+          id: 'p1',
+          name_en: 'Phone',
+          bundle_since: 1_700_000_000_000,
+          on_hand_milli: 5000,
+        },
+      ],
+      'Asia/Karachi',
+      'products',
+    ).replace(/^\uFEFF/u, '');
+    expect(csv).not.toContain('bundle_since');
+    expect(csv).not.toContain('on_hand_milli');
+  });
+
   it('writes human-readable CSV with rupees, percent and shop-local event time', () => {
     const csv = tableCsv(
       [

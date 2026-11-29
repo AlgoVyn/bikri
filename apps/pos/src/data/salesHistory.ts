@@ -310,6 +310,31 @@ export async function loadSalesHistory(
       list.push(refund);
       refundsById.set(key, list);
     }
+    // A refund counts on its own date, but the bill row must still show every refund
+    // for that bill. Looking only at the selected range made a bill refunded tomorrow
+    // export `refunded = 0.00` (POS-M1).
+    const refundedSaleIds = sales
+      .filter(
+        (sale) => sale.status === 'refunded' || sale.status === 'part_refunded',
+      )
+      .map((sale) => sale.id);
+    if (refundedSaleIds.length > 0) {
+      const allRefunds = await rowsAnyOf<SyncedRow>(
+        src.table('refunds') as Table<SyncedRow>,
+        'sale_id',
+        refundedSaleIds,
+        (refund) => String(refund.sale_id ?? ''),
+      );
+      for (const refund of allRefunds)
+        refundsById.delete(String(refund.sale_id));
+      for (const refund of allRefunds) {
+        const key = String(refund.sale_id ?? '');
+        if (!saleIdSet.has(key)) continue;
+        const list = refundsById.get(key) ?? [];
+        list.push(refund);
+        refundsById.set(key, list);
+      }
+    }
   }
 
   // A failed print is rare: read the indexed failed jobs first, then only the jobs of

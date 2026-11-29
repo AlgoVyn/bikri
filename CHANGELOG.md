@@ -4,6 +4,9 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+### Products
+- Product photos can be previewed full-size and captured from a phone camera (T-015, PR #132). The edit form, product detail, product list and sales tiles share the cached photo; capture and gallery are separate controls on touch devices.
+
 ## [1.2.5] — 2026-11-29
 
 ### Sync cleanup

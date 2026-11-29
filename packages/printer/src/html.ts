@@ -40,8 +40,8 @@ function pageCss(widthMm: 58 | 80, charsPerLine: number): string {
 
 const COMMON_CSS = [
   'html, body { background: #fff; color: #000 }',
-  '.l { white-space: pre; overflow: hidden }',
-  '.center { text-align: center } .right { text-align: right }',
+  '.l { white-space: pre; overflow: hidden; text-align: left }',
+  '.center { text-align: center } .left { text-align: left } .right { text-align: right }',
   '.b { font-weight: 700 } .dw { font-size: 2em; line-height: 1.2 }',
   // Double height only (1D 21 01): stretch vertically, keep the column width.
   '.dh { transform: scaleY(2); transform-origin: top left; height: 2.7em }',
@@ -53,7 +53,10 @@ const COMMON_CSS = [
   '.pair > span { white-space: pre-wrap }',
   '.row { display: grid; align-items: baseline }',
   '.row > .v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }',
-  '.row > .v, .pair > .v { text-align: end }',
+  // Use physical alignment: `dir="rtl"` is per-cell bidi order, not a reason to
+  // swap the receipt's LTR columns (PRT-M2).
+  '.row > span, .pair > span { text-align: left }',
+  '.row > .v, .pair > .v { text-align: right }',
   ".rtl { font-family: 'Noto Naskh Arabic UI', 'Noto Naskh Arabic', serif }",
   '.qr { text-align: center; font-size: 0.8em }',
   // 06 §4.4: the Powered by line; other small (Font B) text is 3/4 of the body.

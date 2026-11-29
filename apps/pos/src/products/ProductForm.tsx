@@ -186,6 +186,15 @@ export function ProductFormPage({
   const [existingKey, setExistingKey] = useState<string | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState(false);
+  const [photoProcessing, setPhotoProcessing] = useState(false);
+  const photoSeq = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [dirty, setDirty] = useState(false);
   const coarsePointer = useMediaQuery('(pointer: coarse)');
   const existingUrl = useFileUrl(existingKey);
@@ -373,18 +382,26 @@ export function ProductFormPage({
     // Clearing lets the same file be picked again after a remove or replace.
     event.target.value = '';
     if (!file) return;
+    const seq = photoSeq.current + 1;
+    photoSeq.current = seq;
+    setPhotoProcessing(true);
     try {
       const photo = await processPhoto(file);
+      if (!mounted.current || seq !== photoSeq.current) return;
       setPhotoError(false);
       if (photoUrl) URL.revokeObjectURL(photoUrl);
       setPhotoUrl(URL.createObjectURL(photo.blob));
       set('photo', photo);
     } catch (error) {
+      if (!mounted.current || seq !== photoSeq.current) return;
       setPhotoError(true);
       // An event handler cannot rethrow into React; anything other than a
       // decode failure still needs visible feedback, not a console rejection.
       if (!(error instanceof PhotoError))
         toast.push(t('errors.generic'), 'error');
+    } finally {
+      if (mounted.current && seq === photoSeq.current)
+        setPhotoProcessing(false);
     }
   };
 
@@ -487,7 +504,7 @@ export function ProductFormPage({
     freeConfirmed = false,
     untrackConfirmed = false,
   ) {
-    if (pendingSave.current || !draft) return;
+    if (pendingSave.current || photoProcessing || !draft) return;
     // Set synchronously: a double click must not start a second product (two ids).
     pendingSave.current = true;
     setSaving(true);
@@ -542,6 +559,7 @@ export function ProductFormPage({
       toast.push(t('form.saved'));
       if (another) {
         setPhotoUrl(null);
+        setPhotoError(false);
         setDraft(EMPTY);
         setDirty(false);
         setErrors({});
@@ -669,8 +687,13 @@ export function ProductFormPage({
                 type="button"
                 className={buttonQuiet}
                 onClick={() => {
+                  // Invalidate an in-flight encode so it cannot re-add the photo
+                  // after this removal.
+                  photoSeq.current += 1;
+                  setPhotoProcessing(false);
                   set('photo', existingKey ? null : undefined);
                   setPhotoUrl(null);
+                  setPhotoError(false);
                 }}
               >
                 {t('form.photo_remove')}
@@ -1273,7 +1296,7 @@ export function ProductFormPage({
             <button
               type="button"
               className={`${buttonQuiet} gap-2`}
-              disabled={saving}
+              disabled={saving || photoProcessing}
               onClick={() => void submit(true)}
             >
               {t('form.save_another')}
@@ -1283,7 +1306,7 @@ export function ProductFormPage({
           <button
             type="submit"
             className={`${buttonPrimary} gap-2`}
-            disabled={saving}
+            disabled={saving || photoProcessing}
           >
             {t('form.save')}
             <span className="max-lg:hidden"></span>

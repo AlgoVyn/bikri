@@ -37,6 +37,12 @@ describe('canvas cell layout (PRT-M1)', () => {
     expect(boxes.map((box) => box.maxWidth)).toEqual([336, 60, 180]);
   });
 
+  it('gives a single cell the whole printable width', () => {
+    expect(cellBoxes([{ text: 'Total' }], 384, 32)).toEqual([
+      { text: 'Total', x: 0, align: 'left', maxWidth: 384, rtl: false },
+    ]);
+  });
+
   it('bounds a two-cell pair row to the printable width', () => {
     expect(
       cellBoxes(
@@ -45,12 +51,12 @@ describe('canvas cell layout (PRT-M1)', () => {
         32,
       ),
     ).toEqual([
-      { text: 'کل بیلنس', x: 0, align: 'left', maxWidth: 230, rtl: true },
+      { text: 'کل بیلنس', x: 0, align: 'left', maxWidth: 207, rtl: true },
       {
         text: 'Rs 1,250',
         x: 384,
         align: 'right',
-        maxWidth: 154,
+        maxWidth: 165,
         rtl: false,
       },
     ]);

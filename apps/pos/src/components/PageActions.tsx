@@ -56,11 +56,18 @@ export function PageActions({
   const label = moreLabel ?? t('nav.more');
   const mdUp = useMediaQuery('(min-width: 768px)');
 
+  const menuItems = (): HTMLElement[] =>
+    itemRefs.current.filter(
+      (item): item is HTMLElement =>
+        item !== null &&
+        item.getClientRects().length > 0 &&
+        !(item as HTMLButtonElement).disabled &&
+        item.getAttribute('aria-disabled') !== 'true',
+    );
+
   const focusItem = (index: number) => {
     requestAnimationFrame(() => {
-      const items = itemRefs.current.filter(
-        (item): item is HTMLElement => item !== null,
-      );
+      const items = menuItems();
       const target = index < 0 ? items.at(-1) : items[index];
       target?.focus();
     });
@@ -86,10 +93,7 @@ export function PageActions({
   }, [open]);
 
   const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const items = itemRefs.current.filter(
-      (item): item is HTMLElement =>
-        item !== null && item.getClientRects().length > 0,
-    );
+    const items = menuItems();
     if (items.length === 0) return;
     const current = items.indexOf(document.activeElement as HTMLElement);
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

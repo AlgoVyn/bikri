@@ -20,7 +20,11 @@ export function SalesWorkspace({
           selectedId={saleId}
         />
       }
-      detail={saleId ? <BillDetail saleId={saleId} embedded /> : undefined}
+      detail={
+        saleId ? (
+          <BillDetail key={saleId} saleId={saleId} embedded />
+        ) : undefined
+      }
       showDetail={saleId !== undefined}
       masterTestId="sales-master"
       detailTestId="sales-detail"

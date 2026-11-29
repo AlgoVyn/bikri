@@ -31,7 +31,6 @@ import {
   httpAgentClient,
 } from './agent.ts';
 import { prepareRasterFonts } from './canvasRaster.ts';
-import { jobReceipt } from './receiptFiles.ts';
 import { canvasBlob, renderReceiptCanvas } from './receiptImage.ts';
 import { printHtmlViaSystem, type SystemPrintResult } from './systemPrint.ts';
 import {
@@ -392,6 +391,7 @@ export async function runJob(
   try {
     const printer = await readPrinter(db);
     if (!printer?.transport) throw new PrintError('NO_PRINTER');
+    const { jobReceipt } = await import('./receiptFiles.ts');
     const r = await jobReceipt(db, job);
     if (!r) throw new PrintError('FAILED', 'nothing to print');
     await printBlocks(
