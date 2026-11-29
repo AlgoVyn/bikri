@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useMediaQuery } from '../shell/useIsDesktop.ts';
+import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { MoreIcon } from './icons.tsx';
 
 export type PageActionItem = {

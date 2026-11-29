@@ -233,13 +233,6 @@ function planOp(
     }
     const insertCols = [...cols];
     const insertValues = cols.map((c) => sqlValue(row[c]));
-    // `avg_cost` is server-managed, but a product with a catalogue cost and no stock
-    // movement must still start from that cost; otherwise every offline sale before the
-    // first costed movement is rejected and later profit uses zero (07 §7).
-    if (tbl === 'products' && !insertCols.includes('avg_cost')) {
-      insertCols.push('avg_cost');
-      insertValues.push(sqlValue(Number(row.last_cost ?? 0)));
-    }
     const stmts = [
       db.prepare(
         `INSERT INTO ${tbl} (tenant_id, id${insertCols.map((c) => `, ${c}`).join('')}) VALUES (?1, ?2${insertCols.map((_, i) => `, ?${i + 3}`).join('')}) ON CONFLICT (tenant_id, id) DO NOTHING`,

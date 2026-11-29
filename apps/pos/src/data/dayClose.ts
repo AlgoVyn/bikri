@@ -9,6 +9,7 @@ import type { DayCloseReceipt } from '@bikri/printer';
 import type { Table } from 'dexie';
 import { csvCell, rupeesCsv2 } from '../lib/csv.ts';
 import type { TableSource } from './caches.ts';
+import { queuePrintJob } from './printJobs.ts';
 import type { LedgerContext } from './products.ts';
 import type { PrinterKv } from './receipt.ts';
 import { writeAction, writeScope } from './write.ts';
@@ -350,16 +351,11 @@ export async function queueDayClosePrint(
   dayCloseId: string,
   options: { now?: number } = {},
 ): Promise<string> {
-  const now = options.now ?? Date.now();
-  const id = newId(now);
-  await db.print_jobs.put({
-    id,
-    day_close_id: dayCloseId,
-    kind: 'day_close',
-    status: 'queued',
-    created_at: now,
-  });
-  return id;
+  return queuePrintJob(
+    db,
+    { day_close_id: dayCloseId, kind: 'day_close' },
+    options.now,
+  );
 }
 
 /** CSV of one closed drawer; amounts in rupees with two decimals (screens/15). */

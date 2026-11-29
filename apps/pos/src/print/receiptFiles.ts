@@ -30,7 +30,11 @@ import {
 } from '../data/receipt.ts';
 import { loadRefundReceipt } from '../data/refundReceipt.ts';
 import { loadSupplierReturnReceipt } from '../data/supplierReturnReceipt.ts';
-import { canvasBlob, jpegToPdf, renderReceiptCanvas } from './receiptImage.ts';
+import {
+  canvasBlob,
+  canvasToPdfBlob,
+  renderReceiptCanvas,
+} from './receiptImage.ts';
 
 export { downloadBlob } from './receiptImage.ts';
 
@@ -247,12 +251,8 @@ export async function receiptPdf(r: ReceiptLayout): Promise<Blob> {
     ...r.paper,
     logo: r.logo,
   });
-  const jpeg = new Uint8Array(
-    await (await canvasBlob(canvas, 'image/jpeg', 0.92)).arrayBuffer(),
-  );
   // Use the full rendered canvas width, not the narrowed print area: a 32-column
   // profile on 80 mm paper is centred in a 576-dot canvas, and mapping that to
   // `printWidthMm` (48 mm) shrank the PDF text by half.
-  const pdf = jpegToPdf(jpeg, canvas.width, canvas.height, canvas.width / 8);
-  return new Blob([pdf as BlobPart], { type: 'application/pdf' });
+  return canvasToPdfBlob(canvas, canvas.width / 8);
 }

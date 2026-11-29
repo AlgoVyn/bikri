@@ -1,5 +1,6 @@
 /** Synced-table metadata for the Worker (02 §1.1, 03 §4.3), from packages/db/src/tables.ts. */
 import {
+  EXPORT_HIDDEN_COLUMNS,
   EXPORT_JSON_SERVER_COLUMNS,
   LEDGER_TABLES,
   MASTER_TABLES,
@@ -14,23 +15,12 @@ export const SNAPSHOT_TABLES = SYNC_EXPORT_ORDER;
 
 export type SnapshotTable = (typeof SNAPSHOT_TABLES)[number];
 
-/** Columns never sent to a till (besides tenant_id). */
-const HIDDEN: Partial<Record<D1Table, readonly string[]>> = {
-  // `enrolled_by` can contain `operator:<email>`; tills only need the device fields.
-  // `last_report_at` only throttles the pending/app-version report.
-  devices: ['token_hash', 'enrolled_by', 'last_report_at'],
-  // Server-only derived cache; tills keep their own `stock_levels`. `bundle_since`
-  // records when a product became a bundle so a restore can distinguish a historical
-  // simple-product sale from a synthetic bundle line.
-  products: ['on_hand_milli', 'cost_changed_at', 'bundle_since'],
-};
-
 /** The columns of a row as a till sees it: every column except tenant_id and hidden ones. */
 const CLIENT_COLUMNS = new Map<D1Table, readonly string[]>();
 export function clientColumns(tbl: D1Table): readonly string[] {
   const cached = CLIENT_COLUMNS.get(tbl);
   if (cached !== undefined) return cached;
-  const hidden = new Set(['tenant_id', ...(HIDDEN[tbl] ?? [])]);
+  const hidden = new Set(['tenant_id', ...(EXPORT_HIDDEN_COLUMNS[tbl] ?? [])]);
   const cols = TABLE_COLUMNS[tbl].filter((c) => !hidden.has(c));
   CLIENT_COLUMNS.set(tbl, cols);
   return cols;

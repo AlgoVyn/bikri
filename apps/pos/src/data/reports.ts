@@ -6,7 +6,7 @@ import {
   refundedRevenue,
 } from '@bikri/core';
 import type { BikriDb, SyncedRow } from '@bikri/db';
-import type { Table } from 'dexie';
+import { byIds, rowsAnyOfChunked } from './bulk.ts';
 
 /** Business-date range (inclusive), optionally one device (07 §9). */
 export type ReportRange = { from: string; to: string; deviceId?: string };
@@ -38,41 +38,7 @@ function inRange(row: SyncedRow, range: ReportRange): boolean {
   return range.deviceId === undefined || row.device_id === range.deviceId;
 }
 
-const ID_CHUNK = 100;
-
-/**
- * Rows whose index key is in `ids`, chunked. A full table scan above a key-count
- * threshold used to turn a busy month into a scan of every line the shop ever wrote;
- * a bounded page or range only ever needs a few index lookups.
- */
-async function rowsForIds<T>(
-  table: Table<T, string>,
-  index: string,
-  ids: readonly string[],
-): Promise<T[]> {
-  if (ids.length === 0) return [];
-  const out: T[] = [];
-  for (let at = 0; at < ids.length; at += ID_CHUNK) {
-    const chunk = ids.slice(at, at + ID_CHUNK);
-    if (chunk.length > 0)
-      out.push(...(await table.where(index).anyOf(chunk).toArray()));
-  }
-  return out;
-}
-
-async function byIds<T extends { id: string }>(
-  table: Table<T, string>,
-  ids: readonly string[],
-): Promise<Map<string, T>> {
-  const out = new Map<string, T>();
-  const unique = [...new Set(ids)];
-  for (let at = 0; at < unique.length; at += ID_CHUNK) {
-    for (const row of await table.bulkGet(unique.slice(at, at + ID_CHUNK))) {
-      if (row) out.set(row.id, row);
-    }
-  }
-  return out;
-}
+const rowsForIds = rowsAnyOfChunked;
 
 /** Sold, bills, gross profit and udhaar figures for a range (07 §9). Refunds count on their own date. */
 export async function summary(

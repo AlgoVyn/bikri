@@ -29,6 +29,17 @@ export function tenantDeleteKey(tbl: string): readonly string[] {
 }
 
 /**
+ * Self-referencing ledger rows (reversed expenses, replacement sales) must be
+ * deleted before the row they point at. Every other table uses one pass. Do not UPDATE
+ * these append-only tables just to dodge an FK.
+ */
+export function tenantDeletePasses(tbl: string): readonly string[] {
+  if (tbl === 'expenses') return ['reverses_id IS NOT NULL', '1 = 1'];
+  if (tbl === 'sales') return ['replaces_sale_id IS NOT NULL', '1 = 1'];
+  return ['1 = 1'];
+}
+
+/**
  * One bounded delete chunk. `where` is a trusted pass predicate (for example the
  * child-before-parent pass on `sales`/`expenses`), never client input.
  */

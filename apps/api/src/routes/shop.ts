@@ -10,7 +10,6 @@ import {
   safeEqual,
   sha256Hex,
   signToken,
-  verifyToken,
 } from '../auth/crypto.ts';
 import { sendSigninEmail } from '../auth/mailer.ts';
 import { ownerCodeKey, ownerSessionKey } from '../auth/ownerKeys.ts';
@@ -28,7 +27,6 @@ import {
 } from '../platform/createTenant.ts';
 import {
   claimOwnerExportStatement,
-  endSupportStatement,
   maskEmail,
   releaseOwnerExportStatement,
 } from '../platform/tenantAdmin.ts';
@@ -37,8 +35,10 @@ import { changeLogStatement } from '../sync/changeLog.ts';
 import { allocateDeviceCode } from '../sync/devices.ts';
 import { importOps, opsBefore } from '../sync/importOps.ts';
 import { ImportOpsBody } from '../sync/opSchema.ts';
-import { revokeSupportDeviceStatements } from '../sync/status.ts';
-import type { AppEnv, DeviceRow, TenantRow } from '../types.ts';
+import { endSupportAccessStatements } from '../sync/status.ts';
+import type { AppEnv, DeviceRow } from '../types.ts';
+import { rateLimited } from './rateLimit.ts';
+import { assertTenantWritable } from './readOnly.ts';
 import { assertReadQuota, snapshotPayload } from './sync.ts';
 
 export const shop = new Hono<AppEnv>();
@@ -56,25 +56,6 @@ export const SIGNIN = {
 } as const;
 const EXPORT_TTL = 2 * HOUR;
 const EXPORT_EVERY = 24 * HOUR;
-
-function rateLimited(message: string, seconds: number): ApiError {
-  const s = Math.max(1, Math.ceil(seconds));
-  return new ApiError(
-    'RATE_LIMITED',
-    429,
-    message,
-    { retry_after: s },
-    { 'Retry-After': String(s) },
-  );
-}
-
-function readOnly(tenant: TenantRow): void {
-  if (tenant.status === 'read_only') {
-    throw new ApiError('TENANT_READ_ONLY', 403, 'This shop is read-only', {
-      since: tenant.status_changed_at,
-    });
-  }
-}
 
 async function ipLimit(c: Context<AppEnv>): Promise<void> {
   const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
@@ -294,11 +275,7 @@ shop.post('/support-access/end', async (c) => {
   if (tenant.support_until === null || tenant.support_until <= now)
     return c.json({ ended: false });
   await db.batch([
-    endSupportStatement(c.env, tenant.id, now),
-    db.prepare(
-      "DELETE FROM enrolment_codes WHERE tenant_id = ?1 AND kind = 'support' AND used_at IS NULL",
-    ),
-    ...revokeSupportDeviceStatements(db, now),
+    ...endSupportAccessStatements(c.env, db, tenant.id, now),
     ...audit(c, 'support_access_end', { after: { ended_by: 'owner' } }),
   ]);
   return c.json({ ended: true });
@@ -668,7 +645,7 @@ shop.post('/import-ops', async (c) => {
 
 shop.post('/conflicts/:id/acknowledge', async (c) => {
   const { tenant, db } = c.var;
-  readOnly(tenant);
+  assertTenantWritable(tenant);
   const id = c.req.param('id');
   const now = Date.now();
   const res = await db.batch([
@@ -771,7 +748,7 @@ shop.get('/export', async (c) => {
       'Start an export with POST /shop/export',
     );
   }
-  const t = await verifyToken<ExportToken>(ownerSessionKey(c.env), exportId);
+  const t = c.var.exportToken;
   if (
     t?.kind !== 'export' ||
     t.tenant_id !== tenant.id ||

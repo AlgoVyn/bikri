@@ -4,6 +4,7 @@
  * (or, for INSERT, a leading `tenant_id` column bound to `?1`) is refused before it runs.
  * Raw `env.DB` is allowed only here and in `src/platform/` (checked by test/isolation/static.test.ts).
  */
+import { type D1Table, TABLE_COLUMNS } from '@bikri/db/tables';
 
 /** Platform tables: not tenant-scoped, primary database only (02 §1.1). */
 export const PLATFORM_TABLES = [
@@ -16,47 +17,19 @@ export const PLATFORM_TABLES = [
   'operator_audit',
 ] as const;
 
-/** Every tenant-scoped D1 table (02 §1.1: server-owned, master, ledger). */
-export const TENANT_TABLES = [
-  'change_log',
-  'applied_tx',
-  'sync_conflicts',
-  'devices',
-  'branch_device_codes',
-  'enrolment_codes',
-  'owner_email_codes',
-  'shop',
-  'branches',
-  'staff',
-  'categories',
-  'products',
-  'bundle_items',
-  'product_barcodes',
-  'customers',
-  'suppliers',
-  'expense_categories',
-  'promises',
-  'quotations',
-  'quotation_lines',
-  'sales',
-  'sale_lines',
-  'payments',
-  'refunds',
-  'refund_lines',
-  'sale_voids',
-  'ledger_entries',
-  'stock_movements',
-  'purchases',
-  'purchase_lines',
-  'supplier_returns',
-  'supplier_return_lines',
-  'expenses',
-  'cash_moves',
-  'day_closes',
-  'audit_log',
-] as const;
+type PlatformTable = (typeof PLATFORM_TABLES)[number];
 
-export type TenantTable = (typeof TENANT_TABLES)[number];
+/**
+ * Every tenant-scoped D1 table (02 §1.1: server-owned, master, ledger). Derived from
+ * the generated schema so a new migration table is tenant-scoped by default; add it to
+ * `PLATFORM_TABLES` only when it is genuinely global.
+ */
+export const TENANT_TABLES = (Object.keys(TABLE_COLUMNS) as D1Table[]).filter(
+  (tbl): tbl is TenantTable =>
+    !(PLATFORM_TABLES as readonly string[]).includes(tbl),
+);
+
+export type TenantTable = Exclude<D1Table, PlatformTable>;
 
 /** The slice of a `tenants` row the query layer needs. */
 export type TenantRef = { readonly id: string; readonly db_shard: string };

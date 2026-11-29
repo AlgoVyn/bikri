@@ -11,7 +11,6 @@ import {
   rowInGroup,
 } from '../applyOpsShared.ts';
 import type { PushOp } from '../opSchema.ts';
-import { sourceInGroup } from './shared.ts';
 
 const ADJUST_REASONS = new Set([
   'count',
@@ -119,7 +118,7 @@ export function checkStockMovement(
   const table = sourceTable[reason];
   if (
     table !== undefined &&
-    (typeof row.ref_id !== 'string' || !sourceInGroup(group, table, row.ref_id))
+    (typeof row.ref_id !== 'string' || !rowInGroup(group, table, row.ref_id))
   )
     throw new Reject('CONSTRAINT_FAILED');
   // A source movement must move the document's own goods, not an arbitrary product.
@@ -213,7 +212,7 @@ export function checkStockMovement(
   if (reason === 'void_return' && typeof row.ref_id === 'string') {
     const ref = row.ref_id;
     const productId = String(row.product_id);
-    const voidRow = sourceInGroup(group, 'sale_voids', ref);
+    const voidRow = rowInGroup(group, 'sale_voids', ref);
     const saleId = typeof voidRow?.sale_id === 'string' ? voidRow.sale_id : '';
     // A same-transaction sale+void has the same lines in both sources; count each id once.
     const saleLines = [

@@ -1,6 +1,6 @@
 import type { MasterRow } from '@bikri/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { rowsAnyOf } from './bulk.ts';
+import { byIds, rowsAnyOf, rowsAnyOfChunked } from './bulk.ts';
 import { dropTestDbs } from './testDb.ts';
 import { readyDb } from './testShop.ts';
 
@@ -38,5 +38,23 @@ describe('rowsAnyOf', () => {
       (r) => r.id,
     );
     expect(large).toHaveLength(201);
+  });
+
+  it('chunked lookups never fall back to a table scan', async () => {
+    const db = await readyDb('bulk-chunked');
+    await db.products.bulkAdd(
+      Array.from({ length: 250 }, (_, i) => ({
+        id: `p-${i}`,
+        name_en: `P ${i}`,
+        sku: `SKU-${i}`,
+        deleted_at: null,
+      })) as never,
+    );
+    const ids = Array.from({ length: 201 }, (_, i) => `p-${i}`);
+    const rows = await rowsAnyOfChunked<MasterRow>(db.products, 'id', ids);
+    expect(rows).toHaveLength(201);
+    const map = await byIds<MasterRow>(db.products, ids);
+    expect(map.size).toBe(201);
+    expect(map.get('p-200')?.sku).toBe('SKU-200');
   });
 });

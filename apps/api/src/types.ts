@@ -76,6 +76,14 @@ export type DeviceVars = {
   deviceSeenAt: number;
   /** Set by shopAdmin: the owner unlocked on the admin device (X-Bikri-Staff). */
   ownerId: string;
+  /** Set by shopAdmin for a valid owner-export page token. */
+  exportToken?: {
+    kind: 'export';
+    tenant_id: string;
+    device_id: string;
+    exp: number;
+    before?: number;
+  };
 };
 
 export type AppEnv = { Bindings: Env; Variables: DeviceVars };

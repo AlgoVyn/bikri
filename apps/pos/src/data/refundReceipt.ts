@@ -1,5 +1,4 @@
 /** Refund receipt data and print job (screens/11). Loaded with the back-office screens. */
-import { newId } from '@bikri/core';
 import type { BikriDb, SyncedRow } from '@bikri/db';
 import {
   type ReceiptLabels,
@@ -8,6 +7,7 @@ import {
   receiptLabelsFor,
 } from '@bikri/printer';
 import { customerBalance } from './customers.ts';
+import { queuePrintJob } from './printJobs.ts';
 import { receiptShop } from './receipt.ts';
 
 /** Everything a refund receipt prints (screens/11), read from this shop's local database. */
@@ -126,15 +126,13 @@ export async function queueRefundPrint(
   refundId: string,
   options: { now?: number; reprint?: boolean } = {},
 ): Promise<string> {
-  const now = options.now ?? Date.now();
-  const id = newId(now);
-  await db.print_jobs.put({
-    id,
-    refund_id: refundId,
-    kind: 'refund',
-    status: 'queued',
-    reprint: options.reprint === true,
-    created_at: now,
-  });
-  return id;
+  return queuePrintJob(
+    db,
+    {
+      refund_id: refundId,
+      kind: 'refund',
+      reprint: options.reprint === true,
+    },
+    options.now,
+  );
 }

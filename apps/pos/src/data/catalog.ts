@@ -11,6 +11,7 @@ import type { BikriDb, FileQueueEntry, MasterRow, SyncedRow } from '@bikri/db';
 import Dexie from 'dexie';
 import { categoryName } from '../lib/category.ts';
 import { csvCell, qtyCsv, rupeesCsv } from '../lib/csv.ts';
+import { parseJsonObject } from '../lib/jsonObject.ts';
 import type { SortDirection } from '../lib/sort.ts';
 import { putFile } from './fileCache.ts';
 import { defaultBranch, deviceInfo } from './localTenant.ts';
@@ -574,21 +575,9 @@ export type ProductDetail = {
   bundle: BundleInfo | null;
 };
 
-function parsedHistoryJson(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== 'string' || value.trim() === '') return null;
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed !== null && typeof parsed === 'object'
-      ? (parsed as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 function trackingHistoryRow(audit: SyncedRow): TrackingHistoryRow {
-  const before = parsedHistoryJson(audit.before_json);
-  const after = parsedHistoryJson(audit.after_json);
+  const before = parseJsonObject(audit.before_json);
+  const after = parseJsonObject(audit.after_json);
   return {
     kind: 'tracking',
     audit,
@@ -1355,6 +1344,33 @@ export function productAudit(
   });
 }
 
+/** Records a tracking change, including the threshold when it moved in the same edit. */
+export function trackStockAudit(
+  w: Writer,
+  ctx: LedgerContext,
+  entityId: string,
+  beforeTrack: number,
+  afterTrack: number,
+  minBefore: number,
+  minAfter: number,
+) {
+  if (beforeTrack === afterTrack) return;
+  const auditBefore: Record<string, number> = { track_stock: beforeTrack };
+  const auditAfter: Record<string, number> = { track_stock: afterTrack };
+  if (minBefore !== minAfter) {
+    auditBefore.min_stock_milli = minBefore;
+    auditAfter.min_stock_milli = minAfter;
+  }
+  return productAudit(
+    w,
+    ctx,
+    'track_stock_change',
+    entityId,
+    auditBefore,
+    auditAfter,
+  );
+}
+
 /** Validates SKU and barcodes, then creates the product (+ barcodes, opening stock) in one action. */
 export async function saveNewProduct(
   db: BikriDb,
@@ -1572,26 +1588,16 @@ export async function saveProductEdit(
       }
       const beforeTrack = Number(before.track_stock) === 1 ? 1 : 0;
       const afterTrack = Number(patch.track_stock) === 1 ? 1 : 0;
-      if (!isBundle && beforeTrack !== afterTrack) {
-        const minBefore = Number(before.min_stock_milli ?? 0);
-        const minAfter = Number(patch.min_stock_milli ?? 0);
-        const auditBefore: Record<string, number> = {
-          track_stock: beforeTrack,
-        };
-        const auditAfter: Record<string, number> = { track_stock: afterTrack };
-        if (minBefore !== minAfter) {
-          auditBefore.min_stock_milli = minBefore;
-          auditAfter.min_stock_milli = minAfter;
-        }
-        await productAudit(
+      if (!isBundle)
+        await trackStockAudit(
           w,
           ctx,
-          'track_stock_change',
           id,
-          auditBefore,
-          auditAfter,
+          beforeTrack,
+          afterTrack,
+          Number(before.min_stock_milli ?? 0),
+          Number(patch.min_stock_milli ?? 0),
         );
-      }
       if (input.barcodes !== undefined) {
         const existing = live(
           await w

@@ -11,6 +11,7 @@ import {
   saveCart,
 } from './cart.ts';
 import { isBusinessDate } from './dates.ts';
+import { shopTimeZoneValue } from './shopTimeZone.ts';
 import { ReadOnlyError } from './write.ts';
 
 /** How far back an owner may record a sale: any past business date (D-174). */
@@ -25,11 +26,7 @@ export class BackdateError extends Error {
   }
 }
 
-export function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
+export { addDays } from '@bikri/core';
 
 export { isBusinessDate } from './dates.ts';
 
@@ -59,7 +56,7 @@ export async function startBackdate(
   if (await isReadOnly(db)) throw new ReadOnlyError();
   const now = input.now ?? Date.now();
   const shop = await db.shop.get('shop');
-  const timeZone = String(shop?.timezone ?? '').trim() || 'Asia/Karachi';
+  const timeZone = shopTimeZoneValue(shop);
   const today = businessDate(now, timeZone);
   if (!isBusinessDate(input.date)) throw new BackdateError('date');
   if (input.date > today) throw new BackdateError('range');

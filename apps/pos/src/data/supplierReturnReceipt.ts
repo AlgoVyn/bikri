@@ -1,4 +1,3 @@
-import { newId } from '@bikri/core';
 import type { BikriDb } from '@bikri/db';
 import {
   formatItemCount,
@@ -6,6 +5,7 @@ import {
   type SupplierReturnReceipt,
   urduSupplierReturnLabels,
 } from '@bikri/printer';
+import { queuePrintJob } from './printJobs.ts';
 import { receiptShop } from './receipt.ts';
 
 /** Stored return + lines for the `RETURN TO SUPPLIER` slip. */
@@ -84,13 +84,9 @@ export async function queueSupplierReturnPrint(
 ): Promise<string> {
   // A reprint is a new print job. The agent deduplicates by jobId for 24 h, so a
   // deterministic id would silently skip every reprint of the same return.
-  const id = newId(now);
-  await db.print_jobs.put({
-    id,
-    supplier_return_id: returnId,
-    kind: 'supplier',
-    status: 'queued',
-    created_at: now,
-  });
-  return id;
+  return queuePrintJob(
+    db,
+    { supplier_return_id: returnId, kind: 'supplier' },
+    now,
+  );
 }

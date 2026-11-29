@@ -6,7 +6,7 @@ import {
 } from '@bikri/core';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Fragment, type ReactNode, useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   buttonDanger,
@@ -15,6 +15,10 @@ import {
   fieldClass,
   pageClass,
 } from '../components/classes.ts';
+import {
+  DetailMeta as Meta,
+  DetailRow as Row,
+} from '../components/DetailPrimitives.tsx';
 import { ChevronLeftIcon, ChevronRightIcon } from '../components/icons.tsx';
 import { useMasterDetailWide } from '../components/MasterDetail.tsx';
 import { Modal } from '../components/Modal.tsx';
@@ -1234,34 +1238,6 @@ function ProductNameLink({
         className="ms-1 inline size-3 text-text-muted rtl:rotate-180"
       />
     </Link>
-  );
-}
-
-function Meta({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <div>
-      <dt className="text-text-muted">{label}</dt>
-      <dd>{value}</dd>
-    </div>
-  );
-}
-
-function Row({
-  label,
-  value,
-  strong = false,
-}: {
-  label: string;
-  value: ReactNode;
-  strong?: boolean;
-}) {
-  return (
-    <div
-      className={`flex flex-wrap items-baseline justify-between gap-2 ${strong ? 'border-t border-divider pt-1 font-semibold' : ''}`}
-    >
-      <span>{label}</span>
-      <span>{value}</span>
-    </div>
   );
 }
 

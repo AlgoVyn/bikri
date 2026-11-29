@@ -3,13 +3,17 @@ import type { SyncedRow } from '@bikri/db';
 import { fill } from '@bikri/printer';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Fragment, type ReactNode, useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   buttonDangerQuiet,
   buttonPrimary,
   buttonQuiet,
 } from '../components/classes.ts';
+import {
+  DetailMeta,
+  DetailRow as Row,
+} from '../components/DetailPrimitives.tsx';
 import { DialogFooter } from '../components/DialogFooter.tsx';
 import { ChevronLeftIcon, ChevronRightIcon } from '../components/icons.tsx';
 import { useMasterDetailWide } from '../components/MasterDetail.tsx';
@@ -335,50 +339,6 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
     }
   };
 
-  const doDuplicate = async () => {
-    if (readOnly) {
-      toast.push(t('tenant.readOnly.blocked'), 'error');
-      return;
-    }
-    try {
-      setBusy(true);
-      const db = getDb();
-      const carts = await db.carts.bulkGet(['c1', 'c2', 'c3']);
-      const free = (['c1', 'c2', 'c3'] as const).find((_id, index) => {
-        const cart = carts[index];
-        return (
-          !cart ||
-          (cart.lines.length === 0 &&
-            !cart.customer_id &&
-            !cart.quote &&
-            !cart.reissue &&
-            !cart.backdate)
-        );
-      });
-      if (!free) {
-        toast.push(t('office.quotations.no_free_cart'), 'error');
-        return;
-      }
-      const cart = await startQuoteCart(db, {
-        quoteId,
-        cartId: free,
-        mode: 'duplicate',
-        staffId: staff?.id ?? null,
-      });
-      setActive(cart.id);
-      void navigate({ to: '/sell' });
-    } catch (err) {
-      toast.push(
-        err instanceof QuoteError && err.code === 'bundle_changed'
-          ? t('office.quotations.bundle_changed')
-          : t('errors.generic'),
-        'error',
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const approve = can('catalog.edit');
   const approvers = saleApprovers(allStaff, {
     permission: 'catalog.edit',
@@ -445,7 +405,7 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
     moreActions.push({
       label: t('office.quotations.duplicate'),
       disabled: busy,
-      onSelect: () => void doDuplicate(),
+      onSelect: () => void openCart('duplicate'),
     });
   if (canConvert)
     moreActions.push({
@@ -602,15 +562,18 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
           wide ? '' : 'sm:grid-cols-4'
         }`}
       >
-        <Meta
+        <DetailMeta
+          wrap
           label={t('office.quotations.created')}
           value={formatBusinessDate(String(quote.business_date), i18n.language)}
         />
-        <Meta
+        <DetailMeta
+          wrap
           label={t('office.quotations.valid_until')}
           value={formatBusinessDate(String(quote.valid_until), i18n.language)}
         />
-        <Meta
+        <DetailMeta
+          wrap
           label={t('office.quotations.customer')}
           value={
             quote.customer_name ? (
@@ -627,15 +590,18 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
             )
           }
         />
-        <Meta
+        <DetailMeta
+          wrap
           label={t('office.quotations.staff')}
           value={data.staffName || '—'}
         />
-        <Meta
+        <DetailMeta
+          wrap
           label={t('office.quotations.device')}
           value={data.deviceName || '—'}
         />
-        <Meta
+        <DetailMeta
+          wrap
           label={t('office.quotations.branch')}
           value={data.branchName || '—'}
         />
@@ -934,34 +900,6 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
         }))}
         verify={verifyQuotePrice}
       />
-    </div>
-  );
-}
-
-function Meta({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-text-muted">{label}</dt>
-      <dd className="break-words">{value}</dd>
-    </div>
-  );
-}
-
-function Row({
-  label,
-  value,
-  strong = false,
-}: {
-  label: string;
-  value: ReactNode;
-  strong?: boolean;
-}) {
-  return (
-    <div
-      className={`flex flex-wrap items-baseline justify-between gap-2 ${strong ? 'border-t border-divider pt-1 font-semibold' : ''}`}
-    >
-      <span>{label}</span>
-      <span>{value}</span>
     </div>
   );
 }

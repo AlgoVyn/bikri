@@ -7,13 +7,10 @@ import {
   pendingRowsRead,
   takeRowsRead,
 } from '../platform/readCounter.ts';
-import {
-  pollAfterMs,
-  secondsToUtcMidnight,
-  usageStatement,
-} from '../platform/tenants.ts';
+import { pollAfterMs, secondsToUtcMidnight } from '../platform/tenants.ts';
 import { applyOps, CallBudget } from '../sync/applyOps.ts';
 import { latestSeq } from '../sync/changeLog.ts';
+import { finishPush } from '../sync/finishPush.ts';
 import { PullQuery, PushBody, type PushOp } from '../sync/opSchema.ts';
 import {
   readOnlySeenStatement,
@@ -22,16 +19,11 @@ import {
 } from '../sync/status.ts';
 import { columnsOf, SNAPSHOT_TABLES, selectList } from '../sync/tables.ts';
 import type { AppEnv, DeviceRow, TenantRow } from '../types.ts';
+import { tenantReadOnlyError } from './readOnly.ts';
 
 const MAX_PUSH_BYTES = 1_000_000;
 /** Allowance for a slow device clock after the device learned the shop is read-only (13 §7.2). */
 export const READ_ONLY_GRACE_MS = 10 * 60_000;
-
-function readOnlyError(tenant: TenantRow): ApiError {
-  return new ApiError('TENANT_READ_ONLY', 403, 'This shop is read-only', {
-    since: tenant.status_changed_at,
-  });
-}
 
 /**
  * Ops eligible in a read-only shop: whole transactions created before the device knew (13 §7.2).
@@ -167,7 +159,7 @@ export async function push(c: Context<AppEnv>): Promise<Response> {
       // Persist the acknowledgement even on the 403, so a push-first till uses the same
       // cutoff as one that called /me or /pull first (API-M5).
       if (seen) await seen.run();
-      throw readOnlyError(tenant);
+      throw tenantReadOnlyError(tenant);
     }
     if (seen) tail.push(seen);
   }
@@ -187,22 +179,7 @@ export async function push(c: Context<AppEnv>): Promise<Response> {
     ops,
   );
   const applyMs = performance.now() - applyStarted;
-  tail.push(...outcome.tail);
-  tail.push(
-    usageStatement(c.env, tenant.id, now, {
-      pushes: 1,
-      rows_written: outcome.rowsWritten,
-      rows_read: outcome.rowsRead + takeRowsRead(tenant.id),
-    }),
-  );
-  // Read the latest seq in the same batch instead of a second round trip.
-  tail.push(
-    db.prepare('SELECT MAX(seq) AS seq FROM change_log WHERE tenant_id = ?1'),
-  );
-  const tailResults = await db.batch(tail);
-  const latest =
-    (tailResults.at(-1)?.results?.[0] as { seq?: number | null } | undefined)
-      ?.seq ?? tenant.change_log_floor;
+  const latest = await finishPush(db, c.env, tenant, outcome, now, tail);
   // Test-only observability for the 200-op gate: wall-clock around planning+apply and
   // the D1 call budget actually consumed. Never exposed in production.
   if (String(c.env.ENV) === 'test') {

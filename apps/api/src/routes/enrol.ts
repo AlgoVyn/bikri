@@ -12,11 +12,13 @@ import { ownerCodeKey } from '../auth/ownerKeys.ts';
 import { tenantDb } from '../db/tenantDb.ts';
 import { ApiError } from '../errors.ts';
 import { readJsonBody } from '../middleware/body.ts';
-import { enrolmentCodeByHash, getTenant } from '../platform/tenants.ts';
+import { tenantById } from '../platform/tenantAdmin.ts';
+import { enrolmentCodeByHash } from '../platform/tenants.ts';
 import { changeLogStatement } from '../sync/changeLog.ts';
 import { allocateDeviceCode, publicDevice } from '../sync/devices.ts';
 import { supportPayload, tenantStatusPayload } from '../sync/status.ts';
 import type { AppEnv, DeviceRow } from '../types.ts';
+import { rateLimited } from './rateLimit.ts';
 
 export const EnrolBody = z.object({
   code: z.string().regex(/^[2-9A-HJKMNP-TV-Z]{4}-?[2-9A-HJKMNP-TV-Z]{4}$/i),
@@ -54,15 +56,7 @@ export async function enrol(c: Context<AppEnv>): Promise<Response> {
     const limiter = c.env.ENROL_LIMIT;
     if (limiter) {
       const { success } = await limiter.limit({ key: `enrol:${ip}` });
-      if (!success) {
-        throw new ApiError(
-          'RATE_LIMITED',
-          429,
-          'Too many attempts. Wait a minute.',
-          { retry_after: 60 },
-          { 'Retry-After': '60' },
-        );
-      }
+      if (!success) throw rateLimited('Too many attempts. Wait a minute.', 60);
     }
   }
   if (enrolBlocked(ip, now)) {
@@ -98,7 +92,7 @@ export async function enrol(c: Context<AppEnv>): Promise<Response> {
   // The fallback above may have matched the pre-HMAC hash. Every claim statement must
   // use the hash actually stored on the row, not the newly computed one.
   const matchedHash = code.code_hash;
-  const tenant = await getTenant(c.env, code.tenant_id);
+  const tenant = await tenantById(c.env, code.tenant_id);
   if (!tenant) throw badCode();
   if (tenant.status === 'maintenance') {
     throw new ApiError(

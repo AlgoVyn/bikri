@@ -30,6 +30,7 @@ import { downloadText } from '../lib/download.ts';
 import { plainKey, useHotkey } from '../lib/hotkeys.ts';
 import { rememberListScroll } from '../lib/listScroll.ts';
 import { type SortDirection, toggleSortDirection } from '../lib/sort.ts';
+import { useSearchHotkey } from '../lib/useSearchHotkey.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import {
@@ -107,13 +108,7 @@ export function SupplierList({
   useHotkey(plainKey('n'), () => setNewOpen(true), {
     enabled: can('party.edit') && !readOnly,
   });
-  useHotkey(
-    (event) =>
-      event.key === 'F2' ||
-      ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f'),
-    () => searchRef.current?.focus(),
-    { inFields: true },
-  );
+  useSearchHotkey(searchRef);
 
   return (
     <div

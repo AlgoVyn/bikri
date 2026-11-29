@@ -9,6 +9,7 @@ import {
   applyPurchaseDates,
   applyStockMovements,
 } from '../data/caches.ts';
+import { SALE_STATUS_RANK } from '../lib/saleStatus.ts';
 import { isPulledTable } from './tables.ts';
 
 export type ServerRow = { tbl: string; row: SyncedRow };
@@ -55,14 +56,6 @@ function assertServerRow(tbl: string, row: SyncedRow): void {
   }
 }
 
-/** `paid` < `part_refunded` < `refunded` < `void` (02 §4); a local document is never less refunded. */
-const STATUS_RANK: Record<string, number> = {
-  paid: 0,
-  part_refunded: 1,
-  refunded: 2,
-  void: 3,
-};
-
 /**
  * A local refund or void updates `sales.status` without an outbox op (the server derives it),
  * so a pull can deliver the server's older status while the refund is still unsynced. Keep the
@@ -75,7 +68,8 @@ function keepLocalSaleStatus(
   if (local === undefined) return server;
   const serverStatus = String(server.status ?? '');
   const localStatus = String(local.status ?? '');
-  return (STATUS_RANK[localStatus] ?? 0) > (STATUS_RANK[serverStatus] ?? 0)
+  return (SALE_STATUS_RANK[localStatus] ?? 0) >
+    (SALE_STATUS_RANK[serverStatus] ?? 0)
     ? { ...server, status: localStatus }
     : server;
 }

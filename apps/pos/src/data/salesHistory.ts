@@ -1,7 +1,8 @@
-import { businessDate, mulDivRound } from '@bikri/core';
+import { addDays, businessDate, mulDivRound } from '@bikri/core';
 import type { MasterRow, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
 import { csvCell, qtyCsv, rupeesCsv } from '../lib/csv.ts';
+import { SALE_STATUS_RANK } from '../lib/saleStatus.ts';
 import type { SortDirection } from '../lib/sort.ts';
 import { rowsAnyOf } from './bulk.ts';
 import type { TableSource } from './caches.ts';
@@ -9,12 +10,6 @@ import type { TableSource } from './caches.ts';
 const n = (v: unknown): number => Number(v ?? 0);
 const INVOICE_COLLATOR = new Intl.Collator(undefined, { numeric: true });
 const NAME_COLLATOR = new Intl.Collator();
-const STATUS_RANK: Record<string, number> = {
-  paid: 0,
-  part_refunded: 1,
-  refunded: 2,
-  void: 3,
-};
 
 export type SalesPreset =
   | 'today'
@@ -139,11 +134,7 @@ export function pageOf(days: SalesDay[], size: number): SalesDay[][] {
 
 export type SalesOption = { id: string; name: string };
 
-function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
+export { lastMonthRange } from '@bikri/core';
 
 /** Inclusive business-date range for a preset (screens/10). */
 export function rangeFor(
@@ -546,8 +537,8 @@ export function filterSalesHistory(
       value = NAME_COLLATOR.compare(a.methods.join(' '), b.methods.join(' '));
     else if (sort === 'status')
       value =
-        (STATUS_RANK[String(a.sale.status)] ?? 9) -
-        (STATUS_RANK[String(b.sale.status)] ?? 9);
+        (SALE_STATUS_RANK[String(a.sale.status)] ?? 9) -
+        (SALE_STATUS_RANK[String(b.sale.status)] ?? 9);
     else value = n(a.sale.created_at) - n(b.sale.created_at);
     return value === 0 ? newest(a, b) : sign * value;
   });

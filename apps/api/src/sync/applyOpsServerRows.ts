@@ -26,17 +26,8 @@ import {
   rowInGroup,
   rowInGroupAny,
 } from './applyOpsShared.ts';
+import { changeLogStatement } from './changeLog.ts';
 import type { PushOp } from './opSchema.ts';
-import { rowJsonExpr } from './tables.ts';
-
-export type { ApplyContext, ApplyOutcome } from './applyOpsShared.ts';
-export {
-  CallBudget,
-  errorCodeOf,
-  MAX_D1_CALLS,
-  MAX_ROW_OP_SKEW_MS,
-  writableColumns,
-} from './applyOpsShared.ts';
 
 /** A prepared insert that is skipped when this transaction was already applied. */
 function guardedInsert(
@@ -96,10 +87,14 @@ export function sideEffects(
     changeLog(db, 'sales', saleId, 'upsert', null, now, true),
   ];
   const conflictLog = (conflictId: string) =>
-    db.prepare(
-      `INSERT INTO change_log (tenant_id, tbl, row_id, op, row_json, device_id, at) SELECT ?1, 'sync_conflicts', id, 'upsert', ${rowJsonExpr('sync_conflicts')}, NULL, ?2 FROM sync_conflicts WHERE tenant_id = ?1 AND id = ?3 AND changes() = 1`,
-      now,
+    changeLogStatement(
+      db,
+      'sync_conflicts',
       conflictId,
+      'upsert',
+      null,
+      now,
+      true,
     );
   if (tbl === 'refunds') {
     const conflictId = newId(now);

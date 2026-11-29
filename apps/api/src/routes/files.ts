@@ -9,6 +9,7 @@ import {
   reserveFileBytes,
 } from '../platform/fileUsage.ts';
 import type { AppEnv } from '../types.ts';
+import { assertTenantWritable } from './readOnly.ts';
 import { assertCanWrite } from './sync.ts';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -68,11 +69,7 @@ function sniffImage(bytes: Uint8Array): string | null {
 export async function putFile(c: Context<AppEnv>): Promise<Response> {
   const { tenant, device } = c.var;
   assertCanWrite(device);
-  if (tenant.status === 'read_only') {
-    throw new ApiError('TENANT_READ_ONLY', 403, 'This shop is read-only', {
-      since: tenant.status_changed_at,
-    });
-  }
+  assertTenantWritable(tenant);
   const { kind, id, sha256 } = c.req.param() as {
     kind: string;
     id: string;

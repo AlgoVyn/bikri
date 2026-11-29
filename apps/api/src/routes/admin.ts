@@ -8,7 +8,10 @@ import {
 import { Hono, type MiddlewareHandler } from 'hono';
 import { z } from 'zod';
 import { type TenantDb, tenantDb } from '../db/tenantDb.ts';
-import { tenantDeleteChunkSql } from '../db/tenantDelete.ts';
+import {
+  tenantDeleteChunkSql,
+  tenantDeletePasses,
+} from '../db/tenantDelete.ts';
 import { ApiError } from '../errors.ts';
 import type { OperatorVars } from '../middleware/accessAuth.ts';
 import { readJsonBody, readOptionalJsonBody } from '../middleware/body.ts';
@@ -33,7 +36,6 @@ import {
   type ShopRequestStatus,
 } from '../platform/shopRequests.ts';
 import {
-  endSupportStatement,
   listTenants,
   maskEmail,
   patchTenantStatement,
@@ -49,10 +51,7 @@ import { auditStatements } from '../sync/audit.ts';
 import { changeLogStatement } from '../sync/changeLog.ts';
 import { importOps } from '../sync/importOps.ts';
 import { ImportOpsBody } from '../sync/opSchema.ts';
-import {
-  revokeSupportDeviceStatements,
-  supportPayload,
-} from '../sync/status.ts';
+import { endSupportAccessStatements, supportPayload } from '../sync/status.ts';
 import { APPLY_ORDER, importColumns, SNAPSHOT_TABLES } from '../sync/tables.ts';
 import type { DeviceRow, TenantRow, TenantStatus } from '../types.ts';
 import { snapshotPayload } from './sync.ts';
@@ -588,11 +587,7 @@ admin.post('/tenants/:id/support-access/end', async (c) => {
   if (tenant.support_until === null || tenant.support_until <= now)
     return c.json({ ended: false });
   await db.batch([
-    endSupportStatement(c.env, tenant.id, now),
-    db.prepare(
-      "DELETE FROM enrolment_codes WHERE tenant_id = ?1 AND kind = 'support' AND used_at IS NULL",
-    ),
-    ...revokeSupportDeviceStatements(db, now),
+    ...endSupportAccessStatements(c.env, db, tenant.id, now),
     ...auditStatements(db, {
       action: 'support_access_end',
       after: { ended_by: 'operator' },
@@ -934,15 +929,6 @@ admin.post('/tenants/:id/purge', async (c) => {
   assertMaintenance(tenant);
   let left = PURGE_CHUNK;
   let deleted = 0;
-  // Self-referencing rows (expense reversals, replacement sales) must be deleted before
-  // the rows they point at. Do not UPDATE these append-only tables just to dodge an FK:
-  // a purge that does not finish would otherwise leave their links permanently changed.
-  const passesFor = (tbl: string): string[] =>
-    tbl === 'expenses'
-      ? ['reverses_id IS NOT NULL', '1 = 1']
-      : tbl === 'sales'
-        ? ['replaces_sale_id IS NOT NULL', '1 = 1']
-        : ['1 = 1'];
   // One probe batch skips empty tables. Counting every table on every chunk read
   // hundreds of millions of rows over a full-shop restore.
   const probes = await db.batch(
@@ -955,7 +941,7 @@ admin.post('/tenants/:id/purge', async (c) => {
   );
   for (const t of PURGE_ORDER) {
     if (!nonEmpty.has(t) || left <= 0) continue;
-    for (const where of passesFor(t)) {
+    for (const where of tenantDeletePasses(t)) {
       while (left > 0) {
         const limit = Math.min(left, PURGE_CHUNK);
         // Descending tenant-leading key: a chained reissue (C replaces B replaces A) is

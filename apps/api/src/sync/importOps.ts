@@ -1,11 +1,11 @@
 /** Unsynced-ops import for a revoked device (03 §8; 04 §3.7–3.8). */
 import type { TenantDb } from '../db/tenantDb.ts';
 import { ApiError } from '../errors.ts';
-import { takeRowsRead } from '../platform/readCounter.ts';
-import { usageStatement, usageTodayStatement } from '../platform/tenants.ts';
+import { usageTodayStatement } from '../platform/tenants.ts';
 import { assertQuota } from '../routes/sync.ts';
 import type { DeviceRow, TenantRow } from '../types.ts';
 import { applyOps, CallBudget } from './applyOps.ts';
+import { finishPush } from './finishPush.ts';
 import type { PushOp } from './opSchema.ts';
 import { supportPayload, tenantStatusPayload } from './status.ts';
 
@@ -76,22 +76,10 @@ export async function importOps(
         )
       : { results: [], rowsWritten: 0, rowsRead: 0, tail: [] };
   // The usage row and the latest seq close in one batch instead of two round trips.
-  const tailResults = await db.batch([
-    ...outcome.tail,
-    usageStatement(env, tenant.id, now, {
-      pushes: 1,
-      rows_written: outcome.rowsWritten,
-      rows_read: outcome.rowsRead + takeRowsRead(tenant.id),
-    }),
-    db.prepare('SELECT MAX(seq) AS seq FROM change_log WHERE tenant_id = ?1'),
-  ]);
-  const latest =
-    (tailResults.at(-1)?.results?.[0] as { seq?: number | null } | undefined)
-      ?.seq ?? tenant.change_log_floor;
   return {
     results: outcome.results,
     server_time: now,
-    latest_seq: latest,
+    latest_seq: await finishPush(db, env, tenant, outcome, now),
     tenant_status: tenantStatusPayload(tenant),
     support: supportPayload(tenant, now),
   };

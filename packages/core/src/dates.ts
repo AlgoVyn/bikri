@@ -49,3 +49,21 @@ export function businessDate(
   // en-CA formats as YYYY-MM-DD, so the ISO business date needs no parts lookup.
   return dateFormatter(timeZone).format(new Date(now));
 }
+
+/** Add whole days to a `YYYY-MM-DD` business date, without a local-time zone shift. */
+export function addDays(date: string, days: number): string {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+/** The previous calendar month in business dates. */
+export function lastMonthRange(today: string): { from: string; to: string } {
+  const [year = 1970, month = 1] = today.split('-').map(Number);
+  const first = new Date(Date.UTC(year, month - 2, 1));
+  const last = new Date(Date.UTC(year, month - 1, 0));
+  return {
+    from: first.toISOString().slice(0, 10),
+    to: last.toISOString().slice(0, 10),
+  };
+}

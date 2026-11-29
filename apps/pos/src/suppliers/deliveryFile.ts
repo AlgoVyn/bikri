@@ -2,7 +2,8 @@ import { canvasFont, prepareCanvasFonts } from '../lib/canvasFont.ts';
 import { csvCell, qtyCsv, rupeesCsv } from '../lib/csv.ts';
 import { formatShopMoney } from '../lib/money.ts';
 import { CANVAS } from '../lib/palette.ts';
-import { canvasBlob, jpegToPdf } from '../print/receiptImage.ts';
+import { fitText } from '../print/canvasText.ts';
+import { canvasBlob, canvasToPdfBlob } from '../print/receiptImage.ts';
 
 export type DeliveryFileLine = {
   name: string;
@@ -61,21 +62,6 @@ export type DeliveryFileMeta = {
 const WIDTH = 1240;
 const MARGIN = 64;
 const ROW = 38;
-
-function fitText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let end = text.length;
-  while (end > 0) {
-    const candidate = `${text.slice(0, end).trimEnd()}…`;
-    if (ctx.measureText(candidate).width <= maxWidth) return candidate;
-    end -= 1;
-  }
-  return '…';
-}
 
 async function draw(meta: DeliveryFileMeta): Promise<HTMLCanvasElement> {
   await prepareCanvasFonts(meta.lang);
@@ -334,13 +320,5 @@ export async function deliveryPng(meta: DeliveryFileMeta): Promise<Blob> {
 
 export async function deliveryPdf(meta: DeliveryFileMeta): Promise<Blob> {
   const canvas = await draw(meta);
-  const jpeg = new Uint8Array(
-    await (await canvasBlob(canvas, 'image/jpeg', 0.92)).arrayBuffer(),
-  );
-  return new Blob(
-    [jpegToPdf(jpeg, canvas.width, canvas.height, 210) as BlobPart],
-    {
-      type: 'application/pdf',
-    },
-  );
+  return canvasToPdfBlob(canvas, 210);
 }

@@ -480,9 +480,6 @@ export function HomePage() {
           products={data.products}
           printer={data.printer}
           hasSale={data.salesCount > 0}
-          samplePending={samplePending}
-          samplesDisabled={readOnly}
-          onSamples={() => void loadSamples()}
           onDismiss={() => {
             try {
               localStorage.setItem('bikri.onboarding_dismissed', '1');
@@ -677,25 +674,17 @@ export function HomePage() {
   );
 }
 
-function sectionLabel(_lang: string): string {
-  return 'text-small font-semibold text-text-muted';
-}
+const SECTION_LABEL = 'text-small font-semibold text-text-muted';
 
 function GettingStarted({
   products,
   printer,
   hasSale,
-  samplePending,
-  samplesDisabled,
-  onSamples,
   onDismiss,
 }: {
   products: number;
   printer: boolean;
   hasSale: boolean;
-  samplePending: boolean;
-  samplesDisabled: boolean;
-  onSamples: () => void;
   onDismiss: () => void;
 }) {
   const { t } = useTranslation();
@@ -705,50 +694,18 @@ function GettingStarted({
       to: '/products/new' as const,
       title: t('home.step_products'),
       hint: t('home.step_products_hint'),
-      action:
-        products > 0 ? null : (
-          <div className="flex flex-wrap gap-2">
-            <Link to="/products/new" className={buttonPrimary}>
-              {t('home.add_product')}
-            </Link>
-            <button
-              type="button"
-              className={buttonQuiet}
-              disabled={samplePending || samplesDisabled}
-              onClick={onSamples}
-            >
-              {t('home.load_samples')}
-            </button>
-            <Link
-              to="/products/import"
-              className="self-center text-small text-primary hover:underline"
-            >
-              {t('home.import')}
-            </Link>
-          </div>
-        ),
     },
     {
       done: printer,
       to: '/settings/printer' as const,
       title: t('home.step_printer'),
       hint: t('home.step_printer_hint'),
-      action: printer ? null : (
-        <Link to="/settings/printer" className={buttonQuiet}>
-          {t('home.step_printer')}
-        </Link>
-      ),
     },
     {
       done: hasSale,
       to: '/sell' as const,
       title: t('home.step_sale'),
       hint: t('home.step_sale_hint'),
-      action: hasSale ? null : (
-        <Link to="/sell" className={buttonQuiet}>
-          {t('home.step_sale')}
-        </Link>
-      ),
     },
   ];
   const done = steps.filter((step) => step.done).length;
@@ -831,17 +788,14 @@ function QuickActions({
   label: string;
   columns?: 2 | 3;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const grid =
     columns === 2
       ? 'grid gap-2 sm:grid-cols-2 xl:grid-cols-2'
       : 'grid gap-2 sm:grid-cols-2 xl:grid-cols-3';
   return (
     <section aria-labelledby={`${label}-heading`}>
-      <h2
-        id={`${label}-heading`}
-        className={`mb-2 ${sectionLabel(i18n.language)}`}
-      >
+      <h2 id={`${label}-heading`} className={`mb-2 ${SECTION_LABEL}`}>
         {t(label)}
       </h2>
       <ul className={grid}>

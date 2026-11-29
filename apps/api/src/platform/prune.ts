@@ -1,6 +1,9 @@
 /** Retention prune and tenant deletion (03 §4.4, 13 §7.4). Raw D1 allowed here (platform/). */
 import { tenantDb } from '../db/tenantDb.ts';
-import { tenantDeleteChunkSql } from '../db/tenantDelete.ts';
+import {
+  tenantDeleteChunkSql,
+  tenantDeletePasses,
+} from '../db/tenantDelete.ts';
 import { auditStatements } from '../sync/audit.ts';
 import { revokeSupportDeviceStatements } from '../sync/status.ts';
 import { APPLY_ORDER } from '../sync/tables.ts';
@@ -422,12 +425,6 @@ export async function pruneAll(env: Env, now: number): Promise<PruneReport> {
     // before the row they point at. A single unordered DELETE can hit the parent first
     // and abort the whole cron on an immediate FK, so use the same two passes as the
     // operator purge.
-    const passesFor = (tbl: string): string[] =>
-      tbl === 'expenses'
-        ? ['reverses_id IS NOT NULL', '1 = 1']
-        : tbl === 'sales'
-          ? ['replaces_sale_id IS NOT NULL', '1 = 1']
-          : ['1 = 1'];
     for (const t of deleting.results) {
       if (left <= 0 || !calls.ok(3) || !calls.hasWrites(5)) break;
       // One probe batch skips empty tables instead of issuing a DELETE for each of them.
@@ -448,7 +445,7 @@ export async function pruneAll(env: Env, now: number): Promise<PruneReport> {
       let done = true;
       for (const tbl of DELETE_ORDER) {
         if (!nonEmpty.has(tbl)) continue;
-        for (const where of passesFor(tbl)) {
+        for (const where of tenantDeletePasses(tbl)) {
           // A pass is finished only when a chunk comes back short of its limit. A chunk
           // that filled the limit means rows remain, even if the remaining write budget
           // is too small for another loop iteration; the tenant is not `deleted` then

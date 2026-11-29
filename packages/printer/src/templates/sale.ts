@@ -5,24 +5,18 @@ import {
   formatItemCount,
   formatReceiptDate,
   formatReceiptMoney,
-  formatReceiptNumber,
   formatTaxRate,
 } from '../format.ts';
-import {
-  columnHeaderCells,
-  formatColumnHeader,
-  resolvePaper,
-} from '../layout.ts';
+import { resolvePaper } from '../layout.ts';
 import type { Block } from '../types.ts';
 import {
-  bundleLinesByGroup,
   labelsFrom,
-  pushBundleComponent,
   pushCenter,
   pushFooter,
   pushJobEnd,
   pushPair,
   pushPoweredBy,
+  pushReceiptItems,
   pushShopHeader,
   subtotalLabel,
   type TemplateSettings,
@@ -71,84 +65,6 @@ function warrantyText(
     days: String(days),
     date: formatIsoDate(until),
   });
-}
-
-function pushItems(
-  blocks: Block[],
-  lines: ReceiptLine[],
-  shop: ReceiptShop,
-  labels: ReceiptLabels,
-  charsPerLine: number,
-  layout: 'columns' | 'stacked',
-): void {
-  if (layout === 'columns') {
-    blocks.push({
-      t: 'text',
-      text: formatColumnHeader(labels, charsPerLine),
-      nowrap: true,
-      cells: columnHeaderCells(labels),
-    });
-  }
-  const money = (paisa: number): string =>
-    formatReceiptMoney(paisa, shop.numberGrouping);
-  // A bundle's component lines are printed as one group even if a later line
-  // (e.g. imported or re-ordered data) separates them; merging only contiguous
-  // rows would print the bundle twice.
-  const bundleGroups = bundleLinesByGroup(lines);
-  const renderedGroups = new Set<string>();
-  for (const line of lines) {
-    if (line.bundleGroup) {
-      if (renderedGroups.has(line.bundleGroup)) {
-        continue;
-      }
-      renderedGroups.add(line.bundleGroup);
-      const group = bundleGroups.get(line.bundleGroup) ?? [line];
-      const bundleQty = line.bundleQty ?? group[0]?.bundleQty ?? 1;
-      // The component nets are already the total for every bundle in the group;
-      // multiplying them by bundleQty again doubled the fallback header.
-      const bundleTotal =
-        line.bundlePrice != null
-          ? line.bundlePrice * bundleQty
-          : group.reduce((sum, component) => sum + component.net, 0);
-      blocks.push({
-        t: 'item',
-        name: (line.bundleName ?? '').trim(),
-        qty: `${bundleQty}`,
-        amount: money(bundleTotal),
-        breakdown: ` ${bundleQty}`,
-        bold: true,
-      });
-      for (const component of group) {
-        pushBundleComponent(
-          blocks,
-          component.name,
-          formatItemCount(component.qtyMilli),
-          layout,
-        );
-      }
-      continue;
-    }
-    const qty = formatItemCount(line.qtyMilli);
-    const unitNumber = formatReceiptNumber(line.unitPrice, shop.numberGrouping);
-    const discount =
-      line.discount > 0
-        ? ` -${formatReceiptNumber(line.discount, shop.numberGrouping)}`
-        : '';
-    const showDetail = line.discount > 0 || line.qtyMilli !== 1000;
-    const detail = showDetail
-      ? `${money(line.unitPrice)} ${labels.each}${
-          line.discount > 0 ? ` - ${labels.less} ${money(line.discount)}` : ''
-        }`
-      : undefined;
-    blocks.push({
-      t: 'item',
-      name: line.name.trim(),
-      qty,
-      amount: money(line.net),
-      breakdown: ` ${qty} x ${unitNumber}${discount}`,
-      detail,
-    });
-  }
 }
 
 function pushPayments(
@@ -226,7 +142,7 @@ export function buildSaleReceipt(
     pushPair(blocks, labels.customer, customer);
   }
   blocks.push({ t: 'rule', char: '-' });
-  pushItems(
+  pushReceiptItems(
     blocks,
     input.lines,
     shop,

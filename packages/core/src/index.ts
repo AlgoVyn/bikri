@@ -1,5 +1,11 @@
 export { contrastRatio } from './contrast.ts';
-export { businessDate, DEFAULT_TIME_ZONE, isTimeZone } from './dates.ts';
+export {
+  addDays,
+  businessDate,
+  DEFAULT_TIME_ZONE,
+  isTimeZone,
+  lastMonthRange,
+} from './dates.ts';
 export { normaliseDigits, normaliseNumericText } from './digits.ts';
 export {
   EXPORT_HIDDEN_COLUMNS,

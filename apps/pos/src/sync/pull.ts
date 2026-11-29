@@ -9,6 +9,7 @@ import {
   SYNC_IMPORT_ORDER,
 } from '@bikri/core';
 import type { BikriDb, SyncedRow } from '@bikri/db';
+import type { Table } from 'dexie';
 import { rebuildCaches } from '../data/caches.ts';
 import { getKv, setKv } from '../data/kv.ts';
 import { deviceInfo } from '../data/localTenant.ts';
@@ -257,23 +258,28 @@ function isSaleVoidCollision(tbl: string, error: unknown): boolean {
 }
 
 /**
- * Applies one pull page. If one malformed row aborts the page, retry row-by-row, quarantine the
- * bad rows under kv.pull_errors and advance the cursor so sync can continue.
+ * Merge a page and recover row by row. A malformed row is quarantined under
+ * `kv.pull_errors`, the cursor still advances, and a `sale_voids` unique collision drops
+ * the losing local void transaction before retrying the server row.
  */
-async function applyPage(
+async function mergePage<T>(
   db: BikriDb,
   rows: ServerRow[],
-  nextSince: number,
+  options: {
+    caches: boolean;
+    progressKey: 'pull_cursor' | 'snapshot_state';
+    progress: T;
+    rebuildOnCollision: boolean;
+  },
 ): Promise<void> {
   const tbls = new Set(rows.map((row) => row.tbl));
-  // Movements/ledger rows update the stock/party caches and a purchase updates the
-  // supplier last-delivery cache; a master-data page must not lock the cache stores
-  // for nothing.
-  const caches = rows.some((row) => CACHE_TABLES.has(row.tbl));
   try {
-    await db.transaction('rw', mergeScope(tbls, caches), async (tx) => {
-      await mergeRows(tx, rows, { caches });
-      await tx.table('kv').put({ key: 'pull_cursor', value: nextSince });
+    await db.transaction('rw', mergeScope(tbls, options.caches), async (tx) => {
+      await mergeRows(tx, rows, { caches: options.caches });
+      await tx.table('kv').put({
+        key: options.progressKey,
+        value: options.progress,
+      });
     });
     clearReaderCaches(tbls);
     return;
@@ -282,7 +288,7 @@ async function applyPage(
   }
   const errors: { tbl: string; id: string; message: string; at: number }[] = [];
   for (const row of rows) {
-    const rowCaches = CACHE_TABLES.has(row.tbl);
+    const rowCaches = options.caches && CACHE_TABLES.has(row.tbl);
     try {
       await db.transaction(
         'rw',
@@ -297,7 +303,7 @@ async function applyPage(
         isSaleVoidCollision(row.tbl, error) &&
         (await dropLosingSaleVoid(db, row.row))
       ) {
-        await rebuildCaches(db);
+        if (options.rebuildOnCollision) await rebuildCaches(db);
         try {
           await db.transaction(
             'rw',
@@ -327,9 +333,33 @@ async function applyPage(
       key: 'pull_errors',
       value: [...(stored?.value ?? []), ...errors].slice(-50),
     });
-    await tx.table('kv').put({ key: 'pull_cursor', value: nextSince });
+    await tx.table('kv').put({
+      key: options.progressKey,
+      value: options.progress,
+    });
   });
   clearReaderCaches(tbls);
+}
+
+/**
+ * Applies one pull page. If one malformed row aborts the page, retry row-by-row, quarantine the
+ * bad rows under kv.pull_errors and advance the cursor so sync can continue.
+ */
+async function applyPage(
+  db: BikriDb,
+  rows: ServerRow[],
+  nextSince: number,
+): Promise<void> {
+  // Movements/ledger rows update the stock/party caches and a purchase updates the
+  // supplier last-delivery cache; a master-data page must not lock the cache stores
+  // for nothing.
+  const caches = rows.some((row) => CACHE_TABLES.has(row.tbl));
+  await mergePage(db, rows, {
+    caches,
+    progressKey: 'pull_cursor',
+    progress: nextSince,
+    rebuildOnCollision: true,
+  });
 }
 
 /**
@@ -350,60 +380,16 @@ async function mergeSnapshotPage(
   rows: SyncedRow[],
   next: SnapshotState,
 ): Promise<void> {
-  try {
-    await db.transaction('rw', mergeScope([tbl]), async (tx) => {
-      await mergeRows(
-        tx,
-        rows.map((row) => ({ tbl, row })),
-        { caches: false },
-      );
-      await tx.table('kv').put({ key: 'snapshot_state', value: next });
-    });
-    clearReaderCaches([tbl]);
-    return;
-  } catch (error) {
-    if (!isRowError(error)) throw error;
-  }
-  const errors: { tbl: string; id: string; message: string; at: number }[] = [];
-  for (const row of rows) {
-    try {
-      await db.transaction('rw', mergeScope([tbl]), async (tx) => {
-        await mergeRows(tx, [{ tbl, row }], { caches: false });
-      });
-    } catch (error) {
-      if (!isRowError(error)) throw error;
-      if (
-        isSaleVoidCollision(tbl, error) &&
-        (await dropLosingSaleVoid(db, row))
-      ) {
-        try {
-          await db.transaction('rw', mergeScope([tbl]), async (tx) => {
-            await mergeRows(tx, [{ tbl, row }], { caches: false });
-          });
-          continue;
-        } catch (retryError) {
-          if (!isRowError(retryError)) throw retryError;
-        }
-      }
-      errors.push({
-        tbl,
-        id: String(row.id ?? ''),
-        message: error instanceof Error ? error.message : String(error),
-        at: Date.now(),
-      });
-    }
-  }
-  await db.transaction('rw', ['kv'], async (tx) => {
-    const stored = (await tx.table('kv').get('pull_errors')) as
-      | { value?: typeof errors }
-      | undefined;
-    await tx.table('kv').put({
-      key: 'pull_errors',
-      value: [...(stored?.value ?? []), ...errors].slice(-50),
-    });
-    await tx.table('kv').put({ key: 'snapshot_state', value: next });
-  });
-  clearReaderCaches([tbl]);
+  await mergePage(
+    db,
+    rows.map((row) => ({ tbl, row })),
+    {
+      caches: false,
+      progressKey: 'snapshot_state',
+      progress: next,
+      rebuildOnCollision: false,
+    },
+  );
 }
 
 /**
@@ -510,35 +496,48 @@ async function runSnapshotUnlocked(
   await settleRecovery(db);
 }
 
-/** Never lower the invoice counter (03 §4.2 step 3). */
-export async function fixInvoiceSeq(db: BikriDb): Promise<void> {
+async function fixSeq(
+  db: BikriDb,
+  table: 'sales' | 'quotations',
+  index: '[device_id+invoice_seq]' | '[device_id+quote_seq]',
+  seqField: 'invoice_seq' | 'quote_seq',
+  kvKey: 'invoice_seq' | 'quote_seq',
+  serverField: 'last_invoice_seq' | 'last_quote_seq',
+): Promise<void> {
   const device = await deviceInfo(db);
   if (!device) return;
-  const own = await db.sales
-    .where('[device_id+invoice_seq]')
+  const own = await (db[table] as Table<SyncedRow, string>)
+    .where(index)
     .between([device.id, 0], [device.id, Number.MAX_SAFE_INTEGER])
     .last();
-  const server = Number(
-    (await db.devices.get(device.id))?.last_invoice_seq ?? 0,
+  const server = Number((await db.devices.get(device.id))?.[serverField] ?? 0);
+  const current = await getKv<number>(db, kvKey, 0);
+  const next = Math.max(current, Number(own?.[seqField] ?? 0), server);
+  if (next !== current) await setKv(db, kvKey, next);
+}
+
+/** Never lower the invoice counter (03 §4.2 step 3). */
+export function fixInvoiceSeq(db: BikriDb): Promise<void> {
+  return fixSeq(
+    db,
+    'sales',
+    '[device_id+invoice_seq]',
+    'invoice_seq',
+    'invoice_seq',
+    'last_invoice_seq',
   );
-  const current = await getKv<number>(db, 'invoice_seq', 0);
-  const next = Math.max(current, Number(own?.invoice_seq ?? 0), server);
-  if (next !== current) await setKv(db, 'invoice_seq', next);
 }
 
 /** Never lower the quote counter when a restore or a fresh snapshot replaces local rows. */
-export async function fixQuoteSeq(db: BikriDb): Promise<void> {
-  const device = await deviceInfo(db);
-  if (!device) return;
-  const own = await db.quotations
-    .where('[device_id+quote_seq]')
-    .between([device.id, 0], [device.id, Number.MAX_SAFE_INTEGER])
-    .last();
-  const local = Number(own?.quote_seq ?? 0);
-  const server = Number((await db.devices.get(device.id))?.last_quote_seq ?? 0);
-  const current = await getKv<number>(db, 'quote_seq', 0);
-  const next = Math.max(current, local, server);
-  if (next !== current) await setKv(db, 'quote_seq', next);
+export function fixQuoteSeq(db: BikriDb): Promise<void> {
+  return fixSeq(
+    db,
+    'quotations',
+    '[device_id+quote_seq]',
+    'quote_seq',
+    'quote_seq',
+    'last_quote_seq',
+  );
 }
 
 /**

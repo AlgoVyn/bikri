@@ -5,6 +5,7 @@ import { refundSale } from './refunds.ts';
 import { completeSale } from './sale.ts';
 import {
   billDetail,
+  lastMonthRange,
   pageOf,
   rangeFor,
   type SalesDay,
@@ -65,6 +66,17 @@ async function twoBills() {
 }
 
 describe('sales history (screens/10)', () => {
+  it('returns the previous calendar month', () => {
+    expect(lastMonthRange('2026-11-29')).toEqual({
+      from: '2026-10-01',
+      to: '2026-10-31',
+    });
+    expect(lastMonthRange('2026-01-05')).toEqual({
+      from: '2025-12-01',
+      to: '2025-12-31',
+    });
+  });
+
   it('lists newest first with methods, refunds and a net summary', async () => {
     const { db, firstId, secondId } = await twoBills();
     const day = rangeFor('today', NOW, 'Asia/Karachi');

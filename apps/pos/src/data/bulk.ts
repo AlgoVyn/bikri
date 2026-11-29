@@ -50,3 +50,35 @@ export function rowsAnyOfTable<T>(
 ): Promise<T[]> {
   return rowsAnyOf(table, index, ids, keyOf, scanAbove);
 }
+
+/** Chunked `anyOf` with no whole-table fallback (D-231; use for bounded reports). */
+export async function rowsAnyOfChunked<T>(
+  table: Table<T, string>,
+  index: string,
+  ids: readonly string[],
+): Promise<T[]> {
+  const list = [...new Set(ids.filter((id) => id !== ''))];
+  if (list.length === 0) return [];
+  const out: T[] = [];
+  for (let at = 0; at < list.length; at += 100) {
+    const chunk = list.slice(at, at + 100);
+    if (chunk.length > 0)
+      out.push(...(await table.where(index).anyOf(chunk).toArray()));
+  }
+  return out;
+}
+
+/** Chunked `bulkGet` into an id-keyed map (D-231: never scans the table). */
+export async function byIds<T extends { id: string }>(
+  table: Table<T, string>,
+  ids: readonly string[],
+): Promise<Map<string, T>> {
+  const out = new Map<string, T>();
+  const list = [...new Set(ids.filter((id) => id !== ''))];
+  for (let at = 0; at < list.length; at += 1000) {
+    for (const row of await table.bulkGet(list.slice(at, at + 1000))) {
+      if (row) out.set(row.id, row);
+    }
+  }
+  return out;
+}
