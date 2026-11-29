@@ -77,7 +77,7 @@ Single page form (sheet on mobile). Sections:
 
 | Field | Type | Rules / default |
 |---|---|---|
-| Photo | camera capture (`capture="environment"`) or file; crop square | WebP 512×512 q=0.8, ≤ 150 KB; stored local first, uploaded via `file_queue` to `PUT /api/files/product_image/:id/:sha256` |
+| Photo | `Take photo` (camera capture with `capture="environment"`, touch devices) or `Choose photo`; crop square | WebP 512×512 q=0.8, ≤ 150 KB; stored local first, uploaded via `file_queue` to `PUT /api/files/product_image/:id/:sha256` |
 | Name (English) | text | required 1–80; duplicate name warning (not blocking) |
 | Name (Urdu) | text, `dir=rtl` | optional 0–80; used on Urdu receipts |
 | Category | select + `+ New` | optional |

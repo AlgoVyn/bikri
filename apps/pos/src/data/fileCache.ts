@@ -8,6 +8,21 @@ import { BASE_PATH } from '@bikri/core';
 export const FILE_CACHE = 'bikri-files';
 export const FILE_CACHE_MAX = 2000;
 
+type FileReadyListener = (tenantId: string, key: string) => void;
+const FILE_READY = new Set<FileReadyListener>();
+
+/** Called after a file is in Cache Storage so mounted previews can retry a miss. */
+export function subscribeFileReady(listener: FileReadyListener): () => void {
+  FILE_READY.add(listener);
+  return () => {
+    FILE_READY.delete(listener);
+  };
+}
+
+function notifyFileReady(tenantId: string, key: string): void {
+  for (const listener of FILE_READY) listener(tenantId, key);
+}
+
 /**
  * `cache.keys()` walks every entry. Start at zero and prune on the 50th put of a session,
  * then every 50: the first import no longer lists the whole cache for its first image.
@@ -153,6 +168,7 @@ export async function putFile(
       headers: { 'content-type': blob.type || 'application/octet-stream' },
     }),
   );
+  notifyFileReady(tenantId, key);
   // Listing the cache on every image put is O(n) per image; at 2,000 entries a
   // 1,000-photo import walked the whole cache 1,000 times. Prune after 50 puts.
   putsSincePrune += 1;

@@ -239,7 +239,7 @@ export function PriceCheckBody({ onClose }: { onClose: () => void }) {
             name={String(product.name_en)}
             imageKey={product.image_key}
             color={product.color}
-            size="lg"
+            size="xl"
           />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <p

@@ -60,6 +60,7 @@ import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { AdjustDialog } from './AdjustDialog.tsx';
 import { type HistoryLinkAccess, historyLinkVisible } from './historyLink.ts';
+import { ProductPhotoDialog } from './ProductPhotoDialog.tsx';
 
 const LabelsDialog = lazy(() =>
   import('../labels/LabelsDialog.tsx').then((module) => ({
@@ -94,6 +95,7 @@ export function ProductDetailPage({
   const { today } = useBusinessDates(timeZone);
   const wide = useMediaQuery('(min-width: 640px)');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const [labelsOpen, setLabelsOpen] = useState(false);
   const [historyLimit, setHistoryLimit] = useState(PRODUCT_HISTORY_PAGE);
   const costMethod = shop?.cost_method === 'last' ? 'last' : 'avg';
@@ -143,6 +145,7 @@ export function ProductDetailPage({
     );
   }
   const p = detail.product;
+  const hasPhoto = typeof p.image_key === 'string' && p.image_key.length > 0;
   const unit = String(p.unit ?? 'pc');
   const price = Number(p.price);
   const bundle = detail.bundle;
@@ -325,12 +328,30 @@ export function ProductDetailPage({
             <ChevronLeftIcon className="size-5 rtl:rotate-180" />
           </Link>
         ) : null}
-        <ProductThumb
-          name={String(p.name_en)}
-          imageKey={p.image_key}
-          color={detail.category?.color}
-          size="header"
-        />
+        {hasPhoto ? (
+          <button
+            type="button"
+            data-testid="product-photo-button"
+            onClick={() => setPhotoOpen(true)}
+            aria-label={t('products.view_photo')}
+            title={t('products.view_photo')}
+            className="-m-0.5 flex size-11 shrink-0 cursor-zoom-in items-center justify-center rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <ProductThumb
+              name={String(p.name_en)}
+              imageKey={p.image_key}
+              color={detail.category?.color}
+              size="header"
+            />
+          </button>
+        ) : (
+          <ProductThumb
+            name={String(p.name_en)}
+            imageKey={p.image_key}
+            color={detail.category?.color}
+            size="header"
+          />
+        )}
         <div className="min-w-0 flex-1">
           <h1
             className={`data-name ${isLatinName(String(p.name_en)) ? 'ltr-name' : ''} text-h1 font-semibold break-words`}
@@ -986,6 +1007,28 @@ export function ProductDetailPage({
           }}
         />
       ) : null}
+      <ProductPhotoDialog
+        open={photoOpen}
+        onOpenChange={setPhotoOpen}
+        name={String(p.name_en)}
+        imageKey={hasPhoto ? String(p.image_key) : null}
+        color={detail.category?.color}
+        onEdit={
+          canEdit
+            ? () => {
+                setPhotoOpen(false);
+                void navigate({
+                  to: '/products/$id/edit',
+                  params: { id },
+                  state: (previous) => ({
+                    ...previous,
+                    bikriChild: 'product',
+                  }),
+                });
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

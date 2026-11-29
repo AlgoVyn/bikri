@@ -785,6 +785,7 @@ function ProductRow({
             name={String(p.name_en)}
             imageKey={p.image_key}
             color={row.category?.color}
+            size="row"
           />
           <span className="min-w-0">
             <span

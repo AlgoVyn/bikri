@@ -309,8 +309,7 @@ test('catalog syncs to a support till that is view-only; operator read-only bloc
   await a.page.getByLabel('Name (English)').fill('Earbuds Pro');
   await a.page.getByLabel('Sale price').fill('2500');
   await a.page
-    .getByText('Take or choose photo')
-    .locator('input[type=file]')
+    .getByTestId('photo-choose')
     .setInputFiles({ name: 'earbuds.png', mimeType: 'image/png', buffer: png });
   await expect(a.page.getByTestId('form-photo')).toBeVisible();
   await a.page.keyboard.press('Control+s');
