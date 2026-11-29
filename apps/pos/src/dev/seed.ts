@@ -10,6 +10,7 @@ import { ensureLocalTenant } from '../data/localTenant.ts';
 import { finishSetup } from '../data/setup.ts';
 import { createSupplier } from '../data/suppliers.ts';
 import { writeAction } from '../data/write.ts';
+import { tileBg } from '../lib/tiles.ts';
 import { type Photo, processPhoto } from '../products/photo.ts';
 import { clearSoldCache, clearWarmCatalogue } from '../state/catalogue.ts';
 import { useSession } from '../state/session.ts';
@@ -315,21 +316,36 @@ export async function seedDemoShop(): Promise<void> {
   await seedTodaySales();
 }
 
-const DEMO_PHOTO_COLORS = ['#0ea5e9', '#f97316', '#22c55e', '#a855f7'];
+const DEMO_PHOTO_COLORS = ['t1', 't3', 't5', 't7'] as const;
+
+/** Read a design token from a throwaway element; demo photos never hard-code colours. */
+function tokenColor(
+  className: string,
+  property: 'background-color' | 'color',
+): string {
+  const probe = document.createElement('span');
+  probe.className = className;
+  probe.style.display = 'none';
+  document.body.append(probe);
+  const color = getComputedStyle(probe).getPropertyValue(property).trim();
+  probe.remove();
+  if (!color) throw new Error(`Missing colour token: ${className}`);
+  return color;
+}
 
 /** A simple branded placeholder so the demo shop exercises every photo surface. */
-async function demoPhoto(label: string, color: string): Promise<Photo> {
+async function demoPhoto(label: string, tile: string): Promise<Photo> {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas is unavailable');
   const gradient = ctx.createLinearGradient(0, 0, 512, 512);
-  gradient.addColorStop(0, color);
-  gradient.addColorStop(1, '#0f172a');
+  gradient.addColorStop(0, tokenColor(tileBg(tile), 'background-color'));
+  gradient.addColorStop(1, tokenColor('bg-t2', 'background-color'));
   ctx.fillStyle = gradient;
   ctx.fillRect(0, 0, 512, 512);
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = tokenColor('text-tile-ink', 'color');
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const words = label.split(/\s+/).filter(Boolean);
@@ -367,8 +383,7 @@ async function seedDemoPhotos(ids: readonly string[]): Promise<void> {
   for (const [index, id] of ids.entries()) {
     const product = await db.products.get(id);
     if (!product) continue;
-    const color =
-      DEMO_PHOTO_COLORS[index % DEMO_PHOTO_COLORS.length] ?? '#0ea5e9';
+    const color = DEMO_PHOTO_COLORS[index % DEMO_PHOTO_COLORS.length] ?? 't1';
     try {
       const photo = await demoPhoto(String(product.name_en), color);
       await saveProductEdit(
