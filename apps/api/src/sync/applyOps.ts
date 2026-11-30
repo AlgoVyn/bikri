@@ -24,6 +24,8 @@ import {
   appliedTx,
   type CostMap,
   type CostState,
+  changedField,
+  changedValue,
   changeLog,
   errorCodeOf,
   type Group,
@@ -32,6 +34,7 @@ import {
   isGuardAssertion,
   key,
   type Lookups,
+  mergedRow,
   notAppliedSql,
   opRowKey,
   ownersAddedInGroup,
@@ -43,6 +46,8 @@ import {
   StopExecution,
   sqlValue,
   writableColumns,
+  writesField,
+  writtenValue,
 } from './applyOpsShared.ts';
 import { effectiveBundleItem } from './checks/bundles.ts';
 import type { OpResult, PushOp } from './opSchema.ts';
@@ -299,13 +304,10 @@ function planOp(
     };
   }
   const merge = cur.rev !== (op.base_rev ?? 0);
-  const changed = new Set(op.changed_fields ?? []);
   // The op's changed_fields is the authorisation and write list. The row payload is a
   // full local row, so writing every supplied column here would let a permitted
   // last_cost update smuggle in a price/track_stock change (see costSource).
-  let set = cols.filter(
-    (c) => changed.has(c) || c === 'updated_at' || c === 'updated_by',
-  );
+  let set = cols.filter((c) => writesField(op, c));
   // A delete always wins over a concurrent edit (03 §5).
   if (cur.deleted_at !== null) set = set.filter((c) => c !== 'deleted_at');
   // Deterministic column order keeps the prepared statement identical for every op with
@@ -581,11 +583,8 @@ function applyProductChanges(
     // row. The in-memory state used by later transactions must follow the same list;
     // otherwise a permitted `last_cost` upsert could smuggle `price: 0` into a sale
     // later in the same push. A soft-deleted row is never resurrected (API-M2).
-    const changed = new Set(op.changed_fields ?? []);
     const pick = <K extends keyof typeof previous>(field: K) =>
-      changed.has(field) && op.row?.[field] !== undefined
-        ? op.row[field]
-        : previous[field];
+      changedValue(op, field, previous[field]);
     look.products.set(id, {
       price: Number(pick('price')),
       avg_cost: previous.avg_cost,
@@ -598,7 +597,7 @@ function applyProductChanges(
     });
     // A `last_cost`-only upsert (no stock movement) must reach the running cost state
     // later transactions of this push read for `cost_method = 'last'` sales (API-M5).
-    if (changed.has('last_cost') && op.row.last_cost !== undefined) {
+    if (changedField(op, 'last_cost') && op.row.last_cost !== undefined) {
       const cost = costs.get(id);
       if (cost) costs.set(id, { ...cost, last_cost: Number(op.row.last_cost) });
     }
@@ -700,16 +699,11 @@ function applyStaffChanges(look: Lookups, ops: PushOp[]): void {
       continue;
     }
     if (current.deleted_at !== null) continue;
-    const changed = new Set(op.changed_fields ?? []);
-    const pick = (field: keyof StaffRow): unknown => {
-      const raw = op.row?.[field];
-      // Match planOp: only the changed columns (plus its always-written updated_at)
-      // reach D1. A field carried in the full client row but not in changed_fields
-      // must not leak into later transactions of this push.
-      if (field === 'updated_at' || changed.has(field))
-        return raw === undefined ? current[field] : raw;
-      return current[field];
-    };
+    // Match planOp: only the changed columns (plus its always-written updated_at)
+    // reach D1. A field carried in the full client row but not in changed_fields
+    // must not leak into later transactions of this push.
+    const pick = (field: keyof StaffRow): unknown =>
+      writtenValue(op, field, current[field]);
     const deleted = pick('deleted_at');
     look.staff.set(id, {
       ...current,
@@ -730,14 +724,10 @@ function applyShopChanges(look: Lookups, ops: PushOp[]): void {
   for (const op of ops) {
     if (op.tbl !== 'shop' || op.kind !== 'upsert' || !op.row) continue;
     const current = look.shop;
-    const changed = new Set(op.changed_fields ?? []);
-    const pick = (field: keyof ShopRules): unknown => {
-      const raw = op.row?.[field];
-      if (current === null) return raw;
-      if (field === 'updated_at' || changed.has(field))
-        return raw === undefined ? current[field] : raw;
-      return current[field];
-    };
+    const pick = (field: keyof ShopRules): unknown =>
+      current === null
+        ? op.row?.[field]
+        : writtenValue(op, field, current[field]);
     const taxMode = String(pick('tax_mode') ?? 'exclusive');
     const costMethod = String(pick('cost_method') ?? 'avg');
     const limit = pick('default_credit_limit');
@@ -773,11 +763,8 @@ function applyCurrentChanges(look: Lookups, ops: PushOp[], now: number): void {
       continue;
     }
     const row = op.row ?? {};
-    const changed = new Set(op.changed_fields ?? []);
     const pick = <T>(field: string, fallback: T): T =>
-      changed.has(field) && row[field] !== undefined
-        ? (row[field] as T)
-        : fallback;
+      changedValue(op, field, fallback);
     look.current.set(at, {
       id,
       rev: cur ? cur.rev + 1 : 1,
@@ -806,22 +793,15 @@ function applyQuoteChanges(look: Lookups, ops: PushOp[], now: number): void {
         look.quotes.delete(id);
         continue;
       }
-      const row = op.row ?? {};
-      const current = look.quotes.get(id);
-      const changed = new Set(op.changed_fields ?? []);
-      const next: Record<string, unknown> = current ? { ...current } : {};
-      for (const [field, value] of Object.entries(row)) {
-        // Mirror planOp: an existing master row writes only changed_fields plus
-        // updated_at/updated_by (API-H1).
-        if (
-          !current ||
-          changed.has(field) ||
-          field === 'updated_at' ||
-          field === 'updated_by'
-        )
-          next[field] = value;
-      }
-      look.quotes.set(id, next as unknown as QuoteInfo);
+      // Mirror planOp: an existing master row writes only changed_fields plus
+      // updated_at/updated_by (API-H1).
+      look.quotes.set(
+        id,
+        mergedRow<Record<string, unknown>>(
+          look.quotes.get(id) as Record<string, unknown> | undefined,
+          op,
+        ) as unknown as QuoteInfo,
+      );
       continue;
     }
     if (op.tbl !== 'quotation_lines') continue;
@@ -854,17 +834,10 @@ function applyQuoteChanges(look: Lookups, ops: PushOp[], now: number): void {
     const lines = look.quoteLinesByQuote.get(quoteId) ?? [];
     const index = lines.findIndex((line) => line.id === id);
     const current = stored ?? (index >= 0 ? lines[index] : undefined);
-    const changed = new Set(op.changed_fields ?? []);
-    const next: Record<string, unknown> = current ? { ...current } : {};
-    for (const [field, value] of Object.entries(row)) {
-      if (
-        !current ||
-        changed.has(field) ||
-        field === 'updated_at' ||
-        field === 'updated_by'
-      )
-        next[field] = value;
-    }
+    const next = mergedRow<Record<string, unknown>>(
+      current as Record<string, unknown> | undefined,
+      op,
+    );
     // Never clear a stored soft delete in memory when planOp will not clear it in D1.
     if (current?.deleted_at !== null && current?.deleted_at !== undefined)
       next.deleted_at = current.deleted_at;

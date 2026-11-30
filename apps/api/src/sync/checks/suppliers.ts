@@ -13,6 +13,23 @@ import {
 } from '../applyOpsShared.ts';
 import type { PushOp } from '../opSchema.ts';
 
+/** One supplier-return line's qty × unit credit, in paisa. */
+export function supplierReturnLineTotal(line: Record<string, unknown>): number {
+  const qty = Number(line.qty_milli);
+  const credit = Number(line.unit_credit);
+  const total = Number(line.line_total);
+  if (
+    !Number.isSafeInteger(qty) ||
+    qty <= 0 ||
+    !Number.isSafeInteger(credit) ||
+    credit < 0 ||
+    !Number.isSafeInteger(total) ||
+    total !== mulDivRound(qty, credit, 1000)
+  )
+    throw new Reject('CONSTRAINT_FAILED');
+  return total;
+}
+
 /**
  * 04 §5 supplier-return rules: line maths, Σ lines = total, line_count, linked purchase lines of the
  * same supplier, and exactly one matching `supplier_refund` payment when money was received.
@@ -39,19 +56,7 @@ export function checkSupplierReturn(
     throw new Reject('CONSTRAINT_FAILED');
   let sum = 0;
   for (const l of lines) {
-    const qty = Number(l.qty_milli);
-    const credit = Number(l.unit_credit);
-    const total = Number(l.line_total);
-    if (
-      !Number.isSafeInteger(qty) ||
-      qty <= 0 ||
-      !Number.isSafeInteger(credit) ||
-      credit < 0 ||
-      !Number.isSafeInteger(total) ||
-      total !== mulDivRound(qty, credit, 1000)
-    )
-      throw new Reject('CONSTRAINT_FAILED');
-    sum += total;
+    sum += supplierReturnLineTotal(l);
     if (typeof l.purchase_line_id === 'string') {
       const pushed = group.find(
         (o) => o.tbl === 'purchase_lines' && o.row?.id === l.purchase_line_id,
@@ -117,6 +122,32 @@ export function checkSupplierReturn(
   }
 }
 
+/** One delivery line's qty × unit cost plus its share of other charges. */
+export function purchaseLineTotals(line: Record<string, unknown>): {
+  total: number;
+  alloc: number;
+} {
+  const qty = Number(line.qty_milli);
+  const unit = Number(line.unit_cost);
+  const lineTotal = Number(line.line_total);
+  const alloc = Number(line.charges_alloc ?? 0);
+  const landed = Number(line.landed_unit_cost);
+  if (
+    !Number.isSafeInteger(qty) ||
+    qty <= 0 ||
+    !Number.isSafeInteger(unit) ||
+    unit < 0 ||
+    !Number.isSafeInteger(lineTotal) ||
+    !Number.isSafeInteger(alloc) ||
+    alloc < 0 ||
+    !Number.isSafeInteger(landed) ||
+    lineTotal !== mulDivRound(qty, unit, 1000) ||
+    landed !== mulDivRound(lineTotal + alloc, 1000, qty)
+  )
+    throw new Reject('CONSTRAINT_FAILED');
+  return { total: lineTotal, alloc };
+}
+
 /** Deliveries are reconciled with their lines, charges and paid-now payment (07 §7). */
 export function checkPurchase(
   look: Lookups,
@@ -141,26 +172,9 @@ export function checkPurchase(
   let total = 0;
   let charges = 0;
   for (const line of lines) {
-    const qty = Number(line.qty_milli);
-    const unit = Number(line.unit_cost);
-    const lineTotal = Number(line.line_total);
-    const alloc = Number(line.charges_alloc ?? 0);
-    const landed = Number(line.landed_unit_cost);
-    if (
-      !Number.isSafeInteger(qty) ||
-      qty <= 0 ||
-      !Number.isSafeInteger(unit) ||
-      unit < 0 ||
-      !Number.isSafeInteger(lineTotal) ||
-      !Number.isSafeInteger(alloc) ||
-      alloc < 0 ||
-      !Number.isSafeInteger(landed) ||
-      lineTotal !== mulDivRound(qty, unit, 1000) ||
-      landed !== mulDivRound(lineTotal + alloc, 1000, qty)
-    )
-      throw new Reject('CONSTRAINT_FAILED');
-    total += lineTotal;
-    charges += alloc;
+    const lineTotals = purchaseLineTotals(line);
+    total += lineTotals.total;
+    charges += lineTotals.alloc;
   }
   if (
     total + Number(row.other_charges ?? 0) !== Number(row.total) ||

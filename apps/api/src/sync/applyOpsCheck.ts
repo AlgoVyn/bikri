@@ -10,7 +10,6 @@ import {
   isMasterTable,
   isPinVerifierValid,
   isTimeZone,
-  mulDivRound,
   type Permission,
 } from '@bikri/core';
 import type { D1Table } from '@bikri/db/tables';
@@ -20,6 +19,7 @@ import {
   bootstrapOwnerId,
   CLIENT_AUDIT_ACTIONS,
   type CostMap,
+  changedField,
   DAY_MS,
   isBusinessDate,
   key,
@@ -53,7 +53,12 @@ import {
   checkSalePolicy,
 } from './checks/sales.ts';
 import { checkStockMovement } from './checks/stock.ts';
-import { checkPurchase, checkSupplierReturn } from './checks/suppliers.ts';
+import {
+  checkPurchase,
+  checkSupplierReturn,
+  purchaseLineTotals,
+  supplierReturnLineTotal,
+} from './checks/suppliers.ts';
 import type { PushOp } from './opSchema.ts';
 import { columnsOf } from './tables.ts';
 
@@ -236,8 +241,7 @@ export function checkOp(
   // A value the op will actually write (an insert, or an edit that lists the field).
   // `planOp` writes only `changed_fields` for an existing master row.
   const writesColumn = (tbl: string, id: string, field: string): boolean =>
-    !look.current.has(key(tbl, id)) ||
-    (op.changed_fields ?? []).includes(field);
+    !look.current.has(key(tbl, id)) || changedField(op, field);
   if (
     op.tbl === 'promises' &&
     writesColumn('promises', String(row.id), 'promised_on') &&
@@ -394,18 +398,7 @@ export function checkOp(
           )
         )
           throw new Reject('CONSTRAINT_FAILED');
-        const qty = Number(row.qty_milli);
-        const credit = Number(row.unit_credit);
-        const lineTotal = Number(row.line_total);
-        if (
-          !Number.isSafeInteger(qty) ||
-          qty <= 0 ||
-          !Number.isSafeInteger(credit) ||
-          credit < 0 ||
-          !Number.isSafeInteger(lineTotal) ||
-          lineTotal !== mulDivRound(qty, credit, 1000)
-        )
-          throw new Reject('CONSTRAINT_FAILED');
+        supplierReturnLineTotal(row);
         break;
       }
       case 'sale_voids': {
@@ -577,24 +570,7 @@ export function checkOp(
           )
         )
           throw new Reject('CONSTRAINT_FAILED');
-        const qty = Number(row.qty_milli);
-        const unit = Number(row.unit_cost);
-        const lineTotal = Number(row.line_total);
-        const alloc = Number(row.charges_alloc ?? 0);
-        const landed = Number(row.landed_unit_cost);
-        if (
-          !Number.isSafeInteger(qty) ||
-          qty <= 0 ||
-          !Number.isSafeInteger(unit) ||
-          unit < 0 ||
-          !Number.isSafeInteger(lineTotal) ||
-          !Number.isSafeInteger(alloc) ||
-          alloc < 0 ||
-          !Number.isSafeInteger(landed) ||
-          lineTotal !== mulDivRound(qty, unit, 1000) ||
-          landed !== mulDivRound(lineTotal + alloc, 1000, qty)
-        )
-          throw new Reject('CONSTRAINT_FAILED');
+        purchaseLineTotals(row);
         break;
       }
       case 'cash_moves':

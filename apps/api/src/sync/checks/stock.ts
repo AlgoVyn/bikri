@@ -128,6 +128,15 @@ export function checkStockMovement(
       (movement) =>
         movement.reason_code === reason && movement.product_id === productId,
     );
+  const assertWithinSource = (
+    sourceQty: number,
+    moved: number,
+    direction: 'in' | 'out',
+  ): void => {
+    const wrongSign = direction === 'in' ? qty <= 0 : qty >= 0;
+    if (wrongSign || sourceQty <= 0 || moved > sourceQty)
+      throw new Reject('CONSTRAINT_FAILED');
+  };
   if (reason === 'sale' && typeof row.ref_id === 'string') {
     const ref = row.ref_id;
     const productId = String(row.product_id);
@@ -138,8 +147,7 @@ export function checkStockMovement(
       (sum, movement) => sum - Number(movement.qty_delta_milli ?? 0),
       0,
     );
-    if (qty >= 0 || sold <= 0 || moved > sold)
-      throw new Reject('CONSTRAINT_FAILED');
+    assertWithinSource(sold, moved, 'out');
   }
   if (reason === 'purchase' && typeof row.ref_id === 'string') {
     const ref = row.ref_id;
@@ -163,13 +171,9 @@ export function checkStockMovement(
     const landedCosts = new Set(
       purchaseLines.map((line) => Number(line.landed_unit_cost)),
     );
-    if (
-      qty <= 0 ||
-      received <= 0 ||
-      moved > received ||
-      !landedCosts.has(Number(row.unit_cost))
-    )
+    if (!landedCosts.has(Number(row.unit_cost)))
       throw new Reject('CONSTRAINT_FAILED');
+    assertWithinSource(received, moved, 'in');
   }
   if (reason === 'supplier_return' && typeof row.ref_id === 'string') {
     const ref = row.ref_id;
@@ -186,8 +190,7 @@ export function checkStockMovement(
       (sum, movement) => sum - Number(movement.qty_delta_milli ?? 0),
       0,
     );
-    if (qty >= 0 || returned <= 0 || moved > returned)
-      throw new Reject('CONSTRAINT_FAILED');
+    assertWithinSource(returned, moved, 'out');
   }
   if (reason === 'refund_return' && typeof row.ref_id === 'string') {
     const ref = row.ref_id;
@@ -206,8 +209,7 @@ export function checkStockMovement(
       (sum, movement) => sum + Number(movement.qty_delta_milli ?? 0),
       0,
     );
-    if (qty <= 0 || restocked <= 0 || moved > restocked)
-      throw new Reject('CONSTRAINT_FAILED');
+    assertWithinSource(restocked, moved, 'in');
   }
   if (reason === 'void_return' && typeof row.ref_id === 'string') {
     const ref = row.ref_id;
@@ -232,7 +234,6 @@ export function checkStockMovement(
       (sum, movement) => sum + Number(movement.qty_delta_milli ?? 0),
       0,
     );
-    if (qty <= 0 || sold <= 0 || moved > sold)
-      throw new Reject('CONSTRAINT_FAILED');
+    assertWithinSource(sold, moved, 'in');
   }
 }

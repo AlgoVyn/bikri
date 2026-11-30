@@ -5,6 +5,8 @@
 import type { Permission } from '@bikri/core';
 import {
   type BundleItemRow,
+  changedField,
+  changedValue,
   key,
   type Lookups,
   overrideForLine,
@@ -47,13 +49,9 @@ export function pushedProduct(
       pushed: true,
     };
   }
-  const changed = new Set(op.changed_fields ?? []);
   const pick = <K extends keyof ProductLookupRow>(
     field: K,
-  ): ProductLookupRow[K] =>
-    changed.has(field) && op.row?.[field] !== undefined
-      ? (op.row[field] as ProductLookupRow[K])
-      : stored[field];
+  ): ProductLookupRow[K] => changedValue(op, field, stored[field]);
   return {
     price: Number(pick('price')),
     // `avg_cost` is server-managed and never written from a client row.
@@ -112,9 +110,8 @@ export function effectiveBundleItem(
       deleted_at: row.deleted_at == null ? null : Number(row.deleted_at),
     };
   }
-  const changed = new Set(pushed.changed_fields ?? []);
   const pick = (field: keyof BundleItemRow): unknown =>
-    changed.has(field) && row[field] !== undefined ? row[field] : stored[field];
+    changedValue(pushed, field, stored[field]);
   return {
     ...stored,
     bundle_id: String(pick('bundle_id')),
@@ -126,7 +123,7 @@ export function effectiveBundleItem(
     // when the op explicitly writes it.
     deleted_at:
       stored.deleted_at ??
-      (changed.has('deleted_at') && row.deleted_at != null
+      (changedField(pushed, 'deleted_at') && row.deleted_at != null
         ? Number(row.deleted_at)
         : null),
   };
