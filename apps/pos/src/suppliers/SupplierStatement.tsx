@@ -9,12 +9,17 @@ import {
   buttonQuiet,
   pageClass,
 } from '../components/classes.ts';
-import { DateField } from '../components/DateField.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import { ChevronRightIcon, SuppliersIcon } from '../components/icons.tsx';
 import { MoneyText } from '../components/MoneyText.tsx';
 import { PageActions } from '../components/PageActions.tsx';
 import { PageLoading } from '../components/PageLoading';
+import {
+  StatementMobileList,
+  StatementPager,
+  StatementRangeBar,
+  StatementTable,
+} from '../components/StatementParts.tsx';
 import { SubpageHeader } from '../components/SubpageHeader.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
@@ -24,10 +29,9 @@ import {
   supplierStatement,
   supplierStatementCsv,
 } from '../data/suppliers.ts';
-import { downloadText } from '../lib/download.ts';
 import { plainKey, useHotkey } from '../lib/hotkeys.ts';
+import { createStatementExports } from '../lib/statementExports.ts';
 import { useRecordBack } from '../peek/recordBack.ts';
-import { downloadBlob } from '../print/receiptImage.ts';
 import { shareImage } from '../print/shareImage.ts';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
@@ -189,6 +193,12 @@ export function SupplierStatement({
   const openDelivery = (purchaseId: string | null) => {
     if (purchaseId) setDeliveryId(purchaseId);
   };
+  const purchaseIdFor = (row: (typeof shownRows)[number]): string | null =>
+    can('purchase.create') || can('cost.view')
+      ? row.kind === 'purchase' && row.entry.source_id
+        ? String(row.entry.source_id)
+        : null
+      : null;
   const periodValue =
     from || to
       ? `${from ? dateText(from, i18n.language, tz) : '…'} – ${
@@ -253,29 +263,20 @@ export function SupplierStatement({
       openingBalance: full.openingBalance,
     };
   };
-  const exportCsv = async () => {
-    try {
-      const full = await fullStatement();
-      downloadText(
-        `supplier-${name.replace(/\s+/gu, '-')}.csv`,
-        supplierStatementCsv(mapRows(full)),
-      );
-    } catch {
-      toast.push(t('errors.generic'), 'error');
-    }
-  };
-  const exportPdf = async () => {
-    try {
-      downloadBlob(
-        await (await import('../udhaar/statementFile.ts')).statementPdf(
-          await fullMeta(),
-        ),
-        `supplier-${name.replace(/\s+/gu, '-')}.pdf`,
-      );
-    } catch {
-      toast.push(t('errors.generic'), 'error');
-    }
-  };
+  const { exportCsv, exportPdf } = createStatementExports({
+    t,
+    toast,
+    loadFull: fullStatement,
+    mapRows,
+    csv: supplierStatementCsv,
+    buildMeta: (fullRows, openingBalance) => ({
+      ...meta,
+      rows: fullRows,
+      openingBalance,
+    }),
+    filePrefix: 'supplier',
+    name,
+  });
   const share = async () => {
     try {
       const { statementPng } = await import('../udhaar/statementFile.ts');
@@ -429,211 +430,151 @@ export function SupplierStatement({
         </div>
       </section>
 
-      <div className="flex flex-wrap items-end gap-2">
-        <DateField
-          className="w-[9.5rem]"
-          label={t('office.suppliers.from')}
-          value={from}
-          max={to}
-          onChange={setFrom}
-        />
-        <DateField
-          className="w-[9.5rem]"
-          label={t('office.suppliers.to')}
-          value={to}
-          min={from}
-          onChange={setTo}
-        />
-        {from || to ? (
-          <button
-            type="button"
-            className={buttonQuiet}
-            onClick={() => {
-              setFrom('');
-              setTo('');
-            }}
-          >
-            {t('office.suppliers.all_time')}
-          </button>
-        ) : null}
-      </div>
+      <StatementRangeBar
+        from={from}
+        to={to}
+        onFrom={setFrom}
+        onTo={setTo}
+        labels={{
+          from: t('office.suppliers.from'),
+          to: t('office.suppliers.to'),
+          allTime: t('office.suppliers.all_time'),
+        }}
+      />
 
       {!wide ? (
-        <ul className="flex flex-col gap-2">
-          {shownOpening !== 0 ? (
-            <li className="flex items-center justify-between gap-2 rounded-card border border-divider bg-surface p-3 text-small">
-              <span>{t('office.suppliers.entry_opening')}</span>
-              <span className="font-medium">
-                <MoneyText paisa={shownOpening} />
-              </span>
-            </li>
-          ) : null}
-          {rows.length === 0 ? (
-            <li className="rounded-card border border-divider bg-surface p-4 text-center text-text-muted">
-              {t('office.suppliers.no_entries')}
-            </li>
-          ) : (
-            shownRows.map((row, index) => {
-              const purchaseId =
-                can('purchase.create') || can('cost.view')
-                  ? row.kind === 'purchase' && row.entry.source_id
-                    ? String(row.entry.source_id)
-                    : null
-                  : null;
-              return (
-                <li
-                  key={row.entry.id}
-                  className={`relative rounded-card border border-divider bg-surface p-3 text-small ${
-                    purchaseId ? 'hover:bg-surface-2' : ''
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-text-muted">
-                      {dateText(
-                        String(row.entry.business_date),
-                        i18n.language,
-                        tz,
-                      )}
-                    </span>
-                    <span className="font-medium">
-                      <MoneyText paisa={row.balance} />
-                    </span>
+        <StatementMobileList
+          rows={shownRows}
+          openingBalance={shownOpening}
+          openingLabel={t('office.suppliers.entry_opening')}
+          emptyLabel={t('office.suppliers.no_entries')}
+          renderRow={(row, index) => {
+            const purchaseId = purchaseIdFor(row);
+            return (
+              <li
+                key={row.entry.id}
+                className={`relative rounded-card border border-divider bg-surface p-3 text-small ${
+                  purchaseId ? 'hover:bg-surface-2' : ''
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-text-muted">
+                    {dateText(
+                      String(row.entry.business_date),
+                      i18n.language,
+                      tz,
+                    )}
+                  </span>
+                  <span className="font-medium">
+                    <MoneyText paisa={row.balance} />
+                  </span>
+                </div>
+                {purchaseId ? (
+                  <button
+                    type="button"
+                    className="mt-1 flex items-center gap-1 text-start underline-offset-2 hover:underline"
+                    onClick={() => openDelivery(purchaseId)}
+                  >
+                    {rows[index]?.description}
+                    <ChevronRightIcon className="size-3.5 shrink-0 rtl:rotate-180" />
+                  </button>
+                ) : (
+                  <p className="mt-1 flex items-center gap-1">
+                    {rows[index]?.description}
+                  </p>
+                )}
+                <dl className="mt-2 grid grid-cols-2 gap-2">
+                  <div>
+                    <dt className="text-text-muted">
+                      {t('office.suppliers.got')}
+                    </dt>
+                    <dd className="text-start">
+                      {row.got > 0 ? <MoneyText paisa={row.got} /> : '—'}
+                    </dd>
                   </div>
-                  {purchaseId ? (
-                    <button
-                      type="button"
-                      className="mt-1 flex items-center gap-1 text-start underline-offset-2 hover:underline"
-                      onClick={() => openDelivery(purchaseId)}
-                    >
-                      {rows[index]?.description}
-                      <ChevronRightIcon className="size-3.5 shrink-0 rtl:rotate-180" />
-                    </button>
-                  ) : (
-                    <p className="mt-1 flex items-center gap-1">
-                      {rows[index]?.description}
-                    </p>
-                  )}
-                  <dl className="mt-2 grid grid-cols-2 gap-2">
-                    <div>
-                      <dt className="text-text-muted">
-                        {t('office.suppliers.got')}
-                      </dt>
-                      <dd className="text-start">
-                        {row.got > 0 ? <MoneyText paisa={row.got} /> : '—'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-text-muted">
-                        {t('office.suppliers.paid')}
-                      </dt>
-                      <dd className="text-start">
-                        {row.paid > 0 ? <MoneyText paisa={row.paid} /> : '—'}
-                      </dd>
-                    </div>
-                  </dl>
-                </li>
-              );
-            })
-          )}
-        </ul>
+                  <div>
+                    <dt className="text-text-muted">
+                      {t('office.suppliers.paid')}
+                    </dt>
+                    <dd className="text-start">
+                      {row.paid > 0 ? <MoneyText paisa={row.paid} /> : '—'}
+                    </dd>
+                  </div>
+                </dl>
+              </li>
+            );
+          }}
+        />
       ) : null}
 
       {wide ? (
-        <section
-          className="overflow-auto rounded-card border border-divider"
-          aria-label={t('office.suppliers.statement')}
-        >
-          <table className="w-full min-w-[32rem] text-small">
-            <thead className="bg-surface">
-              <tr className="border-b border-divider text-text-muted">
-                <th className="p-2 text-start">{t('office.suppliers.date')}</th>
-                <th className="p-2 text-start">
-                  {t('office.suppliers.description')}
-                </th>
-                <th className="p-2 text-start">{t('office.suppliers.got')}</th>
-                <th className="p-2 text-start">{t('office.suppliers.paid')}</th>
-                <th className="p-2 text-start">
-                  {t('office.suppliers.balance')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {shownOpening !== 0 ? (
-                <tr className="border-b border-divider">
-                  <td className="p-2" />
-                  <td className="p-2">{t('office.suppliers.entry_opening')}</td>
-                  <td className="p-2" />
-                  <td className="p-2" />
-                  <td className="p-2 text-start">
-                    <MoneyText paisa={shownOpening} />
-                  </td>
-                </tr>
-              ) : null}
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="p-4 text-center text-text-muted">
-                    {t('office.suppliers.no_entries')}
-                  </td>
-                </tr>
-              ) : (
-                shownRows.map((row, index) => {
-                  const purchaseId =
-                    can('purchase.create') || can('cost.view')
-                      ? row.kind === 'purchase' && row.entry.source_id
-                        ? String(row.entry.source_id)
-                        : null
-                      : null;
-                  return (
-                    <tr
-                      key={row.entry.id}
-                      className={`border-b border-divider last:border-0 ${
-                        purchaseId ? 'hover:bg-surface-2' : ''
-                      }`}
-                    >
-                      <td className="p-2 whitespace-nowrap">
-                        {rows[index]?.date}
-                      </td>
-                      <td className="p-2">
-                        {purchaseId ? (
-                          <button
-                            type="button"
-                            className="inline-flex items-center gap-1 text-start underline-offset-2 hover:underline"
-                            onClick={() => openDelivery(purchaseId)}
-                          >
-                            {rows[index]?.description}
-                            <ChevronRightIcon className="size-3.5 shrink-0 rtl:rotate-180" />
-                          </button>
-                        ) : (
-                          rows[index]?.description
-                        )}
-                      </td>
-                      <td className="p-2 text-start">
-                        {row.got > 0 ? <MoneyText paisa={row.got} /> : '—'}
-                      </td>
-                      <td className="p-2 text-start">
-                        {row.paid > 0 ? <MoneyText paisa={row.paid} /> : '—'}
-                      </td>
-                      <td className="p-2 text-start font-medium">
-                        <MoneyText paisa={row.balance} />
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </section>
+        <StatementTable
+          rows={shownRows}
+          columns={[
+            {
+              key: 'date',
+              header: t('office.suppliers.date'),
+              className: 'p-2 whitespace-nowrap',
+              cell: (_row, index) => rows[index]?.date,
+            },
+            {
+              key: 'description',
+              header: t('office.suppliers.description'),
+              cell: (row, index) => {
+                const purchaseId = purchaseIdFor(row);
+                return purchaseId ? (
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 text-start underline-offset-2 hover:underline"
+                    onClick={() => openDelivery(purchaseId)}
+                  >
+                    {rows[index]?.description}
+                    <ChevronRightIcon className="size-3.5 shrink-0 rtl:rotate-180" />
+                  </button>
+                ) : (
+                  rows[index]?.description
+                );
+              },
+            },
+            {
+              key: 'got',
+              header: t('office.suppliers.got'),
+              className: 'p-2 text-start',
+              cell: (row) =>
+                row.got > 0 ? <MoneyText paisa={row.got} /> : '—',
+            },
+            {
+              key: 'paid',
+              header: t('office.suppliers.paid'),
+              className: 'p-2 text-start',
+              cell: (row) =>
+                row.paid > 0 ? <MoneyText paisa={row.paid} /> : '—',
+            },
+            {
+              key: 'balance',
+              header: t('office.suppliers.balance'),
+              className: 'p-2 text-start font-medium',
+              cell: (row) => <MoneyText paisa={row.balance} />,
+            },
+          ]}
+          openingBalance={shownOpening}
+          openingLabel={t('office.suppliers.entry_opening')}
+          emptyLabel={t('office.suppliers.no_entries')}
+          ariaLabel={t('office.suppliers.statement')}
+          rowKey={(row) => row.entry.id}
+          rowClassName={(row) =>
+            `border-b border-divider last:border-0 ${
+              purchaseIdFor(row) ? 'hover:bg-surface-2' : ''
+            }`
+          }
+        />
       ) : null}
 
-      {statement.hasMore ? (
-        <button
-          type="button"
-          className={buttonQuiet}
-          onClick={() => setVisibleRows((count) => count + STATEMENT_PAGE)}
-        >
-          {t('office.suppliers.show_older')}
-        </button>
-      ) : null}
+      <StatementPager
+        hasMore={statement.hasMore}
+        label={t('office.suppliers.show_older')}
+        onMore={() => setVisibleRows((count) => count + STATEMENT_PAGE)}
+      />
 
       <PaySupplierDialog
         open={payOpen}

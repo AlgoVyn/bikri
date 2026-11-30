@@ -1,14 +1,8 @@
 import { addDays, businessDate, can, newId, type Role } from '@bikri/core';
-import type {
-  BikriDb,
-  MasterRow,
-  PartyBalance,
-  PartyType,
-  SyncedRow,
-} from '@bikri/db';
+import type { BikriDb, MasterRow, PartyType, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
-import { csvCell, qtyCsv, rupeesCsv } from '../lib/csv.ts';
-import { formatShopMoney } from '../lib/money';
+import { csvCell, rupeesCsv } from '../lib/csv.ts';
+import { formatShopMoney } from '../lib/money.ts';
 
 const NAME_COLLATOR = new Intl.Collator();
 
@@ -19,6 +13,18 @@ import type { TableSource } from './caches.ts';
 import { isBusinessDate } from './dates.ts';
 import type { LedgerContext } from './products.ts';
 import { waLink } from './receipt.ts';
+import {
+  partyBalanceFor,
+  partyBalancesOf,
+  partyLedgerBounds,
+  type StatementCsvRow,
+  type StatementItem,
+  statementBalances,
+  statementCsvRows,
+  statementLedger,
+  statementPage,
+  statementPaging,
+} from './statement.ts';
 import { type Writer, writeAction, writeScope } from './write.ts';
 
 const DAY = 86_400_000;
@@ -93,21 +99,6 @@ export type StatementKind =
   | 'opening'
   | 'adjustment';
 
-/** One sale line included in a detailed statement export. */
-export type StatementItem = {
-  name: string;
-  qtyMilli: number;
-  /** List/selling unit price in paisa. */
-  unitPrice: number;
-  /** Line net in paisa, before the bill-level discount/tax allocation. */
-  amount: number;
-};
-
-/** One bill-detail line used by CSV, PDF/PNG and thermal printing. */
-export function statementItemLabel(item: StatementItem): string {
-  return `${item.name} × ${qtyCsv(item.qtyMilli)} · ${formatShopMoney(item.unitPrice)} each — ${formatShopMoney(item.amount)}`;
-}
-
 export type StatementEntry = {
   entry: SyncedRow;
   kind: StatementKind;
@@ -136,15 +127,6 @@ export type Statement = {
   hasMore: boolean;
 };
 
-export type StatementCsvRow = {
-  date: string;
-  description: string;
-  debit: number;
-  credit: number;
-  balance: number;
-  items?: readonly StatementItem[];
-};
-
 export class PaymentError extends Error {
   readonly code: 'amount' | 'date' | 'owner' | 'customer' | 'method';
   constructor(code: PaymentError['code']) {
@@ -161,16 +143,6 @@ export class PromiseError extends Error {
     this.name = 'PromiseError';
     this.code = code;
   }
-}
-
-async function balancesOf(
-  src: TableSource,
-): Promise<Map<string, PartyBalance>> {
-  const rows = await (src.table('party_balances') as Table<PartyBalance>)
-    .where('[party_type+party_id]')
-    .between(['customer', ''], ['customer', '\uffff'])
-    .toArray();
-  return new Map(rows.map((row) => [row.party_id, row]));
 }
 
 async function openPromises(
@@ -203,7 +175,7 @@ export type CustomerListData = {
 export async function loadCustomerRows(
   src: TableSource,
 ): Promise<CustomerRow[]> {
-  const balances = await balancesOf(src);
+  const balances = await partyBalancesOf(src, 'customer');
   const promises = await openPromises(src);
   const customers = (
     await (src.table('customers') as Table<MasterRow>).toArray()
@@ -419,15 +391,8 @@ export async function customerStatement(
   withItems = false,
   includeVoids = true,
 ): Promise<Statement> {
-  const from = range?.from ?? '0000-01-01';
-  const to = range?.to ?? '9999-12-31';
-  const base = (src.table('ledger_entries') as Table<SyncedRow>).where(
-    '[party_type+party_id+business_date+created_at]',
-  );
-  const bounds = [
-    ['customer', customerId, from, 0],
-    ['customer', customerId, to, Number.MAX_SAFE_INTEGER],
-  ] as const;
+  const base = statementLedger(src);
+  const bounds = partyLedgerBounds('customer', customerId, range);
   // The UI shows a voided bill with its reversing row and a Cancelled badge; the
   // export leaves both out because the pair only adds noise. Look up `sale_voids`
   // only for the sale rows this statement actually loads, never the whole table.
@@ -469,8 +434,7 @@ export async function customerStatement(
     includeVoids
       ? [...rows]
       : rows.filter((entry) => !voidRelated(entry, voidedIds));
-  const paged = range === undefined && Number.isFinite(limit);
-  const take = Math.max(1, Math.floor(limit)) + 1;
+  const { paged, take } = statementPaging(range, limit);
   let page: SyncedRow[] = [];
   let pageVoidedSaleIds = new Set<string>();
   if (!paged) {
@@ -506,27 +470,13 @@ export async function customerStatement(
       window *= 2;
     }
   }
-  const hasMore = paged && page.length > limit;
-  const entries = (hasMore ? page.slice(0, limit) : page)
-    .reverse()
-    .sort(
-      (a, b) =>
-        String(a.business_date).localeCompare(String(b.business_date)) ||
-        n(a.created_at) - n(b.created_at) ||
-        String(a.id).localeCompare(String(b.id)),
-    );
-  const cachedBalance = (
-    await (src.table('party_balances') as Table<PartyBalance>).get([
-      'customer',
-      customerId,
-    ])
-  )?.balance;
+  const { entries, hasMore } = statementPage(page, limit, paged);
+
+  const cachedBalance = (await partyBalanceFor(src, 'customer', customerId))
+    ?.balance;
   const allEntries = async (): Promise<SyncedRow[]> => {
     const raw = await base
-      .between(
-        ['customer', customerId, '0000-01-01', 0],
-        ['customer', customerId, '9999-12-31', Number.MAX_SAFE_INTEGER],
-      )
+      .between(...partyLedgerBounds('customer', customerId))
       .toArray();
     return visible(raw, await voidedSaleIdsFor(raw));
   };
@@ -602,23 +552,17 @@ export async function customerStatement(
         ['customer', customerId, range.from, -1],
       )
       .toArray();
-    openingBalance = visible(before, await voidedSaleIdsFor(before)).reduce(
-      (sum, entry) => sum + n(entry.amount),
-      0,
-    );
-    let running = openingBalance;
-    balances = entries.map((entry) => {
-      running += n(entry.amount);
-      return running;
-    });
+    const beforeOpening = visible(
+      before,
+      await voidedSaleIdsFor(before),
+    ).reduce((sum, entry) => sum + n(entry.amount), 0);
+    ({ balances, openingBalance } = statementBalances(
+      entries,
+      balance,
+      beforeOpening,
+    ));
   } else {
-    balances = new Array<number>(entries.length);
-    let running = balance;
-    for (let index = entries.length - 1; index >= 0; index -= 1) {
-      balances[index] = running;
-      running -= n(entries[index]?.amount);
-    }
-    openingBalance = running;
+    ({ balances, openingBalance } = statementBalances(entries, balance));
   }
   const all: StatementEntry[] = [];
   let lastPaymentAt: number | null = null;
@@ -730,27 +674,7 @@ export async function customerStatement(
 
 /** CSV of the statement rows the caller formatted for the active language. */
 export function statementCsv(rows: readonly StatementCsvRow[]): string {
-  const header = ['date', 'description', 'debit', 'credit', 'balance'];
-  const lines = rows.flatMap((row) => {
-    const main = [
-      row.date,
-      row.description,
-      rupeesCsv(row.debit),
-      rupeesCsv(row.credit),
-      rupeesCsv(row.balance),
-    ];
-    const items = (row.items ?? []).map((item) => [
-      '',
-      `  ${statementItemLabel(item)}`,
-      '',
-      '',
-      '',
-    ]);
-    return [main, ...items];
-  });
-  return [header.join(',')]
-    .concat(lines.map((line) => line.map(csvCell).join(',')))
-    .join('\r\n');
+  return statementCsvRows(rows, 'debit', 'credit');
 }
 
 export type ReceivePaymentInput = {

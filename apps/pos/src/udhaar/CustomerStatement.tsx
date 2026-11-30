@@ -9,12 +9,17 @@ import {
   buttonQuiet,
   pageClass,
 } from '../components/classes.ts';
-import { DateField } from '../components/DateField.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import { UsersIcon } from '../components/icons.tsx';
 import { MoneyText } from '../components/MoneyText.tsx';
 import { PageActions } from '../components/PageActions.tsx';
 import { PageLoading } from '../components/PageLoading';
+import {
+  StatementMobileList,
+  StatementPager,
+  StatementRangeBar,
+  StatementTable,
+} from '../components/StatementParts.tsx';
 import { SubpageHeader } from '../components/SubpageHeader.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { emptyCart } from '../data/cart.ts';
@@ -29,8 +34,8 @@ import {
   type StatementEntry,
   statementCsv,
 } from '../data/udhaar.ts';
-import { downloadText } from '../lib/download.ts';
 import { plainKey, useHotkey } from '../lib/hotkeys.ts';
+import { createStatementExports } from '../lib/statementExports.ts';
 import {
   ageLabel,
   balanceTone,
@@ -84,7 +89,7 @@ export function CustomerStatement({
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [visibleRows, setVisibleRows] = useState(STATEMENT_PAGE);
-  const tableRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLElement>(null);
   // Render one layout: the card list and the table both mapped every entry and
   // formatted two dates per row, even when CSS hid one of them (D-231).
   const wide = useMediaQuery('(min-width: 640px)');
@@ -282,29 +287,20 @@ export function CustomerStatement({
     };
   };
 
-  const exportCsv = async () => {
-    try {
-      const full = await fullStatement();
-      downloadText(
-        `statement-${name.replace(/\s+/gu, '-')}.csv`,
-        statementCsv(mapRows(full)),
-      );
-    } catch {
-      toast.push(t('errors.generic'), 'error');
-    }
-  };
-  const exportPdf = async () => {
-    try {
-      downloadBlob(
-        await (await import('./statementFile.ts')).statementPdf(
-          await fullMeta(),
-        ),
-        `statement-${name.replace(/\s+/gu, '-')}.pdf`,
-      );
-    } catch {
-      toast.push(t('errors.generic'), 'error');
-    }
-  };
+  const { exportCsv, exportPdf } = createStatementExports({
+    t,
+    toast,
+    loadFull: fullStatement,
+    mapRows,
+    csv: statementCsv,
+    buildMeta: (fullRows, openingBalance) => ({
+      ...meta,
+      rows: fullRows,
+      openingBalance,
+    }),
+    filePrefix: 'statement',
+    name,
+  });
   const printStatement = async () => {
     try {
       await printCustomerStatement(getDb(), await fullMeta());
@@ -581,76 +577,112 @@ export function CustomerStatement({
         </div>
       </section>
 
-      <div className="flex flex-wrap items-end gap-2">
-        <DateField
-          className="w-[9.5rem]"
-          label={t('office.udhaar.from')}
-          value={from}
-          max={to}
-          onChange={setFrom}
-        />
-        <DateField
-          className="w-[9.5rem]"
-          label={t('office.udhaar.to')}
-          value={to}
-          min={from}
-          onChange={setTo}
-        />
-        {from || to ? (
-          <button
-            type="button"
-            className={buttonQuiet}
-            onClick={() => {
-              setFrom('');
-              setTo('');
-            }}
-          >
-            {t('office.udhaar.all_time')}
-          </button>
-        ) : null}
-        {wide ? (
-          <button
-            type="button"
-            className={buttonQuiet}
-            onClick={() =>
-              tableRef.current?.scrollTo({
-                top: tableRef.current.scrollHeight,
-                behavior: 'smooth',
-              })
-            }
-          >
-            {t('office.udhaar.jump_latest')}
-          </button>
-        ) : null}
-      </div>
+      <StatementRangeBar
+        from={from}
+        to={to}
+        onFrom={setFrom}
+        onTo={setTo}
+        labels={{
+          from: t('office.udhaar.from'),
+          to: t('office.udhaar.to'),
+          allTime: t('office.udhaar.all_time'),
+          jumpLatest: wide ? t('office.udhaar.jump_latest') : undefined,
+        }}
+        onJumpLatest={
+          wide
+            ? () =>
+                tableRef.current?.scrollTo({
+                  top: tableRef.current.scrollHeight,
+                  behavior: 'smooth',
+                })
+            : undefined
+        }
+      />
 
       {!wide ? (
-        <ul className="flex flex-col gap-2">
-          {shownOpening !== 0 ? (
-            <li className="flex items-center justify-between gap-2 rounded-card border border-divider bg-surface p-3 text-small">
-              <span>{t('office.udhaar.entry_opening')}</span>
-              <span className="font-medium">
-                <MoneyText paisa={shownOpening} />
-              </span>
-            </li>
-          ) : null}
-          {rows.length === 0 ? (
-            <li className="rounded-card border border-divider bg-surface p-4 text-center text-text-muted">
-              {t('office.udhaar.no_entries')}
-            </li>
-          ) : (
-            shownRows.map((row, index) => (
-              <li
-                key={row.entry.id}
-                className="rounded-card border border-divider bg-surface p-3 text-small"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-text-muted">{rows[index]?.date}</span>
-                  <span className="font-medium">
-                    <MoneyText paisa={row.balance} />
+        <StatementMobileList
+          rows={shownRows}
+          openingBalance={shownOpening}
+          openingLabel={t('office.udhaar.entry_opening')}
+          emptyLabel={t('office.udhaar.no_entries')}
+          renderRow={(row, index) => (
+            <li
+              key={row.entry.id}
+              className="rounded-card border border-divider bg-surface p-3 text-small"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-text-muted">{rows[index]?.date}</span>
+                <span className="font-medium">
+                  <MoneyText paisa={row.balance} />
+                </span>
+              </div>
+              <p className="mt-1 flex flex-wrap items-center gap-2">
+                {row.saleId && canViewBill(row) ? (
+                  <Link
+                    to="/sales/$id"
+                    params={{ id: row.saleId }}
+                    className="inline-flex min-h-11 items-center underline"
+                    onClick={(event) =>
+                      openPeek(
+                        event,
+                        { kind: 'bill', id: String(row.saleId) },
+                        {
+                          key: 'peek.origin_customer',
+                          params: { name: String(data.customer.name) },
+                        },
+                      )
+                    }
+                  >
+                    {rows[index]?.description}
+                  </Link>
+                ) : (
+                  rows[index]?.description
+                )}
+                {rows[index]?.voided ? (
+                  <span className="rounded-full bg-danger-subtle px-2 text-caption font-medium text-danger-subtle-ink">
+                    {t('office.udhaar.voided_bill')}
                   </span>
+                ) : null}
+              </p>
+              <dl className="mt-2 grid grid-cols-2 gap-2">
+                <div>
+                  <dt className="text-text-muted">
+                    {t('office.udhaar.debit')}
+                  </dt>
+                  <dd className="text-start">
+                    {row.debit > 0 ? <MoneyText paisa={row.debit} /> : '—'}
+                  </dd>
                 </div>
-                <p className="mt-1 flex flex-wrap items-center gap-2">
+                <div>
+                  <dt className="text-text-muted">
+                    {t('office.udhaar.credit')}
+                  </dt>
+                  <dd className="text-start">
+                    {row.credit > 0 ? <MoneyText paisa={row.credit} /> : '—'}
+                  </dd>
+                </div>
+              </dl>
+            </li>
+          )}
+        />
+      ) : null}
+
+      {wide ? (
+        <StatementTable
+          ref={tableRef}
+          rows={shownRows}
+          columns={[
+            {
+              key: 'date',
+              header: t('office.udhaar.date'),
+              className: 'p-2 whitespace-nowrap',
+              cell: (_row, index) => rows[index]?.date,
+            },
+            {
+              key: 'description',
+              header: t('office.udhaar.description'),
+              cell: (row, index) => (
+                <span className="flex flex-wrap items-center gap-2">
                   {row.saleId && canViewBill(row) ? (
                     <Link
                       to="/sales/$id"
@@ -662,7 +694,9 @@ export function CustomerStatement({
                           { kind: 'bill', id: String(row.saleId) },
                           {
                             key: 'peek.origin_customer',
-                            params: { name: String(data.customer.name) },
+                            params: {
+                              name: String(data.customer.name),
+                            },
                           },
                         )
                       }
@@ -677,133 +711,45 @@ export function CustomerStatement({
                       {t('office.udhaar.voided_bill')}
                     </span>
                   ) : null}
-                </p>
-                <dl className="mt-2 grid grid-cols-2 gap-2">
-                  <div>
-                    <dt className="text-text-muted">
-                      {t('office.udhaar.debit')}
-                    </dt>
-                    <dd className="text-start">
-                      {row.debit > 0 ? <MoneyText paisa={row.debit} /> : '—'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-text-muted">
-                      {t('office.udhaar.credit')}
-                    </dt>
-                    <dd className="text-start">
-                      {row.credit > 0 ? <MoneyText paisa={row.credit} /> : '—'}
-                    </dd>
-                  </div>
-                </dl>
-              </li>
-            ))
-          )}
-        </ul>
+                </span>
+              ),
+            },
+            {
+              key: 'debit',
+              header: t('office.udhaar.debit'),
+              className: 'p-2 text-start',
+              cell: (row) =>
+                row.debit > 0 ? <MoneyText paisa={row.debit} /> : '—',
+            },
+            {
+              key: 'credit',
+              header: t('office.udhaar.credit'),
+              className: 'p-2 text-start',
+              cell: (row) =>
+                row.credit > 0 ? <MoneyText paisa={row.credit} /> : '—',
+            },
+            {
+              key: 'balance',
+              header: t('office.udhaar.balance'),
+              className: 'p-2 text-start font-medium',
+              cell: (row) => <MoneyText paisa={row.balance} />,
+            },
+          ]}
+          openingBalance={shownOpening}
+          openingLabel={t('office.udhaar.entry_opening')}
+          emptyLabel={t('office.udhaar.no_entries')}
+          minWidthClass="min-w-[34rem]"
+          containerClassName="max-h-[60vh]"
+          stickyHeader
+          rowKey={(row) => row.entry.id}
+        />
       ) : null}
 
-      {wide ? (
-        <div
-          ref={tableRef}
-          className="max-h-[60vh] overflow-auto rounded-card border border-divider"
-        >
-          <table className="w-full min-w-[34rem] text-small">
-            <thead className="sticky top-0 bg-surface">
-              <tr className="border-b border-divider text-text-muted">
-                <th className="p-2 text-start">{t('office.udhaar.date')}</th>
-                <th className="p-2 text-start">
-                  {t('office.udhaar.description')}
-                </th>
-                <th className="p-2 text-start">{t('office.udhaar.debit')}</th>
-                <th className="p-2 text-start">{t('office.udhaar.credit')}</th>
-                <th className="p-2 text-start">{t('office.udhaar.balance')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shownOpening !== 0 ? (
-                <tr className="border-b border-divider">
-                  <td className="p-2" />
-                  <td className="p-2">{t('office.udhaar.entry_opening')}</td>
-                  <td className="p-2" />
-                  <td className="p-2" />
-                  <td className="p-2 text-start">
-                    <MoneyText paisa={shownOpening} />
-                  </td>
-                </tr>
-              ) : null}
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="p-4 text-center text-text-muted">
-                    {t('office.udhaar.no_entries')}
-                  </td>
-                </tr>
-              ) : (
-                shownRows.map((row, index) => (
-                  <tr
-                    key={row.entry.id}
-                    className="border-b border-divider last:border-0"
-                  >
-                    <td className="p-2 whitespace-nowrap">
-                      {rows[index]?.date}
-                    </td>
-                    <td className="p-2">
-                      <span className="flex flex-wrap items-center gap-2">
-                        {row.saleId && canViewBill(row) ? (
-                          <Link
-                            to="/sales/$id"
-                            params={{ id: row.saleId }}
-                            className="inline-flex min-h-11 items-center underline"
-                            onClick={(event) =>
-                              openPeek(
-                                event,
-                                { kind: 'bill', id: String(row.saleId) },
-                                {
-                                  key: 'peek.origin_customer',
-                                  params: {
-                                    name: String(data.customer.name),
-                                  },
-                                },
-                              )
-                            }
-                          >
-                            {rows[index]?.description}
-                          </Link>
-                        ) : (
-                          rows[index]?.description
-                        )}
-                        {rows[index]?.voided ? (
-                          <span className="rounded-full bg-danger-subtle px-2 text-caption font-medium text-danger-subtle-ink">
-                            {t('office.udhaar.voided_bill')}
-                          </span>
-                        ) : null}
-                      </span>
-                    </td>
-                    <td className="p-2 text-start">
-                      {row.debit > 0 ? <MoneyText paisa={row.debit} /> : '—'}
-                    </td>
-                    <td className="p-2 text-start">
-                      {row.credit > 0 ? <MoneyText paisa={row.credit} /> : '—'}
-                    </td>
-                    <td className="p-2 text-start font-medium">
-                      <MoneyText paisa={row.balance} />
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
-
-      {statement.hasMore ? (
-        <button
-          type="button"
-          className={buttonQuiet}
-          onClick={() => setVisibleRows((count) => count + STATEMENT_PAGE)}
-        >
-          {t('office.udhaar.show_older')}
-        </button>
-      ) : null}
+      <StatementPager
+        hasMore={statement.hasMore}
+        label={t('office.udhaar.show_older')}
+        onMore={() => setVisibleRows((count) => count + STATEMENT_PAGE)}
+      />
 
       <p className="text-small text-text-muted">
         {t('office.udhaar.balance')}: <MoneyText paisa={balance} /> ·{' '}

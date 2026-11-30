@@ -1,5 +1,5 @@
 import type { RasterSource } from '@bikri/printer';
-import { type StatementItem, statementItemLabel } from '../data/udhaar.ts';
+import { type StatementItem, statementItemLabel } from '../data/statement.ts';
 import { canvasFont, prepareCanvasFonts } from '../lib/canvasFont.ts';
 import { formatShopMoney } from '../lib/money';
 import { CANVAS } from '../lib/palette.ts';
