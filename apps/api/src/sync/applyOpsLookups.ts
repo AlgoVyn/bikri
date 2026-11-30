@@ -5,102 +5,44 @@
  */
 import { isLedgerTable, isMasterTable } from '@bikri/core';
 import {
+  collectBundleDeleted,
+  collectBundleRows,
+  collectCloseCashMoves,
+  collectCloseExpenses,
+  collectClosePayments,
+  collectCurrent,
+  collectExpenses,
+  collectLastClose,
+  collectLedger,
+  collectLedgerExists,
+  collectParties,
+  collectPartyBalance,
+  collectPayments,
+  collectProducts,
+  collectPurchaseLines,
+  collectQuotes,
+  collectRefundUdhaar,
+  collectReversals,
+  collectSaleLineSale,
+  collectSaleLines,
+  collectSaleMoved,
+  collectSales,
+  collectVoids,
+  type LookupCollector,
+  quoteLineFromRow,
+  saleInfoFromRow,
+  saleLineByIdFrom,
+  saleLineFromRow,
+} from './applyOpsCollectors.ts';
+import {
   type ApplyContext,
-  asPayment,
   key,
   type Lookups,
   type QuoteLineInfo,
-  type SaleInfo,
   type ShopRules,
   type StaffRow,
 } from './applyOpsShared.ts';
 import type { PushOp } from './opSchema.ts';
-
-type SaleLineLookup = Parameters<Lookups['saleLinesBySale']['set']>[1][number];
-type SaleLineByIdLookup = Parameters<Lookups['saleLineById']['set']>[1];
-
-function saleLineFromRow(r: Record<string, unknown>): SaleLineLookup {
-  return {
-    id: String(r.id),
-    product_id: typeof r.product_id === 'string' ? r.product_id : null,
-    qty_milli: Number(r.qty_milli ?? 0),
-    bundle_group: typeof r.bundle_group === 'string' ? r.bundle_group : null,
-    bundle_component_qty_milli: Number(r.bundle_component_qty_milli ?? 0),
-    bundle_qty: Number(r.bundle_qty ?? 0),
-    bundle_id: typeof r.bundle_id === 'string' ? r.bundle_id : null,
-    bundle_name: typeof r.bundle_name === 'string' ? r.bundle_name : null,
-    bundle_price: Number(r.bundle_price ?? 0),
-    bundle_discount: Number(r.bundle_discount ?? 0),
-    name_snapshot: typeof r.name_snapshot === 'string' ? r.name_snapshot : null,
-    net: Number(r.net ?? 0),
-    unit_price: Number(r.unit_price ?? 0),
-  };
-}
-
-function saleLineByIdFrom(
-  line: SaleLineLookup,
-  saleId: string,
-): SaleLineByIdLookup {
-  return {
-    sale_id: saleId,
-    product_id: line.product_id,
-    qty_milli: line.qty_milli,
-    bundle_group: line.bundle_group,
-    bundle_component_qty_milli: line.bundle_component_qty_milli,
-    bundle_qty: line.bundle_qty,
-    bundle_id: line.bundle_id,
-    bundle_name: line.bundle_name,
-    bundle_price: line.bundle_price,
-    bundle_discount: line.bundle_discount,
-    name_snapshot: line.name_snapshot,
-    net: line.net,
-    unit_price: line.unit_price,
-  };
-}
-
-function saleInfoFromRow(r: Record<string, unknown>): SaleInfo {
-  return {
-    business_date: String(r.business_date ?? ''),
-    branch_id: String(r.branch_id ?? ''),
-    customer_id: typeof r.customer_id === 'string' ? r.customer_id : null,
-    udhaar_amount: Number(r.udhaar_amount ?? 0),
-    paid_total: Number(r.paid_total ?? 0),
-  };
-}
-
-function quoteLineFromRow(r: Record<string, unknown>): QuoteLineInfo {
-  return {
-    id: String(r.id),
-    quote_id: String(r.quote_id),
-    line_no: Number(r.line_no),
-    product_id: typeof r.product_id === 'string' ? r.product_id : null,
-    name_snapshot: String(r.name_snapshot),
-    sku_snapshot: String(r.sku_snapshot ?? ''),
-    qty_milli: Number(r.qty_milli),
-    unit_price: Number(r.unit_price),
-    gross: Number(r.gross),
-    discount_type: typeof r.discount_type === 'string' ? r.discount_type : null,
-    discount_value: Number(r.discount_value ?? 0),
-    discount: Number(r.discount ?? 0),
-    net: Number(r.net),
-    note: String(r.note ?? ''),
-    unit_cost_snapshot: Number(r.unit_cost_snapshot ?? 0),
-    bundle_id: typeof r.bundle_id === 'string' ? r.bundle_id : null,
-    bundle_group: typeof r.bundle_group === 'string' ? r.bundle_group : null,
-    bundle_name: typeof r.bundle_name === 'string' ? r.bundle_name : null,
-    bundle_qty: typeof r.bundle_qty === 'number' ? Number(r.bundle_qty) : null,
-    bundle_price:
-      typeof r.bundle_price === 'number' ? Number(r.bundle_price) : null,
-    bundle_component_qty_milli:
-      typeof r.bundle_component_qty_milli === 'number'
-        ? Number(r.bundle_component_qty_milli)
-        : null,
-    bundle_discount: Number(r.bundle_discount ?? 0),
-    deleted_at: typeof r.deleted_at === 'number' ? Number(r.deleted_at) : null,
-    rev: Number(r.rev),
-    updated_by: typeof r.updated_by === 'string' ? r.updated_by : null,
-  };
-}
 
 export async function loadLookups(
   ctx: ApplyContext,
@@ -404,32 +346,9 @@ export async function loadLookups(
       'SELECT tax_rate_bp, tax_mode, cost_method, round_total_to, default_credit_limit, timezone, updated_at FROM shop WHERE tenant_id = ?1',
     ),
   ];
-  const kinds: Array<
-    | { tbl: string }
-    | { productRows: true }
-    | { quotes: true }
-    | { sales: true }
-    | { refundUdhaar: true }
-    | { payments: 'refund' | 'sret' | 'purchase' | 'sale' }
-    | { ledger: true }
-    | { purchaseLines: true }
-    | { saleLineSale: true }
-    | { voids: true }
-    | { expenses: true }
-    | { reversals: true }
-    | { customers: true }
-    | { suppliers: true }
-    | { partyBalance: 'customer' | 'supplier' }
-    | { lastClose: true }
-    | { closePayments: true }
-    | { closeCashMoves: true }
-    | { closeExpenses: true }
-    | { saleLines: true }
-    | { saleMoved: true }
-    | { bundleRows: true }
-    | { bundleDeleted: true }
-    | { ledgerExists: string }
-  > = [];
+  // `stmts` starts with staff, branches and shop; `collectors` stays aligned with
+  // every statement after those three.
+  const collectors: LookupCollector[] = [];
   for (const [tbl, ids] of byTable) {
     const list = [...ids];
     for (let i = 0; i < list.length; i += 90) {
@@ -446,7 +365,7 @@ export async function loadLookups(
           ...chunk,
         ),
       );
-      kinds.push({ tbl });
+      collectors.push((look, rows) => collectCurrent(look, rows, tbl));
     }
   }
   for (const [tbl, ids] of ledgerByTable) {
@@ -459,7 +378,7 @@ export async function loadLookups(
           ...chunk,
         ),
       );
-      kinds.push({ ledgerExists: tbl });
+      collectors.push((look, rows) => collectLedgerExists(look, rows, tbl));
     }
   }
   // `products` (stock movements, purchase/return lines) and `saleProductIds` (sale lines,
@@ -474,7 +393,7 @@ export async function loadLookups(
     const chunk = productList.slice(i, i + 90);
     const params = chunk.map((_, j) => `?${j + 2}`).join(', ');
     stmts.push(db.prepare(productQuery(params), ...chunk));
-    kinds.push({ productRows: true });
+    collectors.push(collectProducts);
   }
   // A narrowed bundle_items update carries only the changed columns, so its bundle and
   // component ids are known only from the stored row. Load those products too; the
@@ -495,12 +414,12 @@ export async function loadLookups(
         ...chunk,
       ),
     );
-    kinds.push({ productRows: true });
+    collectors.push(collectProducts);
   }
   const chunked = (
     ids: Set<string>,
     sql: (params: string) => string,
-    kind: (typeof kinds)[number],
+    collect: LookupCollector,
   ) => {
     const list = [...ids];
     for (let i = 0; i < list.length; i += 90) {
@@ -508,7 +427,7 @@ export async function loadLookups(
       stmts.push(
         db.prepare(sql(chunk.map((_, j) => `?${j + 2}`).join(', ')), ...chunk),
       );
-      kinds.push(kind);
+      collectors.push(collect);
     }
   };
   chunked(
@@ -521,55 +440,55 @@ export async function loadLookups(
         round_total_to, rounding, total, converted_sale_id, converted_at,
         cancelled_reason, cancelled_at, updated_by
        FROM quotations WHERE tenant_id = ?1 AND id IN (${p})`,
-    { quotes: true },
+    collectQuotes,
   );
   chunked(
     saleIds,
     (p) =>
       `SELECT id, business_date, branch_id, customer_id, udhaar_amount, paid_total FROM sales WHERE tenant_id = ?1 AND id IN (${p})`,
-    { sales: true },
+    collectSales,
   );
   chunked(
     saleIds,
     (p) =>
       `SELECT sale_id AS id, SUM(udhaar_part) AS n, SUM(amount) AS amount FROM refunds WHERE tenant_id = ?1 AND sale_id IN (${p}) GROUP BY sale_id`,
-    { refundUdhaar: true },
+    collectRefundUdhaar,
   );
   chunked(
     refundLineIds,
     (p) =>
       `SELECT id, sale_id FROM sale_lines WHERE tenant_id = ?1 AND id IN (${p})`,
-    { saleLineSale: true },
+    collectSaleLineSale,
   );
   chunked(
     refundIds,
     (p) =>
       `SELECT refund_id AS id, direction, purpose, method, amount FROM payments WHERE tenant_id = ?1 AND refund_id IN (${p})`,
-    { payments: 'refund' },
+    (look, rows) => collectPayments(look, rows, 'refund'),
   );
   chunked(
     returnIds,
     (p) =>
       `SELECT supplier_return_id AS id, direction, purpose, method, amount FROM payments WHERE tenant_id = ?1 AND supplier_return_id IN (${p})`,
-    { payments: 'sret' },
+    (look, rows) => collectPayments(look, rows, 'sret'),
   );
   chunked(
     purchaseIds,
     (p) =>
       `SELECT purchase_id AS id, direction, purpose, method, amount FROM payments WHERE tenant_id = ?1 AND purchase_id IN (${p})`,
-    { payments: 'purchase' },
+    (look, rows) => collectPayments(look, rows, 'purchase'),
   );
   chunked(
     voidSaleIds,
     (p) =>
       `SELECT sale_id AS id, direction, purpose, method, amount FROM payments WHERE tenant_id = ?1 AND purpose = 'void' AND sale_id IN (${p})`,
-    { payments: 'sale' },
+    (look, rows) => collectPayments(look, rows, 'sale'),
   );
   chunked(
     saleIds,
     (p) =>
       `SELECT id, sale_id, product_id, qty_milli, bundle_group, bundle_component_qty_milli, bundle_qty, bundle_id, bundle_name, bundle_price, bundle_discount, name_snapshot, net, unit_price FROM sale_lines WHERE tenant_id = ?1 AND sale_id IN (${p})`,
-    { saleLines: true },
+    collectSaleLines,
   );
   // Only the recipes this push can affect: the bundles named by sale/recipe/product ops,
   // the bundles of touched recipe rows (a delete has no row payload) and the bundles that
@@ -578,82 +497,84 @@ export async function loadLookups(
   // stored recipe apart from the one the till sold (API-M2); the active maps filter them out.
   const bundleSql = (where: string) =>
     `SELECT id, bundle_id, component_product_id, qty_milli, sort_order, updated_at, deleted_at FROM bundle_items WHERE tenant_id = ?1 AND ${where}`;
-  chunked(bundleIds, (p) => bundleSql(`bundle_id IN (${p})`), {
-    bundleRows: true,
-  });
+  chunked(
+    bundleIds,
+    (p) => bundleSql(`bundle_id IN (${p})`),
+    collectBundleRows,
+  );
   chunked(
     bundleItemIds,
     (p) =>
       bundleSql(
         `bundle_id IN (SELECT bundle_id FROM bundle_items WHERE tenant_id = ?1 AND id IN (${p}))`,
       ),
-    { bundleRows: true },
+    collectBundleRows,
   );
   chunked(
     componentCandidates,
     (p) => bundleSql(`component_product_id IN (${p})`),
-    { bundleRows: true },
+    collectBundleRows,
   );
   chunked(
     componentCandidates,
     (p) =>
       `SELECT p.id FROM products p JOIN bundle_items bi ON bi.tenant_id = p.tenant_id AND bi.bundle_id = p.id WHERE p.tenant_id = ?1 AND bi.tenant_id = ?1 AND bi.deleted_at IS NULL AND p.deleted_at IS NOT NULL AND bi.component_product_id IN (${p})`,
-    { bundleDeleted: true },
+    collectBundleDeleted,
   );
   chunked(
     saleIds,
     (p) =>
       `SELECT ref_id AS sale_id, product_id, SUM(-qty_delta_milli) AS qty FROM stock_movements WHERE tenant_id = ?1 AND reason_code = 'sale' AND ref_id IN (${p}) AND qty_delta_milli < 0 GROUP BY ref_id, product_id`,
-    { saleMoved: true },
+    collectSaleMoved,
   );
   chunked(
     refundIds,
     (p) =>
       `SELECT source_id AS id, party_type, party_id, amount FROM ledger_entries WHERE tenant_id = ?1 AND source_type = 'refund' AND source_id IN (${p})`,
-    { ledger: true },
+    collectLedger,
   );
   chunked(
     saleIds,
     (p) =>
       `SELECT sale_id AS id FROM sale_voids WHERE tenant_id = ?1 AND sale_id IN (${p})`,
-    { voids: true },
+    collectVoids,
   );
   chunked(
     purchaseLineIds,
     (p) =>
       `SELECT pl.id AS id, pu.supplier_id AS supplier_id FROM purchase_lines pl JOIN purchases pu ON pu.tenant_id = ?1 AND pu.id = pl.purchase_id WHERE pl.tenant_id = ?1 AND pl.id IN (${p})`,
-    { purchaseLines: true },
+    collectPurchaseLines,
   );
   chunked(
     expenseIds,
     (p) =>
       `SELECT id, amount, method, reverses_id, business_date FROM expenses WHERE tenant_id = ?1 AND id IN (${p})`,
-    { expenses: true },
+    collectExpenses,
   );
   chunked(
     reversalIds,
     (p) =>
       `SELECT reverses_id AS id FROM expenses WHERE tenant_id = ?1 AND reverses_id IN (${p})`,
-    { reversals: true },
+    collectReversals,
   );
   chunked(
     partyIds.customer,
     (p) =>
       `SELECT id, deleted_at FROM customers WHERE tenant_id = ?1 AND id IN (${p})`,
-    { customers: true },
+    (look, rows) => collectParties(look, rows, 'customer'),
   );
   chunked(
     partyIds.supplier,
     (p) =>
       `SELECT id, deleted_at FROM suppliers WHERE tenant_id = ?1 AND id IN (${p})`,
-    { suppliers: true },
+    (look, rows) => collectParties(look, rows, 'supplier'),
   );
   for (const type of ['customer', 'supplier'] as const) {
     chunked(
       deleteParties[type],
       (p) =>
         `SELECT party_id AS id, COALESCE(SUM(amount), 0) AS n FROM ledger_entries WHERE tenant_id = ?1 AND party_type = '${type}' AND party_id IN (${p}) GROUP BY party_id`,
-      { partyBalance: type },
+      collectPartyBalance(type),
     );
   }
   // One indexed equality probe per device returns its latest close; the old correlated
@@ -667,7 +588,7 @@ export async function loadLookups(
         deviceId,
       ),
     );
-    kinds.push({ lastClose: true });
+    collectors.push(collectLastClose);
   }
   const closeList = [...closeDevices];
   if (
@@ -686,7 +607,7 @@ export async function loadLookups(
           ...chunk,
         ),
       );
-      kinds.push({ closePayments: true });
+      collectors.push(collectClosePayments);
       stmts.push(
         db.prepare(
           `SELECT id, device_id, kind, amount, created_at FROM cash_moves WHERE tenant_id = ?1 AND created_at > ?2 AND created_at <= ?3 AND device_id IN (${params})`,
@@ -695,7 +616,7 @@ export async function loadLookups(
           ...chunk,
         ),
       );
-      kinds.push({ closeCashMoves: true });
+      collectors.push(collectCloseCashMoves);
       stmts.push(
         db.prepare(
           `SELECT id, device_id, amount, method, reverses_id, created_at FROM expenses WHERE tenant_id = ?1 AND created_at > ?2 AND created_at <= ?3 AND device_id IN (${params})`,
@@ -704,7 +625,7 @@ export async function loadLookups(
           ...chunk,
         ),
       );
-      kinds.push({ closeExpenses: true });
+      collectors.push(collectCloseExpenses);
     }
   }
   ctx.budget.take();
@@ -798,236 +719,11 @@ export async function loadLookups(
       );
     }
   }
-  kinds.forEach((k, i) => {
-    const rows = (res[i + 3]?.results ?? []) as Array<Record<string, unknown>>;
-    for (const r of rows) {
-      if ('voids' in k) {
-        look.existingVoids.add(String(r.id));
-        continue;
-      }
-      if ('reversals' in k) {
-        look.existingReversals.add(String(r.id));
-        continue;
-      }
-      if ('expenses' in k) {
-        look.expenses.set(String(r.id), {
-          amount: Number(r.amount),
-          method: String(r.method),
-          reverses_id: typeof r.reverses_id === 'string' ? r.reverses_id : null,
-          business_date: String(r.business_date ?? ''),
-        });
-        continue;
-      }
-      if ('ledgerExists' in k) {
-        look.existingLedger.add(key(k.ledgerExists, String(r.id)));
-        continue;
-      }
-      if ('tbl' in k) {
-        look.current.set(key(k.tbl, String(r.id)), {
-          id: String(r.id),
-          rev: Number(r.rev),
-          deleted_at: (r.deleted_at as number | null) ?? null,
-          setup_completed_at:
-            (r.setup_completed_at as number | null | undefined) ?? null,
-          hard_limit: (r.hard_limit as number | null | undefined) ?? null,
-        });
-      } else if ('quotes' in k) {
-        look.quotes.set(String(r.id), {
-          id: String(r.id),
-          rev: Number(r.rev),
-          deleted_at: (r.deleted_at as number | null) ?? null,
-          quote_no: String(r.quote_no),
-          quote_seq: Number(r.quote_seq),
-          branch_id: String(r.branch_id),
-          device_id: String(r.device_id),
-          staff_id: String(r.staff_id),
-          customer_id: typeof r.customer_id === 'string' ? r.customer_id : null,
-          business_date: String(r.business_date),
-          valid_until: String(r.valid_until),
-          status: String(r.status),
-          line_count: Number(r.line_count),
-          items_qty_milli: Number(r.items_qty_milli),
-          gross_total: Number(r.gross_total),
-          item_discount_total: Number(r.item_discount_total),
-          subtotal: Number(r.subtotal),
-          bill_discount_type:
-            typeof r.bill_discount_type === 'string'
-              ? r.bill_discount_type
-              : null,
-          bill_discount_value: Number(r.bill_discount_value),
-          bill_discount: Number(r.bill_discount),
-          tax_rate_bp: Number(r.tax_rate_bp),
-          tax: Number(r.tax),
-          tax_inclusive: Number(r.tax_inclusive),
-          round_total_to: Number(r.round_total_to ?? 1),
-          rounding: Number(r.rounding),
-          total: Number(r.total),
-          converted_sale_id:
-            typeof r.converted_sale_id === 'string'
-              ? r.converted_sale_id
-              : null,
-          converted_at:
-            typeof r.converted_at === 'number' ? r.converted_at : null,
-          cancelled_reason: String(r.cancelled_reason ?? ''),
-          cancelled_at:
-            typeof r.cancelled_at === 'number' ? r.cancelled_at : null,
-          updated_by: typeof r.updated_by === 'string' ? r.updated_by : null,
-        });
-      } else if ('sales' in k) {
-        look.sales.set(String(r.id), saleInfoFromRow(r));
-      } else if ('refundUdhaar' in k) {
-        look.refundUdhaar.set(String(r.id), Number(r.n ?? 0));
-        look.refundAmount.set(String(r.id), Number(r.amount ?? 0));
-      } else if ('payments' in k) {
-        const key = `${k.payments}:${String(r.id)}`;
-        look.linkedPayments.set(key, [
-          ...(look.linkedPayments.get(key) ?? []),
-          asPayment(r),
-        ]);
-      } else if ('ledger' in k) {
-        look.linkedLedger.set(String(r.id), [
-          ...(look.linkedLedger.get(String(r.id)) ?? []),
-          {
-            party_type: String(r.party_type),
-            party_id: String(r.party_id),
-            amount: Number(r.amount),
-          },
-        ]);
-      } else if ('purchaseLines' in k) {
-        look.purchaseLineSupplier.set(String(r.id), String(r.supplier_id));
-      } else if ('saleLineSale' in k) {
-        look.saleLineSale.set(String(r.id), String(r.sale_id));
-      } else if ('saleLines' in k) {
-        const saleId = String(r.sale_id);
-        const line = saleLineFromRow(r);
-        const list = look.saleLinesBySale.get(saleId) ?? [];
-        list.push(line);
-        look.saleLinesBySale.set(saleId, list);
-        look.saleLineById.set(line.id, saleLineByIdFrom(line, saleId));
-      } else if ('saleMoved' in k) {
-        const saleId = String(r.sale_id);
-        const moved = look.saleMoved.get(saleId) ?? new Map<string, number>();
-        moved.set(String(r.product_id), Number(r.qty ?? 0));
-        look.saleMoved.set(saleId, moved);
-      } else if ('customers' in k) {
-        look.customers.add(String(r.id));
-        look.partyDeleted.set(
-          key('customer', String(r.id)),
-          r.deleted_at === null || r.deleted_at === undefined
-            ? null
-            : Number(r.deleted_at),
-        );
-      } else if ('suppliers' in k) {
-        look.suppliers.add(String(r.id));
-        look.partyDeleted.set(
-          key('supplier', String(r.id)),
-          r.deleted_at === null || r.deleted_at === undefined
-            ? null
-            : Number(r.deleted_at),
-        );
-      } else if ('partyBalance' in k) {
-        look.partyBalances.set(
-          key(k.partyBalance, String(r.id)),
-          Number(r.n ?? 0),
-        );
-      } else if ('productRows' in k) {
-        look.products.set(String(r.id), {
-          price: Number(r.price ?? 0),
-          avg_cost: Number(r.avg_cost ?? 0),
-          last_cost: Number(r.last_cost ?? 0),
-          track_stock: Number(r.track_stock ?? 0),
-          updated_at: Number(r.updated_at ?? 0),
-          kind: String(r.kind ?? 'simple'),
-          deleted_at: r.deleted_at === null ? null : Number(r.deleted_at ?? 0),
-          pushed: false,
-        });
-        look.onHand.set(String(r.id), {
-          on_hand: Number(r.on_hand),
-          avg_cost: Number(r.avg_cost),
-          last_cost: Number(r.last_cost ?? 0),
-          cost_changed_at: Number(r.cost_changed_at ?? 0),
-          pushed: false,
-        });
-      } else if ('bundleDeleted' in k) {
-        look.bundleDeleted.add(String(r.id));
-      } else if ('bundleRows' in k) {
-        const bundleId = String(r.bundle_id);
-        const deletedAt =
-          r.deleted_at === null || r.deleted_at === undefined
-            ? null
-            : Number(r.deleted_at);
-        const history = look.bundleRecipeHistory.get(bundleId) ?? [];
-        history.push({
-          updated_at: Number(r.updated_at ?? 0),
-          deleted_at: deletedAt,
-        });
-        look.bundleRecipeHistory.set(bundleId, history);
-        look.bundleItemRows.set(String(r.id), {
-          id: String(r.id),
-          bundle_id: bundleId,
-          component_product_id: String(r.component_product_id),
-          qty_milli: Number(r.qty_milli ?? 0),
-          sort_order: Number(r.sort_order ?? 0),
-          updated_at: Number(r.updated_at ?? 0),
-          deleted_at: deletedAt,
-        });
-        // Active rows only: a deleted or soft-deleted recipe row no longer makes the
-        // product a component nor counts toward the recipe.
-        if (deletedAt !== null) continue;
-        look.bundleRecipes.set(bundleId, [
-          ...(look.bundleRecipes.get(bundleId) ?? []),
-          {
-            id: String(r.id),
-            component_product_id: String(r.component_product_id),
-            qty_milli: Number(r.qty_milli ?? 0),
-            sort_order: Number(r.sort_order ?? 0),
-            updated_at: Number(r.updated_at ?? 0),
-            deleted_at: null,
-          },
-        ]);
-        look.bundleItemById.set(String(r.id), {
-          bundle_id: bundleId,
-          component_product_id: String(r.component_product_id),
-        });
-        const componentId = String(r.component_product_id);
-        const usedBy = look.bundleOfComponent.get(componentId) ?? [];
-        if (!usedBy.includes(bundleId)) usedBy.push(bundleId);
-        look.bundleOfComponent.set(componentId, usedBy);
-      } else if ('lastClose' in k) {
-        look.lastClose.set(String(r.id), {
-          id: String(r.close_id ?? ''),
-          period_end: Number(r.period_end ?? 0),
-          counted_cash: Number(r.counted_cash ?? 0),
-        });
-      } else if ('closePayments' in k) {
-        look.closePayments.set(String(r.id), {
-          id: String(r.id),
-          device_id: String(r.device_id),
-          direction: String(r.direction),
-          purpose: String(r.purpose),
-          method: String(r.method),
-          amount: Number(r.amount),
-          created_at: Number(r.created_at),
-        });
-      } else if ('closeCashMoves' in k) {
-        look.closeCashMoves.set(String(r.id), {
-          id: String(r.id),
-          device_id: String(r.device_id),
-          kind: String(r.kind),
-          amount: Number(r.amount),
-          created_at: Number(r.created_at),
-        });
-      } else if ('closeExpenses' in k) {
-        look.closeExpenses.set(String(r.id), {
-          id: String(r.id),
-          device_id: String(r.device_id),
-          amount: Number(r.amount),
-          method: String(r.method),
-          reverses_id: typeof r.reverses_id === 'string' ? r.reverses_id : null,
-          created_at: Number(r.created_at),
-        });
-      }
-    }
+  collectors.forEach((collect, index) => {
+    collect(
+      look,
+      (res[index + 3]?.results ?? []) as Array<Record<string, unknown>>,
+    );
   });
   return look;
 }

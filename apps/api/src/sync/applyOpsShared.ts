@@ -464,6 +464,50 @@ export function opRowKey(op: PushOp): string | null {
   return typeof id === 'string' && id !== '' ? key(op.tbl, id) : null;
 }
 
+/** Whether an op lists a field in `changed_fields`. */
+export function changedField(op: PushOp, field: string): boolean {
+  return (op.changed_fields ?? []).includes(field);
+}
+
+/**
+ * Whether `planOp` writes a field for an existing master row: the changed_fields list
+ * plus the bookkeeping columns every update writes.
+ */
+export function writesField(op: PushOp, field: string): boolean {
+  return (
+    field === 'updated_at' || field === 'updated_by' || changedField(op, field)
+  );
+}
+
+/** The value a merge writes, falling back when the field is unchanged or omitted. */
+export function changedValue<T>(op: PushOp, field: string, fallback: T): T {
+  if (!changedField(op, field)) return fallback;
+  const raw = op.row?.[field];
+  return raw === undefined ? fallback : (raw as T);
+}
+
+/** A changed value plus the bookkeeping columns every update writes. */
+export function writtenValue<T>(op: PushOp, field: string, fallback: T): T {
+  if (!writesField(op, field)) return fallback;
+  const raw = op.row?.[field];
+  return raw === undefined ? fallback : (raw as T);
+}
+
+/**
+ * The in-memory row after one op. A new row takes the whole payload; an existing row
+ * keeps every field the op does not write, mirroring `planOp`.
+ */
+export function mergedRow<T extends object>(
+  current: T | undefined,
+  op: PushOp,
+): T {
+  const next: Record<string, unknown> = current ? { ...current } : {};
+  for (const [field, value] of Object.entries(op.row ?? {})) {
+    if (!current || writesField(op, field)) next[field] = value;
+  }
+  return next as T;
+}
+
 /** Maps a D1 error to a per-op error code (04 §2). */
 export function errorCodeOf(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
@@ -836,16 +880,12 @@ export function effectiveStaff(
       deleted_at: current.deleted_at,
     };
   }
-  const changed = op.changed_fields ?? [];
-  const pick = (field: 'role' | 'active' | 'deleted_at') => {
-    const raw = op.row?.[field];
-    // `planOp` always writes only `changed_fields` (plus updated_at/updated_by) for an
-    // existing master row, whether or not `base_rev` matched. Counting a role/active
-    // value the op does not actually write is what let a two-op transaction leave the
-    // shop with zero owners (API-H3).
-    if (!changed.includes(field)) return current[field];
-    return raw === undefined ? current[field] : raw;
-  };
+  // `planOp` always writes only `changed_fields` (plus updated_at/updated_by) for an
+  // existing master row, whether or not `base_rev` matched. Counting a role/active
+  // value the op does not actually write is what let a two-op transaction leave the
+  // shop with zero owners (API-H3).
+  const pick = (field: 'role' | 'active' | 'deleted_at') =>
+    changedValue(op, field, current[field]);
   const deleted = pick('deleted_at');
   return {
     role: String(pick('role') ?? ''),
