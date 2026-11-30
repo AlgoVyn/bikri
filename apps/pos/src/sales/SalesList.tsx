@@ -16,7 +16,7 @@ import {
   buttonQuiet,
   pageClass,
 } from '../components/classes.ts';
-import { DateField } from '../components/DateField.tsx';
+import { DateRangeControls } from '../components/DateRangeControls.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { PrinterIcon, SalesIcon, SearchIcon } from '../components/icons.tsx';
 import { ListPager } from '../components/ListPager.tsx';
@@ -27,7 +27,6 @@ import { PageActions } from '../components/PageActions.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { PageLoading } from '../components/PageLoading.tsx';
 import { SalesTabs } from '../components/SalesTabs.tsx';
-import { ScrollStrip } from '../components/ScrollStrip.tsx';
 import { SortDirectionButton, SortHeader } from '../components/SortHeader.tsx';
 import { searchInputClass, searchWrapperClass } from '../components/search.ts';
 import { useToast } from '../components/Toast.tsx';
@@ -66,6 +65,7 @@ import {
 import { readDateFilter, rememberDateFilter } from '../lib/dateFilter.ts';
 import { downloadText } from '../lib/download.ts';
 import { rememberListScroll } from '../lib/listScroll.ts';
+import { runWorker } from '../lib/runWorker.ts';
 import {
   dayHeading,
   methodLabel,
@@ -86,44 +86,21 @@ import type { SalesWorkerRequest, SalesWorkerResponse } from './salesWorker.ts';
 const PAGE = 50;
 
 /** Build the CSV in the history worker; a 50k-bill export must not freeze the till. */
-function exportCsvInWorker(
+async function exportCsvInWorker(
   request: Omit<SalesWorkerRequest, 'page' | 'pageSize' | 'csv'>,
 ): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let worker: Worker;
-    try {
-      worker = new Worker(new URL('./salesWorker.ts', import.meta.url), {
+  const response = await runWorker<SalesWorkerRequest, SalesWorkerResponse>({
+    createWorker: () =>
+      new Worker(new URL('./salesWorker.ts', import.meta.url), {
         type: 'module',
-      });
-    } catch (error) {
-      reject(error);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      worker.terminate();
-      reject(new Error('sales export worker timed out'));
-    }, 60_000);
-    const finish = () => {
-      window.clearTimeout(timer);
-      worker.terminate();
-    };
-    worker.onmessage = (event: MessageEvent<SalesWorkerResponse>) => {
-      if (event.data.id !== request.id) return;
-      finish();
-      if (event.data.csv !== undefined) resolve(event.data.csv);
-      else reject(new Error(event.data.error ?? 'empty sales export'));
-    };
-    worker.onerror = (event) => {
-      finish();
-      reject(new Error(event.message || 'sales export worker failed'));
-    };
-    worker.postMessage({
-      ...request,
-      page: 0,
-      pageSize: 1,
-      csv: true,
-    } satisfies SalesWorkerRequest);
+      }),
+    request: { ...request, page: 0, pageSize: 1, csv: true },
+    timeoutMs: 60_000,
+    timeoutMessage: 'sales export worker timed out',
+    failureMessage: 'sales export worker failed',
   });
+  if (response.csv !== undefined) return response.csv;
+  throw new Error(response.error ?? 'empty sales export');
 }
 const SALES_PRESETS: SalesPreset[] = [
   'today',
@@ -634,39 +611,19 @@ function SalesListContent({
           {t('office.sales.cashier_limited')}
         </p>
       ) : (
-        <ScrollStrip className="items-center">
-          {PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              aria-pressed={preset === p.id}
-              className={`${buttonQuiet} px-3 aria-pressed:bg-primary-subtle aria-pressed:text-primary-subtle-ink`}
-              onClick={() => runPreset(p.id)}
-            >
-              {t(p.key)}
-            </button>
-          ))}
-        </ScrollStrip>
+        <DateRangeControls
+          presets={PRESETS}
+          preset={preset}
+          onPreset={runPreset}
+          custom={custom}
+          onCustom={setCustom}
+          fromLabel="office.sales.from"
+          toLabel="office.sales.to"
+          fromMin={firstDay ?? undefined}
+          fromMax={custom.to}
+          toMin={firstDay && custom.from < firstDay ? firstDay : custom.from}
+        />
       )}
-      {!limited && preset === 'custom' ? (
-        <div className="flex flex-wrap items-end gap-2">
-          <DateField
-            className="w-[9.5rem]"
-            label={t('office.sales.from')}
-            value={custom.from}
-            min={firstDay ?? undefined}
-            max={custom.to}
-            onChange={(value) => setCustom((c) => ({ ...c, from: value }))}
-          />
-          <DateField
-            className="w-[9.5rem]"
-            label={t('office.sales.to')}
-            value={custom.to}
-            min={firstDay && custom.from < firstDay ? firstDay : custom.from}
-            onChange={(value) => setCustom((c) => ({ ...c, to: value }))}
-          />
-        </div>
-      ) : null}
       {rangeError ? (
         <p role="alert" className="text-small text-danger">
           {t('office.sales.range_invalid')}

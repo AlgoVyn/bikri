@@ -101,6 +101,33 @@ export interface Writer {
   remove(tbl: MasterTable, id: string): Promise<void>;
 }
 
+export type AuditLogInput = {
+  action: string;
+  entity: string;
+  entity_id: string;
+  before_json: string | null;
+  after_json: string | null;
+  device_id?: string | null;
+  staff_id?: string | null;
+  created_at?: number;
+};
+
+/** Inserts one `audit_log` row with the action's device/staff/time defaults. */
+export function auditLog(w: Writer, input: AuditLogInput): Promise<SyncedRow> {
+  const at = input.created_at ?? w.now;
+  return w.insert('audit_log', {
+    id: newId(at),
+    action: input.action,
+    entity: input.entity,
+    entity_id: input.entity_id,
+    before_json: input.before_json,
+    after_json: input.after_json,
+    device_id: input.device_id === undefined ? '' : input.device_id,
+    staff_id: input.staff_id === undefined ? '' : input.staff_id,
+    created_at: at,
+  });
+}
+
 export type WriteOptions = {
   now?: number;
   actor?: string | null;

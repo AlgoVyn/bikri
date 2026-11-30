@@ -550,9 +550,14 @@ export type LaidCommand =
   | { kind: 'cut' }
   | { kind: 'drawer' };
 
-/** Columns available at `size`; Font B (`small`) fits 4/3 of Font A's cells. */
-function columnsFor(size: TextSize, charsPerLine: number): number {
-  return size === 'small' ? Math.floor((charsPerLine * 4) / 3) : charsPerLine;
+/**
+ * Columns available at `size`: Font B (`small`) fits 4/3 of Font A's cells and
+ * double width halves the count. The raster renderer uses the same numbers.
+ */
+export function textColumns(size: TextSize, charsPerLine: number): number {
+  if (size === 'small') return Math.floor((charsPerLine * 4) / 3);
+  if (size === 'double') return Math.max(1, Math.floor(charsPerLine / 2));
+  return charsPerLine;
 }
 
 function pushText(
@@ -566,9 +571,7 @@ function pushText(
   cells?: { text: string; align?: 'start' | 'end' }[],
 ): void {
   const paragraphs = text.split('\n');
-  const columns = columnsFor(size, charsPerLine);
-  const width =
-    size === 'double' ? Math.max(1, Math.floor(columns / 2)) : columns;
+  const width = textColumns(size, charsPerLine);
   for (const paragraph of paragraphs) {
     if (paragraph.length === 0) {
       continue;
@@ -622,9 +625,7 @@ function pushBlock(
       return;
     case 'pair': {
       const size = block.size ?? 'normal';
-      const columns = columnsFor(size, options.charsPerLine);
-      const width =
-        size === 'double' ? Math.max(1, Math.floor(columns / 2)) : columns;
+      const width = textColumns(size, options.charsPerLine);
       const lines = formatPair(block.left, block.right, width);
       for (const line of lines) {
         out.push({

@@ -15,7 +15,7 @@ import {
   buttonQuiet,
   pageClass,
 } from '../components/classes.ts';
-import { DateField } from '../components/DateField.tsx';
+import { DateRangeControls } from '../components/DateRangeControls.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { QuoteIcon, SearchIcon } from '../components/icons.tsx';
 import { ListPager } from '../components/ListPager.tsx';
@@ -26,7 +26,6 @@ import { PageActions } from '../components/PageActions.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { PageLoading } from '../components/PageLoading.tsx';
 import { SalesTabs } from '../components/SalesTabs.tsx';
-import { ScrollStrip } from '../components/ScrollStrip.tsx';
 import { SortDirectionButton, SortHeader } from '../components/SortHeader.tsx';
 import { searchInputClass, searchWrapperClass } from '../components/search.ts';
 import { useToast } from '../components/Toast.tsx';
@@ -602,43 +601,19 @@ function QuotesListContent({
           {t('office.quotations.cashier_limited')}
         </p>
       ) : (
-        <ScrollStrip className="items-center">
-          {PRESETS.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              aria-pressed={preset === option.id}
-              className={`${buttonQuiet} px-3 aria-pressed:bg-primary-subtle aria-pressed:text-primary-subtle-ink`}
-              onClick={() => runPreset(option.id)}
-            >
-              {t(option.key)}
-            </button>
-          ))}
-        </ScrollStrip>
+        <DateRangeControls
+          presets={PRESETS}
+          preset={preset}
+          onPreset={runPreset}
+          custom={custom}
+          onCustom={setCustom}
+          fromLabel="office.sales.from"
+          toLabel="office.sales.to"
+          fromMax={custom.to}
+          toMin={custom.from}
+          toMax={today}
+        />
       )}
-      {!limited && preset === 'custom' ? (
-        <div className="flex flex-wrap items-end gap-2">
-          <DateField
-            className="w-[9.5rem]"
-            label={t('office.sales.from')}
-            value={custom.from}
-            max={custom.to}
-            onChange={(value) =>
-              setCustom((current) => ({ ...current, from: value }))
-            }
-          />
-          <DateField
-            className="w-[9.5rem]"
-            label={t('office.sales.to')}
-            value={custom.to}
-            min={custom.from}
-            max={today}
-            onChange={(value) =>
-              setCustom((current) => ({ ...current, to: value }))
-            }
-          />
-        </div>
-      ) : null}
 
       <ListSurface
         toolbar={

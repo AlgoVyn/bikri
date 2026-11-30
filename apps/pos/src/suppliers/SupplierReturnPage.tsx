@@ -22,6 +22,7 @@ import { PageLoading } from '../components/PageLoading';
 import { QtyInput } from '../components/QtyInput.tsx';
 import { SubpageHeader } from '../components/SubpageHeader.tsx';
 import { useToast } from '../components/Toast.tsx';
+import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
 import { getKv } from '../data/kv.ts';
@@ -82,7 +83,7 @@ export function SupplierReturnPage({
   );
   const [note, setNote] = useState('');
   const [pending, setPending] = useState(false);
-  const savingRef = useRef(false);
+  const saveGuard = useSubmitGuard();
   const [returnId] = useState(() => newId());
 
   const data = useLiveQuery(async () => {
@@ -228,8 +229,7 @@ export function SupplierReturnPage({
   };
 
   const save = async () => {
-    if (!data || !canSave || savingRef.current) return;
-    savingRef.current = true;
+    if (!data || !canSave || !saveGuard.lock()) return;
     setPending(true);
     try {
       const db = getDb();
@@ -280,7 +280,7 @@ export function SupplierReturnPage({
         'error',
       );
     } finally {
-      savingRef.current = false;
+      saveGuard.unlock();
       setPending(false);
     }
   };

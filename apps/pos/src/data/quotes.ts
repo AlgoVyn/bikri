@@ -24,7 +24,7 @@ import { deviceInfo } from './localTenant.ts';
 import { queuePrintJob } from './printJobs.ts';
 import { belowCataloguePrices } from './sale.ts';
 import { shopTimeZoneValue } from './shopTimeZone.ts';
-import { WRITE_SCOPE_BASE, writeAction } from './write.ts';
+import { auditLog, WRITE_SCOPE_BASE, writeAction } from './write.ts';
 
 export const QUOTE_PREFIX = 'QTN';
 export const QUOTE_NOTE_MAX = 500;
@@ -296,8 +296,7 @@ export async function saveQuote(
         created = true;
         await w.create('quotations', row);
       }
-      await w.insert('audit_log', {
-        id: newId(now),
+      await auditLog(w, {
         action: existing ? 'quote_change' : 'quote_create',
         entity: 'quotations',
         entity_id: quoteId,
@@ -326,8 +325,7 @@ export async function saveQuote(
           typeof approval.bound_line === 'string'
             ? lineIdByKey.get(approval.bound_line)
             : undefined;
-        await w.insert('audit_log', {
-          id: newId(now),
+        await auditLog(w, {
           action: 'override',
           entity: 'quotations',
           entity_id: quoteId,
@@ -388,8 +386,7 @@ export async function cancelQuote(
         converted_sale_id: null,
         converted_at: null,
       });
-      await w.insert('audit_log', {
-        id: newId(now),
+      await auditLog(w, {
         action: 'quote_cancel',
         entity: 'quotations',
         entity_id: input.quoteId,
@@ -647,8 +644,7 @@ export async function startQuoteCart(
     await writeAction(
       db,
       async (w) => {
-        await w.insert('audit_log', {
-          id: newId(now),
+        await auditLog(w, {
           action: 'quote_expired_price_used',
           entity: 'quotations',
           entity_id: input.quoteId,

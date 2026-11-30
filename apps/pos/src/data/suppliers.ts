@@ -8,7 +8,7 @@ import type { TableSource } from './caches.ts';
 import { deviceInfo } from './localTenant.ts';
 import type { LedgerContext } from './products.ts';
 import { type StatementItem, statementItemLabel } from './udhaar.ts';
-import { writeAction, writeScope } from './write.ts';
+import { auditLog, writeAction, writeScope } from './write.ts';
 
 const n = (v: unknown): number => Number(v ?? 0);
 const NAME_COLLATOR = new Intl.Collator();
@@ -289,8 +289,7 @@ export async function deleteSupplier(
       const before = await w.table<MasterRow, string>('suppliers').get(id);
       await w.remove('suppliers', id);
       if (before?.deleted_at == null)
-        await w.insert('audit_log', {
-          id: newId(now),
+        await auditLog(w, {
           action: 'party_delete',
           entity: 'suppliers',
           entity_id: id,

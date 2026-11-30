@@ -28,6 +28,7 @@ import { downloadText } from '../lib/download.ts';
 import { plainKey, useHotkey } from '../lib/hotkeys.ts';
 import { useRecordBack } from '../peek/recordBack.ts';
 import { downloadBlob } from '../print/receiptImage.ts';
+import { shareImage } from '../print/shareImage.ts';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -282,12 +283,8 @@ export function SupplierStatement({
       const file = new File([png], `supplier-${name}.png`, {
         type: 'image/png',
       });
-      if (navigator.canShare?.({ files: [file] }))
-        await navigator.share({ files: [file], title: name });
-      else {
-        downloadBlob(png, file.name);
+      if ((await shareImage(file, { title: name })) === 'downloaded')
         toast.push(t('done.image_saved'));
-      }
     } catch (err) {
       if ((err as Error).name !== 'AbortError')
         toast.push(t('done.share_failed'), 'error');

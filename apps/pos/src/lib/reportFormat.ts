@@ -1,5 +1,4 @@
 import { formatQtyFromMilli } from '@bikri/core';
-import type { MasterRow } from '@bikri/db';
 import type { TFunction } from 'i18next';
 import { formatBusinessDate, formatTimestamp } from './date.ts';
 
@@ -22,12 +21,7 @@ export function percentText(bp: number): string {
   return `${(bp / 100).toFixed(1)}%`;
 }
 
-export function categoryName(category: MasterRow | null, lang: string): string {
-  if (!category) return '';
-  if (lang === 'ur' && String(category.name_ur ?? '').trim() !== '')
-    return String(category.name_ur);
-  return String(category.name_en);
-}
+export { categoryName } from './category.ts';
 
 export function groupName(
   row: { name: string; nameUr: string },

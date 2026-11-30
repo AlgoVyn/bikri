@@ -5,7 +5,7 @@
 import { businessDate, mulDivRound, newId, nextAvgCost } from '@bikri/core';
 import type { BikriDb, MasterRow, SyncedRow } from '@bikri/db';
 import type { LedgerContext } from './products.ts';
-import { type Writer, writeAction, writeScope } from './write.ts';
+import { auditLog, type Writer, writeAction, writeScope } from './write.ts';
 
 export type AdjustKind = 'in' | 'out' | 'count' | 'fix';
 export const IN_REASONS = [
@@ -610,8 +610,7 @@ export async function finishCount(
   await writeAction(
     db,
     (w) =>
-      w.insert('audit_log', {
-        id: newId(now),
+      auditLog(w, {
         action: 'stock_count',
         entity: 'stock',
         entity_id: ctx.device_id,

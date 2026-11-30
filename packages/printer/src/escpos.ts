@@ -5,6 +5,7 @@ import {
   type LaidText,
   layOut,
   lineNeedsRtl,
+  textColumns,
 } from './layout.ts';
 import {
   fitRasterToDots,
@@ -395,12 +396,7 @@ function encodeCommands(
             dots: state.dots,
             // Font B fits 4/3 columns and double width halves them, matching the
             // text-mode `pushText` layout. The raster grid must use the same count.
-            charsPerLine:
-              command.size === 'small'
-                ? Math.floor((state.charsPerLine * 4) / 3)
-                : command.size === 'double'
-                  ? Math.max(1, Math.floor(state.charsPerLine / 2))
-                  : state.charsPerLine,
+            charsPerLine: textColumns(command.size, state.charsPerLine),
             align: command.align,
             bold: command.bold,
             size: command.size,

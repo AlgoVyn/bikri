@@ -4,7 +4,7 @@ import type { Table } from 'dexie';
 import type { TableSource } from './caches.ts';
 import { deviceInfo } from './localTenant.ts';
 import type { LedgerContext } from './products.ts';
-import { writeAction, writeScope } from './write.ts';
+import { auditLog, writeAction, writeScope } from './write.ts';
 
 export type CustomerHit = { customer: MasterRow; balance: number };
 
@@ -254,8 +254,7 @@ export async function updateCustomer(
       if (
         Number(before.credit_limit ?? -1) !== Number(fields.credit_limit ?? -1)
       ) {
-        await w.insert('audit_log', {
-          id: newId(now),
+        await auditLog(w, {
           action: 'credit_limit_change',
           entity: 'customers',
           entity_id: id,
@@ -293,8 +292,7 @@ export async function deleteCustomer(
       const before = await w.table<MasterRow, string>('customers').get(id);
       await w.remove('customers', id);
       if (before?.deleted_at == null)
-        await w.insert('audit_log', {
-          id: newId(now),
+        await auditLog(w, {
           action: 'party_delete',
           entity: 'customers',
           entity_id: id,

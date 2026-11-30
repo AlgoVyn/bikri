@@ -1,5 +1,4 @@
 import {
-  newId,
   PERMISSIONS,
   type Permission,
   type PinHash,
@@ -11,7 +10,8 @@ import { parseJsonObject } from '../lib/jsonObject.ts';
 import { isBusinessDate } from './dates.ts';
 import { deviceInfo } from './localTenant.ts';
 import { type LogoData, SHOP_GOVT_ID_MAX } from './setup.ts';
-import { writeAction, writeScope } from './write.ts';
+import { shopTimeZoneValue } from './shopTimeZone.ts';
+import { auditLog, writeAction, writeScope } from './write.ts';
 
 const n = (value: unknown): number => Number(value ?? 0);
 
@@ -206,8 +206,7 @@ export async function updateShopSettings(
       const beforeJson = Object.fromEntries(
         changed.map((key) => [key, before[key as keyof ShopSettings]]),
       );
-      await w.insert('audit_log', {
-        id: newId(now),
+      await auditLog(w, {
         action: 'shop_change',
         entity: 'shop',
         entity_id: 'shop',
@@ -256,8 +255,7 @@ export async function updateBranchSettings(
         phone: patch.phone.trim(),
       });
       if (w.opCount > 0)
-        await w.insert('audit_log', {
-          id: newId(now),
+        await auditLog(w, {
           action: 'branch_change',
           entity: 'branches',
           entity_id: branchId,
@@ -382,8 +380,7 @@ export async function saveStaff(
         });
       }
       if (w.opCount > 0)
-        await w.insert('audit_log', {
-          id: newId(now),
+        await auditLog(w, {
           action: 'staff_change',
           entity: 'staff',
           entity_id: row.id,
@@ -543,7 +540,7 @@ export async function loadAuditRows(
   to: string,
 ): Promise<AuditRow[]> {
   const shop = await db.shop.get('shop');
-  const timeZone = String(shop?.timezone ?? 'Asia/Karachi');
+  const timeZone = shopTimeZoneValue(shop);
   const { start, end } = rangeEpochs({ from, to }, timeZone);
   const rows = await db.audit_log
     .where('created_at')
@@ -673,8 +670,7 @@ export async function updateShopLogo(
           .delete('logo_bitmap');
       }
       if (w.opCount > 0)
-        await w.insert('audit_log', {
-          id: newId(now),
+        await auditLog(w, {
           action: 'shop_change',
           entity: 'shop',
           entity_id: 'shop',

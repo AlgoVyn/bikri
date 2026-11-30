@@ -23,6 +23,7 @@ import {
 } from './products.ts';
 import { lineRevenue } from './reports.ts';
 import {
+  auditLog,
   type WriteOptions,
   type Writer,
   writeAction,
@@ -1331,8 +1332,7 @@ export function productAudit(
   before: unknown,
   after: unknown,
 ) {
-  return w.insert('audit_log', {
-    id: newId(w.now),
+  return auditLog(w, {
     action,
     entity: 'products',
     entity_id: entityId,

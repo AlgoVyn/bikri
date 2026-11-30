@@ -9,7 +9,7 @@ import type { Table } from 'dexie';
 import { byIds, rowsAnyOfChunked } from './bulk.ts';
 import type { TableSource } from './caches.ts';
 import type { LedgerContext } from './products.ts';
-import { writeAction, writeScope } from './write.ts';
+import { auditLog, writeAction, writeScope } from './write.ts';
 
 const n = (value: unknown): number => Number(value ?? 0);
 
@@ -469,8 +469,7 @@ export async function createSupplierReturn(
           created_at: now,
         });
       }
-      await w.insert('audit_log', {
-        id: newId(now),
+      await auditLog(w, {
         action: 'supplier_return',
         entity: 'supplier_returns',
         entity_id: input.returnId,

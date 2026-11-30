@@ -12,6 +12,7 @@ import type { Table } from 'dexie';
 import type { TableSource } from './caches.ts';
 import type { LedgerContext } from './products.ts';
 import { queueRefundPrint } from './refundReceipt.ts';
+import { shopTimeZoneValue } from './shopTimeZone.ts';
 import { writeAction } from './write.ts';
 
 const n = (v: unknown): number => Number(v ?? 0);
@@ -345,8 +346,7 @@ export async function refundSale(
       );
       if (!sale) throw new RefundNotAllowedError('missing');
       const shop = await (w.table('shop') as Table<MasterRow>).get('shop');
-      const timeZone =
-        String(shop?.timezone ?? 'Asia/Karachi') || 'Asia/Karachi';
+      const timeZone = shopTimeZoneValue(shop);
       const date = businessDate(now, timeZone);
       const base = {
         branch_id: ctx.branch_id,

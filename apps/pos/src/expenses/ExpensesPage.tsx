@@ -9,7 +9,7 @@ import {
   buttonQuiet,
   pageClass,
 } from '../components/classes.ts';
-import { DateField } from '../components/DateField.tsx';
+import { DateRangeControls } from '../components/DateRangeControls.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { ExpensesIcon, UndoIcon } from '../components/icons.tsx';
 import { ListPager } from '../components/ListPager.tsx';
@@ -18,7 +18,6 @@ import { MoneyText } from '../components/MoneyText.tsx';
 import { PageActions } from '../components/PageActions.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { PageLoading } from '../components/PageLoading.tsx';
-import { ScrollStrip } from '../components/ScrollStrip.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { ledgerContext } from '../data/catalog.ts';
@@ -267,41 +266,20 @@ function ExpensesPageContent() {
         }
       />
 
-      <ScrollStrip>
-        {PRESETS.map((p) => (
-          <button
-            key={p}
-            type="button"
-            aria-pressed={preset === p}
-            className={`${buttonQuiet} px-3 aria-pressed:bg-primary-subtle aria-pressed:text-primary-subtle-ink`}
-            onClick={() => setPreset(p)}
-          >
-            {t(`office.expenses.range_${p}`)}
-          </button>
-        ))}
-      </ScrollStrip>
-      {preset === 'custom' ? (
-        <div className="flex flex-wrap items-end gap-2">
-          <DateField
-            className="w-[9.5rem]"
-            label={t('office.expenses.from')}
-            value={custom.from}
-            max={custom.to}
-            onChange={(value) =>
-              setCustom((current) => ({ ...current, from: value }))
-            }
-          />
-          <DateField
-            className="w-[9.5rem]"
-            label={t('office.expenses.to')}
-            value={custom.to}
-            min={custom.from}
-            onChange={(value) =>
-              setCustom((current) => ({ ...current, to: value }))
-            }
-          />
-        </div>
-      ) : null}
+      <DateRangeControls
+        presets={PRESETS.map((item) => ({
+          id: item,
+          key: `office.expenses.range_${item}`,
+        }))}
+        preset={preset}
+        onPreset={setPreset}
+        custom={custom}
+        onCustom={setCustom}
+        fromLabel="office.expenses.from"
+        toLabel="office.expenses.to"
+        fromMax={custom.to}
+        toMin={custom.from}
+      />
       {preset === 'custom' && !customValid ? (
         <p role="alert" className="text-small text-danger">
           {t('office.expenses.range_invalid')}

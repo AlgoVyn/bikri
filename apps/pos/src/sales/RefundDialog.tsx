@@ -21,6 +21,7 @@ import { MoneyText, useDisplayMoney } from '../components/MoneyText.tsx';
 import { PageLoading } from '../components/PageLoading';
 import { QtyInput } from '../components/QtyInput.tsx';
 import { useToast } from '../components/Toast.tsx';
+import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { CART_IDS, emptyCart, isEmptyCart, loadCarts } from '../data/cart.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
@@ -172,7 +173,7 @@ export function RefundDialog({
   const [refundId, setRefundId] = useState(() => newId());
   const [approving, setApproving] = useState(false);
   const [pending, setPending] = useState(false);
-  const savingRef = useRef(false);
+  const saveGuard = useSubmitGuard();
   const [done, setDone] = useState<string | null>(null);
   const modeInitialized = useRef(false);
 
@@ -199,9 +200,9 @@ export function RefundDialog({
     setChecked({});
     setQty({});
     setRestock({});
-    savingRef.current = false;
+    saveGuard.unlock();
     modeInitialized.current = false;
-  }, [open]);
+  }, [open, saveGuard.unlock]);
 
   useEffect(() => {
     if (!detail || done || modeInitialized.current) return;
@@ -319,8 +320,7 @@ export function RefundDialog({
   }, [detail]);
 
   const save = async (approvedBy: string | null) => {
-    if (!plan || !canSave || savingRef.current) return;
-    savingRef.current = true;
+    if (!plan || !canSave || !saveGuard.lock()) return;
     setPending(true);
     try {
       const db = getDb();
@@ -349,7 +349,7 @@ export function RefundDialog({
       }
       toast.push(t('errors.generic'), 'error');
     } finally {
-      savingRef.current = false;
+      saveGuard.unlock();
       setPending(false);
     }
   };

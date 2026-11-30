@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 
 /**
  * Synchronous double-submit guard. React state only disables a button after the next
@@ -10,14 +10,13 @@ export function useSubmitGuard(): {
   unlock: () => void;
 } {
   const locked = useRef(false);
-  return {
-    lock: () => {
-      if (locked.current) return false;
-      locked.current = true;
-      return true;
-    },
-    unlock: () => {
-      locked.current = false;
-    },
-  };
+  const lock = useCallback(() => {
+    if (locked.current) return false;
+    locked.current = true;
+    return true;
+  }, []);
+  const unlock = useCallback(() => {
+    locked.current = false;
+  }, []);
+  return useMemo(() => ({ lock, unlock }), [lock, unlock]);
 }

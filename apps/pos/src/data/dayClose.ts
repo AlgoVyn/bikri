@@ -1,9 +1,4 @@
-import {
-  businessDate,
-  computeDayClose,
-  type DayCloseInput,
-  newId,
-} from '@bikri/core';
+import { businessDate, computeDayClose, type DayCloseInput } from '@bikri/core';
 import type { BikriDb, SyncedRow } from '@bikri/db';
 import type { DayCloseReceipt } from '@bikri/printer';
 import type { Table } from 'dexie';
@@ -12,7 +7,8 @@ import type { TableSource } from './caches.ts';
 import { queuePrintJob } from './printJobs.ts';
 import type { LedgerContext } from './products.ts';
 import type { PrinterKv } from './receipt.ts';
-import { writeAction, writeScope } from './write.ts';
+import { shopTimeZoneValue } from './shopTimeZone.ts';
+import { auditLog, writeAction, writeScope } from './write.ts';
 
 const n = (v: unknown): number => Number(v ?? 0);
 const TEN_MIN = 10 * 60 * 1000;
@@ -253,7 +249,7 @@ export async function closeDay(
       const shop = await (
         w.table('shop') as Table<{ id: string; timezone?: string }>
       ).get('shop');
-      const tz = String(shop?.timezone ?? 'Asia/Karachi') || 'Asia/Karachi';
+      const tz = shopTimeZoneValue(shop);
       // The clock can be corrected backwards after a close recorded in the future. The
       // period must still start where that close ended and end after it (the Worker
       // rejects `period_start > period_end` and requires `period_end = created_at`),
@@ -294,8 +290,7 @@ export async function closeDay(
       };
       await w.insert('day_closes', dayClose);
       if (Math.abs(result.difference) >= 10_000)
-        await w.insert('audit_log', {
-          id: newId(now),
+        await auditLog(w, {
           action: 'day_close_difference',
           entity: 'day_closes',
           entity_id: input.dayCloseId,

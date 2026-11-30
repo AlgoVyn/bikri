@@ -17,6 +17,7 @@ import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { qtyCsv } from '../lib/csv.ts';
 import { downloadText } from '../lib/download.ts';
 import { downloadBlob } from '../print/receiptImage.ts';
+import { shareImage } from '../print/shareImage.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { dateText } from './format.ts';
@@ -167,12 +168,8 @@ export function DeliveryDetailDialog({
         `delivery-${invoiceNo.replace(/[^a-z0-9-]+/giu, '-')}.png`,
         { type: 'image/png' },
       );
-      if (navigator.canShare?.({ files: [file] }))
-        await navigator.share({ files: [file], title: invoiceNo });
-      else {
-        downloadBlob(png, file.name);
+      if ((await shareImage(file, { title: invoiceNo })) === 'downloaded')
         toast.push(t('done.image_saved'));
-      }
     } catch (err) {
       if ((err as Error).name !== 'AbortError')
         toast.push(t('done.share_failed'), 'error');

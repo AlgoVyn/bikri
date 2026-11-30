@@ -19,6 +19,7 @@ import { saleChime } from '../lib/beep.ts';
 import { formatBusinessDate } from '../lib/date.ts';
 import { ignoresHotkey } from '../lib/hotkeys.ts';
 import { formatShopMoney } from '../lib/money';
+import { shareImage } from '../print/shareImage.ts';
 import {
   closeShareWindow,
   navigateShareWindow,
@@ -198,12 +199,8 @@ export function SaleComplete({
         else toast.push(t('done.share_blocked'), 'error');
       } else {
         closeShareWindow(shareWindow);
-        if (navigator.canShare?.({ files: [file] })) {
-          await navigator.share({ files: [file], text, title: invoice });
-        } else {
-          downloadBlob(png, file.name);
+        if ((await shareImage(file, { text, title: invoice })) === 'downloaded')
           toast.push(t('done.image_saved'), 'info');
-        }
       }
     } catch (err) {
       closeShareWindow(shareWindow);

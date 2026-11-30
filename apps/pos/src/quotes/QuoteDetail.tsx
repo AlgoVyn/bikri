@@ -45,6 +45,7 @@ import { formatBusinessDate } from '../lib/date.ts';
 import { plainKey, useHotkey } from '../lib/hotkeys.ts';
 import { useRecordBack } from '../peek/recordBack.ts';
 import { useOpenPeek } from '../peek/usePeekNavigation.ts';
+import { shareImage } from '../print/shareImage.ts';
 import {
   closeShareWindow,
   navigateShareWindow,
@@ -302,16 +303,13 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
         else toast.push(t('done.share_blocked'), 'error');
       } else {
         closeShareWindow(shareWindow);
-        if (navigator.canShare?.({ files: [file] })) {
-          await navigator.share({
-            files: [file],
+        if (
+          (await shareImage(file, {
             text,
             title: String(quote.quote_no),
-          });
-        } else {
-          downloadBlob(png, file.name);
+          })) === 'downloaded'
+        )
           toast.push(t('done.image_saved'));
-        }
       }
     } catch (err) {
       closeShareWindow(shareWindow);

@@ -9,8 +9,8 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { buttonQuiet, pageClass } from '../components/classes.ts';
-import { DateField } from '../components/DateField.tsx';
+import { pageClass } from '../components/classes.ts';
+import { DateRangeControls } from '../components/DateRangeControls.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { ExportMenu } from '../components/ExportMenu.tsx';
 import { ReportsIcon } from '../components/icons.tsx';
@@ -58,6 +58,7 @@ import {
   qtyText,
 } from '../lib/reportFormat.ts';
 import { downloadBlob } from '../print/receiptImage.ts';
+import { shareImage } from '../print/shareImage.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { DailyChart, HourlyChart, PaymentMixBar } from './charts.tsx';
 import type { ReportFileMeta } from './reportFile.ts';
@@ -124,49 +125,24 @@ function ReportRangeControls({
   first?: string | null;
   rangeLabel?: ReactNode;
 }) {
-  const { t } = useTranslation();
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
-        <ScrollStrip className="items-center">
-          {(limited
-            ? PRESETS.filter((item) => item.id === 'today')
-            : PRESETS
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={preset === item.id}
-              className={`${buttonQuiet} px-3 aria-pressed:bg-primary-subtle aria-pressed:text-primary-subtle-ink`}
-              onClick={() => onPreset(item.id)}
-            >
-              {t(item.key)}
-            </button>
-          ))}
-        </ScrollStrip>
-        {rangeLabel}
-      </div>
-      {preset === 'custom' && !limited ? (
-        <div className="flex flex-wrap items-end gap-2">
-          <DateField
-            className="w-[9.5rem]"
-            label={t('office.reports.from')}
-            value={custom.from}
-            min={first ?? undefined}
-            max={today}
-            onChange={(value) => onCustom({ ...custom, from: value })}
-          />
-          <DateField
-            className="w-[9.5rem]"
-            label={t('office.reports.to')}
-            value={custom.to}
-            min={first && custom.from < first ? first : custom.from}
-            max={today}
-            onChange={(value) => onCustom({ ...custom, to: value })}
-          />
-        </div>
-      ) : null}
-    </div>
+    <DateRangeControls
+      presets={
+        limited ? PRESETS.filter((item) => item.id === 'today') : PRESETS
+      }
+      preset={preset}
+      onPreset={onPreset}
+      custom={custom}
+      onCustom={onCustom}
+      fromLabel="office.reports.from"
+      toLabel="office.reports.to"
+      fromMin={first ?? undefined}
+      fromMax={today}
+      toMin={first && custom.from < first ? first : custom.from}
+      toMax={today}
+      showCustom={preset === 'custom' && !limited}
+      trailing={rangeLabel}
+    />
   );
 }
 
@@ -620,15 +596,11 @@ function ReportsPageContent() {
         `bikri-report-${bundle.range.from}-${bundle.range.to}.png`,
         { type: 'image/png' },
       );
-      if (navigator.canShare?.({ files: [file] }))
-        await navigator.share({
-          files: [file],
-          title: t('office.reports.title'),
-        });
-      else {
-        downloadBlob(png, file.name);
+      if (
+        (await shareImage(file, { title: t('office.reports.title') })) ===
+        'downloaded'
+      )
         toast.push(t('done.image_saved'));
-      }
     } catch (err) {
       if ((err as Error).name !== 'AbortError')
         toast.push(t('done.share_failed'), 'error');

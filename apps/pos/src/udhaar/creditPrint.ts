@@ -1,5 +1,10 @@
 import type { BikriDb } from '@bikri/db';
-import { type Block, formatReceiptMoney, hasNonAscii } from '@bikri/printer';
+import {
+  type Block,
+  formatReceiptMoney,
+  hasNonAscii,
+  textColumns,
+} from '@bikri/printer';
 import { receiptPaper } from '../data/receipt.ts';
 import type { StatementItem } from '../data/udhaar.ts';
 import { qtyCsv } from '../lib/csv.ts';
@@ -33,7 +38,7 @@ function statementItemLine(item: StatementItem, charsPerLine: number): string {
   // Keep this line ASCII: `hasNonAscii` would make the printer wrap it at 60%
   // of the column width even for an English product name.
   const suffix = ` x${qtyCsv(item.qtyMilli)} @${compactMoney(item.unitPrice)} =${compactMoney(item.amount)}`;
-  const capacity = Math.floor((charsPerLine * 4) / 3);
+  const capacity = textColumns('small', charsPerLine);
   const width = hasNonAscii(item.name) ? Math.floor(capacity * 0.6) : capacity;
   const room = Math.max(1, width - 2 - suffix.length);
   // Code points, never UTF-16 units: slicing an emoji in half breaks printing.
