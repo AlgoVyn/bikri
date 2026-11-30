@@ -6,7 +6,7 @@ import {
   textColumns,
 } from '@bikri/printer';
 import { receiptPaper } from '../data/receipt.ts';
-import type { StatementItem } from '../data/udhaar.ts';
+import type { StatementItem } from '../data/statement.ts';
 import { qtyCsv } from '../lib/csv.ts';
 import { shopGrouping } from '../lib/money.ts';
 import { browserPrintDeps } from '../print/printDeps.ts';

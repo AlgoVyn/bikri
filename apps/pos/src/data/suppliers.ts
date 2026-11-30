@@ -1,5 +1,5 @@
 import { businessDate, newId } from '@bikri/core';
-import type { BikriDb, MasterRow, PartyBalance, SyncedRow } from '@bikri/db';
+import type { BikriDb, MasterRow, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
 import { csvCell, rupeesCsv } from '../lib/csv.ts';
 import type { SortDirection } from '../lib/sort.ts';
@@ -7,7 +7,18 @@ import { rowsAnyOfTable } from './bulk.ts';
 import type { TableSource } from './caches.ts';
 import { deviceInfo } from './localTenant.ts';
 import type { LedgerContext } from './products.ts';
-import { type StatementItem, statementItemLabel } from './udhaar.ts';
+import {
+  partyBalance,
+  partyBalanceFor,
+  partyBalancesOf,
+  partyLedgerBounds,
+  type StatementItem,
+  statementBalances,
+  statementCsvRows,
+  statementLedger,
+  statementPage,
+  statementPaging,
+} from './statement.ts';
 import { auditLog, writeAction, writeScope } from './write.ts';
 
 const n = (v: unknown): number => Number(v ?? 0);
@@ -91,19 +102,7 @@ export type SupplierStatement = {
 };
 
 export function supplierBalance(db: BikriDb, id: string): Promise<number> {
-  return db.party_balances
-    .get(['supplier', id])
-    .then((row) => row?.balance ?? 0);
-}
-
-async function balancesOf(
-  src: TableSource,
-): Promise<Map<string, PartyBalance>> {
-  const rows = await (src.table('party_balances') as Table<PartyBalance>)
-    .where('[party_type+party_id]')
-    .between(['supplier', ''], ['supplier', '\uffff'])
-    .toArray();
-  return new Map(rows.map((row) => [row.party_id, row]));
+  return partyBalance(db, 'supplier', id);
 }
 
 export type SupplierListData = {
@@ -122,7 +121,7 @@ export type SupplierListOptions = {
 export async function loadSupplierListData(
   src: TableSource,
 ): Promise<SupplierListData> {
-  const balances = await balancesOf(src);
+  const balances = await partyBalancesOf(src, 'supplier');
   const all: SupplierRow[] = [];
   for (const supplier of (
     await (src.table('suppliers') as Table<MasterRow>).toArray()
@@ -332,42 +331,18 @@ export async function supplierStatement(
   range?: { from: string; to: string },
   withItems = false,
 ): Promise<SupplierStatement> {
-  const base = (src.table('ledger_entries') as Table<SyncedRow>).where(
-    '[party_type+party_id+business_date+created_at]',
-  );
-  const from = range?.from ?? '0000-01-01';
-  const to = range?.to ?? '9999-12-31';
-  const bounds = [
-    ['supplier', supplierId, from, 0],
-    ['supplier', supplierId, to, Number.MAX_SAFE_INTEGER],
-  ] as const;
-  const paged = range === undefined && Number.isFinite(limit);
-  const take = Math.max(1, Math.floor(limit)) + 1;
+  const base = statementLedger(src);
+  const bounds = partyLedgerBounds('supplier', supplierId, range);
+  const { paged, take } = statementPaging(range, limit);
   const page = paged
     ? await base.between(bounds[0], bounds[1]).reverse().limit(take).toArray()
     : await base.between(bounds[0], bounds[1]).toArray();
-  const hasMore = paged && page.length > limit;
-  const entries = (hasMore ? page.slice(0, limit) : page)
-    .reverse()
-    .sort(
-      (a, b) =>
-        String(a.business_date).localeCompare(String(b.business_date)) ||
-        n(a.created_at) - n(b.created_at) ||
-        String(a.id).localeCompare(String(b.id)),
-    );
-  const cachedBalance = (
-    await (src.table('party_balances') as Table<PartyBalance>).get([
-      'supplier',
-      supplierId,
-    ])
-  )?.balance;
+  const { entries, hasMore } = statementPage(page, limit, paged);
+
+  const cachedBalance = (await partyBalanceFor(src, 'supplier', supplierId))
+    ?.balance;
   const allEntries = async (): Promise<SyncedRow[]> =>
-    base
-      .between(
-        ['supplier', supplierId, '0000-01-01', 0],
-        ['supplier', supplierId, '9999-12-31', Number.MAX_SAFE_INTEGER],
-      )
-      .toArray();
+    base.between(...partyLedgerBounds('supplier', supplierId)).toArray();
   const balance =
     cachedBalance ??
     (hasMore || range !== undefined
@@ -384,22 +359,17 @@ export async function supplierStatement(
         ['supplier', supplierId, range.from, -1],
       )
       .toArray();
-    openingBalance = before.reduce((sum, entry) => sum + n(entry.amount), 0);
-    let running = openingBalance;
-    balances = entries.map((entry) => {
-      running += n(entry.amount);
-      return running;
-    });
+    const beforeOpening = before.reduce(
+      (sum, entry) => sum + n(entry.amount),
+      0,
+    );
+    ({ balances, openingBalance } = statementBalances(
+      entries,
+      balance,
+      beforeOpening,
+    ));
   } else {
-    // Start from the party's current balance and walk the page backwards, so a page
-    // shows the same running balances without reading every earlier entry.
-    balances = new Array<number>(entries.length);
-    let running = balance;
-    for (let index = entries.length - 1; index >= 0; index -= 1) {
-      balances[index] = running;
-      running -= n(entries[index]?.amount);
-    }
-    openingBalance = running;
+    ({ balances, openingBalance } = statementBalances(entries, balance));
   }
   const idsFor = (type: string): string[] => [
     ...new Set(
@@ -533,25 +503,13 @@ export function supplierStatementCsv(
     items?: readonly StatementItem[];
   }[],
 ): string {
-  const header = ['date', 'description', 'got', 'paid', 'balance'];
-  const lines = rows.flatMap((row) => {
-    const main = [
-      row.date,
-      row.description,
-      rupeesCsv(row.got),
-      rupeesCsv(row.paid),
-      rupeesCsv(row.balance),
-    ];
-    const items = (row.items ?? []).map((item) => [
-      '',
-      `  ${statementItemLabel(item)}`,
-      '',
-      '',
-      '',
-    ]);
-    return [main, ...items];
-  });
-  return [header.join(',')]
-    .concat(lines.map((line) => line.map(csvCell).join(',')))
-    .join('\r\n');
+  return statementCsvRows(
+    rows.map((row) => ({
+      ...row,
+      debit: row.got,
+      credit: row.paid,
+    })),
+    'got',
+    'paid',
+  );
 }
