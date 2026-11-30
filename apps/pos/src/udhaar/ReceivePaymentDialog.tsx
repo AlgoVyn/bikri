@@ -9,6 +9,7 @@ import { Modal } from '../components/Modal.tsx';
 import { MoneyInput } from '../components/MoneyInput.tsx';
 import { MoneyText, useDisplayMoney } from '../components/MoneyText.tsx';
 import { useToast } from '../components/Toast.tsx';
+import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
 import { PaymentError, receivePayment } from '../data/udhaar.ts';
@@ -58,7 +59,7 @@ export function ReceivePaymentDialog({
   const [note, setNote] = useState('');
   const [paymentId, setPaymentId] = useState(() => newId());
   const [pending, setPending] = useState(false);
-  const savingRef = useRef(false);
+  const saveGuard = useSubmitGuard();
   const [overpay, setOverpay] = useState(false);
   const dateTouched = useRef(false);
   const minDate = (() => {
@@ -85,8 +86,8 @@ export function ReceivePaymentDialog({
     setPaymentId(newId());
     setOverpay(false);
     setPending(false);
-    savingRef.current = false;
-  }, [open]);
+    saveGuard.unlock();
+  }, [open, saveGuard.unlock]);
   // The shop's zone can resolve after the sheet opens; move the seeded date only
   // while nobody has changed it. Otherwise a cashier (disabled date field) would submit
   // Karachi's date in a shop with another business date.
@@ -102,12 +103,11 @@ export function ReceivePaymentDialog({
     if (
       !amount ||
       amount <= 0 ||
-      savingRef.current ||
       pending ||
-      !can('payment.receive')
+      !can('payment.receive') ||
+      !saveGuard.lock()
     )
       return;
-    savingRef.current = true;
     setPending(true);
     try {
       const db = getDb();
@@ -137,7 +137,7 @@ export function ReceivePaymentDialog({
         toast.push(t(`office.udhaar.payment_error_${err.code}`), 'error');
       else toast.push(t('errors.generic'), 'error');
     } finally {
-      savingRef.current = false;
+      saveGuard.unlock();
       setPending(false);
     }
   };

@@ -7,17 +7,12 @@ import type { DeviceRow, TenantRow } from '../types.ts';
 import { applyOps, CallBudget } from './applyOps.ts';
 import { finishPush } from './finishPush.ts';
 import type { PushOp } from './opSchema.ts';
+import { opsCreatedBefore } from './opWindow.ts';
 import { supportPayload, tenantStatusPayload } from './status.ts';
 
 /** Whole transactions created before `limit` (read-only shops import only those, 13 §7.2). */
 export function opsBefore(ops: PushOp[], limit: number): PushOp[] {
-  const ok = new Map<string, boolean>();
-  for (const op of ops) {
-    const created = op.created_at ?? op.row?.updated_at ?? op.row?.created_at;
-    const fine = typeof created === 'number' && created < limit;
-    ok.set(op.tx_id, (ok.get(op.tx_id) ?? true) && fine);
-  }
-  return ops.filter((op) => ok.get(op.tx_id) === true);
+  return opsCreatedBefore(ops, limit);
 }
 
 export async function importOps(

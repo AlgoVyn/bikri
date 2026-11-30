@@ -56,6 +56,7 @@ export {
   receiptTextLines,
   renderReceiptText,
   resolvePaper,
+  textColumns,
   wrapText,
 } from './layout.ts';
 export {

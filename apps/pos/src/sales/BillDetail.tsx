@@ -56,6 +56,7 @@ import {
 import { useRecordBack } from '../peek/recordBack.ts';
 import { useOpenPeek } from '../peek/usePeekNavigation.ts';
 import { kickDrawerForCash } from '../print/drawer.ts';
+import { shareImage } from '../print/shareImage.ts';
 import {
   closeShareWindow,
   navigateShareWindow,
@@ -178,16 +179,13 @@ export function BillDetail({
         else toast.push(t('done.share_blocked'), 'error');
       } else {
         closeShareWindow(shareWindow);
-        if (navigator.canShare?.({ files: [file] })) {
-          await navigator.share({
-            files: [file],
+        if (
+          (await shareImage(file, {
             text,
             title: r.input.sale.invoiceNo,
-          });
-        } else {
-          downloadBlob(png, file.name);
+          })) === 'downloaded'
+        )
           toast.push(t('done.image_saved'));
-        }
       }
     } catch (err) {
       closeShareWindow(shareWindow);

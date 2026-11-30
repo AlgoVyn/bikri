@@ -17,6 +17,7 @@ import {
   stockStateOf,
 } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
+import { shopTimeZoneValue } from '../data/shopTimeZone.ts';
 import { onLocalWrite } from '../data/write.ts';
 
 /**
@@ -367,7 +368,7 @@ export async function sold30For(db: BikriDb): Promise<Map<string, number>> {
   )
     return soldCache.value;
   const shop = await db.shop.get('shop');
-  const timeZone = String(shop?.timezone ?? '') || 'Asia/Karachi';
+  const timeZone = shopTimeZoneValue(shop);
   const value = await soldByProduct(db, 30, Date.now(), timeZone);
   soldCache = { tenant: db.tenantId, at: Date.now(), value };
   return value;

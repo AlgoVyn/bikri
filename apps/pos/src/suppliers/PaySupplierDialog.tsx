@@ -7,6 +7,7 @@ import { Modal } from '../components/Modal.tsx';
 import { MoneyInput } from '../components/MoneyInput.tsx';
 import { MoneyText, useDisplayMoney } from '../components/MoneyText.tsx';
 import { useToast } from '../components/Toast.tsx';
+import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
 import { paySupplier, SupplierPaymentError } from '../data/purchases.ts';
@@ -42,7 +43,7 @@ export function PaySupplierDialog({
   const [note, setNote] = useState('');
   const [paymentId, setPaymentId] = useState(() => newId());
   const [pending, setPending] = useState(false);
-  const savingRef = useRef(false);
+  const saveGuard = useSubmitGuard();
 
   // The balance is a default for a new payment, not a form value: a pull that
   // updates it must not wipe what the owner is typing (or the payment id).
@@ -56,12 +57,11 @@ export function PaySupplierDialog({
     setNote('');
     setPaymentId(newId());
     setPending(false);
-    savingRef.current = false;
-  }, [open]);
+    saveGuard.unlock();
+  }, [open, saveGuard.unlock]);
 
   const save = async () => {
-    if (!amount || amount <= 0 || savingRef.current || pending) return;
-    savingRef.current = true;
+    if (!amount || amount <= 0 || pending || !saveGuard.lock()) return;
     setPending(true);
     try {
       const db = getDb();
@@ -85,7 +85,7 @@ export function PaySupplierDialog({
         toast.push(t(`office.suppliers.payment_error_${err.code}`), 'error');
       else toast.push(t('errors.generic'), 'error');
     } finally {
-      savingRef.current = false;
+      saveGuard.unlock();
       setPending(false);
     }
   };

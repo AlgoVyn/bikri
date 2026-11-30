@@ -10,6 +10,7 @@ import { onLocalWrite } from '../data/write.ts';
 import { deviceToken, OfflineError, SyncHttpError } from './client.ts';
 import { uploadQueued } from './files.ts';
 import { refreshMe } from './me.ts';
+import { readOutboxCounts } from './outbox.ts';
 import { pullAll } from './pull.ts';
 import { pushAll } from './push.ts';
 import { shareGraceActive } from './shareGrace.ts';
@@ -116,10 +117,7 @@ export class SyncEngine {
   };
 
   private async flushOnVisible(): Promise<void> {
-    const [pending, sending] = await Promise.all([
-      this.db.outbox.where('status').equals('pending').count(),
-      this.db.outbox.where('status').equals('sending').count(),
-    ]);
+    const { pending, sending } = await readOutboxCounts(this.db);
     await this.run(pending + sending > 0 ? 'full' : 'pull');
   }
 

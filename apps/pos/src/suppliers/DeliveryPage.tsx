@@ -2,7 +2,7 @@ import { businessDate, computePurchase, isQtyUnit, newId } from '@bikri/core';
 import type { MasterRow } from '@bikri/db';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   buttonPrimary,
@@ -18,6 +18,7 @@ import { PageLoading } from '../components/PageLoading';
 import { QtyInput } from '../components/QtyInput.tsx';
 import { SubpageHeader } from '../components/SubpageHeader.tsx';
 import { useToast } from '../components/Toast.tsx';
+import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
 import { DeliveryError, saveDelivery } from '../data/purchases.ts';
@@ -58,7 +59,7 @@ export function DeliveryPage({ supplierId }: { supplierId: string }) {
   );
   const [note, setNote] = useState('');
   const [pending, setPending] = useState(false);
-  const savingRef = useRef(false);
+  const saveGuard = useSubmitGuard();
   const purchaseId = useState(() => newId())[0];
 
   const data = useLiveQuery(async () => {
@@ -152,8 +153,7 @@ export function DeliveryPage({ supplierId }: { supplierId: string }) {
   const paid = paidNow ?? 0;
 
   const save = async () => {
-    if (!data || savingRef.current || pending || valid.length === 0) return;
-    savingRef.current = true;
+    if (!data || pending || valid.length === 0 || !saveGuard.lock()) return;
     setPending(true);
     try {
       const db = getDb();
@@ -227,7 +227,7 @@ export function DeliveryPage({ supplierId }: { supplierId: string }) {
         toast.push(t(`office.suppliers.delivery_error_${err.code}`), 'error');
       else toast.push(t('errors.generic'), 'error');
     } finally {
-      savingRef.current = false;
+      saveGuard.unlock();
       setPending(false);
     }
   };

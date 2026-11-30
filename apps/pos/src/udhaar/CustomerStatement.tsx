@@ -44,6 +44,7 @@ import { useRecordBack } from '../peek/recordBack.ts';
 import { useOpenPeek } from '../peek/usePeekNavigation.ts';
 import { errorCode } from '../print/printService.ts';
 import { downloadBlob } from '../print/receiptImage.ts';
+import { shareImage } from '../print/shareImage.ts';
 import {
   closeShareWindow,
   navigateShareWindow,
@@ -330,12 +331,8 @@ export function CustomerStatement({
           closeShareWindow(shareWindow);
           toast.push(t('done.share_blocked'), 'error');
         }
-      } else if (navigator.canShare?.({ files: [file] }))
-        await navigator.share({ files: [file], title: name });
-      else {
-        downloadBlob(png, file.name);
+      } else if ((await shareImage(file, { title: name })) === 'downloaded')
         toast.push(t('done.image_saved'));
-      }
     } catch (err) {
       closeShareWindow(shareWindow);
       if ((err as Error).name !== 'AbortError')

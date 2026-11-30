@@ -1,7 +1,8 @@
 /** Till HTTP client (03 §4, 04 §2): bearer token from kv, pending report header, typed errors. */
 import { API_BASE, CLIENT_SCHEMA_VERSION } from '@bikri/core';
-import type { BikriDb, OutboxEntry } from '@bikri/db';
+import type { BikriDb } from '@bikri/db';
 import { getKv } from '../data/kv.ts';
+import { readOutboxSummary } from './outbox.ts';
 
 export class SyncHttpError extends Error {
   readonly code: string;
@@ -51,17 +52,8 @@ export async function pendingHeader(db: BikriDb): Promise<string> {
   // device's backlog exactly while a push is in flight (03 §6).
   // Two native `equals` counts: `anyOf` on a status index adds a cursor algorithm and
   // becomes one request per row, which stalls every sync request during a backlog (D-228).
-  const [pendingCount, sendingCount, firstPending, firstSending] =
-    await Promise.all([
-      db.outbox.where('status').equals('pending').count(),
-      db.outbox.where('status').equals('sending').count(),
-      db.outbox.where('status').equals('pending').first(),
-      db.outbox.where('status').equals('sending').first(),
-    ]);
-  const count = pendingCount + sendingCount;
-  const first = [firstPending, firstSending]
-    .filter((entry): entry is OutboxEntry => entry !== undefined)
-    .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))[0];
+  const { pending, sending, first } = await readOutboxSummary(db);
+  const count = pending + sending;
   const value = `${count};${first?.created_at ?? 0}`;
   pendingCache.set(db, { at: Date.now(), value });
   return value;

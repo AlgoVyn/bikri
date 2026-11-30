@@ -20,6 +20,7 @@ import { clearSoldCache, clearWarmCatalogue } from '../state/catalogue.ts';
 import { jsonBytes, MAX_BATCH_OPS, nextTxBatch } from './chunk.ts';
 import { tillRequest } from './client.ts';
 import { withSyncLock } from './lock.ts';
+import { readOutboxCounts } from './outbox.ts';
 import { applyStatus, type StatusPayload } from './status.ts';
 
 export { MAX_BATCH_BYTES, MAX_BATCH_OPS } from './chunk.ts';
@@ -159,10 +160,8 @@ async function pushAllUnlocked(
   // `applied_tx`, and this tab then settles the row itself.
   // Two indexed counts keep an idle poll out of a readwrite transaction: with nothing
   // pending or sending there is nothing to reclaim and nothing to send.
-  const [pendingCount, sendingCount] = await Promise.all([
-    db.outbox.where('status').equals('pending').count(),
-    db.outbox.where('status').equals('sending').count(),
-  ]);
+  const { pending: pendingCount, sending: sendingCount } =
+    await readOutboxCounts(db);
   if (pendingCount === 0 && sendingCount === 0) return out;
   if (sendingCount > 0) {
     if (exclusive) {

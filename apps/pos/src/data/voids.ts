@@ -3,7 +3,8 @@ import type { BikriDb, DexieTableName, MasterRow, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
 import type { TableSource } from './caches.ts';
 import type { LedgerContext } from './products.ts';
-import { type Writer, writeAction } from './write.ts';
+import { shopTimeZoneValue } from './shopTimeZone.ts';
+import { auditLog, type Writer, writeAction } from './write.ts';
 
 const n = (v: unknown): number => Number(v ?? 0);
 
@@ -122,7 +123,7 @@ export async function computeVoid(
     }
   }
   const shop = await (src.table('shop') as Table<MasterRow>).get('shop');
-  const timeZone = String(shop?.timezone ?? 'Asia/Karachi') || 'Asia/Karachi';
+  const timeZone = shopTimeZoneValue(shop);
   const pastDay =
     String(sale.business_date) !==
     businessDate(options.now ?? Date.now(), timeZone);
@@ -273,8 +274,7 @@ export async function writeVoidRows(
     });
   }
   if (options.override) {
-    await w.insert('audit_log', {
-      id: newId(w.now),
+    await auditLog(w, {
       action: 'override',
       entity: 'sale_voids',
       entity_id: options.voidId,
@@ -288,8 +288,7 @@ export async function writeVoidRows(
       created_at: w.now,
     });
   }
-  await w.insert('audit_log', {
-    id: newId(w.now),
+  await auditLog(w, {
     action: options.replacementSaleId ? 'reissue' : 'void',
     entity: 'sale_voids',
     entity_id: options.voidId,
@@ -340,8 +339,7 @@ export async function voidSale(
         now,
       });
       const shop = await (w.table('shop') as Table<MasterRow>).get('shop');
-      const timeZone =
-        String(shop?.timezone ?? 'Asia/Karachi') || 'Asia/Karachi';
+      const timeZone = shopTimeZoneValue(shop);
       return writeVoidRows(w, plan, ctx, {
         voidId: input.voidId,
         reason,

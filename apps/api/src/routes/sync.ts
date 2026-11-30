@@ -12,6 +12,7 @@ import { applyOps, CallBudget } from '../sync/applyOps.ts';
 import { latestSeq } from '../sync/changeLog.ts';
 import { finishPush } from '../sync/finishPush.ts';
 import { PullQuery, PushBody, type PushOp } from '../sync/opSchema.ts';
+import { opsCreatedAtOrBefore } from '../sync/opWindow.ts';
 import {
   readOnlySeenStatement,
   supportPayload,
@@ -40,14 +41,7 @@ export function readOnlyEligible(
 ): PushOp[] {
   const origin = seenAt ?? statusChangedAt;
   if (origin === null) return ops;
-  const limit = origin + READ_ONLY_GRACE_MS;
-  const ok = new Map<string, boolean>();
-  for (const op of ops) {
-    const created = op.created_at ?? op.row?.updated_at ?? op.row?.created_at;
-    const fine = typeof created === 'number' && created <= limit;
-    ok.set(op.tx_id, (ok.get(op.tx_id) ?? true) && fine);
-  }
-  return ops.filter((op) => ok.get(op.tx_id) === true);
+  return opsCreatedAtOrBefore(ops, origin + READ_ONLY_GRACE_MS);
 }
 
 /** Quota gate before a push (13 §6). */

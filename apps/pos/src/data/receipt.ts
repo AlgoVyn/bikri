@@ -17,7 +17,7 @@ import {
 } from '@bikri/printer';
 import { readStoredLanguage } from '../i18n/i18n.ts';
 import { customerBalance } from './customers.ts';
-import { writeAction, writeScope } from './write.ts';
+import { auditLog, writeAction, writeScope } from './write.ts';
 
 /** `kv.printer` (06 §8, screens/17 Printer). Missing fields take the defaults noted. */
 export type PrinterKv = {
@@ -387,8 +387,7 @@ export async function logDrawerOpen(
   await writeAction(
     db,
     (w) =>
-      w.insert('audit_log', {
-        id: newId(now),
+      auditLog(w, {
         action: 'drawer_open',
         entity: 'device',
         entity_id: ctx.device_id,

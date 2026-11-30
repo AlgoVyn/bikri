@@ -1,6 +1,5 @@
 /** Settings → Sync (screens/17, T-036): status, failed ops, conflicts, Sync now. */
 
-import { newId } from '@bikri/core';
 import type { OutboxEntry } from '@bikri/db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
@@ -18,7 +17,7 @@ import { getDb } from '../data/db.ts';
 import { getKv } from '../data/kv.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
-import { writeAction, writeScope } from '../data/write.ts';
+import { auditLog, writeAction, writeScope } from '../data/write.ts';
 import { formatTimestamp } from '../lib/date.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -132,8 +131,7 @@ export function SyncPage() {
     await writeAction(
       db,
       (w) =>
-        w.insert('audit_log', {
-          id: newId(w.now),
+        auditLog(w, {
           action: 'sync_ops_discarded',
           entity: 'outbox',
           entity_id: entries[0]?.op_id ?? data.device?.id ?? 'outbox',

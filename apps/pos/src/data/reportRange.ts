@@ -3,6 +3,7 @@ import type { MasterRow, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
 import type { TableSource } from './caches.ts';
 import type { ReportRange } from './reports.ts';
+import { shopTimeZoneValue } from './shopTimeZone.ts';
 
 const DAY = 86_400_000;
 
@@ -67,7 +68,7 @@ export async function firstBusinessDay(
   const shop = await (src.table('shop') as Table<MasterRow, string>).get(
     'shop',
   );
-  const timeZone = String(shop?.timezone ?? '') || 'Asia/Karachi';
+  const timeZone = shopTimeZoneValue(shop);
   const created = Number(shop?.created_at ?? 0);
   const dates: string[] = [];
   if (Number.isFinite(created) && created > PLAUSIBLE_SHOP_MS)

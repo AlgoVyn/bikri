@@ -1,11 +1,11 @@
-import { addDays, businessDate, newId, type Role } from '@bikri/core';
+import { addDays, businessDate, type Role } from '@bikri/core';
 import type { BikriDb, MasterRow, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
 import { csvCell, rupeesCsv } from '../lib/csv.ts';
 import type { TableSource } from './caches.ts';
 import { isBusinessDate } from './dates.ts';
 import type { LedgerContext } from './products.ts';
-import { writeAction, writeScope } from './write.ts';
+import { auditLog, writeAction, writeScope } from './write.ts';
 
 const n = (v: unknown): number => Number(v ?? 0);
 export const CASHIER_EXPENSE_LIMIT = 200_000;
@@ -245,8 +245,7 @@ export async function createExpense(
       };
       await w.insert('expenses', row);
       if (options.override)
-        await w.insert('audit_log', {
-          id: newId(now),
+        await auditLog(w, {
           action: 'override',
           entity: 'expenses',
           entity_id: input.expenseId,
