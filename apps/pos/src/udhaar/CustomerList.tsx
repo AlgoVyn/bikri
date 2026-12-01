@@ -17,6 +17,7 @@ import { PageActions } from '../components/PageActions.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { SortDirectionButton, SortHeader } from '../components/SortHeader.tsx';
 import { searchInputClass, searchWrapperClass } from '../components/search.ts';
+import { customerContactName } from '../data/customers.ts';
 import { getDb } from '../data/db.ts';
 import {
   type CustomerFilter,
@@ -401,6 +402,7 @@ export function UdhaarList({
                 />
               </li>
               {pageRows.map((row) => {
+                const contact = customerContactName(row.customer);
                 const percent = limitPercent(
                   row.balance,
                   row.customer.credit_limit === null ||
@@ -424,6 +426,11 @@ export function UdhaarList({
                         <span className="line-clamp-2 break-words font-medium">
                           {String(row.customer.name)}
                         </span>
+                        {contact ? (
+                          <span className="block truncate text-small text-text-muted">
+                            {contact}
+                          </span>
+                        ) : null}
                         <span
                           dir="ltr"
                           className="block text-small text-text-muted"

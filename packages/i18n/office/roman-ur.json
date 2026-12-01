@@ -309,6 +309,7 @@
       "credit": "Mila",
       "credit_after": "Customer ke paas {{amount}} jama honge",
       "credit_hint": "Hadd sirf tanbeeh karti hai, sale nahi rokti. Sakht hadd se zyada ke liye manager ki manzoori zaroori hai.",
+      "contact_name": "Rabta shakhs (optional)",
       "credit_limit": "Udhaar ki hadd",
       "col_customer": "Customer",
       "customer_added": "Customer shamil ho gaya.",

@@ -309,6 +309,7 @@
       "credit": "Got",
       "credit_after": "Customer will be in credit {{amount}}",
       "credit_hint": "The limit warns at checkout; it never stops a sale. A hard limit needs a manager to go over.",
+      "contact_name": "Contact person (optional)",
       "credit_limit": "Credit limit",
       "col_customer": "Customer",
       "customer_added": "Customer added.",

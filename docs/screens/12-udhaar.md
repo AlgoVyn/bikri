@@ -21,13 +21,14 @@
 
 Header cards: **Total owed to you** Rs 1,24,500 (Σ positive balances), customers owing (count), received this month. Toolbar: search (name/phone), filter `All / Owes / Over limit / In credit / Promise due`, sort (`Balance`, `Oldest unpaid`, `Name`, `Last activity`, `Credit limit`, `Promise`) with a direction button, `+ New customer` (N), `Chase list`, `Export CSV`. Every table header also sorts: the first click uses the column's natural order (Balance highest, Oldest unpaid first, names A–Z, Credit limit highest, Promise earliest) and clicking it again reverses it; the arrow shows the direction.
 
-Rows use one table header (`Customer`, `Balance`, `Oldest unpaid`, `Credit limit`, `Promise`) and compact cells: name and phone; the balance amount only (green `In credit` for a negative balance; a zero balance shows only grey `Settled`, never `Rs 0`; screen readers still hear "Owes you Rs …" for positive balances); oldest unpaid age (`Today`, `1 day`, `45 days`); credit-limit bar with percent and limit (or `No limit`); next promise date as a pill (amber when due). Below 640 px the row stacks into a compact card with the same information. Click → statement.
+Rows use one table header (`Customer`, `Balance`, `Oldest unpaid`, `Credit limit`, `Promise`) and compact cells: name, optional contact person, and phone; the balance amount only (green `In credit` for a negative balance; a zero balance shows only grey `Settled`, never `Rs 0`; screen readers still hear "Owes you Rs …" for positive balances); oldest unpaid age (`Today`, `1 day`, `45 days`); credit-limit bar with percent and limit (or `No limit`); next promise date as a pill (amber when due). Below 640 px the row stacks into a compact card with the same information. Click → statement.
 
 ## New / edit customer
 
 | Field | Rules |
 |---|---|
-| Name | required 1–60 |
+| Name | required 1–60; the customer/account name (use the company name for a business) |
+| Contact person | optional 0–60; the person to call for a company customer |
 | Phone | `PhoneInput`, optional; duplicate phone warning with link to existing customer |
 | Address | 0–120 |
 | Note | 0–200 |
@@ -39,13 +40,13 @@ Changing the limit writes `audit_log credit_limit_change`. Delete: only when bal
 
 ## Statement (khata)
 
-Header: name, phone (tap → `tel:`) with the address below it, balance (large), limit, oldest unpaid, promise. Buttons: `Receive money` (R), `Send reminder` (WhatsApp), **`Print`** as its own button (not an export format), the `Export` menu (CSV / PDF / Share), `Add promise`, `Edit`, `Sell to {name}` (opens Sell with customer).
+Header: name, optional contact person, phone (tap → `tel:`) with the address below it, balance (large), limit, oldest unpaid, promise. Buttons: `Receive money` (R), `Send reminder` (WhatsApp), **`Print`** as its own button (not an export format), the `Export` menu (CSV / PDF / Share), `Add promise`, `Edit`, `Sell to {name}` (opens Sell with customer).
 
 Table (oldest → newest, with "Jump to latest"): date, description ("Bill INV-A-1042 (3 items)" link (opens a read-only bill peek, D-296) / "Payment received · Cash" / "Refund on INV-A-1042" / "Opening balance"), debit (gave), credit (got), **balance after each entry**. A long khata renders its newest 200 rows first; `Show older` appends the rows before them and the carry-forward opening balance updates to match. Date range filter (the selected date is shown only inside the field, with no separate hint line), `Export CSV`, `Print` (thermal statement; each entry is `DD/MM/YY · short description` with one signed amount, and the total is the statement closing balance used by the PDF/PNG). CSV, PDF, print and share always use every non-cancelled row in the range. A **cancelled bill stays in the on-screen history** with a `Cancelled` pill on its bill row, followed by its reversing cancellation row, so the running balance still adds up; CSV, PDF, print and share leave both the cancelled bill and its reversal out, and the pair nets to zero so exported balances are unchanged. The PDF/PNG export is an A4 bank-style statement: shop logo (or initial mark), name, address and phone in the header; a customer/period strip; opening, total debit, total credit and closing cards; a striped debit/credit/balance ledger; and a generated-by footer. Every CSV/PDF/PNG/thermal/share export includes bill details: each sale row is followed by one indented line per `sale_lines` entry using `name × qty · unit price each — line amount` in CSV, PDF/PNG and share, while thermal printing uses the compact one-line form `name xqty @unit price =line amount` and truncates a long name so each item stays on one line. Bill details load only for that export, not for the on-screen statement.
 
 ### Reminder message (REQ-B04)
 
-`https://wa.me/<E.164 without +>?text=<encodeURIComponent(message)>`, opened in a new tab/app. Message templates (editable in Settings → Udhaar), defaults:
+`https://wa.me/<E.164 without +>?text=<encodeURIComponent(message)>`, opened in a new tab/app. The greeting uses the contact person when present, otherwise the customer/account name. Message templates (editable in Settings → Udhaar), defaults:
 
 - English: `Assalam-o-Alaikum {name}, your balance at {shop} is Rs {balance} (as of {date}). Please clear it at your convenience. Thank you!`
 - Roman Urdu: `Assalam-o-Alaikum {name}, {shop} par aap ka baqaya Rs {balance} hai ({date}). Meharbani kar ke jald ada kar dein. Shukriya!`
@@ -61,7 +62,7 @@ Fields: amount (`MoneyInput`, prefilled with balance, selects all), method (Cash
 
 Promise: date (required, ≥ today), amount (optional = whole balance), note. Status becomes `kept` automatically when payments since the promise ≥ promised amount (or balance ≤ 0); `broken` the day after the date if not kept (computed locally each morning; written as an upsert by the first device that notices, idempotent).
 
-Chase list groups customers with balance > 0 by oldest-unpaid age: **0–7 days**, **8–30**, **31–60**, **60+**, plus a top group **Promise due today / overdue**. Each row: name, balance amount, age, last payment date, buttons `Remind` (wa.me), `Call`, `Promise`, `Receive`. The first (most urgent) row's `Receive` is the one filled primary; the rest are quiet. Group totals shown. Export CSV.
+Chase list groups customers with balance > 0 by oldest-unpaid age: **0–7 days**, **8–30**, **31–60**, **60+**, plus a top group **Promise due today / overdue**. Each row: name, optional contact person, balance amount, age, last payment date, buttons `Remind` (wa.me), `Call`, `Promise`, `Receive`. The first (most urgent) row's `Receive` is the one filled primary; the rest are quiet. Group totals shown. Export CSV.
 
 ## Acceptance criteria
 
@@ -74,3 +75,4 @@ Chase list groups customers with balance > 0 by oldest-unpaid age: **0–7 days*
 7. Customer list and statement export to CSV and statement to PDF offline; the statement `Print` action uses the configured thermal printer and obeys the saved paper width.
 8. Statement CSV, PDF, PNG, print and share always list each sale's item name, quantity and line amount under its invoice row; the on-screen statement stays invoice-only and has no include-details option.
 9. A cancelled bill appears in the screen history with a `Cancelled` pill and its reversal row; CSV/PDF/PNG/print/share never include the bill or its reversal, and the exported balance is unchanged.
+10. A company customer `Acme` with contact person `Sana` is searchable by `Sana`, shows `Sana` in the list and statement header, uses `Sana` in the reminder greeting, and exports `contact_name=Sana` in the customer CSV.

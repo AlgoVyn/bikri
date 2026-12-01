@@ -10,12 +10,24 @@ export type CustomerHit = { customer: MasterRow; balance: number };
 
 export type CustomerInput = {
   name: string;
+  /** Person to call; empty for a private customer or a company with no named contact. */
+  contact_name?: string | null;
   phone?: string | null;
   address?: string;
   note?: string;
   credit_limit?: number | null;
   hard_limit?: boolean;
 };
+
+/** The optional person to call, or '' when none is recorded. */
+export function customerContactName(customer: MasterRow): string {
+  return String(customer.contact_name ?? '').trim();
+}
+
+/** Address the contact person if present, otherwise the account/company name. */
+export function customerGreetingName(customer: MasterRow): string {
+  return customerContactName(customer) || String(customer.name ?? '');
+}
 
 export class DuplicatePhoneError extends Error {
   readonly ownerName: string;
@@ -70,7 +82,10 @@ export async function loadCustomerDirectory(
       live.map((customer) => [
         customer.id,
         {
-          name: String(customer.name ?? '').toLowerCase(),
+          name: [customer.name, customer.contact_name]
+            .filter((value) => typeof value === 'string' && value.trim() !== '')
+            .join(' ')
+            .toLowerCase(),
           digits: String(customer.phone ?? '').replace(/\D/gu, ''),
         },
       ]),
@@ -140,6 +155,7 @@ function clean(input: CustomerInput) {
     throw new RangeError('credit limit must be a non-negative amount');
   return {
     name,
+    contact_name: (input.contact_name ?? '').trim().slice(0, 60),
     phone: input.phone ?? '',
     address: (input.address ?? '').trim().slice(0, 120),
     note: (input.note ?? '').trim().slice(0, 200),

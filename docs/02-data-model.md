@@ -3074,6 +3074,17 @@ BEGIN
 END;
 ```
 
+### 2.44 Customer contact person (migration `0044_customer_contact_name.sql`)
+
+`customers.name` remains the account/display name (the company name for a business customer). The new optional `contact_name` records the person to call; an empty string means none. It is a synced master column, so `SCHEMA_VERSION` and `CLIENT_SCHEMA_VERSION` become **11**; `MIN_CLIENT_SCHEMA` stays 1 because the column is additive and old clients simply omit it. Dexie stores the column without a schema bump because it is not indexed.
+
+```sql
+ALTER TABLE customers ADD COLUMN contact_name TEXT NOT NULL DEFAULT ''
+  CHECK (length(contact_name) <= 60);
+
+UPDATE meta SET value = '11' WHERE key = 'schema_version';
+```
+
 ## 3. Dexie schema (till)
 
 `packages/db/src/dexie.ts`. Same table and column names as D1, **without `tenant_id`**: each tenant has its own Dexie database named **`bikri-<tenant_id>`**, so a till's local data can only ever be one shop's (D-073). `localStorage['bikri.active_tenant']` (non-secret) names the database to open; before enrolment there is none. Index strings list only indexed fields; Dexie stores every column.

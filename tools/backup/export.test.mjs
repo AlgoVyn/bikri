@@ -106,7 +106,7 @@ describe('nightly D1 export', () => {
           (name, index) =>
             `INSERT INTO "d1_migrations" ("id","name","applied_at") VALUES(${index + 1},'${name}','2026-01-01 00:00:00');`,
         ),
-        'INSERT INTO "meta" ("key","value") VALUES(\'schema_version\',\'10\');',
+        'INSERT INTO "meta" ("key","value") VALUES(\'schema_version\',\'11\');',
         'INSERT INTO "tenants" ("id") VALUES(\'t1\');',
       ].join('\n');
     const applied = ['0001_init.sql'];

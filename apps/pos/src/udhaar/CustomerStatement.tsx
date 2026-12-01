@@ -23,6 +23,7 @@ import {
 import { SubpageHeader } from '../components/SubpageHeader.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { emptyCart } from '../data/cart.ts';
+import { customerContactName } from '../data/customers.ts';
 import { getDb } from '../data/db.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import {
@@ -201,10 +202,11 @@ export function CustomerStatement({
   const phone = String(customer.phone ?? '');
   const address = String(customer.address ?? '');
   const name = String(customer.name);
+  const contact = customerContactName(customer);
   const reminder = reminderLink(
     phone,
     reminderMessage(i18n.language as 'en' | 'ur' | 'roman-ur', {
-      name,
+      name: contact || name,
       shop: shopName,
       balance,
       date: dateText(today, i18n.language, tz),
@@ -238,6 +240,7 @@ export function CustomerStatement({
     showLogo,
     showShopName,
     customerName: name,
+    contactName: contact,
     phone,
     balance,
     from: from || null,
@@ -371,8 +374,9 @@ export function CustomerStatement({
         title={name}
         stackActions={embedded}
         subtitle={
-          phone || address ? (
+          contact || phone || address ? (
             <span className="flex flex-col gap-0.5">
+              {contact ? <span className="break-words">{contact}</span> : null}
               {phone ? (
                 <a
                   href={`tel:${phone}`}

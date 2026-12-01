@@ -11,6 +11,10 @@ import {
 import { UdhaarIcon } from '../components/icons.tsx';
 import { MoneyText } from '../components/MoneyText.tsx';
 import { SubpageHeader } from '../components/SubpageHeader.tsx';
+import {
+  customerContactName,
+  customerGreetingName,
+} from '../data/customers.ts';
 import { getDb } from '../data/db.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import {
@@ -80,7 +84,7 @@ export function ChaseList() {
     const link = reminderLink(
       String(row.customer.customer.phone ?? ''),
       reminderMessage(i18n.language as 'en' | 'ur' | 'roman-ur', {
-        name: String(row.customer.customer.name),
+        name: customerGreetingName(row.customer.customer),
         shop: data.shopName,
         balance: row.customer.balance,
         date: dateText(data.today, i18n.language, data.tz),
@@ -160,6 +164,11 @@ export function ChaseList() {
                     <span className="block truncate font-medium">
                       {String(row.customer.customer.name)}
                     </span>
+                    {customerContactName(row.customer.customer) ? (
+                      <span className="block truncate text-small text-text-muted">
+                        {customerContactName(row.customer.customer)}
+                      </span>
+                    ) : null}
                     <span className="block text-small text-text-muted">
                       {ageDaysText(t, row.ageDays)}
                       {row.lastPaymentAt

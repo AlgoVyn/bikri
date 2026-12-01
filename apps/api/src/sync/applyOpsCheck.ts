@@ -82,7 +82,13 @@ const TEXT_CAPS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
     notes: 500,
   },
   categories: { name_en: 40, name_ur: 40 },
-  customers: { name: 60, phone: 30, address: 120, note: 200 },
+  customers: {
+    name: 60,
+    contact_name: 60,
+    phone: 30,
+    address: 120,
+    note: 200,
+  },
   suppliers: { name: 60, phone: 30, address: 120, note: 200 },
   staff: { name: 40 },
   shop: {

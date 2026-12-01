@@ -31,6 +31,7 @@ export type StatementFileMeta = {
   /** Shop setting `show_shop_name_on_receipt`; false hides the name on the thermal print. */
   showShopName?: boolean;
   customerName: string;
+  contactName?: string;
   phone: string;
   balance: number;
   from: string | null;
@@ -238,7 +239,15 @@ async function draw(meta: StatementFileMeta): Promise<HTMLCanvasElement> {
   ctx.fillText(meta.labels.customer, MARGIN + 24, 234);
   ctx.fillStyle = CANVAS.ink;
   ctx.font = canvasFont(meta.lang, 700, 24);
-  ctx.fillText(fitText(ctx, meta.customerName, 560), MARGIN + 24, 268);
+  ctx.fillText(
+    fitText(
+      ctx,
+      [meta.customerName, meta.contactName].filter(Boolean).join(' · '),
+      560,
+    ),
+    MARGIN + 24,
+    268,
+  );
   if (meta.phone.trim()) {
     ctx.fillStyle = CANVAS.muted;
     ctx.font = canvasFont(meta.lang, 400, 17);

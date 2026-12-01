@@ -225,6 +225,7 @@ test.describe('Sell (T-016)', () => {
     const cust = page.getByRole('dialog', { name: 'Customer' });
     await cust.getByRole('button', { name: '+ New customer' }).click();
     await cust.getByLabel('Customer name').fill('Bilal');
+    await cust.getByLabel('Contact person (optional)').fill('Bilal Raza');
     await cust.getByRole('button', { name: 'Save customer' }).click();
     await expect(page.getByTestId('cart-customer')).toHaveText('Bilal');
     await page
