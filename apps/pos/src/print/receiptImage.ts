@@ -12,7 +12,6 @@ import {
   prepareLogo,
   type RasterSource,
 } from '@bikri/printer';
-import qrcode from 'qrcode-generator';
 import { prepareRasterFonts } from './canvasRaster.ts';
 import { cellBoxes } from './cellLayout.ts';
 
@@ -156,6 +155,11 @@ export async function renderReceiptCanvas(
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = '#000';
   ctx.textBaseline = 'top';
+  // Only receipts with a QR block download the generator; the common receipt path
+  // never needs it.
+  const qrFactory = rows.some((row) => row.kind === 'qr')
+    ? (await import('qrcode-generator')).default
+    : null;
   let y = pad;
   for (const row of rows) {
     if (row.kind === 'raster') {
@@ -164,7 +168,8 @@ export async function renderReceiptCanvas(
         Math.max(0, Math.floor((options.dots - row.source.width) / 2));
       ctx.putImageData(toImageData(ctx, row.source), x, y);
     } else if (row.kind === 'qr') {
-      const qr = qrcode(0, 'M');
+      if (qrFactory === null) continue;
+      const qr = qrFactory(0, 'M');
       qr.addData(row.data);
       qr.make();
       const modules = qr.getModuleCount();

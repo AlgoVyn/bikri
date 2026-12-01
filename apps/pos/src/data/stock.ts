@@ -280,9 +280,7 @@ export async function countProductsWithLevels(
           .where('category_id')
           .equals(scope.categoryId)
           .toArray()
-      : scope.kind === 'low'
-        ? await db.products.where('track_stock').equals(1).toArray()
-        : await db.products.toArray();
+      : await db.products.where('track_stock').equals(1).toArray();
   const products = source.filter((p) => {
     if (p.deleted_at || p.track_stock !== 1) return false;
     if (scope.kind === 'low') {

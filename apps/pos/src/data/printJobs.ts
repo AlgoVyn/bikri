@@ -47,13 +47,13 @@ export async function cancelPrintJob(
 /** Drops every waiting job; returns how many were removed. */
 export async function cancelQueuedPrintJobs(db: BikriDb): Promise<number> {
   return db.transaction('rw', db.print_jobs, async () => {
-    const jobs = await db.print_jobs
+    const ids = (await db.print_jobs
       .where('[status+created_at]')
       .between(['queued', 0], ['queued', Number.MAX_SAFE_INTEGER])
-      .toArray();
-    if (jobs.length === 0) return 0;
-    await db.print_jobs.bulkDelete(jobs.map((job) => job.id));
-    return jobs.length;
+      .primaryKeys()) as string[];
+    if (ids.length === 0) return 0;
+    await db.print_jobs.bulkDelete(ids);
+    return ids.length;
   });
 }
 

@@ -183,7 +183,6 @@ function ReportsPageContent() {
     'starting' | 'ready' | 'unavailable'
   >('starting');
   const requestId = useRef(0);
-  const slowRequestId = useRef(0);
   const workerFailures = useRef(new Map<number, (error: Error) => void>());
   const firstRequest = useRef(true);
   const lastRequestKey = useRef('');
@@ -457,7 +456,23 @@ function ReportsPageContent() {
         alive = false;
       };
     }
-    const id = ++slowRequestId.current;
+    // `data` can still describe the previous range for a render after the date
+    // controls change; do not ask for slow movers with a stale range.
+    const selected = limited ? 'today' : preset;
+    if (
+      selected === 'custom' &&
+      (!isBusinessDate(custom.from) ||
+        !isBusinessDate(custom.to) ||
+        custom.from > custom.to)
+    )
+      return;
+    const activeRange = reportRange(selected, Date.now(), timeZone, custom);
+    if (
+      data.range.from !== activeRange.from ||
+      data.range.to !== activeRange.to
+    )
+      return;
+    const id = ++requestId.current;
     const onMessage = (
       event: MessageEvent<{ id: number; slowMovers?: SlowMover[] }>,
     ) => {
@@ -486,7 +501,17 @@ function ReportsPageContent() {
       alive = false;
       worker.removeEventListener('message', onMessage);
     };
-  }, [tab, slowMovers, data, workerState, timeZone, dataVersion]);
+  }, [
+    tab,
+    slowMovers,
+    data,
+    workerState,
+    timeZone,
+    dataVersion,
+    limited,
+    preset,
+    custom,
+  ]);
 
   if (!can('report.view'))
     return (
@@ -1234,14 +1259,15 @@ function ProductsTab({
           t('office.reports.qty'),
           t('office.reports.revenue'),
         ]}
-        rows={products.bestByQty.map((row) => [
-          name(row),
-          qtyText(row.qtyMilli, row.unit),
-          <MoneyText key="revenue" paisa={row.revenue} />,
-        ])}
+        rows={products.bestByQty}
         rowKeys={products.bestByQty.map(
           (row) => row.productId ?? `missing:${row.key}`,
         )}
+        renderRow={(row) => [
+          name(row),
+          qtyText(row.qtyMilli, row.unit),
+          <MoneyText key="revenue" paisa={row.revenue} />,
+        ]}
         empty={t('office.reports.no_products')}
       />
       <ReportTable
@@ -1251,14 +1277,15 @@ function ProductsTab({
           t('office.reports.qty'),
           t('office.reports.revenue'),
         ]}
-        rows={products.bestByRevenue.map((row) => [
-          name(row),
-          qtyText(row.qtyMilli, row.unit),
-          <MoneyText key="revenue" paisa={row.revenue} />,
-        ])}
+        rows={products.bestByRevenue}
         rowKeys={products.bestByRevenue.map(
           (row) => row.productId ?? `missing:${row.key}`,
         )}
+        renderRow={(row) => [
+          name(row),
+          qtyText(row.qtyMilli, row.unit),
+          <MoneyText key="revenue" paisa={row.revenue} />,
+        ]}
         empty={t('office.reports.no_products')}
       />
       {cost ? (
@@ -1274,7 +1301,8 @@ function ProductsTab({
           rowKeys={products.bestByProfit.map(
             (row) => row.productId ?? `missing:${row.key}`,
           )}
-          rows={products.bestByProfit.map((row) => [
+          rows={products.bestByProfit}
+          renderRow={(row) => [
             name(row),
             <MoneyText key="revenue" paisa={row.revenue} />,
             <MoneyText key="cost" paisa={row.cost} />,
@@ -1286,7 +1314,7 @@ function ProductsTab({
             ) : (
               '—'
             ),
-          ])}
+          ]}
           empty={t('office.reports.no_products')}
         />
       ) : null}
@@ -1297,14 +1325,15 @@ function ProductsTab({
           t('office.reports.qty'),
           t('office.reports.revenue'),
         ]}
-        rows={products.categories.map((row) => [
+        rows={products.categories}
+        rowKeys={products.categories.map((row) => row.key)}
+        renderRow={(row) => [
           row.key === 'none'
             ? t('office.reports.uncategorized')
             : groupName(row, lang),
           qtyText(row.qtyMilli),
           <MoneyText key="revenue" paisa={row.revenue} />,
-        ])}
-        rowKeys={products.categories.map((row) => row.key)}
+        ]}
         empty={t('office.reports.no_products')}
       />
       <ReportTable
@@ -1314,12 +1343,13 @@ function ProductsTab({
           t('office.reports.qty'),
           t('office.reports.revenue'),
         ]}
-        rows={products.brands.map((row) => [
+        rows={products.brands}
+        rowKeys={products.brands.map((row) => `brand:${row.key}`)}
+        renderRow={(row) => [
           row.key === '' ? t('office.reports.no_brand') : row.name,
           qtyText(row.qtyMilli),
           <MoneyText key="revenue" paisa={row.revenue} />,
-        ])}
-        rowKeys={products.brands.map((row) => `brand:${row.key}`)}
+        ]}
         empty={t('office.reports.no_products')}
       />
       <ReportTable

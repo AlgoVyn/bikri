@@ -624,10 +624,16 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 	// spooling: up to ~64 MiB each at the 16M-pixel limit (M17.3).
 	job.Data = nil
 	// Composite over white: draw.Src kept transparent pixels at (0,0,0,0), so a
-	// logo or QR with an alpha channel printed a black box.
-	rgba := image.NewRGBA(img.Bounds())
-	draw.Draw(rgba, rgba.Bounds(), image.White, image.Point{}, draw.Src)
-	draw.Draw(rgba, rgba.Bounds(), img, img.Bounds().Min, draw.Over)
+	// logo or QR with an alpha channel printed a black box. An opaque RGBA image
+	// with the usual tight layout needs neither the copy nor the blend (M22).
+	var rgba *image.RGBA
+	if src, ok := img.(*image.RGBA); ok && src.Opaque() && src.Rect.Min == (image.Point{}) && src.Stride == src.Rect.Dx()*4 {
+		rgba = src
+	} else {
+		rgba = image.NewRGBA(img.Bounds())
+		draw.Draw(rgba, rgba.Bounds(), image.White, image.Point{}, draw.Src)
+		draw.Draw(rgba, rgba.Bounds(), img, img.Bounds().Min, draw.Over)
+	}
 	img = nil
 	width := rgba.Bounds().Dx()
 	height := rgba.Bounds().Dy()

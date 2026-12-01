@@ -16,7 +16,7 @@ export const sameOrigin: MiddlewareHandler<{ Bindings: Env }> = async (
   c,
   next,
 ) => {
-  const path = new URL(c.req.url).pathname;
+  const path = c.req.path;
   const site = c.req.header('sec-fetch-site');
   if (
     path.includes('/api/admin') &&

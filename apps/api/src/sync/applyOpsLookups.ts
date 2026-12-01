@@ -286,20 +286,27 @@ export async function loadLookups(
       );
       const selects: string[] = [];
       const params: string[] = [];
-      let param = 2;
+      const quoteParamStart = 2 + lineChunk.length;
       if (lineChunk.length > 0) {
+        // Lines of a touched quote are already returned by the second branch; do not
+        // return each edited line twice (H15).
+        const excludeQuotes =
+          quoteChunk.length === 0
+            ? ''
+            : ` AND quote_id NOT IN (${quoteChunk
+                .map((_, j) => `?${quoteParamStart + j}`)
+                .join(', ')})`;
         selects.push(
           `SELECT ${quoteLineColumns} FROM quotation_lines WHERE tenant_id = ?1 AND id IN (${lineChunk
-            .map((_, j) => `?${param + j}`)
-            .join(', ')})`,
+            .map((_, j) => `?${2 + j}`)
+            .join(', ')})${excludeQuotes}`,
         );
         params.push(...lineChunk);
-        param += lineChunk.length;
       }
       if (quoteChunk.length > 0) {
         selects.push(
           `SELECT ${quoteLineColumns} FROM quotation_lines WHERE tenant_id = ?1 AND quote_id IN (${quoteChunk
-            .map((_, j) => `?${param + j}`)
+            .map((_, j) => `?${quoteParamStart + j}`)
             .join(', ')})`,
         );
         params.push(...quoteChunk);
@@ -333,6 +340,9 @@ export async function loadLookups(
         quoteIds.add(line.quote_id);
       }
     }
+    // Every referenced line is in `preloadedQuoteLines`, including its `rev` and
+    // `deleted_at`; the master batch must not read it a third time (H15).
+    byTable.delete('quotation_lines');
   }
 
   const stmts: D1PreparedStatement[] = [
@@ -684,6 +694,11 @@ export async function loadLookups(
   };
   for (const line of preloadedQuoteLines) {
     look.quoteLineById.set(line.id, line);
+    look.current.set(key('quotation_lines', line.id), {
+      id: line.id,
+      rev: line.rev,
+      deleted_at: line.deleted_at,
+    });
     const list = look.quoteLinesByQuote.get(line.quote_id) ?? [];
     if (!list.some((candidate) => candidate.id === line.id)) list.push(line);
     look.quoteLinesByQuote.set(line.quote_id, list);

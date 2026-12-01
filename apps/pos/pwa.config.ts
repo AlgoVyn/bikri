@@ -98,9 +98,6 @@ export const pwaOptions = {
     // The operator console is always online and must not be precached (01 §6).
     globIgnores: [
       '**/admin/**',
-      '**/admin.lazy-*.js',
-      '**/backups.lazy-*.js',
-      '**/useAdminQuery-*.js',
       // Public shop-request pages load their own strings and are online-only.
       '**/public/**',
       // Email/brand images are served from the website, not needed offline.

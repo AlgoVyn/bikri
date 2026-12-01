@@ -264,6 +264,33 @@ function assertLineShape(row: QuoteLineInfo): void {
     throw new Reject('CONSTRAINT_FAILED');
 }
 
+/**
+ * Bundle groups for a memoised line list. `assertTotals`/`assertQuotePolicy` run once
+ * per op (61 times for a 60-line create); rebuilding the groups with spread copies on
+ * every call was O(L²) (H13).
+ */
+const bundleGroupCache = new WeakMap<
+  readonly QuoteLineInfo[],
+  Map<string, QuoteLineInfo[]>
+>();
+
+function bundleGroups(
+  lines: readonly QuoteLineInfo[],
+): Map<string, QuoteLineInfo[]> {
+  const cached = bundleGroupCache.get(lines);
+  if (cached !== undefined) return cached;
+  const groups = new Map<string, QuoteLineInfo[]>();
+  for (const line of lines) {
+    if (line.bundle_group === null) continue;
+    const group = line.bundle_group;
+    const rows = groups.get(group);
+    if (rows === undefined) groups.set(group, [line]);
+    else rows.push(line);
+  }
+  bundleGroupCache.set(lines, groups);
+  return groups;
+}
+
 function assertBundleShape(
   look: Lookups,
   lines: QuoteLineInfo[],
@@ -271,7 +298,7 @@ function assertBundleShape(
 ): void {
   const checkLine = (line: QuoteLineInfo) =>
     productCheckLineIds === undefined || productCheckLineIds.has(line.id);
-  const groups = new Map<string, QuoteLineInfo[]>();
+  const groups = bundleGroups(lines);
   for (const line of lines) {
     if (line.bundle_group === null) {
       if (
@@ -291,10 +318,7 @@ function assertBundleShape(
         if (product && String(product.kind ?? 'simple') === 'bundle')
           throw new Reject('CONSTRAINT_FAILED');
       }
-      continue;
     }
-    const group = line.bundle_group;
-    groups.set(group, [...(groups.get(group) ?? []), line]);
   }
   for (const group of groups.values()) {
     const first = group[0];
@@ -538,9 +562,7 @@ function assertQuotePolicy(
     if (line.bundle_id && line.bundle_group) {
       if (checkedGroups.has(line.bundle_group)) continue;
       checkedGroups.add(line.bundle_group);
-      const groupLines = lines.filter(
-        (candidate) => candidate.bundle_group === line.bundle_group,
-      );
+      const groupLines = bundleGroups(lines).get(line.bundle_group) ?? [];
       if (
         priceLineIds !== undefined &&
         !groupLines.some((candidate) => priceLineIds.has(candidate.id))

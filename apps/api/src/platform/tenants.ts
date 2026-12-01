@@ -158,6 +158,23 @@ export async function enrolmentCodeByHash(
     .first<EnrolmentCodeRow>();
 }
 
+/** One round trip for the keyed and legacy hashes (M17/L17). */
+export async function enrolmentCodeByHashes(
+  env: Env,
+  hashes: readonly string[],
+): Promise<EnrolmentCodeRow | null> {
+  if (hashes.length === 0) return null;
+  return env.DB.prepare(
+    `SELECT * FROM enrolment_codes WHERE code_hash IN (${hashes
+      .map((_, index) => `?${index + 1}`)
+      .join(', ')})
+     ORDER BY CASE WHEN code_hash = ?1 THEN 0 ELSE 1 END
+     LIMIT 1`,
+  )
+    .bind(...hashes)
+    .first<EnrolmentCodeRow>();
+}
+
 /** UTC day `YYYY-MM-DD` (D1 limits reset at 00:00 UTC). */
 export function utcDay(now: number): string {
   return new Date(now).toISOString().slice(0, 10);

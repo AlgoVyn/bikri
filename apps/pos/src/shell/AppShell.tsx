@@ -90,6 +90,57 @@ function PrintServiceRunner() {
   return null;
 }
 
+/** One sync subscription for the phone top bar; the pill and menu share it. */
+function TopBarSyncActions({
+  shopName,
+  updateReady,
+  updating,
+  updateLabel,
+  onUpdate,
+}: {
+  shopName: string | null;
+  updateReady: boolean;
+  updating: boolean;
+  updateLabel: string;
+  onUpdate: () => void;
+}) {
+  const { t } = useTranslation();
+  const sync = useSyncStatus();
+  return (
+    <>
+      <SyncStatusPill sync={sync} />
+      <GlobalSearchTrigger variant="topbar" />
+      {updateReady ? (
+        <button
+          type="button"
+          className={buttonPrimary}
+          disabled={updating}
+          aria-busy={updating}
+          title={updateLabel}
+          aria-label={updateLabel}
+          onClick={onUpdate}
+        >
+          {t('shell.update')}
+        </button>
+      ) : null}
+      <StaffMenu shopName={shopName} sync={sync} variant="topbar" />
+    </>
+  );
+}
+
+/** Staff menu leaf: owns the sync probe so the shell does not re-render on every tick. */
+function StaffMenuLive({
+  shopName,
+  variant,
+}: {
+  shopName: string | null;
+  variant: 'topbar' | 'rail';
+}) {
+  return (
+    <StaffMenu shopName={shopName} sync={useSyncStatus()} variant={variant} />
+  );
+}
+
 function AppShellInner({ children }: { children: ReactNode }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -110,7 +161,6 @@ function AppShellInner({ children }: { children: ReactNode }) {
     if (readOnly && selling) void navigate({ to: '/', replace: true });
   }, [readOnly, selling, navigate]);
   const shopName = useShopName();
-  const sync = useSyncStatus();
   const desktop = useIsDesktop();
   const [compactRail, setCompactRail] = useState(readCompactRail);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -390,22 +440,13 @@ function AppShellInner({ children }: { children: ReactNode }) {
             </span>
           )}
           <div className="flex shrink-0 items-center gap-1">
-            <SyncStatusPill sync={sync} />
-            <GlobalSearchTrigger variant="topbar" />
-            {updateReady ? (
-              <button
-                type="button"
-                className={buttonPrimary}
-                disabled={updating}
-                aria-busy={updating}
-                title={updateLabel}
-                aria-label={updateLabel}
-                onClick={startUpdate}
-              >
-                {t('shell.update')}
-              </button>
-            ) : null}
-            <StaffMenu shopName={shopName} sync={sync} variant="topbar" />
+            <TopBarSyncActions
+              shopName={shopName}
+              updateReady={updateReady}
+              updating={updating}
+              updateLabel={updateLabel}
+              onUpdate={startUpdate}
+            />
           </div>
         </header>
       ) : null}
@@ -539,7 +580,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
               </button>
             ) : null}
             <div className="mt-1 border-t border-rail-border pt-2">
-              <StaffMenu shopName={shopName} sync={sync} variant="rail" />
+              <StaffMenuLive shopName={shopName} variant="rail" />
             </div>
           </div>
         ) : null}

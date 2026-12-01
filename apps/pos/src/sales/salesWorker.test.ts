@@ -169,6 +169,50 @@ describe('salesWorker', () => {
     );
   });
 
+  it('never supersedes a CSV request with a page request', async () => {
+    const { onmessage } = self as unknown as {
+      onmessage: ((event: MessageEvent<SalesWorkerRequest>) => void) | null;
+    };
+    onmessage?.({
+      data: request({ id: 30, tenantId: 't-csv' }),
+    } as MessageEvent<SalesWorkerRequest>);
+    await vi.waitFor(() => expect(loaded).toHaveLength(1));
+    onmessage?.({
+      data: request({
+        id: 31,
+        tenantId: 't-csv',
+        range: { from: '2026-10-01', to: '2026-10-31' },
+        version: 2,
+      }),
+    } as MessageEvent<SalesWorkerRequest>);
+    onmessage?.({
+      data: request({
+        id: 32,
+        tenantId: 't-csv',
+        range: { from: '2026-09-01', to: '2026-09-30' },
+        version: 3,
+        csv: true,
+      }),
+    } as MessageEvent<SalesWorkerRequest>);
+    await flush();
+    expect(loaded).toHaveLength(1);
+
+    loaded[0]?.resolve(emptyHistory());
+    await vi.waitFor(() => expect(loaded).toHaveLength(2));
+    loaded[1]?.resolve(emptyHistory());
+    await vi.waitFor(() => expect(loaded).toHaveLength(3));
+    loaded[2]?.resolve(emptyHistory());
+    await vi.waitFor(() =>
+      expect(
+        posted().some((row) => row.id === 32 && row.csv !== undefined),
+      ).toBe(true),
+    );
+    // The CSV id gets a CSV response, not a page response from the superseded set.
+    expect(
+      posted().some((row) => row.id === 32 && row.summary !== undefined),
+    ).toBe(false);
+  });
+
   it('returns an error envelope that SalesList treats as a main-thread fallback', async () => {
     const { onmessage } = self as unknown as {
       onmessage: ((event: MessageEvent<SalesWorkerRequest>) => void) | null;

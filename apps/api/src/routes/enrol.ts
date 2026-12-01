@@ -13,7 +13,7 @@ import { tenantDb } from '../db/tenantDb.ts';
 import { ApiError } from '../errors.ts';
 import { readJsonBody } from '../middleware/body.ts';
 import { tenantById } from '../platform/tenantAdmin.ts';
-import { enrolmentCodeByHash } from '../platform/tenants.ts';
+import { enrolmentCodeByHashes } from '../platform/tenants.ts';
 import { changeLogStatement } from '../sync/changeLog.ts';
 import { allocateDeviceCode, publicDevice } from '../sync/devices.ts';
 import { supportPayload, tenantStatusPayload } from '../sync/status.ts';
@@ -80,11 +80,10 @@ export async function enrol(c: Context<AppEnv>): Promise<Response> {
     throw badCode();
   }
   const hash = await codeHash(ownerCodeKey(c.env), normal);
-  let code = await enrolmentCodeByHash(c.env, hash);
-  if (!code) {
-    // Codes issued before the keyed hash still work until they expire.
-    code = await enrolmentCodeByHash(c.env, await sha256Hex(`enrol:${normal}`));
-  }
+  // Codes issued before the keyed hash still work until they expire. One query for
+  // both hashes instead of two sequential point lookups (L17).
+  const legacyHash = await sha256Hex(`enrol:${normal}`);
+  const code = await enrolmentCodeByHashes(c.env, [hash, legacyHash]);
   if (!code || code.used_at !== null || code.expires_at <= now) {
     recordEnrolFailure(ip, now);
     throw badCode();

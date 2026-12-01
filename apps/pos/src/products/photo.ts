@@ -69,14 +69,21 @@ export async function processPhoto(file: Blob): Promise<Photo> {
   const canvas = document.createElement('canvas');
   canvas.width = PHOTO_SIZE;
   canvas.height = PHOTO_SIZE;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new PhotoError();
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, PHOTO_SIZE, PHOTO_SIZE);
-  bitmap.close();
-  const { blob, ext } = await encodeUnderLimit(
-    (type, q) => new Promise((resolve) => canvas.toBlob(resolve, type, q)),
-  );
-  return { blob, ext, sha256: await sha256Hex(blob) };
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new PhotoError();
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, PHOTO_SIZE, PHOTO_SIZE);
+    const { blob, ext } = await encodeUnderLimit(
+      (type, q) => new Promise((resolve) => canvas.toBlob(resolve, type, q)),
+    );
+    return { blob, ext, sha256: await sha256Hex(blob) };
+  } finally {
+    bitmap.close();
+    // Release the full-size backing store; a 12–48 MP camera bitmap otherwise keeps
+    // its RGBA buffer alive until GC (M6).
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 /* v8 ignore stop */

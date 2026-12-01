@@ -29,6 +29,10 @@ const MAX_SUB_KB_CHUNKS = 10;
 // A route may load its own feature plus the shared data/components/vendor chunks, but
 // not the whole back office. This is the gate the chunk budget alone could not see.
 const ROUTE_CLOSURE_BUDGET = 420 * 1024;
+// The operator console and public request pages are online-only and outside the
+// offline precache, so the route gate above never saw them (M4).
+const ADMIN_CLOSURE_BUDGET = 430 * 1024;
+const PUBLIC_CLOSURE_BUDGET = 340 * 1024;
 
 const html = readFileSync(join(DIST, 'index.html'), 'utf8');
 const initial = new Set(
@@ -223,8 +227,13 @@ for (const rel of files) {
   importGraph.set(rel, targets);
 }
 let largestClosure = { rel: '', size: 0 };
+const largestLocaleSize = largestLocale === null ? 0 : gz(largestLocale);
 for (const rel of files) {
-  if (!/^assets\/app-[^/]+\.js$/u.test(rel) || !precached.has(rel)) continue;
+  let budget = 0;
+  if (/^assets\/app-[^/]+\.js$/u.test(rel)) budget = ROUTE_CLOSURE_BUDGET;
+  else if (rel.startsWith('assets/admin/')) budget = ADMIN_CLOSURE_BUDGET;
+  else if (rel.startsWith('assets/public/')) budget = PUBLIC_CLOSURE_BUDGET;
+  else continue;
   const seen = new Set();
   const stack = [rel];
   while (stack.length > 0) {
@@ -241,10 +250,14 @@ for (const rel of files) {
       // A chunk outside the dist (manual precache entry) is not counted.
     }
   }
-  if (size > largestClosure.size) largestClosure = { rel, size };
-  if (size > ROUTE_CLOSURE_BUDGET) {
+  // The active locale is awaited before the first render, so the first route pays
+  // for it too (M4).
+  if (rel.startsWith('assets/app-')) size += largestLocaleSize;
+  if (rel.startsWith('assets/app-') && size > largestClosure.size)
+    largestClosure = { rel, size };
+  if (size > budget && budget > 0) {
     problems.push(
-      `${rel} first-route closure is ${kb(size)} gz (budget ${kb(ROUTE_CLOSURE_BUDGET)})`,
+      `${rel} first-route closure is ${kb(size)} gz (budget ${kb(budget)})`,
     );
   }
 }

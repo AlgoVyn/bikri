@@ -89,12 +89,16 @@ export function PrinterPage() {
     if (printJobs.length === 0) return;
     let alive = true;
     const db = getDb();
+    const saleJobs = printJobs.filter(
+      (job): job is typeof job & { sale_id: string } =>
+        typeof job.sale_id === 'string' && job.sale_id !== '',
+    );
     void db.sales
-      .bulkGet(printJobs.map((job) => job.sale_id ?? ''))
+      .bulkGet(saleJobs.map((job) => job.sale_id))
       .then((sales) => {
         if (!alive) return;
         const next = new Map<string, string>();
-        printJobs.forEach((job, index) => {
+        saleJobs.forEach((job, index) => {
           const sale = sales[index];
           if (sale) next.set(job.id, String(sale.invoice_no));
         });

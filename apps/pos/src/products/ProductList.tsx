@@ -3,7 +3,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import type { TFunction } from 'i18next';
 import {
   lazy,
+  memo,
   Suspense,
+  useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -145,13 +147,14 @@ export function ProductList({
   const canEdit = can('catalog.edit') && !readOnly;
   // Printing labels does not write business data; keep it available in a read-only shop.
   const canLabel = can('catalog.edit') || can('purchase.create');
-  const toggle = (id: string) =>
+  const toggle = useCallback((id: string) => {
     setSelected((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+  }, []);
   const applySort = (next: ProductSort) => {
     if (next === sort) {
       setDirection((current) => (current === 'asc' ? 'desc' : 'asc'));
@@ -628,6 +631,7 @@ function VirtualRows({
         <ProductRow
           key={row.product.id}
           row={row}
+          id={row.product.id}
           showCost={showCost}
           index={range.start + i}
           setSize={rows.length}
@@ -735,8 +739,9 @@ function ProductRowDetails({
   );
 }
 
-function ProductRow({
+const ProductRow = memo(function ProductRow({
   row,
+  id,
   showCost,
   index,
   setSize,
@@ -748,6 +753,7 @@ function ProductRow({
   onToggle,
 }: {
   row: ProductListRow;
+  id: string;
   showCost: boolean;
   index: number;
   setSize: number;
@@ -756,7 +762,7 @@ function ProductRow({
   current: boolean;
   embedded: boolean;
   hasCategories: boolean;
-  onToggle: () => void;
+  onToggle: (id: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const p = row.product;
@@ -791,7 +797,7 @@ function ProductRow({
         <button
           type="button"
           aria-pressed={selected}
-          onClick={onToggle}
+          onClick={() => onToggle(id)}
           className={`grid h-full w-full items-center gap-x-3 border-s-2 border-b border-s-transparent border-divider px-3 text-start transition-colors duration-150 hover:bg-surface-2 focus-visible:outline-offset-[-2px] ${gridCols(showCost, embedded)}`}
         >
           <span
@@ -848,4 +854,4 @@ function ProductRow({
       )}
     </li>
   );
-}
+});

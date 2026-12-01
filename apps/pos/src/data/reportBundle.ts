@@ -821,19 +821,27 @@ async function productReports(
  * that bill as the product's `lastSale` (SYNC-L8). Voids are rare, so a cache refreshed
  * only when the newest void changes avoids scanning the table on every report.
  */
-type VoidCache = { latest: number; ids: Set<string> };
+type VoidCache = { latest: number; count: number; ids: Set<string> };
 const voidCache = new WeakMap<BikriDb, VoidCache>();
 
 async function voidedSaleIds(db: BikriDb): Promise<Set<string>> {
   const latest = Number(
     (await db.sale_voids.orderBy('created_at').last())?.created_at ?? 0,
   );
+  // `latest` alone misses an older void pulled from another till; the count changes
+  // even when the newest row is not the one that arrived.
+  const count = await db.sale_voids.count();
   const cached = voidCache.get(db);
-  if (cached !== undefined && cached.latest === latest) return cached.ids;
+  if (
+    cached !== undefined &&
+    cached.latest === latest &&
+    cached.count === count
+  )
+    return cached.ids;
   const ids = new Set(
     (await db.sale_voids.toArray()).map((row) => String(row.sale_id)),
   );
-  voidCache.set(db, { latest, ids });
+  voidCache.set(db, { latest, count, ids });
   return ids;
 }
 

@@ -18,8 +18,8 @@ const (
 	maxJobID = 80
 	// statusPollTTL coalesces the till's 100 ms status polls. A CUPS poll runs
 	// one or two `lpstat` subprocesses; five polls per second per job was pure
-	// process churn for a state the spooler updates far more slowly (L11).
-	statusPollTTL = 200 * time.Millisecond
+	// process churn for a state the spooler updates far more slowly (L11/M22).
+	statusPollTTL = 400 * time.Millisecond
 )
 
 var jobIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,80}$`)
@@ -513,7 +513,7 @@ func decodeData(text string) ([]byte, error) {
 	// decoders and allocating an error on each failure (L11). The std and URL
 	// alphabets only differ in +/ vs -_, so the choice is unambiguous.
 	urlSafe := strings.ContainsAny(text, "-_")
-	padded := strings.Contains(text, "=")
+	padded := strings.HasSuffix(text, "=")
 	var encoding *base64.Encoding
 	switch {
 	case urlSafe && padded:

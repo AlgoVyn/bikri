@@ -120,15 +120,18 @@ export async function attentionItems(
     if (held > 0) items.push({ kind: 'held_expiring', count: held });
   }
   if (wants('sales', 'day_closes')) {
-    const soldYesterday = (
-      await db.sales.where('business_date').equals(opts.yesterday).toArray()
-    ).some((s) => s.device_id === opts.deviceId);
-    const closedYesterday = (
-      await db.day_closes
+    const soldYesterday =
+      (await db.sales
         .where('business_date')
         .equals(opts.yesterday)
-        .toArray()
-    ).some((d) => d.device_id === opts.deviceId);
+        .filter((sale) => sale.device_id === opts.deviceId)
+        .first()) !== undefined;
+    const closedYesterday =
+      (await db.day_closes
+        .where('business_date')
+        .equals(opts.yesterday)
+        .filter((close) => close.device_id === opts.deviceId)
+        .first()) !== undefined;
     if (soldYesterday && !closedYesterday)
       items.push({ kind: 'day_not_closed', date: opts.yesterday });
   }

@@ -28,6 +28,36 @@ const ADJUST_REASONS = new Set([
   'transfer_out',
 ]);
 
+/** Source reasons whose quantity is an inflow; the rest of the ledger signs are outflows. */
+const POSITIVE_STOCK_REASONS = new Set([
+  'opening',
+  'purchase',
+  'received_godown',
+  'received_local',
+  'received_other',
+  'customer_return',
+  'refund_return',
+  'void_return',
+  'transfer_in',
+]);
+const NEGATIVE_STOCK_REASONS = new Set([
+  'sale',
+  'supplier_return',
+  'damaged',
+  'expired',
+  'lost',
+  'spoiled',
+  'wrong_item',
+  'transfer_out',
+]);
+const COSTED_STOCK_REASONS = new Set([
+  'opening',
+  'purchase',
+  'received_godown',
+  'received_local',
+  'received_other',
+]);
+
 /** Stock adjustments/counts need stock.adjust; source movements need their document. */
 export function checkStockMovement(
   group: PushOp[],
@@ -39,37 +69,13 @@ export function checkStockMovement(
   const qty = Number(row.qty_delta_milli);
   if (!Number.isInteger(qty) || qty === 0)
     throw new Reject('CONSTRAINT_FAILED');
-  const positive = new Set([
-    'opening',
-    'purchase',
-    'received_godown',
-    'received_local',
-    'received_other',
-    'customer_return',
-    'refund_return',
-    'void_return',
-    'transfer_in',
-  ]);
-  const negative = new Set([
-    'sale',
-    'supplier_return',
-    'damaged',
-    'expired',
-    'lost',
-    'spoiled',
-    'wrong_item',
-    'transfer_out',
-  ]);
-  if ((positive.has(reason) && qty < 0) || (negative.has(reason) && qty > 0))
+  if (
+    (POSITIVE_STOCK_REASONS.has(reason) && qty < 0) ||
+    (NEGATIVE_STOCK_REASONS.has(reason) && qty > 0)
+  )
     throw new Reject('CONSTRAINT_FAILED');
   if (
-    [
-      'opening',
-      'purchase',
-      'received_godown',
-      'received_local',
-      'received_other',
-    ].includes(reason) &&
+    COSTED_STOCK_REASONS.has(reason) &&
     (!Number.isSafeInteger(row.unit_cost) || Number(row.unit_cost) < 0)
   )
     throw new Reject('CONSTRAINT_FAILED');

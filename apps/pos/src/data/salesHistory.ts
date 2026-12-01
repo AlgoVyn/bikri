@@ -466,18 +466,17 @@ export async function loadSalesLineText(
   range: { from: string; to: string },
 ): Promise<Map<string, string>> {
   const lineText = new Map<string, string>();
-  const lines = await (src.table('sale_lines') as Table<SyncedRow>)
+  await (src.table('sale_lines') as Table<SyncedRow>)
     .where('business_date')
     .between(range.from, range.to, true, true)
-    .toArray();
-  for (const line of lines) {
-    const saleId = String(line.sale_id);
-    const text =
-      `${String(line.name_snapshot ?? '')} ${String(line.sku_snapshot ?? '')} ${String(line.bundle_name ?? '')}`
-        .trim()
-        .toLowerCase();
-    lineText.set(saleId, `${lineText.get(saleId) ?? ''} ${text}`.trim());
-  }
+    .each((line) => {
+      const saleId = String(line.sale_id);
+      const text =
+        `${String(line.name_snapshot ?? '')} ${String(line.sku_snapshot ?? '')} ${String(line.bundle_name ?? '')}`
+          .trim()
+          .toLowerCase();
+      lineText.set(saleId, `${lineText.get(saleId) ?? ''} ${text}`.trim());
+    });
   return lineText;
 }
 

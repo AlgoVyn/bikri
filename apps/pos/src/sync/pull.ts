@@ -68,6 +68,7 @@ async function pullAllUnlocked(
   }
   let serverTime: number | null = null;
   let completed = false;
+  let received = 0;
   for (let page = 0; page < 200; page += 1) {
     const since = await getKv<number>(db, 'pull_cursor', 0);
     let res: PullResponse;
@@ -97,11 +98,16 @@ async function pullAllUnlocked(
       );
       continue;
     }
-    await applyPage(
-      db,
-      res.changes.map((c) => ({ tbl: c.tbl, row: c.row })),
-      res.next_since,
-    );
+    // An empty page with an unchanged cursor is already persisted; writing the same
+    // pull_cursor in an `rw` transaction woke every `kv` live query on each idle poll.
+    if (res.changes.length > 0 || res.next_since !== since) {
+      await applyPage(
+        db,
+        res.changes.map((c) => ({ tbl: c.tbl, row: c.row })),
+        res.next_since,
+      );
+    }
+    received += res.changes.length;
     onRows?.(res.changes.length);
     if (!res.has_more) {
       completed = true;
@@ -110,8 +116,8 @@ async function pullAllUnlocked(
   }
   // One signal per completed pull, not one per page: Home's attention refresh and the
   // "last pull" card must not re-run while a 200-page backlog is still downloading.
-  // A capped pull (200 pages with has_more still true) must not look synced.
-  if (completed) await setKv(db, 'last_pull_at', Date.now());
+  // An empty poll writes nothing; an idle till no longer re-reads Home's attention.
+  if (completed && received > 0) await setKv(db, 'last_pull_at', Date.now());
   await settleRecovery(db);
   return serverTime;
 }
@@ -1365,16 +1371,15 @@ async function restoreRecoveryUnlocked(
         drafts.push(...unit.drafts);
         if (drafts.length > MAX_OPS_PER_TX)
           throw new Error('restore recovery unit exceeds the op limit');
-        for (const draft of drafts) {
-          await db.outbox.add({
-            op_id: newId(now),
-            tx_id: txId,
-            ...draft,
-            status: 'pending',
-            attempts: 0,
-            recovery: true,
-          });
-        }
+        const entries = drafts.map((draft) => ({
+          op_id: newId(now),
+          tx_id: txId,
+          ...draft,
+          status: 'pending' as const,
+          attempts: 0,
+          recovery: true,
+        }));
+        if (entries.length > 0) await db.outbox.bulkAdd(entries);
       }
       // Capture the failed transactions' local rows and restore points before the clear.
       const pulled = new Set<string>(PULLED_TABLES);

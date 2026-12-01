@@ -122,15 +122,23 @@ export function lineNeedsRtl(text: string): boolean {
  * Word-wrap. A token longer than `width` is hard-broken.
  * Spaces used as the break are not kept.
  */
-const segmenter =
-  typeof Intl.Segmenter === 'function'
-    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-    : null;
+/** Lazily created so importing a layout constant does not build an ICU segmenter. */
+let segmenter: Intl.Segmenter | null | undefined;
+
+function graphemeSegmenter(): Intl.Segmenter | null {
+  if (segmenter === undefined) {
+    segmenter =
+      typeof Intl.Segmenter === 'function'
+        ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+        : null;
+  }
+  return segmenter;
+}
 
 /** Code points/graphemes, so a surrogate pair or an Urdu base+mark is never split. */
 function graphemes(text: string): string[] {
-  if (segmenter)
-    return [...segmenter.segment(text)].map((part) => part.segment);
+  const active = graphemeSegmenter();
+  if (active) return [...active.segment(text)].map((part) => part.segment);
   return Array.from(text);
 }
 

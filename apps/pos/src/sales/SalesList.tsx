@@ -65,7 +65,6 @@ import {
 import { readDateFilter, rememberDateFilter } from '../lib/dateFilter.ts';
 import { downloadText } from '../lib/download.ts';
 import { rememberListScroll } from '../lib/listScroll.ts';
-import { runWorker } from '../lib/runWorker.ts';
 import {
   dayHeading,
   methodLabel,
@@ -85,22 +84,51 @@ import type { SalesWorkerRequest, SalesWorkerResponse } from './salesWorker.ts';
 
 const PAGE = 50;
 
-/** Build the CSV in the history worker; a 50k-bill export must not freeze the till. */
+/** Build the CSV in the history worker; reuse the open worker when it is healthy. */
 async function exportCsvInWorker(
   request: Omit<SalesWorkerRequest, 'page' | 'pageSize' | 'csv'>,
+  worker?: Worker | null,
 ): Promise<string> {
-  const response = await runWorker<SalesWorkerRequest, SalesWorkerResponse>({
-    createWorker: () =>
-      new Worker(new URL('./salesWorker.ts', import.meta.url), {
-        type: 'module',
-      }),
-    request: { ...request, page: 0, pageSize: 1, csv: true },
-    timeoutMs: 60_000,
-    timeoutMessage: 'sales export worker timed out',
-    failureMessage: 'sales export worker failed',
+  const target =
+    worker ??
+    new Worker(new URL('./salesWorker.ts', import.meta.url), {
+      type: 'module',
+    });
+  const owned = worker === undefined || worker === null;
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      target.removeEventListener('message', onMessage);
+      target.removeEventListener('error', onError);
+      target.removeEventListener('messageerror', onError);
+      if (owned) target.terminate();
+    };
+    const fail = (message: string): void => {
+      finish();
+      reject(new Error(message));
+    };
+    const onMessage = (event: MessageEvent<SalesWorkerResponse>): void => {
+      if (event.data.id !== request.id) return;
+      if (event.data.csv !== undefined) {
+        finish();
+        resolve(event.data.csv);
+        return;
+      }
+      fail(event.data.error ?? 'empty sales export');
+    };
+    const onError = (): void => fail('sales export worker failed');
+    const timer = setTimeout(
+      () => fail('sales export worker timed out'),
+      60_000,
+    );
+    target.addEventListener('message', onMessage);
+    target.addEventListener('error', onError);
+    target.addEventListener('messageerror', onError);
+    target.postMessage({ ...request, page: 0, pageSize: 1, csv: true });
   });
-  if (response.csv !== undefined) return response.csv;
-  throw new Error(response.error ?? 'empty sales export');
 }
 const SALES_PRESETS: SalesPreset[] = [
   'today',
@@ -248,7 +276,10 @@ function SalesListContent({
         db.sale_lines.toCollection().first(),
         db.payments.toCollection().first(),
         db.refunds.toCollection().first(),
-        db.print_jobs.toCollection().first(),
+        db.print_jobs
+          .where('[status+created_at]')
+          .between(['failed', 0], ['failed', Number.MAX_SAFE_INTEGER])
+          .first(),
         db.customers.toCollection().first(),
         db.staff.toCollection().first(),
         db.devices.toCollection().first(),
@@ -257,7 +288,7 @@ function SalesListContent({
       // A clock can return the same millisecond twice; a counter is strictly increasing.
       dataVersionRef.current += 1;
       return dataVersionRef.current;
-    }, [range.from, range.to, rangeError]) ?? 0;
+    }, [rangeError]) ?? 0;
   const quotationCount =
     useLiveQuery(async () => {
       if (rangeError || !can('sale.create')) return 0;
@@ -299,10 +330,11 @@ function SalesListContent({
           .count();
         return open + converted + cancelled;
       }
+      // `!limited` implies `seesAllDates`, so `quoteVisible` is true for every row in
+      // this branch; the visibility cursor was pure deserialization (M9).
       return db.quotations
         .where('business_date')
         .between(range.from, range.to, true, true)
-        .filter(visible)
         .count();
     }, [
       range.from,
@@ -323,7 +355,7 @@ function SalesListContent({
   } | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const requestId = useRef(0);
-  const exportId = useRef(0);
+  const exportBusy = useRef(false);
   const [workerFailed, setWorkerFailed] = useState(false);
 
   useEffect(() => {
@@ -486,6 +518,8 @@ function SalesListContent({
   };
 
   const exportCsv = useCallback(async () => {
+    if (exportBusy.current) return;
+    exportBusy.current = true;
     try {
       const filter: SalesFilter = {
         ...range,
@@ -499,14 +533,17 @@ function SalesListContent({
         direction,
       };
       try {
-        const csv = await exportCsvInWorker({
-          id: ++exportId.current,
-          tenantId: getDb().tenantId,
-          range: { from: range.from, to: range.to },
-          filter,
-          version: dataVersion,
-          timeZone,
-        });
+        const csv = await exportCsvInWorker(
+          {
+            id: ++requestId.current,
+            tenantId: getDb().tenantId,
+            range: { from: range.from, to: range.to },
+            filter,
+            version: dataVersion,
+            timeZone,
+          },
+          workerFailed ? null : workerRef.current,
+        );
         downloadText('bikri-sales.csv', csv);
       } catch {
         // A browser without module workers keeps the main-thread export.
@@ -515,6 +552,8 @@ function SalesListContent({
       }
     } catch {
       toast.push(t('errors.generic'), 'error');
+    } finally {
+      exportBusy.current = false;
     }
   }, [
     range,
@@ -531,6 +570,7 @@ function SalesListContent({
     timeZone,
     toast,
     t,
+    workerFailed,
   ]);
 
   const reprint = useCallback(

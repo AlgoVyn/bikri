@@ -223,6 +223,7 @@ export const TABLE_COLUMNS = {
     'cost_changed_at',
     'kind',
     'bundle_since',
+    'has_stock_movements',
   ],
   product_barcodes: [
     'tenant_id',

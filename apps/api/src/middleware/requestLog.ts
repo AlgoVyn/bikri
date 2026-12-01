@@ -9,7 +9,7 @@ export const requestLog: MiddlewareHandler<AppEnv> = async (c, next) => {
   const start = performance.now();
   c.header('X-Request-Id', id);
   const write = (status: ErrorStatus | number) => {
-    const route = new URL(c.req.url).pathname
+    const route = c.req.path
       // The plain enrolment code is a credential; never put it in Workers Logs.
       .replace(
         /\/shop\/enrolment-codes\/[^/]+/u,

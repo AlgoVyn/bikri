@@ -126,6 +126,10 @@ export type Op = InsertOp | UpsertOp | DeleteOp;
 
 const MASTER_SET: ReadonlySet<string> = new Set(MASTER_TABLES);
 const LEDGER_SET: ReadonlySet<string> = new Set(LEDGER_TABLES);
+const SYNCED_SET: ReadonlySet<string> = new Set([
+  ...MASTER_TABLES,
+  ...LEDGER_TABLES,
+]);
 
 export function isMasterTable(tbl: string): tbl is MasterTable {
   return MASTER_SET.has(tbl);
@@ -140,7 +144,13 @@ export const SERVER_MANAGED_COLUMNS: Readonly<
   Record<string, readonly string[]>
 > = {
   '*': ['tenant_id', 'rev'],
-  products: ['avg_cost', 'on_hand_milli', 'cost_changed_at', 'bundle_since'],
+  products: [
+    'avg_cost',
+    'on_hand_milli',
+    'cost_changed_at',
+    'bundle_since',
+    'has_stock_movements',
+  ],
   sales: ['status'],
 };
 
@@ -154,23 +164,26 @@ export const LOCAL_ONLY_COLUMNS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** `row` for an op: drops tenant_id, rev, server-managed and till-only columns. */
-const DROP_BY_TABLE: Readonly<Record<SyncedTable, ReadonlySet<string>>> =
-  Object.fromEntries(
-    [...MASTER_TABLES, ...LEDGER_TABLES].map((tbl) => [
-      tbl,
-      new Set([
-        ...(SERVER_MANAGED_COLUMNS['*'] ?? []),
-        ...(SERVER_MANAGED_COLUMNS[tbl] ?? []),
-        ...(LOCAL_ONLY_COLUMNS[tbl] ?? []),
-      ]),
-    ]),
-  ) as unknown as Record<SyncedTable, ReadonlySet<string>>;
+const DROP_BY_TABLE = new Map<string, ReadonlySet<string>>();
+
+function dropColumns(tbl: string): ReadonlySet<string> {
+  let drop = DROP_BY_TABLE.get(tbl);
+  if (drop === undefined) {
+    drop = new Set([
+      ...(SERVER_MANAGED_COLUMNS['*'] ?? []),
+      ...(SERVER_MANAGED_COLUMNS[tbl] ?? []),
+      ...(LOCAL_ONLY_COLUMNS[tbl] ?? []),
+    ]);
+    DROP_BY_TABLE.set(tbl, drop);
+  }
+  return drop;
+}
 
 export function opRow(tbl: SyncedTable, row: OpRow): OpRow {
-  if (!Object.hasOwn(DROP_BY_TABLE, tbl)) {
+  if (!SYNCED_SET.has(tbl)) {
     throw new RangeError(`Unknown synced table: ${String(tbl)}`);
   }
-  const drop = DROP_BY_TABLE[tbl];
+  const drop = dropColumns(tbl);
   const out: OpRow = {};
   for (const [key, value] of Object.entries(row)) {
     if (!drop.has(key)) out[key] = value;

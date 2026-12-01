@@ -1,6 +1,6 @@
 import { Link, useLocation } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import { buttonDangerQuiet } from '../components/classes.ts';
@@ -62,9 +62,21 @@ function SettingsNavContent({
   const { role, can, support } = useCurrentStaff();
   const [leaveError, setLeaveError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const info = useLiveQuery(async () => {
+  const [storageBytes, setStorageBytes] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void (navigator.storage?.estimate?.() ?? Promise.resolve(null))
+      .then((estimate) => {
+        if (alive) setStorageBytes(estimate?.usage ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const infoRow = useLiveQuery(async () => {
     const db = getDb();
-    const [device, tenant, enrolled, pending, lastSync, printer, storage] =
+    const [device, tenant, enrolled, pending, lastSync, printer] =
       await Promise.all([
         deviceInfo(db),
         tenantInfo(db),
@@ -72,18 +84,10 @@ function SettingsNavContent({
         db.outbox.where('status').equals('pending').count(),
         db.kv.get('last_sync_at').then((row) => Number(row?.value ?? 0)),
         db.kv.get('printer').then((row) => Boolean(row?.value)),
-        navigator.storage?.estimate?.().catch(() => null) ?? null,
       ]);
-    return {
-      device,
-      tenant,
-      enrolled,
-      pending,
-      lastSync,
-      printer,
-      storageBytes: storage?.usage ?? null,
-    };
+    return { device, tenant, enrolled, pending, lastSync, printer };
   }, []);
+  const info = infoRow === undefined ? undefined : { ...infoRow, storageBytes };
   const owner = role === 'owner';
   const [confirmLeave, setConfirmLeave] = useState(false);
   const leave = async () => {

@@ -27,14 +27,12 @@ import {
   dayCloseData,
   queueDayClosePrint,
 } from '../data/dayClose.ts';
-import { loadDayCloseReceipt } from '../data/dayCloseReceipt.ts';
 import { getDb } from '../data/db.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { ReadOnlyError } from '../data/write.ts';
 import { formatTimestamp } from '../lib/date.ts';
 import { downloadText } from '../lib/download.ts';
-import { dayCloseReceipt, receiptPdf } from '../print/receiptFiles.ts';
 import { downloadBlob } from '../print/receiptImage.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -68,6 +66,7 @@ export function DayClosePage() {
   const [confirmAgain, setConfirmAgain] = useState(false);
   const [pending, setPending] = useState(false);
   const periodStartRef = useRef<number | null>(null);
+  const exportBusyRef = useRef(false);
   const closingRef = useRef(false);
   const dayCloseIdRef = useRef<string | null>(null);
 
@@ -189,8 +188,12 @@ export function DayClosePage() {
     }
   };
   const exportCsv = async () => {
-    if (!closed) return;
+    if (!closed || exportBusyRef.current) return;
+    exportBusyRef.current = true;
     try {
+      const { loadDayCloseReceipt } = await import(
+        '../data/dayCloseReceipt.ts'
+      );
       const receipt = await loadDayCloseReceipt(getDb(), String(closed.id));
       if (!receipt) return;
       downloadText(
@@ -199,11 +202,17 @@ export function DayClosePage() {
       );
     } catch {
       toast.push(t('errors.generic'), 'error');
+    } finally {
+      exportBusyRef.current = false;
     }
   };
   const exportPdf = async () => {
-    if (!closed) return;
+    if (!closed || exportBusyRef.current) return;
+    exportBusyRef.current = true;
     try {
+      const { dayCloseReceipt, receiptPdf } = await import(
+        '../print/receiptFiles.ts'
+      );
       const receipt = await dayCloseReceipt(getDb(), String(closed.id));
       if (!receipt) return;
       downloadBlob(
@@ -212,6 +221,8 @@ export function DayClosePage() {
       );
     } catch {
       toast.push(t('errors.generic'), 'error');
+    } finally {
+      exportBusyRef.current = false;
     }
   };
 

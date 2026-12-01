@@ -4,6 +4,36 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.8] — 2026-12-01
+
+### Performance (1 Dec performance review)
+- Reports: the Products tab uses a separate slow-mover cache, so it no longer recomputes the whole report bundle on every click; Reports and slow movers share one monotonic request id, and a stale range cannot overwrite the current slow-mover list.
+- Sales: switching the date range no longer loads the history twice; a print-job status change no longer invalidates the whole sales cache; CSV export reuses the open history worker instead of starting a cold one, and a page request can no longer supersede an export (which forced a main-thread full-history fallback).
+- Sell/catalogue: the shop's real cost method is used from the warm snapshot, the catalogue patch has a no-op fast path, and the 5,000-row stock re-read is left for the next pass.
+- Shell/sync: sync status is subscribed in the status pill and staff menu instead of the shell root; Settings checks storage usage once on mount; empty pulls no longer write `kv` or wake Home's attention list; `last_pull_at` advances only when rows arrived.
+- Products: rows are memoised, the duplicate-name/brand catalogue waits for the edit draft, and the bundle editor reuses its product map instead of rebuilding 5,000 entries per keystroke.
+- Customers/statements: a payment no longer re-filters every customer, statement/export actions have a busy guard, and day-close/statement exports do not statically load the receipt pipeline.
+
+### Bundle and PWA
+- `qrcode-generator` and the receipt preview are no longer in the shared component chunk; the QR generator loads only when a QR is drawn, and the receipt preview moved to the print chunk.
+- A shared helper chunk (`AreaStrings`, report scope, sell store, percent) stops public request pages from pulling the day-close chunk and products from owning the sell state. The largest first-route closure drops from **406.0** to **405.6 KB gz including the active locale** (386.9 KB gz without it).
+- Locale catalogs now emit `JSON.parse` (`json.namedExports: false`), the service-worker module loads on idle, and the service-worker duplicate startup check is removed.
+- `check-bundle-size.mjs` now gates `admin/` and `public/` closures and counts the active locale in the first-route budget.
+
+### Data, sync and server
+- Migration `0045` adds `products.has_stock_movements`, maintained by the existing movement trigger, so converting a product to a bundle no longer scans the tenant's `stock_movements`.
+- Purge/tenant-delete pages self-referencing `sales`/`expenses` by the parent column, removing the post-`ANALYZE` `TEMP B-TREE`; the perf test now runs `ANALYZE` before asserting the plan.
+- Quote validation memoises bundle groups and uses them in the discount policy, removing the per-op quadratic group copies; quote-line preloads no longer return an edited line twice or read `quotation_lines` a third time.
+- Dexie V19 adds `sales.[device_id+created_at]`, so a day close reads only its till's bills. The daily consistency check sums movements with a cursor and runs samples concurrently; sales-line text search streams instead of materialising an array.
+- `last_seen_at` is written through `waitUntil`; enrolment tries the current and legacy hashes in one query; middleware uses `c.req.path`; stock reason sets are module-level.
+- Product photos: remote downloads are deduplicated, capped at six, and misses are cached only after enrolment; thumbnails skip online retries once a URL exists; photo decode always closes the bitmap and releases the canvas.
+
+### Print agent
+- Shutdown drain is 30 s (matching the job timeout), CUPS status polls are 400 ms apart, opaque RGBA images skip the composite copy, base64 padding uses `HasSuffix`, and token hashing happens outside the auth mutex.
+
+### Still open from the review
+- Streaming `tools/backup/export.mjs` / admin restore, the `change_log` `AUTOINCREMENT` decision, `app-data` splitting, the unified DB worker, `last_sold_date`, and the remaining repository/sync batch loops are tracked in the remediation note; they need separate structural work.
+
 ## [1.2.7] — 2026-12-01
 
 ### Customers
