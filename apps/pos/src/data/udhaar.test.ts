@@ -58,8 +58,9 @@ async function customer(
   db: Awaited<ReturnType<typeof readyDb>>,
   name = 'Ali',
   phone = '+923001234567',
+  contact_name = '',
 ) {
-  return createCustomer(db, { name, phone }, 'st-1', NOW);
+  return createCustomer(db, { name, phone, contact_name }, 'st-1', NOW);
 }
 
 async function udhaarSale(
@@ -460,7 +461,7 @@ describe('udhaar data', () => {
 
   it('AC 5: chase groups sum to the total, promises due at the top', async () => {
     const { db, ctx } = await setup('chase');
-    const a = await customer(db, 'A', '');
+    const a = await customer(db, 'A', '', 'A Contact');
     const b = await customer(db, 'B', '');
     const c = await customer(db, 'C', '');
     const d = await customer(db, 'D', '');
@@ -484,11 +485,12 @@ describe('udhaar data', () => {
     expect(list.groups.reduce((sum, g) => sum + g.total, 0)).toBe(list.total);
     expect(list.total).toBe(640000);
     expect(list.groups[0]?.total).toBe(40000);
+    expect(chaseCsv(list, (key) => key)).toContain('A,A Contact');
   });
 
   it('filters and sorts customers, and exports the list CSV', async () => {
     const { db, ctx } = await setup('list');
-    const a = await customer(db, 'Ali', '+923001234567');
+    const a = await customer(db, 'Ali', '+923001234567', 'Ali Raza');
     const b = await customer(db, 'Bilal', '');
     await createCustomerAccount(
       db,
@@ -524,6 +526,11 @@ describe('udhaar data', () => {
     ).toEqual(['Bilal']);
     const searched = await customerList(db, { today: TODAY, query: 'ali' });
     expect(searched.rows).toHaveLength(1);
+    expect(
+      (await customerList(db, { today: TODAY, query: 'raza' })).rows.map(
+        (r) => r.customer.name,
+      ),
+    ).toEqual(['Ali']);
     // Header cards are shop totals, not search results.
     expect(searched.totalOwed).toBe(all.totalOwed);
     expect(searched.owingCount).toBe(all.owingCount);
@@ -532,9 +539,9 @@ describe('udhaar data', () => {
     ).toHaveLength(1);
     const csv = customersCsv(all.rows, TZ, NOW);
     expect(csv.split('\r\n')[0]).toBe(
-      'name,phone,balance,oldest_unpaid_days,credit_limit,promise_on,last_activity',
+      'name,contact_name,phone,balance,oldest_unpaid_days,credit_limit,promise_on,last_activity',
     );
-    expect(csv).toContain("Ali,'+923001234567,3000,0,");
+    expect(csv).toContain("Ali,Ali Raza,'+923001234567,3000,0,");
     expect(all.receivedThisMonth).toBe(10000);
   });
 
@@ -817,7 +824,7 @@ describe('udhaar branch coverage', () => {
       TZ,
       NOW,
     );
-    expect(csv).toContain('Ali,,3000');
+    expect(csv).toContain('Ali,,,3000');
     expect(csv).toContain('1000');
   });
 
@@ -919,7 +926,7 @@ describe('udhaar branch coverage', () => {
 
   it('statement shows voided bills in the UI and leaves them out of exports', async () => {
     const { db, ctx } = await setup('statement-kinds');
-    const ali = await customer(db);
+    const ali = await customer(db, 'Ali', '+923001234567', 'Ali Raza');
     const product = await saveNewProduct(
       db,
       { name_en: 'Thing', price: 300000, opening_milli: 10000 },
@@ -1026,8 +1033,9 @@ describe('udhaar branch coverage', () => {
     expect(later.rows).toEqual([]);
     expect(later.openingBalance).toBe(5000);
     const chase = await chaseList(db, { today: TODAY, now: NOW });
-    expect(chaseCsv(chase, (key) => key).split('\r\n')[0]).toBe(
-      'group,name,phone,balance,age_days,last_payment',
+    const chaseCsvText = chaseCsv(chase, (key) => key);
+    expect(chaseCsvText.split('\r\n')[0]).toBe(
+      'group,name,contact_name,phone,balance,age_days,last_payment',
     );
     expect(reminderLink('not-a-phone', 'x')).toBeNull();
   });

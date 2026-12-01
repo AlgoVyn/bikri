@@ -84,7 +84,9 @@ export function statementBlocks(
     { t: 'text', text: meta.labels.title, align: 'center' },
     {
       t: 'text',
-      text: [meta.customerName, meta.phone].filter(Boolean).join(' - '),
+      text: [meta.customerName, meta.contactName, meta.phone]
+        .filter(Boolean)
+        .join(' - '),
       align: 'center',
       size: 'small',
     },

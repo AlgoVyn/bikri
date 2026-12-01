@@ -221,7 +221,7 @@ test.describe('Credit (T-043, T-044)', () => {
     ]);
     const text = await readFile((await csv.path()) ?? '', 'utf8');
     expect(text).toContain(
-      'name,phone,balance,oldest_unpaid_days,credit_limit,promise_on,last_activity',
+      'name,contact_name,phone,balance,oldest_unpaid_days,credit_limit,promise_on,last_activity',
     );
     expect(text).toContain('Ali');
 
@@ -262,12 +262,14 @@ test.describe('Credit (T-043, T-044)', () => {
     await openReadyShop(page, '/bikri/udhaar');
     await page.getByRole('button', { name: 'New customer' }).first().click();
     const d = dialog(page, 'New customer');
-    await d.getByLabel('Name').fill('Sana');
+    await d.getByLabel('Name').fill('Sana Traders');
+    await d.getByLabel('Contact person (optional)').fill('Raza');
     await d.getByLabel('Credit limit').fill('1000');
     await d.getByLabel('Opening balance').fill('500');
     await d.getByRole('button', { name: 'Save' }).click();
     await expect(d).toHaveCount(0);
-    const sanaRow = page.getByRole('link', { name: /Sana/ });
+    const sanaRow = page.getByRole('link', { name: /Sana Traders/ });
+    await expect(sanaRow).toContainText('Raza');
     await expect(sanaRow).toContainText('Rs 500');
     if ((page.viewportSize()?.width ?? 0) >= 640) {
       await expect(
@@ -278,10 +280,12 @@ test.describe('Credit (T-043, T-044)', () => {
     }
     const customers = await idbAll<{
       name: string;
+      contact_name: string;
       credit_limit: number;
       phone: string;
     }>(page, 'customers');
-    expect(customers.find((c) => c.name === 'Sana')).toMatchObject({
+    expect(customers.find((c) => c.name === 'Sana Traders')).toMatchObject({
+      contact_name: 'Raza',
       credit_limit: 100000,
       phone: '',
     });
@@ -291,7 +295,8 @@ test.describe('Credit (T-043, T-044)', () => {
     );
     expect(opening).toMatchObject([{ source_type: 'opening', amount: 50000 }]);
 
-    await page.getByRole('link', { name: /Sana/ }).click();
+    await page.getByRole('link', { name: /Sana Traders/ }).click();
+    await expect(page.getByText('Raza', { exact: true }).first()).toBeVisible();
     if ((page.viewportSize()?.width ?? 0) < 768) {
       await page.getByTestId('page-actions-more').click();
     }
@@ -300,6 +305,29 @@ test.describe('Credit (T-043, T-044)', () => {
         .getByRole('button', { name: 'Send reminder' })
         .filter({ visible: true }),
     ).toBeDisabled();
+  });
+
+  test('contact person is shown and used in the reminder greeting', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/udhaar');
+    await page.evaluate(async () => {
+      await window.__bikriTest?.seedCustomer({
+        name: 'Acme Traders',
+        contact_name: 'Sana',
+        phone: '03001234567',
+        limit: 100000,
+        balance: 3000,
+      });
+    });
+    const row = page.getByRole('link', { name: /Acme Traders/ });
+    await expect(row).toContainText('Sana');
+    await row.click();
+    await expect(page.getByTestId('statement-balance')).toBeVisible();
+    await expect(page.getByText('Sana', { exact: true }).first()).toBeVisible();
+    await captureOpen(page);
+    await clickPageAction(page, 'Send reminder');
+    expect(decodeURIComponent(await opened(page))).toContain('Sana');
   });
 
   test('Urdu statement and reminder', async ({ page }) => {

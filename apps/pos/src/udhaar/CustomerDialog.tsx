@@ -47,6 +47,7 @@ export function CustomerDialog({
   const { staff, role, can } = useCurrentStaff();
   const editing = customer ?? null;
   const [name, setName] = useState('');
+  const [contactName, setContactName] = useState('');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
@@ -69,6 +70,7 @@ export function CustomerDialog({
   useEffect(() => {
     if (!open) return;
     setName(editing ? String(editing.name) : '');
+    setContactName(editing ? String(editing.contact_name ?? '') : '');
     setPhone(editing ? String(editing.phone ?? '') : '');
     setAddress(editing ? String(editing.address ?? '') : '');
     setNote(editing ? String(editing.note ?? '') : '');
@@ -94,6 +96,7 @@ export function CustomerDialog({
       const ctx = await ledgerContext(db, staff?.id ?? '');
       const fields = {
         name,
+        contact_name: contactName,
         phone,
         address,
         note,
@@ -185,6 +188,15 @@ export function CustomerDialog({
               value={name}
               maxLength={60}
               onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-small sm:col-span-2">
+            {t('office.udhaar.contact_name')}
+            <input
+              className="h-11 rounded-control border border-border-strong bg-surface px-3"
+              value={contactName}
+              maxLength={60}
+              onChange={(e) => setContactName(e.target.value)}
             />
           </label>
           <PhoneInput

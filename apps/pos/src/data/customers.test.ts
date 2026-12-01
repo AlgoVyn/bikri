@@ -16,12 +16,17 @@ describe('customers for the cart', () => {
     await addShop(db, { default_credit_limit: 500000 });
     const bilal = await createCustomer(
       db,
-      { name: ' Bilal Ahmed ', phone: '+923001112233' },
+      {
+        name: ' Bilal Ahmed ',
+        contact_name: '  Accounts  ',
+        phone: '+923001112233',
+      },
       'st-1',
       NOW,
     );
     expect(bilal).toMatchObject({
       name: 'Bilal Ahmed',
+      contact_name: 'Accounts',
       credit_limit: 500000,
       updated_by: 'st-1',
     });
@@ -59,6 +64,9 @@ describe('customers for the cart', () => {
     ).toEqual([bilal.id]);
     expect(
       (await findCustomers(db, '0300 111')).map((h) => h.customer.id),
+    ).toEqual([bilal.id]);
+    expect(
+      (await findCustomers(db, 'accounts')).map((h) => h.customer.id),
     ).toEqual([bilal.id]);
     expect(await customerBalance(db, sara.id)).toBe(589000);
     expect(await customerBalance(db, 'nobody')).toBe(0);

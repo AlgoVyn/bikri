@@ -442,10 +442,12 @@ export function CustomerDialog({
   const toast = useToast();
   const searchId = useId();
   const nameId = useId();
+  const contactId = useId();
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
+  const [contactName, setContactName] = useState('');
   const [phone, setPhone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -455,6 +457,7 @@ export function CustomerDialog({
     setQuery('');
     setCreating(false);
     setName('');
+    setContactName('');
     setPhone(null);
     setError(null);
   }, [open]);
@@ -481,7 +484,11 @@ export function CustomerDialog({
     if (!guard.lock()) return;
     setSaving(true);
     try {
-      const c = await createCustomer(getDb(), { name, phone }, actor);
+      const c = await createCustomer(
+        getDb(),
+        { name, contact_name: contactName, phone },
+        actor,
+      );
       toast.push(t('sell.customer_added', { name: String(c.name) }));
       pick(c.id);
     } catch (err) {
@@ -515,6 +522,18 @@ export function CustomerDialog({
               maxLength={60}
               value={name}
               onChange={(e) => setName(e.target.value)}
+            />
+          </div>
+          <div>
+            <label htmlFor={contactId} className="mb-1 block text-small">
+              {t('sell.contact_name')}
+            </label>
+            <input
+              id={contactId}
+              className={fieldClass}
+              maxLength={60}
+              value={contactName}
+              onChange={(e) => setContactName(e.target.value)}
             />
           </div>
           <PhoneInput

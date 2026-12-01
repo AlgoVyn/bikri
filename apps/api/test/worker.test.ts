@@ -45,7 +45,7 @@ describe('worker', () => {
     expect(body).toMatchObject({
       ok: true,
       app_version: APP_VERSION,
-      schema_version: 10,
+      schema_version: 11,
       min_client_schema: 1,
       db: 'ok',
     });

@@ -185,7 +185,10 @@ export async function loadCustomerRows(
     const promise = promises.get(customer.id)?.[0] ?? null;
     return {
       customer,
-      searchName: String(customer.name ?? '').toLowerCase(),
+      searchName: [customer.name, customer.contact_name]
+        .filter((value) => typeof value === 'string' && value.trim() !== '')
+        .join(' ')
+        .toLowerCase(),
       searchDigits: String(customer.phone ?? '').replace(/\D/gu, ''),
       balance: balance?.balance ?? 0,
       oldestUnpaidAt: balance?.oldest_unpaid_at ?? null,
@@ -337,6 +340,7 @@ export function customersCsv(
 ): string {
   const header = [
     'name',
+    'contact_name',
     'phone',
     'balance',
     'oldest_unpaid_days',
@@ -365,6 +369,7 @@ export function customersCsv(
       rows.map((row) =>
         [
           String(row.customer.name),
+          String(row.customer.contact_name ?? ''),
           String(row.customer.phone ?? ''),
           rupeesCsv(row.balance),
           day(row.oldestUnpaidAt),
@@ -1063,6 +1068,7 @@ export function chaseCsv(
   const header = [
     'group',
     'name',
+    'contact_name',
     'phone',
     'balance',
     'age_days',
@@ -1075,6 +1081,7 @@ export function chaseCsv(
           [
             groupLabel(group.key),
             String(row.customer.customer.name),
+            String(row.customer.customer.contact_name ?? ''),
             String(row.customer.customer.phone ?? ''),
             rupeesCsv(row.customer.balance),
             row.ageDays,

@@ -291,6 +291,7 @@ declare global {
       beeps: () => number;
       seedCustomer: (c: {
         name: string;
+        contact_name?: string;
         phone?: string;
         limit?: number | null;
         hard?: boolean;

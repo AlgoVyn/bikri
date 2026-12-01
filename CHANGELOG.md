@@ -4,6 +4,11 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.7] — 2026-12-01
+
+### Customers
+- Add an optional **contact person** to a customer. `name` stays the account/display name, so a company can be the customer and the person to call is stored separately. The field is included in customer search, the customer list, the statement header, reminders and the customer CSV. Migration `0044_customer_contact_name.sql` adds the additive `contact_name` column (default empty, max 60); `SCHEMA_VERSION`/`CLIENT_SCHEMA_VERSION` become 11 and old clients can still sync without it.
+
 ## [1.2.6] — 2026-12-01
 
 ### Operator export and restore safety

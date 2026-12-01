@@ -485,6 +485,7 @@ export async function seedManyProducts(n: number): Promise<void> {
 /** A customer with an optional credit limit and opening balance (paisa), e2e only. */
 export async function seedCustomer(c: {
   name: string;
+  contact_name?: string;
   phone?: string;
   address?: string;
   limit?: number | null;
@@ -497,6 +498,7 @@ export async function seedCustomer(c: {
   return writeAction(db, async (w) => {
     const row = await w.create('customers', {
       name: c.name,
+      contact_name: c.contact_name ?? '',
       phone: c.phone ?? '',
       address: c.address ?? '',
       note: '',

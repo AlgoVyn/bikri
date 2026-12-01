@@ -249,6 +249,7 @@ export const TABLE_COLUMNS = {
     'deleted_at',
     'rev',
     'updated_by',
+    'contact_name',
   ],
   suppliers: [
     'tenant_id',

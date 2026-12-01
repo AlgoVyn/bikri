@@ -261,6 +261,7 @@ describe('push (03 §4.1, §9)', () => {
     const customer = op('customers', 'upsert', {
       id: customerId,
       name: 'Ali',
+      contact_name: 'Ali Raza',
       phone: '',
       address: '',
       note: '',
@@ -278,6 +279,15 @@ describe('push (03 §4.1, §9)', () => {
       'applied',
       'applied',
     ]);
+    expect(
+      (
+        await env.DB.prepare(
+          'SELECT contact_name FROM customers WHERE tenant_id = ?1 AND id = ?2',
+        )
+          .bind(shop.tenantId, customerId)
+          .first<{ contact_name: string }>()
+      )?.contact_name,
+    ).toBe('Ali Raza');
   });
 
   it('6 + 11: invalid ops are isolated by bisection and the rest are applied', async () => {
