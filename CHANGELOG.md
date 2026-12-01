@@ -4,6 +4,15 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.9] — 2026-12-02
+
+### Performance (1 Dec performance review, second batch)
+- Nightly D1 export now streams the dump: one statement at a time, streaming SHA-256, no full-file `Buffer`/string, and a regression test for quoted semicolons across chunk boundaries. The 512 MiB `ERR_STRING_TOO_LONG` cliff is gone.
+- Sell/stock: a sale patches only the `stock_levels` rows named by Dexie's `storagemutated` instead of re-reading all 5,000 levels; a bulk/inexact range still falls back to the full read. The 30-day sold map is updated in place after a completed sale instead of being cleared for a full rescan.
+- Sync: `last_sync_at`, `last_pull_at`, `last_push_at` and `clock_skew_ms` move to a local-only `kv_runtime` store (Dexie V20) so idle sync ticks do not wake user-setting live queries. The upgrade copies existing keys once.
+- Pull/merge: an empty outbox short-circuits a small page, ledger tables skip pointless `pull_shadow` deletes, `mergeScope` locks only the cache stores the page actually maintains, and pull/snapshot yield between pages.
+- Tests: backup stream scanner, V20 upgrade, stock-key patch, and narrower merge scope.
+
 ## [1.2.8] — 2026-12-01
 
 ### Performance (1 Dec performance review)

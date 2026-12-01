@@ -28,9 +28,18 @@ describe('mergeRows', () => {
     );
     expect(snapshot).not.toContain('stock_levels');
     expect(snapshot).not.toContain('party_balances');
-    const pulled = mergeScope(['products'], true);
-    expect(pulled).toContain('stock_levels');
-    expect(pulled).toContain('party_balances');
+    const products = mergeScope(['products'], true);
+    expect(products).not.toContain('stock_levels');
+    expect(products).not.toContain('party_balances');
+    const stock = mergeScope(['stock_movements'], true);
+    expect(stock).toContain('stock_levels');
+    expect(stock).not.toContain('party_balances');
+    const ledger = mergeScope(['ledger_entries'], true);
+    expect(ledger).toContain('party_balances');
+    expect(ledger).not.toContain('stock_levels');
+    const purchases = mergeScope(['purchases'], true);
+    expect(purchases).toContain('party_balances');
+    expect(purchases).not.toContain('stock_levels');
   });
 
   it('derives refund line dates from refunds on the same pull page', async () => {

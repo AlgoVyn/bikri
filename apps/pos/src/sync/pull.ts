@@ -11,7 +11,7 @@ import {
 import type { BikriDb, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
 import { rebuildCaches } from '../data/caches.ts';
-import { getKv, setKv } from '../data/kv.ts';
+import { getKv, setKv, setRuntimeKv } from '../data/kv.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { clearFirstBusinessDayCache } from '../data/reportRange.ts';
 import {
@@ -109,6 +109,9 @@ async function pullAllUnlocked(
     }
     received += res.changes.length;
     onRows?.(res.changes.length);
+    // Let input/paint run on a long catch-up; the merge transactions are otherwise a
+    // continuous stream of IndexedDB work (H11).
+    if (page % 4 === 3) await new Promise((resolve) => setTimeout(resolve, 0));
     if (!res.has_more) {
       completed = true;
       break;
@@ -117,7 +120,8 @@ async function pullAllUnlocked(
   // One signal per completed pull, not one per page: Home's attention refresh and the
   // "last pull" card must not re-run while a 200-page backlog is still downloading.
   // An empty poll writes nothing; an idle till no longer re-reads Home's attention.
-  if (completed && received > 0) await setKv(db, 'last_pull_at', Date.now());
+  if (completed && received > 0)
+    await setRuntimeKv(db, 'last_pull_at', Date.now());
   await settleRecovery(db);
   return serverTime;
 }
@@ -452,6 +456,7 @@ async function runSnapshotUnlocked(
     );
   };
   let pending: Promise<SnapshotPage> | null = null;
+  let pages = 0;
   while (state.index < state.tables.length) {
     const tbl = state.tables[state.index]?.tbl ?? '';
     const page = pending === null ? await fetchPage(state) : await pending;
@@ -487,14 +492,16 @@ async function runSnapshotUnlocked(
     }
     state = next;
     onProgress?.(state.done, total);
+    pages += 1;
+    if (pages % 4 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
   }
   // A pending restore replays the recovered outbox and rebuilds the caches itself;
   // doing it here as well scanned every movement and ledger row twice.
   const recovering = await getKv<boolean>(db, RECOVERY_KEY, false);
   if (!recovering) await rebuildCaches(db);
-  await db.transaction('rw', db.kv, async () => {
+  await db.transaction('rw', [db.kv, db.kv_runtime], async () => {
     await setKv(db, 'pull_cursor', state.seq);
-    await setKv(db, 'last_pull_at', Date.now());
+    await setRuntimeKv(db, 'last_pull_at', Date.now());
     await db.kv.delete('snapshot_state');
   });
   await fixInvoiceSeq(db);

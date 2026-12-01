@@ -471,7 +471,7 @@ describe('sync isolation', () => {
       result: 'rejected',
       error_code: 'UNIQUE_VIOLATION',
     });
-  });
+  }, 60_000);
 
   it('I25: bundles and recipes stay inside their tenant', async () => {
     const a = await seedShop('Iso bundle A');

@@ -77,17 +77,19 @@ describe('live catalogue hooks', () => {
     }
   });
 
-  it('reloads stock levels once per local write', async () => {
+  it('patches stock levels from the changed keys instead of re-reading all rows', async () => {
     clearWarmCatalogue();
     const db = getDb();
     await db.stock_levels.put({ product_id: 'p1', on_hand_milli: 1000 });
     const { result } = renderHook(() => useStockLevels());
     await waitFor(() => expect(result.current?.get('p1')).toBe(1000));
     const loads = vi.spyOn(db.stock_levels, 'toArray');
+    const patches = vi.spyOn(db.stock_levels, 'bulkGet');
     await db.stock_levels.put({ product_id: 'p2', on_hand_milli: 2000 });
     await waitFor(() => expect(result.current?.get('p2')).toBe(2000));
     // Let a second scheduled effect finish before counting.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(loads).toHaveBeenCalledTimes(1);
+    expect(loads).not.toHaveBeenCalled();
+    expect(patches).toHaveBeenCalledWith(['p2']);
   });
 });

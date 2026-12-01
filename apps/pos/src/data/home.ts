@@ -24,15 +24,17 @@ export async function syncAttention(
 ): Promise<AttentionItem[]> {
   const kv = async <T>(key: string) =>
     (await db.kv.get(key))?.value as T | undefined;
+  const runtimeKv = async <T>(key: string) =>
+    (await db.kv_runtime.get(key))?.value as T | undefined;
   if (!(await kv<string>('device_token'))) return [];
   const items: AttentionItem[] = [];
-  const skew = (await kv<number>('clock_skew_ms')) ?? 0;
+  const skew = (await runtimeKv<number>('clock_skew_ms')) ?? 0;
   if (Math.abs(skew) > CLOCK_WARN_MS) items.push({ kind: 'clock_wrong' });
   // The stale warning is about received updates. A push-only cycle also stamps
   // last_sync_at, so use the last successful pull/snapshot instead.
   const last =
-    (await kv<number>('last_pull_at')) ??
-    (await kv<number>('last_sync_at')) ??
+    (await runtimeKv<number>('last_pull_at')) ??
+    (await runtimeKv<number>('last_sync_at')) ??
     (await kv<number>('enrolled_at'));
   if (last !== undefined) {
     const days = Math.floor((now - last) / DAY);

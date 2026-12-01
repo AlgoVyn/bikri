@@ -262,7 +262,7 @@ export const DEXIE_SCHEMA_V18 = {
 } as const;
 
 /** Latest local schema, for diagnostics and tests (D-320). */
-export const DEXIE_SCHEMA_VERSION = 19;
+export const DEXIE_SCHEMA_VERSION = 20;
 
 /**
  * V19 adds `sales.[device_id+created_at]` so a day close reads only its till's bills
@@ -275,11 +275,22 @@ export const DEXIE_SCHEMA_V19 = {
     'id, &invoice_no, business_date, created_at, [device_id+invoice_seq], status, [device_id+created_at]',
 } as const;
 
-export type DexieTableName = keyof typeof DEXIE_SCHEMA_V19;
+/**
+ * V20 separates sync runtime keys from user settings. `last_sync_at`/`last_pull_at`
+ * are written on every sync cycle; keeping them next to `kv` settings made every
+ * idle poll invalidate live queries that only read a setting (H8).
+ */
+export const DEXIE_SCHEMA_V20 = {
+  ...DEXIE_SCHEMA_V19,
+  kv_runtime: 'key',
+} as const;
+
+export type DexieTableName = keyof typeof DEXIE_SCHEMA_V20;
 
 export const LOCAL_ONLY_TABLES = [
   'outbox',
   'kv',
+  'kv_runtime',
   'carts',
   'held_bills',
   'file_queue',
@@ -577,6 +588,25 @@ async function backfillSupplierDeliveryDates(tx: Transaction): Promise<void> {
   );
 }
 
+/** Runtime sync keys that must not share a store with user settings (D-320/H8). */
+export const KV_RUNTIME_KEYS = [
+  'last_sync_at',
+  'last_pull_at',
+  'last_push_at',
+  'clock_skew_ms',
+] as const;
+
+async function moveRuntimeKv(tx: Transaction): Promise<void> {
+  const kv = tx.table('kv') as Table<KvRow, string>;
+  const runtime = tx.table('kv_runtime') as Table<KvRow, string>;
+  for (const key of KV_RUNTIME_KEYS) {
+    const row = await kv.get(key);
+    if (row === undefined) continue;
+    await runtime.put(row);
+    await kv.delete(key);
+  }
+}
+
 export class BikriDb extends Dexie {
   readonly tenantId: string;
   shop!: Rows<MasterRow>;
@@ -612,6 +642,7 @@ export class BikriDb extends Dexie {
   audit_log!: Rows<SyncedRow>;
   outbox!: Table<OutboxEntry, number>;
   kv!: Rows<KvRow>;
+  kv_runtime!: Rows<KvRow>;
   carts!: Rows<Cart>;
   held_bills!: Rows<HeldBill>;
   file_queue!: Table<FileQueueEntry, number>;
@@ -732,7 +763,12 @@ export class BikriDb extends Dexie {
       .stores(DEXIE_SCHEMA_V18)
       .upgrade((tx) => backfillSupplierDeliveryDates(tx));
     // V19 is an index-only addition for the day-close device scan (M17).
-    this.version(DEXIE_SCHEMA_VERSION).stores(DEXIE_SCHEMA_V19);
+    this.version(19).stores(DEXIE_SCHEMA_V19);
+    // V20 moves sync runtime keys out of `kv` so an idle poll no longer invalidates
+    // setting live queries; the upgrade copies the existing values (H8).
+    this.version(DEXIE_SCHEMA_VERSION)
+      .stores(DEXIE_SCHEMA_V20)
+      .upgrade((tx) => moveRuntimeKv(tx));
   }
 }
 

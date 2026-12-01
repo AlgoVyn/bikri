@@ -100,8 +100,11 @@ describe('home attention data', () => {
   it('reports sync and clock attention for an enrolled till', async () => {
     const db = await readyDb('home-sync');
     await db.kv.put({ key: 'device_token', value: 'token' });
-    await db.kv.put({ key: 'clock_skew_ms', value: 10 * 60_000 });
-    await db.kv.put({ key: 'last_pull_at', value: NOW - 8 * 86_400_000 });
+    await db.kv_runtime.put({ key: 'clock_skew_ms', value: 10 * 60_000 });
+    await db.kv_runtime.put({
+      key: 'last_pull_at',
+      value: NOW - 8 * 86_400_000,
+    });
     const items = await attentionItems(db, {
       today: '2026-10-27',
       yesterday: '2026-10-26',

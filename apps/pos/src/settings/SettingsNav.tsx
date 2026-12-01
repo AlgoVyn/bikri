@@ -82,7 +82,9 @@ function SettingsNavContent({
         tenantInfo(db),
         db.kv.get('device_token').then((row) => Boolean(row?.value)),
         db.outbox.where('status').equals('pending').count(),
-        db.kv.get('last_sync_at').then((row) => Number(row?.value ?? 0)),
+        db.kv_runtime
+          .get('last_sync_at')
+          .then((row) => Number(row?.value ?? 0)),
         db.kv.get('printer').then((row) => Boolean(row?.value)),
       ]);
     return { device, tenant, enrolled, pending, lastSync, printer };

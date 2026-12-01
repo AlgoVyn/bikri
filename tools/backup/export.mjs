@@ -12,13 +12,14 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  createReadStream,
   mkdirSync,
   readdirSync,
   readFileSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import { BACKUP_TABLES, EXPORT_TABLES, PLATFORM_TABLES } from './tables.mjs';
 
@@ -95,28 +96,25 @@ export function parseAppliedMigrations(sql) {
   return names;
 }
 
-/**
- * The dump must contain the schema, not just a header (09 §2 step 3). A dump taken
- * while production is behind the repo is still a valid backup; warn and continue
- * unless `strict` is requested (CI). The `d1_migrations` rows identify exactly which
- * tables are new; without them, a lower `meta.schema_version` is the fallback. Without
- * either proof, a missing table is always an error so a truncated dump cannot pass.
- */
-export function assertSqlDump(sql, { strict = false } = {}) {
-  if (Buffer.byteLength(sql, 'utf8') < 1024)
-    throw new Error('D1 export is smaller than 1 KB');
-  const created = new Set(
+function createdTables(sql) {
+  return new Set(
     [
       ...sql.matchAll(
         /CREATE TABLE\s+(?:IF NOT EXISTS\s+)?["`[]?([a-z_][a-z0-9_]*)["`\]]?/giu,
       ),
     ].map((match) => String(match[1]).toLowerCase()),
   );
+}
+
+/** Shape check shared by the in-memory parser (tests) and the streaming scanner. */
+export function assertDumpShape(
+  { size, created, applied, dumpSchema, hasTenants },
+  { strict = false } = {},
+) {
+  if (size < 1024) throw new Error('D1 export is smaller than 1 KB');
   const required = ['meta', 'tenants', ...BACKUP_TABLES, ...PLATFORM_TABLES];
   const missing = required.filter((table) => !created.has(table.toLowerCase()));
   if (missing.length > 0) {
-    const applied = parseAppliedMigrations(sql);
-    const dumpSchema = parseDumpSchemaVersion(sql);
     // Without a trusted migration history, a lower schema version cannot tell a new
     // table from a truncated dump. Fail rather than accepting an incomplete backup.
     const newer = applied.has('0001_init.sql')
@@ -132,8 +130,27 @@ export function assertSqlDump(sql, { strict = false } = {}) {
     );
   }
   // A schema-only dump is not a backup. Every real shop database has at least one tenant.
-  if (!/INSERT INTO\s+["`[]?tenants\b/iu.test(sql))
-    throw new Error('D1 export does not contain tenant data');
+  if (!hasTenants) throw new Error('D1 export does not contain tenant data');
+}
+
+/**
+ * The dump must contain the schema, not just a header (09 §2 step 3). A dump taken
+ * while production is behind the repo is still a valid backup; warn and continue
+ * unless `strict` is requested (CI). The `d1_migrations` rows identify exactly which
+ * tables are new; without them, a lower `meta.schema_version` is the fallback. Without
+ * either proof, a missing table is always an error so a truncated dump cannot pass.
+ */
+export function assertSqlDump(sql, { strict = false } = {}) {
+  assertDumpShape(
+    {
+      size: Buffer.byteLength(sql, 'utf8'),
+      created: createdTables(sql),
+      applied: parseAppliedMigrations(sql),
+      dumpSchema: parseDumpSchemaVersion(sql),
+      hasTenants: /INSERT INTO\s+["`[]?tenants\b/iu.test(sql),
+    },
+    { strict },
+  );
 }
 
 /**
@@ -359,6 +376,155 @@ export function parseDumpTenants(sql) {
   return tenants;
 }
 
+/**
+ * Split a stream into SQL statements without buffering the whole dump. It keeps one
+ * statement at a time (D1 writes one INSERT per row), so a 512 MiB dump never becomes a
+ * V8 string and a quoted `;`/comment across a chunk boundary is handled correctly.
+ */
+function createStatementSplitter(onStatement) {
+  let buffer = '';
+  let scan = 0;
+  let statementStart = 0;
+  let quote = '';
+  let lineComment = false;
+  let blockComment = false;
+
+  const compact = () => {
+    if (statementStart === 0) return;
+    buffer = buffer.slice(statementStart);
+    scan = Math.max(0, scan - statementStart);
+    statementStart = 0;
+  };
+
+  const process = (final) => {
+    for (let i = scan; i < buffer.length; i += 1) {
+      const ch = buffer[i];
+      if (quote !== '') {
+        if (ch !== quote) continue;
+        if (i + 1 >= buffer.length && !final) {
+          scan = i;
+          return;
+        }
+        if (buffer[i + 1] === quote) {
+          i += 1;
+          continue;
+        }
+        quote = '';
+        continue;
+      }
+      if (lineComment) {
+        if (ch === '\n') lineComment = false;
+        continue;
+      }
+      if (blockComment) {
+        if (ch === '*' && i + 1 < buffer.length && buffer[i + 1] === '/') {
+          blockComment = false;
+          i += 1;
+        } else if (ch === '*' && i + 1 >= buffer.length && !final) {
+          scan = i;
+          return;
+        }
+        continue;
+      }
+      if (ch === '-' && i + 1 < buffer.length && buffer[i + 1] === '-') {
+        lineComment = true;
+        i += 1;
+        continue;
+      }
+      if (ch === '/' && i + 1 < buffer.length && buffer[i + 1] === '*') {
+        blockComment = true;
+        i += 1;
+        continue;
+      }
+      if ((ch === '-' || ch === '/') && i + 1 >= buffer.length && !final) {
+        scan = i;
+        return;
+      }
+      if (ch === "'" || ch === '"' || ch === '`') {
+        quote = ch;
+        continue;
+      }
+      if (ch === ';') {
+        onStatement(buffer.slice(statementStart, i + 1));
+        statementStart = i + 1;
+      }
+    }
+    scan = buffer.length;
+  };
+
+  return {
+    push(text) {
+      buffer += text;
+      process(false);
+      compact();
+    },
+    end() {
+      process(true);
+      const rest = buffer.slice(statementStart);
+      if (rest.trim() !== '') onStatement(rest);
+      buffer = '';
+      scan = 0;
+      statementStart = 0;
+    },
+  };
+}
+
+/**
+ * Streams the D1 SQL dump once: hashes the raw bytes, validates the schema and tenant
+ * header, and counts tenant rows without materialising the full file. Returns the same
+ * shape the in-memory helpers produce.
+ */
+export async function scanDumpFile(sqlPath, { strict = false } = {}) {
+  const hash = createHash('sha256');
+  const decoder = new StringDecoder('utf8');
+  let size = 0;
+  const created = new Set();
+  const applied = new Set();
+  const tenants = [];
+  const countMap = new Map();
+  let dumpSchema = null;
+
+  const splitter = createStatementSplitter((statement) => {
+    for (const table of createdTables(statement)) created.add(table);
+    for (const name of parseAppliedMigrations(statement)) applied.add(name);
+    const schema = parseDumpSchemaVersion(statement);
+    if (schema !== null) dumpSchema = schema;
+    tenants.push(...parseDumpTenants(statement));
+    for (const row of countDumpRows(statement)) {
+      const key = `${row.tbl}\u0000${row.tenant_id}`;
+      countMap.set(key, (countMap.get(key) ?? 0) + row.n);
+    }
+  });
+
+  for await (const chunk of createReadStream(sqlPath)) {
+    size += chunk.length;
+    hash.update(chunk);
+    splitter.push(decoder.write(chunk));
+  }
+  splitter.push(decoder.end());
+  splitter.end();
+
+  assertDumpShape(
+    {
+      size,
+      created,
+      applied,
+      dumpSchema,
+      hasTenants: tenants.length > 0,
+    },
+    { strict },
+  );
+  return {
+    size,
+    sha256: hash.digest('hex'),
+    tenants,
+    counts: [...countMap].map(([key, n]) => {
+      const [tbl, tenant_id] = key.split('\u0000');
+      return { tbl, tenant_id, n };
+    }),
+  };
+}
+
 export function buildTenantManifest(tenants, counts) {
   const out = {};
   for (const tenant of tenants) {
@@ -423,10 +589,6 @@ function wrangler(args) {
   return res.stdout;
 }
 
-function sha256(bytes) {
-  return createHash('sha256').update(bytes).digest('hex');
-}
-
 export async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
   if (args['self-check'] === true) {
@@ -452,21 +614,20 @@ export async function main(argv = process.argv.slice(2)) {
     `--output=${sqlPath}`,
   ]);
 
-  const sql = readFileSync(sqlPath);
-  const sqlText = sql.toString('utf8');
-  assertSqlDump(sqlText, { strict: args.strict === true });
-  const size = statSync(sqlPath).size;
-
-  const tenants = parseDumpTenants(sqlText);
+  const {
+    size,
+    sha256: digest,
+    tenants,
+    counts,
+  } = await scanDumpFile(sqlPath, { strict: args.strict === true });
   if (tenants.length === 0)
     throw new Error('D1 export has no tenant rows in the dump');
-  const counts = countDumpRows(sqlText);
 
   const manifest = buildManifest({
     date,
     tenants,
     counts,
-    sha256: sha256(sql),
+    sha256: digest,
   });
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   console.log(

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   EXPORT_HIDDEN_COLUMNS,
@@ -15,6 +18,7 @@ import {
   parseDumpTenants,
   parseWranglerJson,
   REPO_SCHEMA_VERSION,
+  scanDumpFile,
 } from './export.mjs';
 import { BACKUP_TABLES, GLOBAL_TABLES, PLATFORM_TABLES } from './tables.mjs';
 
@@ -255,5 +259,35 @@ describe('nightly D1 export', () => {
     expect(() =>
       countDumpRows(`INSERT INTO "sales" ("tenant_id","id") VALUES('t1');`),
     ).toThrow('row has 1 values for 2 columns');
+  });
+
+  it('streams a dump without materialising it and counts quoted rows', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bikri-dump-'));
+    const file = join(dir, 'dump.sql');
+    const tables = ['meta', 'tenants', ...BACKUP_TABLES, ...PLATFORM_TABLES];
+    const longNote = `${'a'.repeat(70_000)}; still one row`;
+    const sql = [
+      'x'.repeat(1100),
+      ...tables.map((table) => `CREATE TABLE "${table}" (id TEXT);`),
+      `INSERT INTO "meta" ("key","value") VALUES('schema_version','${REPO_SCHEMA_VERSION}');`,
+      `INSERT INTO "tenants" ("id","slug","status") VALUES('t1','shop','active');`,
+      `INSERT INTO "sales" ("tenant_id","id","note") VALUES('t1','s1','O''Brien; shop');`,
+      `INSERT INTO "sales" ("tenant_id","id","note") VALUES('t1','s2','${longNote}');`,
+    ].join('\n');
+    writeFileSync(file, sql);
+    try {
+      const scan = await scanDumpFile(file);
+      expect(scan.size).toBe(Buffer.byteLength(sql));
+      expect(scan.tenants).toEqual([
+        { id: 't1', slug: 'shop', status: 'active' },
+      ]);
+      expect(scan.counts).toContainEqual({
+        tbl: 'sales',
+        tenant_id: 't1',
+        n: 2,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

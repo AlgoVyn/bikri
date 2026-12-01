@@ -14,7 +14,7 @@ import {
 import { EmptyState } from '../components/EmptyState.tsx';
 import { CloudIcon } from '../components/icons.tsx';
 import { getDb } from '../data/db.ts';
-import { getKv } from '../data/kv.ts';
+import { getKv, getRuntimeKv } from '../data/kv.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { auditLog, writeAction, writeScope } from '../data/write.ts';
@@ -78,7 +78,7 @@ export function SyncPage() {
       db.outbox.where('status').equals('failed').toArray(),
       db.sync_conflicts.where('resolution').equals('needs_owner').toArray(),
       deviceInfo(db),
-      getKv<number | null>(db, 'last_sync_at', null),
+      getRuntimeKv<number | null>(db, 'last_sync_at', null),
       getKv<{ status: string } | null>(db, 'tenant_status', null),
       getKv<string | null>(db, 'device_token', null),
       getKv<{ tbl: string; id: string; message: string; at: number }[]>(
