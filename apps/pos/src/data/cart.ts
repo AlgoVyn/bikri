@@ -98,6 +98,20 @@ export function isEmptyCart(cart: Cart): boolean {
   );
 }
 
+/**
+ * The first cart that can be replaced without losing anything. `bulkGet` keeps the
+ * array aligned with `CART_IDS`; a missing row is free.
+ */
+export function findFreeCart(
+  carts: readonly (Cart | undefined)[],
+): CartId | null {
+  const index = CART_IDS.findIndex((_, at) => {
+    const cart = carts[at];
+    return cart === undefined || isEmptyCart(cart);
+  });
+  return index === -1 ? null : (CART_IDS[index] ?? null);
+}
+
 export async function loadCarts(db: BikriDb): Promise<Record<CartId, Cart>> {
   const rows = await db.carts.bulkGet([...CART_IDS]);
   return {

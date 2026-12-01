@@ -10,10 +10,13 @@ import {
   backupDate,
   buildManifest,
   countDumpRows,
+  parseAppliedMigrations,
+  parseDumpSchemaVersion,
   parseDumpTenants,
   parseWranglerJson,
+  REPO_SCHEMA_VERSION,
 } from './export.mjs';
-import { BACKUP_TABLES, PLATFORM_TABLES } from './tables.mjs';
+import { BACKUP_TABLES, GLOBAL_TABLES, PLATFORM_TABLES } from './tables.mjs';
 
 const tenant = { id: 't1', slug: 'shop', status: 'active' };
 
@@ -50,18 +53,86 @@ describe('nightly D1 export', () => {
     ).toThrow('tenant data');
   });
 
-  it('keeps the table list in sync with the generated schema', () => {
-    const expected = Object.keys(TABLE_COLUMNS).filter(
-      (table) =>
-        ![
+  it('fails a dump without migration history rather than accepting a truncated old schema', () => {
+    const dump = (
+      version,
+      include = BACKUP_TABLES.length,
+      withTenants = true,
+    ) =>
+      [
+        'x'.repeat(1100),
+        ...[
           'meta',
           'tenants',
-          'expense_category_templates',
-          'shop_requests',
-          'operator_audit',
-        ].includes(table),
+          ...BACKUP_TABLES.slice(0, include),
+          ...PLATFORM_TABLES,
+        ].map((table) => `CREATE TABLE "${table}" (id TEXT);`),
+        `INSERT INTO "meta" ("key","value") VALUES('schema_version','${version}');`,
+        ...(withTenants
+          ? ['INSERT INTO "tenants" ("id") VALUES(\'t1\');']
+          : []),
+      ].join('\n');
+    expect(parseDumpSchemaVersion(dump(REPO_SCHEMA_VERSION - 1))).toBe(
+      REPO_SCHEMA_VERSION - 1,
+    );
+    // The schema alone is not proof that a missing table is new.
+    expect(() =>
+      assertSqlDump(dump(REPO_SCHEMA_VERSION - 1, BACKUP_TABLES.length - 1)),
+    ).toThrow('missing table');
+    expect(() =>
+      assertSqlDump(dump(REPO_SCHEMA_VERSION - 1, BACKUP_TABLES.length - 1), {
+        strict: true,
+      }),
+    ).toThrow('missing table');
+    // A complete old-schema dump is still valid.
+    expect(() => assertSqlDump(dump(REPO_SCHEMA_VERSION - 1))).not.toThrow();
+    expect(() =>
+      assertSqlDump(dump(REPO_SCHEMA_VERSION - 1, BACKUP_TABLES.length, false)),
+    ).toThrow('tenant data');
+  });
+
+  it('uses d1_migrations to distinguish a new table from a truncated dump', () => {
+    const dump = (applied, omitted) =>
+      [
+        'x'.repeat(1100),
+        ...[
+          'meta',
+          'tenants',
+          ...BACKUP_TABLES.filter((table) => table !== omitted),
+          ...PLATFORM_TABLES,
+        ].map((table) => `CREATE TABLE "${table}" (id TEXT);`),
+        'CREATE TABLE "d1_migrations" (id INTEGER, name TEXT, applied_at TEXT);',
+        ...applied.map(
+          (name, index) =>
+            `INSERT INTO "d1_migrations" ("id","name","applied_at") VALUES(${index + 1},'${name}','2026-01-01 00:00:00');`,
+        ),
+        'INSERT INTO "meta" ("key","value") VALUES(\'schema_version\',\'10\');',
+        'INSERT INTO "tenants" ("id") VALUES(\'t1\');',
+      ].join('\n');
+    const applied = ['0001_init.sql'];
+    expect(parseAppliedMigrations(dump(applied, 'applied_tx'))).toEqual(
+      new Set(applied),
+    );
+    // 0040 is not in the dump's migration history, so its table is new.
+    expect(() => assertSqlDump(dump(applied, 'applied_tx'))).not.toThrow();
+    // Once 0040 is applied, a missing applied_tx is a truncated dump.
+    expect(() =>
+      assertSqlDump(dump([...applied, '0040_applied_tx.sql'], 'applied_tx')),
+    ).toThrow('missing table');
+    // A table from 0001 is never tolerated when the dump has 0001 applied.
+    expect(() => assertSqlDump(dump(applied, 'sales'))).toThrow(
+      'missing table',
+    );
+  });
+
+  it('keeps the table list in sync with the generated schema', () => {
+    const expected = Object.keys(TABLE_COLUMNS).filter(
+      (table) => !GLOBAL_TABLES.includes(table),
     );
     expect([...BACKUP_TABLES].sort()).toEqual(expected.sort());
+    expect(BACKUP_TABLES).toContain('enrolment_codes');
+    for (const table of GLOBAL_TABLES)
+      expect(BACKUP_TABLES, table).not.toContain(table);
   });
 
   it('keeps the stable manifest order for existing tables', () => {
@@ -72,7 +143,14 @@ describe('nightly D1 export', () => {
       'applied_tx',
       'sync_conflicts',
     ]);
-    expect(BACKUP_TABLES.at(-1)).toBe('audit_log');
+    // A new table may be appended after audit_log; what matters is that audit rows
+    // stay after the documents they describe in the readable manifest.
+    expect(BACKUP_TABLES.indexOf('audit_log')).toBeGreaterThan(
+      BACKUP_TABLES.indexOf('sales'),
+    );
+    expect(BACKUP_TABLES.indexOf('audit_log')).toBeGreaterThan(
+      BACKUP_TABLES.indexOf('devices'),
+    );
   });
 
   it('classifies every money/time column and hides server-only fields', () => {

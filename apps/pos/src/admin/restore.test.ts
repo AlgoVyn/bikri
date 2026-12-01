@@ -1,4 +1,4 @@
-import { SYNC_IMPORT_ORDER } from '@bikri/core';
+import { SYNC_EXPORT_ORDER, SYNC_IMPORT_ORDER } from '@bikri/core';
 import { describe, expect, it } from 'vitest';
 import {
   clearRestoreState,
@@ -277,6 +277,34 @@ describe('export zip manifest', () => {
     await expect(unzip(bad).then(parseExport)).rejects.toBeInstanceOf(
       ExportZipError,
     );
+  });
+
+  it('rejects an empty archive that claims a snapshot', async () => {
+    const empty = (snapshotSeq: number | null) =>
+      zipStore([
+        {
+          name: 'manifest.json',
+          data: text.encode(
+            JSON.stringify({
+              format: 'bikri-export',
+              version: 2,
+              tenant: { id: 't1', slug: 'shop', display_name: 'Shop' },
+              snapshot_seq: snapshotSeq,
+              exported_at: 1000,
+              tables: Object.fromEntries(
+                SYNC_EXPORT_ORDER.map((tbl) => [tbl, 0]),
+              ),
+            }),
+          ),
+        },
+      ]);
+    await expect(unzip(empty(9)).then(parseExport)).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+    // A genuinely empty snapshot (seq 0) is still a valid parser input.
+    await expect(unzip(empty(0)).then(parseExport)).resolves.toMatchObject({
+      snapshot_seq: 0,
+    });
   });
 
   it('rejects a manifest that names the same table twice', async () => {

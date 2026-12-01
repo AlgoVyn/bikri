@@ -2531,6 +2531,47 @@ describe('pull (03 §4.2)', () => {
     expect(orphanHeader?.tx_id).toBe(orphanLine?.tx_id);
   });
 
+  it("drops an override audit for another till's new quote during recovery", async () => {
+    const db = await enrolled('recover-other-quote');
+    await db.quotations.add({
+      id: 'q-other',
+      quote_no: 'QTN-B-1',
+      quote_seq: 1,
+      branch_id: 'br-1',
+      device_id: 'dev-2',
+      staff_id: 'st-1',
+      status: 'open',
+      created_at: NOW + 1,
+      updated_at: NOW + 1,
+      deleted_at: null,
+      rev: 1,
+    } as never);
+    await db.audit_log.add({
+      id: 'audit-other',
+      action: 'override',
+      entity: 'quotations',
+      entity_id: 'q-other',
+      before_json: null,
+      after_json: JSON.stringify({ permission: 'sale.discount' }),
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      created_at: NOW + 1,
+    } as never);
+    server.tables = {};
+    await restoreRecovery(db, NOW + 1, 'epoch-other');
+    const entries = await db.outbox.toArray();
+    expect(
+      entries.some(
+        (entry) => entry.tbl === 'quotations' && entry.row_id === 'q-other',
+      ),
+    ).toBe(false);
+    expect(
+      entries.some(
+        (entry) => entry.tbl === 'audit_log' && entry.row_id === 'audit-other',
+      ),
+    ).toBe(false);
+  });
+
   it('keeps a no-op quotation header beside a recovered line edit', async () => {
     const db = await readyDb('reconcile-quote-header');
     await db.quotations.add({

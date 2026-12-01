@@ -23,7 +23,7 @@ export function SupplierWorkspace({
       detail={
         supplierId ? (
           <SupplierStatement
-            key={`${supplierId}:${delivery ?? ''}`}
+            key={supplierId}
             supplierId={supplierId}
             embedded
             initialDeliveryId={delivery}

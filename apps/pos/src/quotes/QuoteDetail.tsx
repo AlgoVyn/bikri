@@ -27,7 +27,7 @@ import {
 import { PageLoading } from '../components/PageLoading.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { useSubmitGuard } from '../components/useSubmitGuard.ts';
-import { saleApprovers } from '../data/cart.ts';
+import { findFreeCart, saleApprovers } from '../data/cart.ts';
 import { getDb } from '../data/db.ts';
 import {
   cancelQuote,
@@ -178,18 +178,8 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
       setBusy(true);
       const db = getDb();
       const carts = await db.carts.bulkGet(['c1', 'c2', 'c3']);
-      const free = (['c1', 'c2', 'c3'] as const).find((_id, index) => {
-        const cart = carts[index];
-        return (
-          !cart ||
-          (cart.lines.length === 0 &&
-            !cart.customer_id &&
-            !cart.quote &&
-            !cart.reissue &&
-            !cart.backdate)
-        );
-      });
-      if (!free) {
+      const free = findFreeCart(carts);
+      if (free === null) {
         toast.push(t('office.quotations.no_free_cart'), 'error');
         return;
       }
@@ -271,7 +261,7 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
         : undefined;
       const taxLabel = receiptLabels?.salesTax
         ? fill(receiptLabels.salesTax, {
-            label: receipt.input.shop.taxLabel || 'Sales tax',
+            label: receipt.input.shop.taxLabel,
             rate: String(Number(quote.tax_rate_bp ?? 0) / 100),
           })
         : undefined;

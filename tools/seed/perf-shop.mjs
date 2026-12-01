@@ -30,6 +30,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { BACKUP_TABLES } from '../backup/tables.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const D1_DIR = join(
@@ -254,7 +255,7 @@ function rowWriter(db) {
   };
 }
 
-const TENANT_TABLES = [
+const WIPE_ORDER = [
   'shop',
   'branches',
   'devices',
@@ -297,6 +298,12 @@ const TENANT_TABLES = [
   'tenant_usage',
 ];
 
+/** The backup list is the source of truth; the explicit order keeps child rows first. */
+const TENANT_TABLES = [
+  ...WIPE_ORDER.filter((table) => BACKUP_TABLES.includes(table)),
+  ...BACKUP_TABLES.filter((table) => !WIPE_ORDER.includes(table)),
+];
+
 function wipeTenant(db, id) {
   const existing = db
     .prepare('SELECT 1 AS found FROM tenants WHERE id = ?1')
@@ -309,7 +316,6 @@ function wipeTenant(db, id) {
   ).run(id, Date.now());
   for (const table of TENANT_TABLES)
     db.prepare(`DELETE FROM "${table}" WHERE tenant_id = ?1`).run(id);
-  db.prepare('DELETE FROM enrolment_codes WHERE tenant_id = ?1').run(id);
   db.prepare('DELETE FROM tenants WHERE id = ?1').run(id);
 }
 
@@ -1073,7 +1079,7 @@ function main() {
       pending_ops: 0,
       oldest_pending_at: null,
       user_agent: 'perf-seed',
-      app_version: '1.2.5',
+      app_version: '1.2.6',
       created_at: start,
       updated_at: now - 3_600_000,
       device_code_history: '',

@@ -4,6 +4,7 @@ import { seedSampleDay } from '../dev/sampleDay.ts';
 import {
   buildShopExport,
   exportCsvColumns,
+  observedCsvColumns,
   SHOP_EXPORT_TABLES,
   tableCsv,
 } from './shopExport.ts';
@@ -208,6 +209,14 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
     expect(productColumns).not.toContain('on_hand_milli');
     expect(productColumns).not.toContain('cost_changed_at');
     expect(productColumns).not.toContain('tenant_id');
+
+    // The operator export has no local-only columns, so its header is the observed
+    // columns minus the same hidden/tenant fields.
+    expect(
+      observedCsvColumns('products', [
+        { id: 'p', tenant_id: 't', name_en: 'Phone', bundle_since: 1 },
+      ]),
+    ).toEqual(['id', 'name_en']);
   });
 
   it('hardens CSV cells and converts percent, paisa and timestamp fields', () => {

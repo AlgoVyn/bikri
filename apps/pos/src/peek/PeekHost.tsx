@@ -1,5 +1,10 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useLocation, useNavigate, useSearch } from '@tanstack/react-router';
+import {
+  type HistoryState,
+  useLocation,
+  useNavigate,
+  useSearch,
+} from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -191,19 +196,20 @@ function PeekContent({ target }: { target: PeekTarget }) {
     data: PeekResult & { status: 'ok' },
   ) => {
     event.preventDefault();
+    const returnState =
+      origin === null
+        ? undefined
+        : (previous: HistoryState) => ({
+            ...previous,
+            bikriReturn: origin,
+          });
     if (data.kind === 'product') {
       void navigate({
         to: '/products/$id',
         params: { id: target.id },
         search: {},
         replace: true,
-        state:
-          origin === null
-            ? undefined
-            : (previous) => ({
-                ...previous,
-                bikriReturn: origin,
-              }),
+        state: returnState,
       });
     } else if (data.kind === 'bill') {
       void navigate({
@@ -211,13 +217,7 @@ function PeekContent({ target }: { target: PeekTarget }) {
         params: { id: target.id },
         search: {},
         replace: true,
-        state:
-          origin === null
-            ? undefined
-            : (previous) => ({
-                ...previous,
-                bikriReturn: origin,
-              }),
+        state: returnState,
       });
     } else if (data.kind === 'quotation') {
       void navigate({
@@ -225,13 +225,7 @@ function PeekContent({ target }: { target: PeekTarget }) {
         params: { id: target.id },
         search: {},
         replace: true,
-        state:
-          origin === null
-            ? undefined
-            : (previous) => ({
-                ...previous,
-                bikriReturn: origin,
-              }),
+        state: returnState,
       });
     } else if (data.kind === 'customer') {
       void navigate({
@@ -239,13 +233,7 @@ function PeekContent({ target }: { target: PeekTarget }) {
         params: { customerId: target.id },
         search: {},
         replace: true,
-        state:
-          origin === null
-            ? undefined
-            : (previous) => ({
-                ...previous,
-                bikriReturn: origin,
-              }),
+        state: returnState,
       });
     } else {
       void navigate({
@@ -255,13 +243,7 @@ function PeekContent({ target }: { target: PeekTarget }) {
         },
         search: { delivery: target.id },
         replace: true,
-        state:
-          origin === null
-            ? undefined
-            : (previous) => ({
-                ...previous,
-                bikriReturn: origin,
-              }),
+        state: returnState,
       });
     }
   };

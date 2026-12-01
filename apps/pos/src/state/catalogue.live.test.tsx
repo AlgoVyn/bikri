@@ -1,7 +1,7 @@
 import type { MasterRow } from '@bikri/db';
 import { openTenantDb } from '@bikri/db';
 import { renderHook, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getDb } from '../data/db.ts';
 import { dropTestDbs } from '../data/testDb.ts';
 import {
@@ -75,5 +75,19 @@ describe('live catalogue hooks', () => {
     } finally {
       other.close();
     }
+  });
+
+  it('reloads stock levels once per local write', async () => {
+    clearWarmCatalogue();
+    const db = getDb();
+    await db.stock_levels.put({ product_id: 'p1', on_hand_milli: 1000 });
+    const { result } = renderHook(() => useStockLevels());
+    await waitFor(() => expect(result.current?.get('p1')).toBe(1000));
+    const loads = vi.spyOn(db.stock_levels, 'toArray');
+    await db.stock_levels.put({ product_id: 'p2', on_hand_milli: 2000 });
+    await waitFor(() => expect(result.current?.get('p2')).toBe(2000));
+    // Let a second scheduled effect finish before counting.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(loads).toHaveBeenCalledTimes(1);
   });
 });

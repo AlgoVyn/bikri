@@ -4,6 +4,29 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.6] — 2026-12-01
+
+### Operator export and restore safety
+- Fix the operator console's **Export shop** producing an empty archive. The server sends `rows: 0` on the snapshot start (it does not spend reads on per-table counts), so the console now pages until `has_more` is false instead of trusting the count. Restore rejects an all-empty archive that claims a snapshot, so an empty file can no longer purge a shop (D-318).
+- The nightly backup now warns, rather than failing, when the dump's `d1_migrations` history proves a missing table is from an unapplied migration; a dump without that history fails rather than accepting a possibly truncated schema. `--strict` keeps the hard failure for CI. `tools/backup/export.mjs --self-check` proves the scripts and their `.ts` table list load under plain Node (D-318).
+
+### Sync and data correctness
+- Migration `0043` narrows `quotation_lines_bundle_product_required_update` to `UPDATE OF bundle_id, product_id`, so a legacy malformed quotation line can be soft-deleted (D-318).
+- The per-push D1 call budget now counts every real call, so its `x-briki-d1-calls` telemetry and soft-cap checks include the few calls above 40 (still below Cloudflare's 50); the lookup batch asserts its statement/collector alignment (D-318).
+- Sales history reads refunds with the chunked `anyOf` helper, with no full-table fallback above 200 refunded bills (D-318).
+- The catalogue reacts to Dexie's `storagemutated` once per write instead of twice through table hooks (D-318).
+- Restore recovery drops an override audit for another till's new quote that it cannot recover (D-318).
+
+### Sell, quotations and statements
+- Opening a quotation in the cart now uses `isEmptyCart`, so a note, bill discount or override is never overwritten (D-318).
+- The supplier statement keeps its paging and scroll when a delivery peek opens or closes (D-318).
+- The statement opening-balance row derives its cells from the column list, and `PeekHost` shares one navigation-state updater (D-318).
+
+### Tooling, docs and release
+- The backup table-order test no longer pins `audit_log` as the last table, and the perf seed derives its tenant table list from `BACKUP_TABLES` (D-318).
+- Docs now describe `last_seen_at` as "last completed download" and mark D-244's removed `checks/shared.ts`/`sourceInGroup` as superseded (D-318).
+- Release notes cover migration `0042`, the 29 Nov remediation and the #134–#137 refactors (D-318).
+
 ### Products
 - Product photos can be previewed full-size and captured from a phone camera (T-015, PR #132). The edit form, product detail, product list and sales tiles share the cached photo; capture and gallery are separate controls on touch devices.
 

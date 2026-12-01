@@ -39,7 +39,7 @@ describe('operator export', () => {
           tenant: { id: 't1', slug: 'shop', display_name: 'Shop' },
           snapshot_seq: 4,
           exported_at: 1_700_000_000_000,
-          tables: [{ tbl: 'products', rows: 1 }],
+          tables: [{ tbl: 'products', rows: 0 }],
         });
       }),
     );
@@ -78,5 +78,7 @@ describe('operator export', () => {
     expect(calls.some((url) => url.includes('before=1700000000000'))).toBe(
       true,
     );
+    // The server sends rows: 0 for every table; the page must still be fetched.
+    expect(calls.some((url) => url.includes('tbl=products'))).toBe(true);
   });
 });

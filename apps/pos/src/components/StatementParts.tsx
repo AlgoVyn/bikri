@@ -117,13 +117,21 @@ export function StatementTable<Row>({
         <tbody>
           {openingBalance !== 0 ? (
             <tr className="border-b border-divider">
-              <td className="p-2" />
-              <td className="p-2">{openingLabel}</td>
-              <td className="p-2" />
-              <td className="p-2" />
-              <td className="p-2 text-start">
-                <MoneyText paisa={openingBalance} />
-              </td>
+              {columns.map((column, index) => {
+                if (index === 1)
+                  return (
+                    <td key={column.key} className="p-2">
+                      {openingLabel}
+                    </td>
+                  );
+                if (index === columns.length - 1)
+                  return (
+                    <td key={column.key} className="p-2 text-start">
+                      <MoneyText paisa={openingBalance} />
+                    </td>
+                  );
+                return <td key={column.key} className="p-2" />;
+              })}
             </tr>
           ) : null}
           {rows.length === 0 ? (

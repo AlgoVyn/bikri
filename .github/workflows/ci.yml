@@ -22,6 +22,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Backup tooling self-check
+        run: node tools/backup/export.mjs --self-check
       - name: Lint and format (Biome)
         run: pnpm biome ci .
       - name: Typecheck (tsc -b, TypeScript 7)
