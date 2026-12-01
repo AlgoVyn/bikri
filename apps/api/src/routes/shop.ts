@@ -33,7 +33,7 @@ import {
 import { auditStatements } from '../sync/audit.ts';
 import { changeLogStatement } from '../sync/changeLog.ts';
 import { allocateDeviceCode } from '../sync/devices.ts';
-import { importOps, opsBefore } from '../sync/importOps.ts';
+import { importOps } from '../sync/importOps.ts';
 import { ImportOpsBody } from '../sync/opSchema.ts';
 import { endSupportAccessStatements } from '../sync/status.ts';
 import type { AppEnv, DeviceRow } from '../types.ts';
@@ -620,19 +620,19 @@ shop.post('/devices/:id/revoke', async (c) => {
 
 shop.post('/import-ops', async (c) => {
   const { tenant, db } = c.var;
-  // importOps applies only transactions created before a read-only cutoff (13 §7.2).
+  // importOps applies only transactions eligible under the same read-only grace rule as
+  // push (13 §7.2); a revoked device may have made ops before it could learn the status.
   const body = ImportOpsBody.parse(await readJsonBody(c, 1_000_000));
   const now = Date.now();
-  if (
-    tenant.status === 'read_only' &&
-    tenant.status_changed_at !== null &&
-    opsBefore(body.ops, tenant.status_changed_at).length === 0
-  ) {
-    throw new ApiError('TENANT_READ_ONLY', 403, 'This shop is read-only', {
-      since: tenant.status_changed_at,
-    });
-  }
-  const out = await importOps(c.env, db, tenant, body.device_id, body.ops, now);
+  const out = await importOps(
+    c.env,
+    db,
+    tenant,
+    body.device_id,
+    body.ops,
+    now,
+    { rejectEmptyReadOnly: true },
+  );
   await db.batch(
     audit(c, 'ops_import', {
       entity: 'devices',

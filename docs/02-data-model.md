@@ -3060,6 +3060,20 @@ END;
 
 `quotation_lines_no_bundle_product_update` now rejects only a **changed** `product_id` that points at a current bundle; `quotation_lines_bundle_exists_{insert,update}` require a tenant-scoped product rather than the current `kind`.
 
+### 2.43 Quote bundle update trigger (migration `0043_quote_bundle_update_trigger.sql`)
+
+`0042` added `quotation_lines_bundle_product_required_update` without an `OF` list, so it fired on every `UPDATE` to a quotation line. A legacy row imported before `0042` with `bundle_id` set and `product_id` NULL could not be soft-deleted. This migration narrows the trigger to the two columns the rule validates; any update that sets a valid `product_id` is judged by the other quote guards.
+
+```sql
+DROP TRIGGER quotation_lines_bundle_product_required_update;
+CREATE TRIGGER quotation_lines_bundle_product_required_update
+BEFORE UPDATE OF bundle_id, product_id ON quotation_lines
+WHEN NEW.bundle_id IS NOT NULL AND NEW.product_id IS NULL
+BEGIN
+  SELECT RAISE(ABORT, 'a bundle quotation line needs a product');
+END;
+```
+
 ## 3. Dexie schema (till)
 
 `packages/db/src/dexie.ts`. Same table and column names as D1, **without `tenant_id`**: each tenant has its own Dexie database named **`bikri-<tenant_id>`**, so a till's local data can only ever be one shop's (D-073). `localStorage['bikri.active_tenant']` (non-secret) names the database to open; before enrolment there is none. Index strings list only indexed fields; Dexie stores every column.

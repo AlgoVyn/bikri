@@ -630,6 +630,8 @@ export async function loadLookups(
   }
   ctx.budget.take();
   const res = await db.batch(stmts);
+  if (res.length !== collectors.length + 3)
+    throw new Error('applyOps lookup batch does not match its collectors');
   const shop = (res[2]?.results?.[0] ?? null) as ShopRules | null;
   const look: Lookups = {
     sales: new Map(),

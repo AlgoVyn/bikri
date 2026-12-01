@@ -12,7 +12,7 @@ import { createSupplier } from '../data/suppliers.ts';
 import { writeAction } from '../data/write.ts';
 import { tileBg } from '../lib/tiles.ts';
 import { type Photo, processPhoto } from '../products/photo.ts';
-import { clearSoldCache, clearWarmCatalogue } from '../state/catalogue.ts';
+import { clearSoldCache, invalidateWarmCatalogue } from '../state/catalogue.ts';
 import { useSession } from '../state/session.ts';
 import { seedSampleDay } from './sampleDay.ts';
 
@@ -478,7 +478,7 @@ export async function seedManyProducts(n: number): Promise<void> {
   await db.products.bulkAdd(rows);
   // The seeder writes the table directly; production writes go through the repository
   // and pull/restore already clear these caches.
-  clearWarmCatalogue();
+  invalidateWarmCatalogue();
   clearSoldCache();
 }
 

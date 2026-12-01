@@ -15,6 +15,7 @@ import {
   deleteHeld,
   emptyCart,
   findByCode,
+  findFreeCart,
   HELD_EXPIRY_MS,
   heldExpiringCount,
   holdCart,
@@ -452,6 +453,28 @@ describe('totals and payment checks (07 §3)', () => {
         overrides: [{ permission: 'sale.void', approved_by: 'st-2' }],
       }),
     ).toBe(false);
+  });
+
+  it('finds the first cart that isEmptyCart considers free', () => {
+    const base = emptyCart('c1');
+    const noted = { ...base, id: 'c1' as const, note: 'hold' };
+    const discounted = {
+      ...emptyCart('c2'),
+      bill_discount: { type: 'amount' as const, value: 100 },
+    };
+    expect(findFreeCart([noted, discounted, emptyCart('c3')])).toBe('c3');
+    expect(
+      findFreeCart([
+        noted,
+        discounted,
+        {
+          ...emptyCart('c3'),
+          overrides: [{ permission: 'sale.void', approved_by: 'st-2' }],
+        },
+      ]),
+    ).toBeNull();
+    expect(findFreeCart([noted, discounted])).toBe('c3');
+    expect(findFreeCart([noted])).toBe('c2');
   });
 
   it('keeps one catalog.price approval per line', () => {

@@ -390,6 +390,17 @@ export function parseExport(
     tables.push({ tbl, rows });
   }
   const seq = body.snapshot_seq;
+  // The operator export used to report every table's row count as zero, and an empty
+  // archive passed the per-table count check because 0 === 0. A real shop always has at
+  // least its `shop` row, so an archive that claims a snapshot but contains no tenant
+  // rows is not a backup; restoring it would purge the live shop and import nothing.
+  if (
+    tables.every((table) => table.rows.length === 0) &&
+    typeof seq === 'number' &&
+    Number.isFinite(seq) &&
+    seq > 0
+  )
+    throw new ExportZipError();
   return {
     tenant: {
       id: tenantRow.id,

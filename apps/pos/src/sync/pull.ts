@@ -18,7 +18,7 @@ import {
   clearCatalogueSearchCache,
   clearInvoiceSearchCache,
 } from '../data/search.ts';
-import { clearSoldCache, clearWarmCatalogue } from '../state/catalogue.ts';
+import { clearSoldCache, invalidateWarmCatalogue } from '../state/catalogue.ts';
 import { SyncHttpError, tillAuth, tillRequest } from './client.ts';
 import { withSyncLock } from './lock.ts';
 import { mergeRows, mergeScope, type ServerRow } from './merge.ts';
@@ -162,7 +162,7 @@ function clearReaderCaches(tables: Iterable<string>): void {
     if (FIRST_DAY_TABLES.has(table)) firstDay = true;
   }
   if (sold) clearSoldCache();
-  if (warm) clearWarmCatalogue();
+  if (warm) invalidateWarmCatalogue();
   if (catalogue) clearCatalogueSearchCache();
   if (invoice) clearInvoiceSearchCache();
   if (firstDay) clearFirstBusinessDayCache();
@@ -1247,8 +1247,12 @@ async function restoreRecoveryUnlocked(
         const created = Number(quote.created_at ?? 0);
         const isNew = created >= restorePointAt;
         // A quote created on another till is that till's document to recover; this till
-        // cannot satisfy the server's creator-device rule for a new quote.
-        if (isNew && String(quote.device_id ?? '') !== device?.id) return;
+        // cannot satisfy the server's creator-device rule for a new quote. Drop its
+        // override audits too: the server will not have the quote to attach them to.
+        if (isNew && String(quote.device_id ?? '') !== device?.id) {
+          quoteAuditByQuote.delete(quoteId);
+          return;
+        }
         const activeLines = (
           await db.quotation_lines.where('quote_id').equals(quoteId).toArray()
         ).filter(

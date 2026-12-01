@@ -2,18 +2,12 @@
 import type { TenantDb } from '../db/tenantDb.ts';
 import { ApiError } from '../errors.ts';
 import { usageTodayStatement } from '../platform/tenants.ts';
-import { assertQuota } from '../routes/sync.ts';
+import { assertQuota, readOnlyEligible } from '../routes/sync.ts';
 import type { DeviceRow, TenantRow } from '../types.ts';
 import { applyOps, CallBudget } from './applyOps.ts';
 import { finishPush } from './finishPush.ts';
 import type { PushOp } from './opSchema.ts';
-import { opsCreatedBefore } from './opWindow.ts';
 import { supportPayload, tenantStatusPayload } from './status.ts';
-
-/** Whole transactions created before `limit` (read-only shops import only those, 13 §7.2). */
-export function opsBefore(ops: PushOp[], limit: number): PushOp[] {
-  return opsCreatedBefore(ops, limit);
-}
 
 export async function importOps(
   env: Env,
@@ -22,6 +16,7 @@ export async function importOps(
   deviceId: string,
   ops: PushOp[],
   now: number,
+  options: { rejectEmptyReadOnly?: boolean } = {},
 ) {
   const budget = new CallBudget();
   budget.take(3);
@@ -51,11 +46,24 @@ export async function importOps(
   const usage = (usageRow?.results?.[0] as
     | { rows_written: number }
     | undefined) ?? { rows_written: 0 };
-  assertQuota(tenant, usage, now);
   const eligible =
     tenant.status === 'read_only' && tenant.status_changed_at !== null
-      ? opsBefore(ops, tenant.status_changed_at)
+      ? readOnlyEligible(
+          ops,
+          device.read_only_seen_at,
+          tenant.status_changed_at,
+        )
       : ops;
+  if (
+    tenant.status === 'read_only' &&
+    tenant.status_changed_at !== null &&
+    eligible.length === 0 &&
+    options.rejectEmptyReadOnly
+  )
+    throw new ApiError('TENANT_READ_ONLY', 403, 'This shop is read-only', {
+      since: tenant.status_changed_at,
+    });
+  assertQuota(tenant, usage, now);
   const outcome =
     eligible.length > 0
       ? await applyOps(

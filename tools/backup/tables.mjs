@@ -2,7 +2,7 @@ import { SYNC_EXPORT_ORDER } from '../../packages/core/src/schemas/sync.ts';
 import { TABLE_COLUMNS } from '../../packages/db/src/tables.ts';
 
 /** Global tables that are not part of a per-tenant restore. */
-const GLOBAL_TABLES = [
+export const GLOBAL_TABLES = [
   'meta',
   'tenants',
   'shop_requests',

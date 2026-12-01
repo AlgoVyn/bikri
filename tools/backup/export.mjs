@@ -5,16 +5,45 @@
  *
  * Usage:
  *   node tools/backup/export.mjs --out-dir .backups [--date YYYY-MM-DD] [--local]
+ *   node tools/backup/export.mjs --self-check
+ *   node tools/backup/export.mjs --strict   # fail if the dump is missing a repo table
  * Requires `pnpm`, the wrangler config in apps/api and (remote) a Cloudflare token.
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BACKUP_TABLES, PLATFORM_TABLES } from './tables.mjs';
+import { BACKUP_TABLES, EXPORT_TABLES, PLATFORM_TABLES } from './tables.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+export const REPO_SCHEMA_VERSION = Number(
+  /"SCHEMA_VERSION"\s*:\s*"(\d+)"/u.exec(
+    readFileSync(join(ROOT, 'apps/api/wrangler.jsonc'), 'utf8'),
+  )?.[1] ?? 0,
+);
+const MIGRATIONS_DIR = join(ROOT, 'packages/db/migrations');
+/** Table name → the migration file that first creates it. */
+const TABLE_MIGRATION = new Map();
+for (const file of readdirSync(MIGRATIONS_DIR)
+  .filter((name) => /^\d{4}_.+\.sql$/u.test(name))
+  .sort()) {
+  const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
+  for (const match of sql.matchAll(
+    /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([a-z_][a-z0-9_]*)["`\]]?/giu,
+  )) {
+    const table = match[1];
+    if (table !== undefined && !TABLE_MIGRATION.has(table)) {
+      TABLE_MIGRATION.set(table, file);
+    }
+  }
+}
 
 /** `YYYY-MM-DD` in the shop time zone. */
 export function backupDate(now = Date.now(), timeZone = 'Asia/Karachi') {
@@ -40,8 +69,40 @@ export function parseWranglerJson(stdout) {
   return first.results;
 }
 
-/** The dump must contain the schema, not just a header (09 §2 step 3). */
-export function assertSqlDump(sql) {
+/**
+ * `meta.schema_version` from a D1 dump, or null when the row is absent. D1 writes the
+ * table as INSERTs (the migrations use UPDATEs while creating it).
+ */
+export function parseDumpSchemaVersion(sql) {
+  const inserted = /['"]schema_version['"]\s*,\s*['"]?(\d+)['"]?/iu.exec(sql);
+  if (inserted?.[1]) return Number(inserted[1]);
+  const updated =
+    /UPDATE\s+["`[]?meta["`\]]?\s+SET\s+["`[]?value["`\]]?\s*=\s*['"]?(\d+)['"]?[^;]*schema_version/iu.exec(
+      sql,
+    );
+  return updated?.[1] ? Number(updated[1]) : null;
+}
+
+/** Migration names recorded by Wrangler's `d1_migrations` table in the dump. */
+export function parseAppliedMigrations(sql) {
+  const names = new Set();
+  for (const match of sql.matchAll(
+    /INSERT\s+INTO\s+["`[]?d1_migrations["`\]]?[^;]*?VALUES\s*\(([^;]*?)\);/giu,
+  )) {
+    const name = /'(\d{4}_[^']+\.sql)'/u.exec(match[1] ?? '')?.[1];
+    if (name) names.add(name);
+  }
+  return names;
+}
+
+/**
+ * The dump must contain the schema, not just a header (09 §2 step 3). A dump taken
+ * while production is behind the repo is still a valid backup; warn and continue
+ * unless `strict` is requested (CI). The `d1_migrations` rows identify exactly which
+ * tables are new; without them, a lower `meta.schema_version` is the fallback. Without
+ * either proof, a missing table is always an error so a truncated dump cannot pass.
+ */
+export function assertSqlDump(sql, { strict = false } = {}) {
   if (Buffer.byteLength(sql, 'utf8') < 1024)
     throw new Error('D1 export is smaller than 1 KB');
   const created = new Set(
@@ -53,10 +114,23 @@ export function assertSqlDump(sql) {
   );
   const required = ['meta', 'tenants', ...BACKUP_TABLES, ...PLATFORM_TABLES];
   const missing = required.filter((table) => !created.has(table.toLowerCase()));
-  if (missing.length > 0)
-    throw new Error(
-      `D1 export is missing table(s): ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? '…' : ''}`,
+  if (missing.length > 0) {
+    const applied = parseAppliedMigrations(sql);
+    const dumpSchema = parseDumpSchemaVersion(sql);
+    // Without a trusted migration history, a lower schema version cannot tell a new
+    // table from a truncated dump. Fail rather than accepting an incomplete backup.
+    const newer = applied.has('0001_init.sql')
+      ? missing.every((table) => {
+          const migration = TABLE_MIGRATION.get(table);
+          return migration !== undefined && !applied.has(migration);
+        })
+      : false;
+    const label = `D1 export is missing table(s): ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? '…' : ''}`;
+    if (strict || !newer) throw new Error(label);
+    console.warn(
+      `${label} (not in the applied migrations or schema ${dumpSchema}); continuing because production is behind the repo`,
     );
+  }
   // A schema-only dump is not a backup. Every real shop database has at least one tenant.
   if (!/INSERT INTO\s+["`[]?tenants\b/iu.test(sql))
     throw new Error('D1 export does not contain tenant data');
@@ -317,6 +391,8 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === '--local') out.local = true;
     else if (arg === '--remote') out.local = false;
+    else if (arg === '--strict') out.strict = true;
+    else if (arg === '--self-check') out['self-check'] = true;
     else if (arg.startsWith('--')) {
       const key = arg.slice(2);
       const value = argv[i + 1];
@@ -353,6 +429,12 @@ function sha256(bytes) {
 
 export async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
+  if (args['self-check'] === true) {
+    console.log(
+      `backup self-check: ${BACKUP_TABLES.length} tenant tables, ${EXPORT_TABLES.length} export tables, repo schema ${REPO_SCHEMA_VERSION}`,
+    );
+    return { selfCheck: true };
+  }
   const database = args.database ?? 'bikri';
   const date = args.date ?? backupDate();
   const local = args.local === true;
@@ -372,7 +454,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   const sql = readFileSync(sqlPath);
   const sqlText = sql.toString('utf8');
-  assertSqlDump(sqlText);
+  assertSqlDump(sqlText, { strict: args.strict === true });
   const size = statSync(sqlPath).size;
 
   const tenants = parseDumpTenants(sqlText);

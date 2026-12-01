@@ -151,6 +151,20 @@ function fieldUnion(rows: readonly Record<string, unknown>[]): string[] {
 }
 
 /**
+ * Observed CSV columns for one page: every key in first-seen order, minus `tenant_id`
+ * and the server-only fields. The operator export starts from this shape because the
+ * server SELECTs every table column; the owner export seeds the same list with
+ * `TABLE_COLUMNS` first so a local row missing a column still gets a full header.
+ */
+export function observedCsvColumns(
+  table: string,
+  firstRows: readonly Record<string, unknown>[],
+): string[] {
+  const hidden = new Set(EXPORT_HIDDEN_COLUMNS[table] ?? []);
+  return fieldUnion(firstRows).filter((field) => !hidden.has(field));
+}
+
+/**
  * CSV columns for a table: the D1 columns minus tenant/hidden ones, then any local-only
  * column the first page carries (Dexie V10's `refund_lines.business_date`). Fixing the
  * header up front lets a large table stream page by page.
@@ -171,8 +185,8 @@ export function exportCsvColumns(
     known.add(column);
     fields.push(column);
   }
-  for (const field of fieldUnion(firstRows)) {
-    if (hidden.has(field) || known.has(field)) continue;
+  for (const field of observedCsvColumns(table, firstRows)) {
+    if (known.has(field)) continue;
     known.add(field);
     fields.push(field);
   }

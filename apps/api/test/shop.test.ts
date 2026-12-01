@@ -438,6 +438,13 @@ describe('shop admin (T-038, 04 §3.8)', () => {
     const a = await seedShop('RO admin');
     const s = await ownerSession(a, a.ownerEmail ?? '');
     await setStatus(a.tenantId, 'read_only');
+    // A revoked device is the only device whose ops can be imported. It learned the
+    // status 20 minutes ago, so a new op is outside the same 10-minute push grace.
+    await env.DB.prepare(
+      'UPDATE devices SET revoked_at = ?2, read_only_seen_at = ?3 WHERE tenant_id = ?1 AND id = ?4',
+    )
+      .bind(a.tenantId, Date.now(), Date.now() - 20 * 60_000, a.till.id)
+      .run();
     expect(
       (
         await json<Err>(
@@ -462,6 +469,28 @@ describe('shop admin (T-038, 04 §3.8)', () => {
     expect(
       (await shopApi(a, s, '/shop/export', { method: 'POST' })).status,
     ).toBe(200);
+  });
+
+  it('read-only shop: import keeps the push grace for a device that could not know', async () => {
+    const a = await seedShop('RO import grace');
+    const s = await ownerSession(a, a.ownerEmail ?? '');
+    await setStatus(a.tenantId, 'read_only');
+    await env.DB.prepare(
+      'UPDATE devices SET revoked_at = ?2 WHERE tenant_id = ?1 AND id = ?3',
+    )
+      .bind(a.tenantId, Date.now(), a.till.id)
+      .run();
+    const imp = await shopApi(a, s, '/shop/import-ops', {
+      method: 'POST',
+      json: { device_id: a.till.id, ops: saleOps(a, a.till, 1) },
+    });
+    expect(imp.status).toBe(200);
+    expect(
+      await n(
+        'SELECT COUNT(*) AS n FROM sales WHERE tenant_id = ?1',
+        a.tenantId,
+      ),
+    ).toBe(1);
   });
 
   it('conflict acknowledge', async () => {

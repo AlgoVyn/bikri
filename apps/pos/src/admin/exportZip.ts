@@ -1,9 +1,10 @@
-import { APP_VERSION, EXPORT_HIDDEN_COLUMNS } from '@bikri/core';
+import { APP_VERSION } from '@bikri/core';
 import {
   ExportStream,
   exportCsvHeader,
   exportCsvRows,
   JsonStream,
+  observedCsvColumns,
   type ShopExportManifest,
 } from '../data/shopExport.ts';
 import { type ExportStart, exportPage, exportStart } from './api.ts';
@@ -26,41 +27,16 @@ class ExportStuck extends Error {
   }
 }
 
-/**
- * The server selects every table column for every page, so the first page's keys are
- * the full CSV header. Deriving from observed keys keeps pre-migration rows from
- * adding empty schema columns and preserves the pre-refactor header order.
- */
-function pageColumns(
-  tbl: string,
-  rows: readonly Record<string, unknown>[],
-): string[] {
-  const hidden = new Set(EXPORT_HIDDEN_COLUMNS[tbl] ?? []);
-  const columns: string[] = [];
-  const seen = new Set<string>();
-  for (const row of rows) {
-    for (const field of Object.keys(row)) {
-      if (field === 'tenant_id' || hidden.has(field) || seen.has(field))
-        continue;
-      seen.add(field);
-      columns.push(field);
-    }
-  }
-  return columns;
-}
-
 async function eachPage(
   tenantId: string,
   tbl: string,
-  total: number,
   before: number,
   onPage: (rows: Record<string, unknown>[], done: number) => void,
 ): Promise<number> {
   let after = '';
   let done = 0;
-  let complete = total === 0;
+  let complete = false;
   for (let guard = 0; guard < 100_000; guard += 1) {
-    if (complete) break;
     const page = await exportPage(tenantId, tbl, after, EXPORT_PAGE, before);
     done += page.rows.length;
     onPage(page.rows, done);
@@ -100,29 +76,23 @@ export async function buildTenantExport(
     let columns: string[] | null = null;
     let csvStarted = false;
     let count = 0;
-    await eachPage(
-      tenantId,
-      table.tbl,
-      table.rows,
-      exportedAt,
-      (rows, done) => {
-        json.push(rows);
-        if (rows.length > 0) {
-          columns ??= pageColumns(table.tbl, rows);
-          if (!csvStarted) {
-            csv.push(exportCsvHeader(columns));
-            csvStarted = true;
-          }
-          csv.push(exportCsvRows(rows, columns, 'Asia/Karachi'));
-          count += rows.length;
+    await eachPage(tenantId, table.tbl, exportedAt, (rows, done) => {
+      json.push(rows);
+      if (rows.length > 0) {
+        columns ??= observedCsvColumns(table.tbl, rows);
+        if (!csvStarted) {
+          csv.push(exportCsvHeader(columns));
+          csvStarted = true;
         }
-        onProgress({
-          tbl: table.tbl,
-          done,
-          total: Math.max(table.rows, done),
-        });
-      },
-    );
+        csv.push(exportCsvRows(rows, columns, 'Asia/Karachi'));
+        count += rows.length;
+      }
+      onProgress({
+        tbl: table.tbl,
+        done,
+        total: Math.max(table.rows, done),
+      });
+    });
     if (table.rows === 0 && count === 0) csv.push('\uFEFF');
     json.addTo(writer, `json/${table.tbl}.json`);
     csv.addTo(writer, `csv/${table.tbl}.csv`);

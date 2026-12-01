@@ -51,7 +51,6 @@ let levelsCache: {
   revision: number;
   value: Map<string, number>;
 } | null = null;
-const HOOKED_DBS = new WeakSet<BikriDb>();
 
 function notifyRevisions(): void {
   for (const listener of revisionListeners) listener();
@@ -119,42 +118,19 @@ function installCrossTabRevisions(): void {
 }
 
 /**
- * Direct Dexie writes (the dev/e2e seeders, pull pages, operator restores) do not go
- * through `writeAction`, so `onLocalWrite` alone would leave the revision caches stale.
- * Table hooks fire for every write path and are cheap enough for a 1,000-product seed.
+ * Dexie broadcasts every committed write, including this tab's own writes, through
+ * `storagemutated`. One listener therefore covers direct writes (dev/e2e seeders, pull
+ * pages, operator restores) and other tabs; the old per-table hooks bumped the same
+ * revision a second time for every local write.
  */
-function installCatalogueHooks(db: BikriDb): void {
-  if (HOOKED_DBS.has(db)) return;
-  HOOKED_DBS.add(db);
+function installCatalogueHooks(): void {
   installCrossTabRevisions();
-  const structure = () => {
-    bumpCatalogue();
-  };
-  for (const table of [
-    'products',
-    'categories',
-    'product_barcodes',
-    'bundle_items',
-    'shop',
-  ]) {
-    const t = db.table(table);
-    t.hook('creating', structure);
-    t.hook('updating', structure);
-    t.hook('deleting', structure);
-  }
-  const stock = () => {
-    bumpStock();
-  };
-  const levels = db.table('stock_levels');
-  levels.hook('creating', stock);
-  levels.hook('updating', stock);
-  levels.hook('deleting', stock);
 }
 
 export async function loadCatalogueMaster(
   db: BikriDb,
 ): Promise<CatalogueMaster> {
-  installCatalogueHooks(db);
+  installCatalogueHooks();
   const startedAt = catalogueRevision;
   if (masterCache?.tenant === db.tenantId && masterCache.revision === startedAt)
     return masterCache.value;
@@ -221,7 +197,7 @@ export function useCatalogueMaster(): CatalogueMaster | undefined {
 export async function loadStockLevels(
   db: BikriDb,
 ): Promise<Map<string, number>> {
-  installCatalogueHooks(db);
+  installCatalogueHooks();
   const startedAt = stockRevision;
   if (levelsCache?.tenant === db.tenantId && levelsCache.revision === startedAt)
     return levelsCache.value;
@@ -341,16 +317,19 @@ export function getWarmCatalogue(
     : null;
 }
 
-/** Test/shop-switch hook. */
-export function clearWarmCatalogue(): void {
+/**
+ * Clear the warm snapshots without touching the revisions. Use after a write burst that
+ * already emitted `storagemutated`; bumping again would reload the same tables twice.
+ */
+export function invalidateWarmCatalogue(): void {
   warmCatalogue = null;
   warmInFlight = null;
-  bumpCatalogue();
-  bumpStock();
 }
 
-/** A stock-level write only invalidates the levels cache, not the whole catalogue. */
-export function clearStockLevelsCache(): void {
+/** Test/shop-switch hook. */
+export function clearWarmCatalogue(): void {
+  invalidateWarmCatalogue();
+  bumpCatalogue();
   bumpStock();
 }
 
@@ -394,13 +373,13 @@ const WARM_TABLES = new Set([
   'shop',
 ]);
 
-// A sale or refund invalidates the snapshot for the next screen that opens; the Sell
-// grid keeps its current order until it remounts, so the counter never waits for this.
-// A product edit or a settings write no longer throws the snapshot away.
+// A sale or refund invalidates the sold snapshot for the next screen that opens; the
+// Sell grid keeps its current order until it remounts, so the counter never waits for
+// this. The catalogue and stock revisions are invalidated by `storagemutated` above;
+// bumping them here as well would reload the same tables twice.
 onLocalWrite((_count, tables) => {
   if (tables.some((table) => SOLD_TABLES.has(table))) clearSoldCache();
-  if (tables.some((table) => WARM_TABLES.has(table))) clearWarmCatalogue();
-  else if (tables.includes('stock_levels')) clearStockLevelsCache();
+  if (tables.some((table) => WARM_TABLES.has(table))) invalidateWarmCatalogue();
 });
 
 export function useSold30(): Map<string, number> | undefined {

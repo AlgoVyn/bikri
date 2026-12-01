@@ -31,7 +31,7 @@ import { searchInputClass, searchWrapperClass } from '../components/search.ts';
 import { useToast } from '../components/Toast.tsx';
 import { addDays } from '../data/backdate.ts';
 import { rowsAnyOfTable } from '../data/bulk.ts';
-import { CART_IDS, isEmptyCart } from '../data/cart.ts';
+import { CART_IDS, findFreeCart } from '../data/cart.ts';
 import { getDb } from '../data/db.ts';
 import {
   type QuoteDisplayStatus,
@@ -511,11 +511,8 @@ function QuotesListContent({
     try {
       const db = getDb();
       const carts = await db.carts.bulkGet([...CART_IDS]);
-      const free = CART_IDS.find((_id, index) => {
-        const cart = carts[index];
-        return !cart || isEmptyCart(cart);
-      });
-      if (!free) {
+      const free = findFreeCart(carts);
+      if (free === null) {
         toast.push(t('office.quotations.no_free_cart'), 'error');
         return;
       }

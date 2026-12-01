@@ -28,9 +28,13 @@ export class CallBudget {
     this.max = max;
   }
   take(n = 1): boolean {
-    if (this.used + n > this.max) return false;
+    const fits = this.used + n <= this.max;
+    // Count the call even when it is over budget: the telemetry must describe the
+    // statements the request really makes, not the ones the budget wished for. The
+    // apply loop checks `used` before optional rounds; a mandatory lookup can take the
+    // count a few calls past `MAX_D1_CALLS` but the hard Cloudflare limit is 50.
     this.used += n;
-    return true;
+    return fits;
   }
 }
 

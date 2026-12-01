@@ -4,7 +4,7 @@ import type { Table } from 'dexie';
 import { csvCell, qtyCsv, rupeesCsv } from '../lib/csv.ts';
 import { SALE_STATUS_RANK } from '../lib/saleStatus.ts';
 import type { SortDirection } from '../lib/sort.ts';
-import { rowsAnyOf } from './bulk.ts';
+import { rowsAnyOf, rowsAnyOfChunked } from './bulk.ts';
 import type { TableSource } from './caches.ts';
 
 const n = (v: unknown): number => Number(v ?? 0);
@@ -310,11 +310,10 @@ export async function loadSalesHistory(
       )
       .map((sale) => sale.id);
     if (refundedSaleIds.length > 0) {
-      const allRefunds = await rowsAnyOf<SyncedRow>(
+      const allRefunds = await rowsAnyOfChunked<SyncedRow>(
         src.table('refunds') as Table<SyncedRow>,
         'sale_id',
         refundedSaleIds,
-        (refund) => String(refund.sale_id ?? ''),
       );
       for (const refund of allRefunds)
         refundsById.delete(String(refund.sale_id));

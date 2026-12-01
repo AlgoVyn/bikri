@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addProduct, emptyCart } from './cart.ts';
 import { createCustomer } from './customers.ts';
 import { refundSale } from './refunds.ts';
@@ -15,7 +15,7 @@ import {
 } from './salesHistory.ts';
 import { shopTimeZone } from './shopTimeZone.ts';
 import { dropTestDbs } from './testDb.ts';
-import { NOW, sale, shopWithStock, t2Cart } from './testShop.ts';
+import { NOW, readyDb, sale, shopWithStock, t2Cart } from './testShop.ts';
 
 afterEach(dropTestDbs);
 
@@ -384,5 +384,68 @@ describe('sales history (screens/10)', () => {
         bills: 120,
         total: 12000,
       });
+  });
+
+  it('does not scan every refund when a range has more than 200 refunded bills', async () => {
+    const db = await readyDb('history-many-refunds');
+    const count = 201;
+    const sales = Array.from({ length: count }, (_, index) => ({
+      id: `s-${index}`,
+      invoice_no: `INV-R-${index}`,
+      invoice_seq: index + 1,
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      customer_id: null,
+      business_date: '2026-10-27',
+      status: 'refunded',
+      line_count: 1,
+      items_qty_milli: 1000,
+      gross_total: 100,
+      item_discount_total: 0,
+      bundle_discount_total: 0,
+      subtotal: 100,
+      bill_discount_type: null,
+      bill_discount_value: 0,
+      bill_discount: 0,
+      tax_rate_bp: 0,
+      tax: 0,
+      tax_inclusive: 0,
+      rounding: 0,
+      total: 100,
+      paid_total: 100,
+      udhaar_amount: 0,
+      cash_tendered: 100,
+      change_given: 0,
+      replaces_sale_id: null,
+      note: '',
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      rev: 1,
+    }));
+    await db.sales.bulkAdd(sales as never);
+    await db.refunds.bulkAdd(
+      sales.map((sale, index) => ({
+        id: `r-${index}`,
+        sale_id: sale.id,
+        business_date: '2026-10-27',
+        amount: 100,
+        udhaar_part: 0,
+        method: 'cash',
+        reason: '',
+        created_at: NOW,
+        updated_at: NOW,
+        deleted_at: null,
+        rev: 1,
+      })) as never,
+    );
+    const scan = vi.spyOn(db.refunds, 'toArray');
+    const result = await salesHistory(db, {
+      from: '2026-10-27',
+      to: '2026-10-27',
+    });
+    expect(result.rows).toHaveLength(count);
+    expect(scan).not.toHaveBeenCalled();
   });
 });
