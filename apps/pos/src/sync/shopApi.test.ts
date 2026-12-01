@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { syncAttention } from '../data/home.ts';
-import { setKv } from '../data/kv.ts';
+import { setKv, setRuntimeKv } from '../data/kv.ts';
 import { dropTestDbs } from '../data/testDb.ts';
 import { readyDb } from '../data/testShop.ts';
 import { writeAction } from '../data/write.ts';
@@ -143,12 +143,12 @@ describe('Home sync warnings (T-037)', () => {
     const now = Date.UTC(2026, 5, 30);
     expect(await syncAttention(db, now)).toEqual([]);
     await setKv(db, 'device_token', 'tok');
-    await setKv(db, 'last_sync_at', now - 8 * 86_400_000);
+    await setRuntimeKv(db, 'last_sync_at', now - 8 * 86_400_000);
     expect(await syncAttention(db, now)).toEqual([
       { kind: 'sync_stale', days: 8, severe: false },
     ]);
-    await setKv(db, 'last_sync_at', now - 26 * 86_400_000);
-    await setKv(db, 'clock_skew_ms', 10 * 60_000);
+    await setRuntimeKv(db, 'last_sync_at', now - 26 * 86_400_000);
+    await setRuntimeKv(db, 'clock_skew_ms', 10 * 60_000);
     await writeAction(db, (w) => w.create('categories', { name_en: 'X' }), {
       now: now - 2 * 86_400_000,
     });

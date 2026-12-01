@@ -15,6 +15,7 @@ import type {
   MasterRow,
   SyncedRow,
 } from '@bikri/db';
+import { recordSoldSale } from '../state/catalogue.ts';
 import { addDays, BACKDATE_REASON_MAX, isBusinessDate } from './backdate.ts';
 import {
   bundleBasePriceOf,
@@ -900,6 +901,8 @@ export async function completeSale(
     { now, actor: ctx.staff_id, tables: scope, changedTables: [...writes] },
   );
   if (!created) return { sale, created: false };
+  // Keep the 30-day best-seller snapshot warm; a refund/void clears it separately.
+  recordSoldSale(pricedCart.lines, date, today, now);
   // 06 §9: the print job is a separate, best-effort write; the sale is already committed.
   if (input.print)
     await queuePrintJob(db, { sale_id: input.saleId, kind: 'sale' }, now).catch(

@@ -2,6 +2,7 @@
  * Applies server rows to the till (03 §4.2): a row with a pending local op stays local and is kept
  * in pull_shadow; ledger rows new to this till update the stock / balance caches.
  */
+import { isLedgerTable } from '@bikri/core';
 import type { SyncedRow } from '@bikri/db';
 import type { Table, Transaction } from 'dexie';
 import {
@@ -130,7 +131,12 @@ export async function mergeRows(
   const ids = rows.map((r) => [r.tbl, r.row.id] as [string, string]);
   let pending: { tbl: string; row_id: string; status?: string }[];
   if (ids.length <= 200) {
-    pending = await outbox.where('[tbl+row_id]').anyOf(ids).toArray();
+    // A normal pull page touches a few rows; an empty outbox is the common case and
+    // must not open one index probe per row.
+    pending =
+      (await outbox.count()) === 0
+        ? []
+        : await outbox.where('[tbl+row_id]').anyOf(ids).toArray();
   } else {
     // A page is up to 500 rows; one probe per row is the wrong shape (one index range
     // per key). A small outbox is cheaper to scan once. If the outbox is itself a large
@@ -231,9 +237,13 @@ export async function mergeRows(
       { tbl: string; id: string },
       [string, string]
     >;
-    await shadowTable.bulkDelete(
-      list.map((row) => [tbl, row.id] as [string, string]),
-    );
+    // Ledger rows are never edited locally, so they never populate pull_shadow; deleting
+    // a key per applied row was pure write traffic on every pull page (H11).
+    if (!isLedgerTable(tbl)) {
+      await shadowTable.bulkDelete(
+        list.map((row) => [tbl, row.id] as [string, string]),
+      );
+    }
 
     // A device moved to another branch (or renamed) keeps its local identity; the
     // next invoice must use the new code, not the one stored at enrolment.
@@ -290,15 +300,13 @@ export async function mergeRows(
  */
 export function mergeScope(tbls: Iterable<string>, caches = false): string[] {
   const names = new Set<string>(['outbox', 'pull_shadow', 'kv']);
-  if (caches)
-    for (const name of [
-      'stock_levels',
-      'party_balances',
-      'stock_movements',
-      'ledger_entries',
-    ])
-      names.add(name);
-  for (const t of tbls) if (isPulledTable(t)) names.add(t);
+  const tables = new Set(tbls);
+  if (caches) {
+    if (tables.has('stock_movements')) names.add('stock_levels');
+    if (tables.has('ledger_entries') || tables.has('purchases'))
+      names.add('party_balances');
+  }
+  for (const t of tables) if (isPulledTable(t)) names.add(t);
   // A refund line takes its business date from the refund (till-only column).
   if (names.has('refund_lines')) names.add('refunds');
   return [...names];

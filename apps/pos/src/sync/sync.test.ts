@@ -2,7 +2,7 @@ import { CLIENT_SCHEMA_VERSION, newId } from '@bikri/core';
 import type { OutboxEntry } from '@bikri/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { finishInitialSync } from '../data/enrol.ts';
-import { getKv, setKv } from '../data/kv.ts';
+import { getKv, getRuntimeKv, setKv } from '../data/kv.ts';
 import { dropTestDbs } from '../data/testDb.ts';
 import { NOW, readyDb } from '../data/testShop.ts';
 import { writeAction } from '../data/write.ts';
@@ -802,7 +802,7 @@ describe('push (03 §3, §4.1)', () => {
       };
     };
     await pullAll(db);
-    expect(await getKv(db, 'last_pull_at', null)).toBeNull();
+    expect(await getRuntimeKv(db, 'last_pull_at', null)).toBeNull();
   });
 
   it('serialises a push through navigator.locks when the browser provides it', async () => {
@@ -3101,7 +3101,9 @@ describe('status, me and engine (03 §6–7)', () => {
       (await getKv<{ learned_at?: number } | null>(db, 'tenant_status', null))
         ?.learned_at,
     ).toBe(111);
-    expect((await getKv(db, 'last_sync_at', 0)) as number).toBeGreaterThan(0);
+    expect(
+      (await getRuntimeKv(db, 'last_sync_at', 0)) as number,
+    ).toBeGreaterThan(0);
     expect(server.log.some((entry) => entry.path.startsWith('/files/'))).toBe(
       false,
     );

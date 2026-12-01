@@ -5,7 +5,7 @@
  * suspend (see `shareGrace.ts`); ordinary hidden tabs keep syncing.
  */
 import type { BikriDb } from '@bikri/db';
-import { getKv, setKv } from '../data/kv.ts';
+import { getKv, getRuntimeKv, setKv, setRuntimeKv } from '../data/kv.ts';
 import { onLocalWrite } from '../data/write.ts';
 import { deviceToken, OfflineError, SyncHttpError } from './client.ts';
 import { uploadQueued } from './files.ts';
@@ -292,15 +292,15 @@ export class SyncEngine {
     serverTime: number | null,
   ): Promise<{ lastSyncAt: number; clockSkewMs: number }> {
     const now = Date.now();
-    await setKv(this.db, 'last_sync_at', now);
+    await setRuntimeKv(this.db, 'last_sync_at', now);
     if (serverTime !== null) {
       const skew = now - serverTime;
-      const prev = await getKv<number>(this.db, 'clock_skew_ms', 0);
+      const prev = await getRuntimeKv<number>(this.db, 'clock_skew_ms', 0);
       if (
         Math.abs(skew - prev) > 60_000 ||
         (prev !== 0 && Math.abs(skew) < 60_000)
       )
-        await setKv(
+        await setRuntimeKv(
           this.db,
           'clock_skew_ms',
           Math.abs(skew) < 60_000 ? 0 : skew,

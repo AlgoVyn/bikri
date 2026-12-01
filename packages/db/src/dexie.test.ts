@@ -10,7 +10,8 @@ import {
   DEXIE_SCHEMA_V10,
   DEXIE_SCHEMA_V12,
   DEXIE_SCHEMA_V17,
-  DEXIE_SCHEMA_V18,
+  DEXIE_SCHEMA_V19,
+  DEXIE_SCHEMA_V20,
   DEXIE_SCHEMA_VERSION,
   deleteTenantDb,
   LOCAL_ONLY_TABLES,
@@ -43,7 +44,7 @@ describe('Dexie schema (02 §3)', () => {
   });
 
   it('has every synced table plus devices, sync_conflicts and the local-only tables', () => {
-    const tables = Object.keys(DEXIE_SCHEMA_V18).sort();
+    const tables = Object.keys(DEXIE_SCHEMA_V20).sort();
     expect(tables).toEqual(
       [
         ...MASTER_TABLES,
@@ -53,6 +54,35 @@ describe('Dexie schema (02 §3)', () => {
         ...LOCAL_ONLY_TABLES,
       ].sort(),
     );
+  });
+
+  it('moves sync runtime keys out of kv on the V20 upgrade', async () => {
+    const old = new Dexie(tenantDbName('upgrade-v20'));
+    old.version(19).stores(DEXIE_SCHEMA_V19);
+    await old.open();
+    await old.table('kv').bulkPut([
+      { key: 'last_sync_at', value: 123 },
+      { key: 'last_pull_at', value: 456 },
+      { key: 'device_token', value: 'keep' },
+    ]);
+    old.close();
+
+    const db = open('upgrade-v20');
+    await db.open();
+    expect(await db.kv_runtime.get('last_sync_at')).toEqual({
+      key: 'last_sync_at',
+      value: 123,
+    });
+    expect(await db.kv_runtime.get('last_pull_at')).toEqual({
+      key: 'last_pull_at',
+      value: 456,
+    });
+    expect(await db.kv.get('last_sync_at')).toBeUndefined();
+    expect(await db.kv.get('last_pull_at')).toBeUndefined();
+    expect(await db.kv.get('device_token')).toEqual({
+      key: 'device_token',
+      value: 'keep',
+    });
   });
 
   it('upgrades a V6 database: backfills line and refund dates, product kind, then adds V10 indexes', async () => {

@@ -69,7 +69,7 @@ export function useSyncStatus() {
         db.outbox.where('status').equals('pending').count(),
         db.outbox.where('status').equals('failed').count(),
         db.kv.get('tenant_status'),
-        db.kv.get('last_sync_at'),
+        db.kv_runtime.get('last_sync_at'),
         db.outbox
           .where('[status+seq]')
           .between(['pending', 0], ['pending', Number.MAX_SAFE_INTEGER])

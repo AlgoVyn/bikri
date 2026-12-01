@@ -13,7 +13,7 @@ import type {
 } from '@bikri/db';
 import type { Table, Transaction } from 'dexie';
 import { rebuildCaches } from '../data/caches.ts';
-import { setKv } from '../data/kv.ts';
+import { setRuntimeKv } from '../data/kv.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { clearSearchCache } from '../data/search.ts';
 import { clearSoldCache, invalidateWarmCatalogue } from '../state/catalogue.ts';
@@ -259,7 +259,7 @@ async function pushAllUnlocked(
     ];
     await db.transaction(
       'rw',
-      [db.outbox, db.pull_shadow, db.kv, ...batchTables],
+      [db.outbox, db.pull_shadow, db.kv, db.kv_runtime, ...batchTables],
       async () => {
         const answered = new Set(res.results.map((r) => r.op_id));
         const settle = batch.filter((entry) => entry.seq !== undefined);
@@ -500,7 +500,7 @@ async function pushAllUnlocked(
           });
         }
         if (pendingRows.length > 0) await db.outbox.bulkPut(pendingRows);
-        await setKv(db, 'last_push_at', Date.now());
+        await setRuntimeKv(db, 'last_push_at', Date.now());
       },
     );
     await applyStatus(db, res);

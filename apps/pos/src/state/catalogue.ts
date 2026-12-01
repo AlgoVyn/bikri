@@ -1,3 +1,4 @@
+import { addDays } from '@bikri/core';
 import type { BikriDb, MasterRow } from '@bikri/db';
 import Dexie, { type ObservabilitySet } from 'dexie';
 import {
@@ -51,6 +52,12 @@ let levelsCache: {
   revision: number;
   value: Map<string, number>;
 } | null = null;
+/**
+ * The stock rows changed by the newest `storagemutated` event. A sale writes a few
+ * `stock_levels` rows; patching those rows avoids re-reading all 5,000 levels. A broad
+ * range (bulk import/restore) falls back to the full read.
+ */
+let stockPatch: { tenant: string; keys: Set<string> } | null = null;
 
 function notifyRevisions(): void {
   for (const listener of revisionListeners) listener();
@@ -63,9 +70,12 @@ function bumpCatalogue(): void {
   notifyRevisions();
 }
 
-function bumpStock(): void {
+function bumpStock(clearCache = true): void {
   stockRevision += 1;
-  levelsCache = null;
+  if (clearCache) {
+    levelsCache = null;
+    stockPatch = null;
+  }
   notifyRevisions();
 }
 
@@ -89,6 +99,54 @@ function tableFromPart(part: string): string {
   return /^idb:\/\/[^/]+\/([^/]+)(?:\/|$)/u.exec(part)?.[1] ?? '';
 }
 
+/**
+ * Exact primary keys in a `stock_levels` mutation part. A keyed `put`/`delete`
+ * produces exact `from === to` ranges; a bulk operation may produce a broad range, in
+ * which case we return null and the caller does the full read.
+ */
+function stockKeys(parts: ObservabilitySet): {
+  tenant: string;
+  keys: Set<string>;
+} | null {
+  let tenant: string | null = null;
+  let sawStock = false;
+  let valid = true;
+  const keys = new Set<string>();
+  for (const [part, tree] of Object.entries(parts)) {
+    if (tableFromPart(part) !== 'stock_levels') continue;
+    sawStock = true;
+    const dbName = /^idb:\/\/([^/]+)\//u.exec(part)?.[1] ?? '';
+    const currentTenant = dbName.startsWith('bikri-')
+      ? dbName.slice('bikri-'.length)
+      : dbName;
+    if (tenant === null) tenant = currentTenant;
+    else if (tenant !== currentTenant) valid = false;
+    if (!valid) continue;
+    const node = tree as unknown as {
+      d?: number;
+      from?: unknown;
+      to?: unknown;
+      l?: unknown;
+      r?: unknown;
+    };
+    if (node.d === 0) continue;
+    const walk = (current: typeof node | undefined): boolean => {
+      if (current === undefined || current.d === 0) return true;
+      if (typeof current.from !== 'string' || current.from !== current.to)
+        return false;
+      keys.add(current.from);
+      if (keys.size > 500) return false;
+      return (
+        walk(current.l as typeof node | undefined) &&
+        walk(current.r as typeof node | undefined)
+      );
+    };
+    if (!walk(node)) valid = false;
+  }
+  if (!sawStock || !valid || tenant === null || keys.size === 0) return null;
+  return { tenant, keys };
+}
+
 let crossTabHooked = false;
 
 /**
@@ -106,14 +164,32 @@ function installCrossTabRevisions(): void {
       return;
     }
     let structure = false;
-    let stock = false;
+    let hasStock = false;
     for (const part of Object.keys(parts)) {
       const table = tableFromPart(part);
-      if (table === 'stock_levels') stock = true;
+      if (table === 'stock_levels') hasStock = true;
       else if (WARM_TABLE_NAMES.has(table)) structure = true;
     }
     if (structure) bumpCatalogue();
-    if (stock) bumpStock();
+    if (!hasStock) return;
+    const patch = stockKeys(parts);
+    if (patch === null) {
+      bumpStock();
+      return;
+    }
+    const previous = stockPatch;
+    if (previous?.tenant === patch.tenant) {
+      const keys = new Set(previous.keys);
+      for (const key of patch.keys) keys.add(key);
+      if (keys.size > 500) {
+        bumpStock();
+        return;
+      }
+      stockPatch = { tenant: patch.tenant, keys };
+    } else {
+      stockPatch = patch;
+    }
+    bumpStock(false);
   });
 }
 
@@ -201,6 +277,31 @@ export async function loadStockLevels(
   const startedAt = stockRevision;
   if (levelsCache?.tenant === db.tenantId && levelsCache.revision === startedAt)
     return levelsCache.value;
+  // A sale writes a few rows; patch only those instead of reading all 5,000 levels.
+  // The cache is retained across the revision bump for this path.
+  const patch = stockPatch;
+  if (
+    patch !== null &&
+    patch.tenant === db.tenantId &&
+    levelsCache?.tenant === db.tenantId
+  ) {
+    stockPatch = null;
+    const ids = [...patch.keys];
+    const rows = await db.stock_levels.bulkGet(ids);
+    const value = new Map(levelsCache.value);
+    for (let index = 0; index < ids.length; index += 1) {
+      const id = ids[index] as string;
+      const row = rows[index];
+      if (row === undefined) value.delete(id);
+      else value.set(id, row.on_hand_milli);
+    }
+    // Stamp with the revision the base cache belonged to, not the current one: a
+    // newer mutation may have queued another patch while bulkGet was waiting, and the
+    // next load must apply it on top of this value.
+    levelsCache = { tenant: db.tenantId, revision: startedAt, value };
+    return value;
+  }
+  stockPatch = null;
   const value = new Map(
     (await db.stock_levels.toArray()).map((level) => [
       level.product_id,
@@ -358,13 +459,48 @@ export function clearSoldCache(): void {
   soldCache = null;
 }
 
-const SOLD_TABLES = new Set([
-  'sales',
-  'sale_lines',
-  'refunds',
-  'refund_lines',
-  'sale_voids',
-]);
+/**
+ * Adds one completed sale to the warm 30-day sold map so returning to `/sell` does not
+ * rescan the range. A refund/void still clears the cache because it subtracts from the
+ * same figure. A backdated sale outside the window is ignored.
+ */
+export function recordSoldSale(
+  lines: readonly {
+    product_id?: string | null;
+    qty_milli: number;
+    bundle_id?: string | null;
+    bundle_group?: string | null;
+    bundle_qty?: number | null;
+  }[],
+  businessDate: string,
+  today: string,
+  now = Date.now(),
+): void {
+  if (businessDate < addDays(today, -29) || businessDate > today) return;
+  const cache = soldCache;
+  const tenant = getDb().tenantId;
+  if (cache === null || cache.tenant !== tenant) return;
+  const value = new Map(cache.value);
+  const bundles = new Set<string>();
+  for (const line of lines) {
+    if (line.bundle_id && line.bundle_group) {
+      const group = String(line.bundle_group);
+      if (!bundles.has(group)) {
+        bundles.add(group);
+        const qty = Number(line.bundle_qty ?? 0);
+        const count = Number.isSafeInteger(qty) && qty > 0 ? qty : 1;
+        const id = String(line.bundle_id);
+        value.set(id, (value.get(id) ?? 0) + count * 1000);
+      }
+    }
+    if (!line.product_id) continue;
+    const id = String(line.product_id);
+    value.set(id, (value.get(id) ?? 0) + Number(line.qty_milli));
+  }
+  soldCache = { tenant, at: now, value };
+}
+
+const SOLD_TABLES = new Set(['refunds', 'refund_lines', 'sale_voids']);
 const WARM_TABLES = new Set([
   'products',
   'product_barcodes',
@@ -373,10 +509,11 @@ const WARM_TABLES = new Set([
   'shop',
 ]);
 
-// A sale or refund invalidates the sold snapshot for the next screen that opens; the
-// Sell grid keeps its current order until it remounts, so the counter never waits for
-// this. The catalogue and stock revisions are invalidated by `storagemutated` above;
-// bumping them here as well would reload the same tables twice.
+// A refund or void subtracts from the 30-day sold figure, so it clears the snapshot;
+// a completed sale is added in place by `recordSoldSale`. The Sell grid keeps its
+// current order until it remounts, so the counter never waits for this. The catalogue
+// and stock revisions are invalidated by `storagemutated` above; bumping them here as
+// well would reload the same tables twice.
 onLocalWrite((_count, tables) => {
   if (tables.some((table) => SOLD_TABLES.has(table))) clearSoldCache();
   if (tables.some((table) => WARM_TABLES.has(table))) invalidateWarmCatalogue();

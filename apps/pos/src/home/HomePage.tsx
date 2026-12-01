@@ -279,7 +279,7 @@ export function HomePage() {
   const lastPull = useLiveQuery(
     () =>
       getDb()
-        .kv.get('last_pull_at')
+        .kv_runtime.get('last_pull_at')
         .then((row) => Number(row?.value ?? 0)),
     [],
   );
