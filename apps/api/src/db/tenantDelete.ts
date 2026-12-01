@@ -44,6 +44,16 @@ export function tenantDeletePasses(tbl: string): readonly string[] {
  * child-before-parent pass on `sales`/`expenses`), never client input.
  */
 export function tenantDeleteChunkSql(tbl: string, where: string): string {
+  // Self-reference passes delete children by the parent column, not by `id`. Ordering
+  // the inner page by the parent column keeps both the page and the outer probe on the
+  // partial index; `id IN (SELECT id ... ORDER BY id)` built a TEMP B-TREE after
+  // SQLite stats existed (M18).
+  if (tbl === 'sales' && where === 'replaces_sale_id IS NOT NULL') {
+    return `DELETE FROM sales WHERE tenant_id = ?1 AND replaces_sale_id IN (SELECT replaces_sale_id FROM sales WHERE tenant_id = ?1 AND replaces_sale_id IS NOT NULL ORDER BY replaces_sale_id DESC LIMIT ?2)`;
+  }
+  if (tbl === 'expenses' && where === 'reverses_id IS NOT NULL') {
+    return `DELETE FROM expenses WHERE tenant_id = ?1 AND reverses_id IN (SELECT reverses_id FROM expenses WHERE tenant_id = ?1 AND reverses_id IS NOT NULL ORDER BY reverses_id DESC LIMIT ?2)`;
+  }
   const keys = tenantDeleteKey(tbl);
   const columns = keys.join(', ');
   const tuple = keys.length === 1 ? columns : `(${columns})`;

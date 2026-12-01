@@ -8,6 +8,10 @@ import { auditLog, writeAction, writeScope } from './write.ts';
 
 export type CustomerHit = { customer: MasterRow; balance: number };
 
+const CUSTOMER_COLLATOR = new Intl.Collator(undefined, {
+  sensitivity: 'base',
+});
+
 export type CustomerInput = {
   name: string;
   /** Person to call; empty for a private customer or a company with no named contact. */
@@ -100,13 +104,14 @@ export function filterCustomers(
   limit = 20,
 ): CustomerHit[] {
   const q = query.trim().toLowerCase();
+  const words = q === '' ? [] : q.split(/\s+/u);
   const digits = q.replace(/\D/gu, '').replace(/^0+/u, '');
   const hits: CustomerHit[] = [];
   for (const customer of directory.customers) {
     const cached = directory.search.get(customer.id);
     const name = cached?.name ?? '';
     const phone = cached?.digits ?? '';
-    const byName = q !== '' && q.split(/\s+/u).every((w) => name.includes(w));
+    const byName = q !== '' && words.every((w) => name.includes(w));
     const byPhone = digits.length >= 3 && phone.includes(digits);
     if (q === '' || byName || byPhone)
       hits.push({
@@ -118,7 +123,10 @@ export function filterCustomers(
     (a, b) =>
       (directory.balances.get(b.customer.id)?.last_activity_at ?? 0) -
         (directory.balances.get(a.customer.id)?.last_activity_at ?? 0) ||
-      String(a.customer.name).localeCompare(String(b.customer.name)),
+      CUSTOMER_COLLATOR.compare(
+        String(a.customer.name),
+        String(b.customer.name),
+      ),
   );
   return hits.slice(0, limit);
 }

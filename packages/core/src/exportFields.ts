@@ -104,7 +104,12 @@ export const EXPORT_HIDDEN_COLUMNS: Readonly<
   Record<string, readonly string[]>
 > = {
   devices: ['token_hash', 'enrolled_by', 'last_report_at'],
-  products: ['on_hand_milli', 'cost_changed_at', 'bundle_since'],
+  products: [
+    'on_hand_milli',
+    'cost_changed_at',
+    'bundle_since',
+    'has_stock_movements',
+  ],
 };
 
 /**
@@ -116,5 +121,5 @@ export const EXPORT_HIDDEN_COLUMNS: Readonly<
 export const EXPORT_JSON_SERVER_COLUMNS: Readonly<
   Record<string, readonly string[]>
 > = {
-  products: ['bundle_since'],
+  products: ['bundle_since', 'has_stock_movements'],
 };

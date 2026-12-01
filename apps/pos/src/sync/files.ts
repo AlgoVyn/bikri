@@ -95,8 +95,38 @@ async function uploadQueuedUnlocked(db: BikriDb, max: number): Promise<number> {
   return done;
 }
 
-/** Downloads a file of this shop into the local cache; null when not enrolled, offline or missing. */
-export async function fetchRemoteFile(
+const DOWNLOAD_LIMIT = 6;
+const MISS_TTL_MS = 60_000;
+const downloads = new Map<string, Promise<Blob | null>>();
+const misses = new Map<string, number>();
+let activeDownloads = 0;
+const downloadWaiters: (() => void)[] = [];
+
+/** A reconnect should retry files that failed while offline; the miss TTL only
+ * coalesces repeated misses in one session. */
+export function forgetRemoteFileMisses(): void {
+  misses.clear();
+}
+
+async function acquireDownload(): Promise<void> {
+  if (activeDownloads < DOWNLOAD_LIMIT) {
+    activeDownloads += 1;
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    downloadWaiters.push(() => {
+      activeDownloads += 1;
+      resolve();
+    });
+  });
+}
+
+function releaseDownload(): void {
+  activeDownloads -= 1;
+  downloadWaiters.shift()?.();
+}
+
+async function downloadRemoteFile(
   db: BikriDb,
   key: string,
 ): Promise<Blob | null> {
@@ -119,4 +149,34 @@ export async function fetchRemoteFile(
   } catch {
     return null;
   }
+}
+
+/** Downloads a file of this shop into the local cache; null when not enrolled, offline or missing. */
+export function fetchRemoteFile(
+  db: BikriDb,
+  key: string,
+): Promise<Blob | null> {
+  const cacheKey = `${db.tenantId}\u0000${key}`;
+  const existing = downloads.get(cacheKey);
+  if (existing !== undefined) return existing;
+  const missedAt = misses.get(cacheKey);
+  if (missedAt !== undefined && Date.now() - missedAt < MISS_TTL_MS)
+    return Promise.resolve(null);
+  const promise = (async () => {
+    await acquireDownload();
+    try {
+      const blob = await downloadRemoteFile(db, key);
+      if (blob === null) {
+        // Do not remember "not enrolled" as a 404; the till can enrol seconds later.
+        const token = await deviceToken(db);
+        if (token) misses.set(cacheKey, Date.now());
+      }
+      return blob;
+    } finally {
+      releaseDownload();
+      downloads.delete(cacheKey);
+    }
+  })();
+  downloads.set(cacheKey, promise);
+  return promise;
 }

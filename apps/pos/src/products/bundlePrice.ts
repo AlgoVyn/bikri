@@ -17,12 +17,14 @@ export function bundleComponentsFromProducts(
   items: readonly BundleItemInput[],
   products: readonly MasterRow[],
   method: 'avg' | 'last',
+  byId?: ReadonlyMap<string, MasterRow>,
 ): { components: BundleComponentCost[]; missing: string[] } {
-  const byId = new Map(products.map((product) => [product.id, product]));
+  const index =
+    byId ?? new Map(products.map((product) => [product.id, product]));
   const components: BundleComponentCost[] = [];
   const missing: string[] = [];
   for (const item of items) {
-    const product = byId.get(item.component_product_id);
+    const product = index.get(item.component_product_id);
     if (product === undefined) {
       missing.push(item.component_product_id);
       continue;

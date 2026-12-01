@@ -124,7 +124,9 @@ func main() {
 			os.Exit(1)
 		}
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// A job handler can legitimately run for 30 s (and the HTTP write timeout is
+		// 45 s); a 5 s drain truncated active receipts on service restarts.
+		shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(shutdown)
 		// Shutdown closes the listener, so Serve returns; wait for it instead of

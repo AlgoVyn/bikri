@@ -210,7 +210,17 @@ export function ProductFormPage({
   // One read of the catalogue powers the bundle picker, the brand suggestions and
   // the duplicate-name check; the form used to read products twice and levels once
   // more (D-231).
+  // On edit the draft is fetched after mount; do not read all 5,000 products once for
+  // `undefined` and again when `draft.kind` resolves (M7).
+  const draftReady = draft !== null;
   const catalogue = useLiveQuery(async () => {
+    if (!draftReady)
+      return {
+        all: [] as MasterRow[],
+        levels: new Map<string, number>(),
+        brands: [] as string[],
+        names: new Map<string, string>(),
+      };
     const db = getDb();
     const all = await db.products.toArray();
     // The stock map and bundle component list are only needed when the draft is a
@@ -250,7 +260,7 @@ export function ProductFormPage({
       brands: [...brands].sort((a, b) => a.localeCompare(b)),
       names,
     };
-  }, [editId, draft?.kind]) ?? {
+  }, [editId, draft?.kind, draftReady]) ?? {
     all: [],
     levels: new Map<string, number>(),
     brands: [] as string[],
@@ -1421,6 +1431,7 @@ function BundleRecipeEditor({
     items,
     products,
     method,
+    byId,
   );
   const result =
     components.length > 0

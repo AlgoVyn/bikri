@@ -178,7 +178,9 @@ export async function computeRefund(
   for (const line of lines) {
     if (!line.bundle_group) continue;
     const key = String(line.bundle_group);
-    bundleGroups.set(key, [...(bundleGroups.get(key) ?? []), line]);
+    const rows = bundleGroups.get(key);
+    if (rows === undefined) bundleGroups.set(key, [line]);
+    else rows.push(line);
   }
   for (const group of bundleGroups.values()) {
     const touched = group.some(

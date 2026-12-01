@@ -361,6 +361,9 @@ export async function buildShopExport(
         csv.push(exportCsvRows(clean, columns, timeZone));
       }
       if (page.length < EXPORT_PAGE || after === '') break;
+      // Yield between pages, not only every fourth table: a 200k-row table blocked
+      // the UI for the whole table (M16).
+      await new Promise((resolve) => setTimeout(resolve, 0));
     }
     json.addTo(writer, `json/${name}.json`);
     if (csv.empty) csv.push('\uFEFF');

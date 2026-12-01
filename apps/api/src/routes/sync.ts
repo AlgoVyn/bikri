@@ -309,10 +309,14 @@ export async function pull(c: Context<AppEnv>): Promise<Response> {
   // only after the till has received the final page, never before the query succeeds,
   // and at most every 15 minutes so an idle 60-second poll does not write every time.
   if (!hasMore && now - Number(device.last_seen_at ?? 0) >= 15 * 60_000)
-    await db.run(
-      'UPDATE devices SET last_seen_at = ?2 WHERE tenant_id = ?1 AND id = ?3 AND (last_seen_at IS NULL OR last_seen_at < ?2)',
-      now,
-      device.id,
+    c.executionCtx.waitUntil(
+      db
+        .run(
+          'UPDATE devices SET last_seen_at = ?2 WHERE tenant_id = ?1 AND id = ?3 AND (last_seen_at IS NULL OR last_seen_at < ?2)',
+          now,
+          device.id,
+        )
+        .catch(() => undefined),
     );
   const meta = JSON.stringify({
     // Advance past hidden bundle rows even when the visible page is shorter.

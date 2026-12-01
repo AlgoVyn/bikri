@@ -489,7 +489,9 @@ export async function startQuoteCart(
     for (const line of live) {
       if (!line.bundle_group) continue;
       const group = String(line.bundle_group);
-      groups.set(group, [...(groups.get(group) ?? []), line]);
+      const rows = groups.get(group);
+      if (rows === undefined) groups.set(group, [line]);
+      else rows.push(line);
     }
     for (const groupLines of groups.values()) {
       const first = groupLines[0];
@@ -715,7 +717,9 @@ async function repriceLines(
   for (const line of lines) {
     if (!line.bundle_group) continue;
     const group = String(line.bundle_group);
-    groups.set(group, [...(groups.get(group) ?? []), line]);
+    const rows = groups.get(group);
+    if (rows === undefined) groups.set(group, [line]);
+    else rows.push(line);
   }
   for (const group of groups.values()) {
     const first = group[0];

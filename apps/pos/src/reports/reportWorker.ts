@@ -79,6 +79,12 @@ type ReportCache = {
   slow?: SlowMover[];
 };
 let reportCache: ReportCache | null = null;
+/**
+ * The Products tab asks for a single list. It used to share the report cache key, which
+ * made a request without `previousRange` recompute the whole bundle (C2). Keep a separate
+ * cache keyed only by the shop, data version and business day.
+ */
+let slowCache: { key: string; items: SlowMover[] } | null = null;
 
 async function compute(request: Request): Promise<Response> {
   const { id, tenantId, range, previousRange, options, version } = request;
@@ -87,13 +93,29 @@ async function compute(request: Request): Promise<Response> {
   let db: ReturnType<typeof openTenantDb> | null = null;
   try {
     db = dbFor(tenantId);
+    const today = options.today ?? businessDate(Date.now(), options.timeZone);
+    if (options.slowMoversOnly === true) {
+      const slowKey = JSON.stringify({
+        tenantId,
+        version,
+        today,
+        timeZone: options.timeZone,
+      });
+      if (slowCache?.key !== slowKey) {
+        slowCache = {
+          key: slowKey,
+          items: await slowMoversReport(db, today),
+        };
+      }
+      return { id, slowMovers: slowCache.items };
+    }
     const key = JSON.stringify({
       tenantId,
       range,
       previousRange,
       version,
       timeZone: options.timeZone,
-      today: options.today,
+      today,
       summaryOnly: Boolean(options.summaryOnly),
     });
     let cached =
@@ -114,20 +136,14 @@ async function compute(request: Request): Promise<Response> {
       reportCache = cached;
     }
     let slow = cached.slow;
-    if (options.slowMovers === true || options.slowMoversOnly === true) {
-      slow ??= await slowMoversReport(
-        db,
-        options.today ?? businessDate(Date.now(), options.timeZone),
-      );
-      cached.slow = slow;
-    }
-    if (options.slowMoversOnly === true) return { id, slowMovers: slow ?? [] };
     if (options.slowMovers === true) {
+      slow ??= await slowMoversReport(db, today);
+      cached.slow = slow;
       return {
         id,
         bundle: {
           ...cached.base,
-          products: { ...cached.base.products, slowMovers: slow ?? [] },
+          products: { ...cached.base.products, slowMovers: slow },
         },
         previous: cached.previous,
       };

@@ -187,7 +187,9 @@ export function buildBundleInfoMap(
     if (row.deleted_at) continue;
     const id = String(row.bundle_id);
     if (!bundleIds.has(id)) continue;
-    grouped.set(id, [...(grouped.get(id) ?? []), row]);
+    const group = grouped.get(id);
+    if (group === undefined) grouped.set(id, [row]);
+    else group.push(row);
   }
   const result = new Map<string, BundleInfo>();
   for (const id of bundleIds)
@@ -487,7 +489,9 @@ export async function listProducts(
   const barcodes = new Map<string, string[]>();
   for (const b of live(await db.product_barcodes.toArray())) {
     const id = String(b.product_id);
-    barcodes.set(id, [...(barcodes.get(id) ?? []), String(b.barcode)]);
+    const list = barcodes.get(id);
+    if (list === undefined) barcodes.set(id, [String(b.barcode)]);
+    else list.push(String(b.barcode));
   }
   const levels = new Map(
     (await db.stock_levels.toArray()).map((l) => [
@@ -881,11 +885,13 @@ export async function productDetail(
   // Read only the lines that can belong to this product. The previous version read
   // every shop sale in the 14-day window and then looked up these lines against it,
   // which made an unrelated sale invalidate and re-read the whole shop.
-  const productLinesRaw = await db.sale_lines
-    .where('[product_id+business_date]')
-    .between([id, first], [id, last], true, true)
-    .toArray();
   // A bundle has no sale lines of its own; its component lines are the source.
+  const productLinesRaw = bundle
+    ? []
+    : await db.sale_lines
+        .where('[product_id+business_date]')
+        .between([id, first], [id, last], true, true)
+        .toArray();
   const bundleLinesRaw = bundle
     ? (
         await db.sale_lines
@@ -917,8 +923,12 @@ export async function productDetail(
   const saleIds = new Set<string>();
   for (const line of productLinesRaw) saleIds.add(String(line.sale_id));
   for (const line of bundleLinesRaw) saleIds.add(String(line.sale_id));
-  for (const line of refundOriginalLines.values())
-    saleIds.add(String(line.sale_id));
+  for (const line of refundOriginalLines.values()) {
+    const matches = bundle
+      ? line.bundle_id === id && line.bundle_group
+      : line.product_id === id;
+    if (matches) saleIds.add(String(line.sale_id));
+  }
   const sales = await db.sales.bulkGet([...saleIds]);
   const byId = new Map(
     sales
@@ -1060,7 +1070,9 @@ export async function productDetail(
       const byLine = new Map<string, SyncedRow[]>();
       for (const refundLine of allRefundLines) {
         const key = String(refundLine.sale_line_id);
-        byLine.set(key, [...(byLine.get(key) ?? []), refundLine]);
+        const list = byLine.get(key);
+        if (list === undefined) byLine.set(key, [refundLine]);
+        else list.push(refundLine);
       }
       for (const [lineId, refundsForLine] of byLine) {
         const original = refundOriginalLines.get(lineId);

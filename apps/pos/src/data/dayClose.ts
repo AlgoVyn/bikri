@@ -64,12 +64,10 @@ export async function dayCloseInfo(
   paid?: readonly SyncedRow[],
 ): Promise<DayCloseInfo> {
   const payments = paid ?? (await sumPayments(src, deviceId, start, end));
-  const sales = (
-    await (src.table('sales') as Table<SyncedRow>)
-      .where('created_at')
-      .between(start, end, false, true)
-      .toArray()
-  ).filter((s) => s.device_id === deviceId);
+  const sales = await (src.table('sales') as Table<SyncedRow>)
+    .where('[device_id+created_at]')
+    .between([deviceId, start], [deviceId, end], false, true)
+    .toArray();
   const refunds = await (src.table('refunds') as Table<SyncedRow>)
     .where('[device_id+created_at]')
     .between([deviceId, start], [deviceId, end], false, true)

@@ -34,28 +34,41 @@ export function createStatementExports<
   name: string;
 }) {
   const fileBase = `${filePrefix}-${name.replace(/\s+/gu, '-')}`;
+  let busy = false;
 
-  const exportCsv = async () => {
+  const run = async (task: () => Promise<void>): Promise<void> => {
+    if (busy) return;
+    busy = true;
     try {
-      const full = await loadFull();
-      downloadText(`${fileBase}.csv`, csv(mapRows(full)));
-    } catch {
-      toast.push(t('errors.generic'), 'error');
+      await task();
+    } finally {
+      busy = false;
     }
   };
 
-  const exportPdf = async () => {
-    try {
-      const full = await loadFull();
-      const { statementPdf } = await import('../udhaar/statementFile.ts');
-      downloadBlob(
-        await statementPdf(buildMeta(mapRows(full), full.openingBalance)),
-        `${fileBase}.pdf`,
-      );
-    } catch {
-      toast.push(t('errors.generic'), 'error');
-    }
-  };
+  const exportCsv = () =>
+    run(async () => {
+      try {
+        const full = await loadFull();
+        downloadText(`${fileBase}.csv`, csv(mapRows(full)));
+      } catch {
+        toast.push(t('errors.generic'), 'error');
+      }
+    });
+
+  const exportPdf = () =>
+    run(async () => {
+      try {
+        const full = await loadFull();
+        const { statementPdf } = await import('../udhaar/statementFile.ts');
+        downloadBlob(
+          await statementPdf(buildMeta(mapRows(full), full.openingBalance)),
+          `${fileBase}.pdf`,
+        );
+      } catch {
+        toast.push(t('errors.generic'), 'error');
+      }
+    });
 
   return { exportCsv, exportPdf };
 }

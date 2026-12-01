@@ -99,11 +99,19 @@ export function UdhaarList({
     () => loadCustomerMonthPayments(getDb(), today),
     [today],
   );
-  const data = useMemo(
+  const receivedThisMonth = useMemo(
     () =>
-      rows && payments
+      (payments ?? []).reduce(
+        (sum, payment) => sum + Number(payment.amount ?? 0),
+        0,
+      ),
+    [payments],
+  );
+  const filtered = useMemo(
+    () =>
+      rows
         ? filterCustomerList(
-            { rows, payments },
+            { rows, payments: [] },
             {
               query: deferredQuery,
               filter,
@@ -113,7 +121,11 @@ export function UdhaarList({
             },
           )
         : undefined,
-    [rows, payments, deferredQuery, filter, sort, direction, today],
+    [rows, deferredQuery, filter, sort, direction, today],
+  );
+  const data = useMemo(
+    () => (filtered ? { ...filtered, receivedThisMonth } : undefined),
+    [filtered, receivedThisMonth],
   );
 
   const [page, setPage] = useState(0);

@@ -120,12 +120,14 @@ func (a *Auth) Verify(token string) bool {
 	if token == "" {
 		return false
 	}
+	// Hash before taking the lock; SHA-256 on a 43-char token is pure CPU and was
+	// serialised with every other verifier.
+	got := hashToken(token)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.cfg.TokenHash == "" {
 		return false
 	}
-	got := hashToken(token)
 	return subtle.ConstantTimeCompare([]byte(got), []byte(a.cfg.TokenHash)) == 1
 }
 

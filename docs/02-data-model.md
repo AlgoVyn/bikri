@@ -3085,6 +3085,58 @@ ALTER TABLE customers ADD COLUMN contact_name TEXT NOT NULL DEFAULT ''
 UPDATE meta SET value = '11' WHERE key = 'schema_version';
 ```
 
+### 2.45 Product stock-movement flag (migration `0045_product_stock_movement_flag.sql`)
+
+`stock_movements` has no `(tenant_id, product_id)` index (it was dropped in `0021`), so the `products_bundle_stock_movements` guard scanned every movement of the tenant when a simple product with `on_hand_milli = 0` became a bundle. The new server-only `products.has_stock_movements` flag is maintained by the existing `products_stock_after_movement` `UPDATE`, so it adds no rows written; the bundle guard reads `OLD.has_stock_movements` instead of probing the movements table. The flag is hidden from sync and CSV exports (it is derived) but accepted by operator JSON imports. `SCHEMA_VERSION` and `CLIENT_SCHEMA_VERSION` stay **11**; no client column or wire shape changes.
+
+```sql
+-- M18/H14: a bundle conversion must know whether the product ever had a stock
+-- movement. `stock_movements` has no `(tenant_id, product_id)` index since 0021, so
+-- the trigger scanned the whole tenant. Keep a flag on `products`, maintained by the
+-- existing movement trigger (one UPDATE, no extra rows written), and check it in the
+-- bundle guard instead.
+ALTER TABLE products
+  ADD COLUMN has_stock_movements INTEGER NOT NULL DEFAULT 0
+  CHECK (has_stock_movements IN (0, 1));
+
+UPDATE products
+SET has_stock_movements = 1
+WHERE (tenant_id, id) IN (
+  SELECT tenant_id, product_id FROM stock_movements
+);
+
+DROP TRIGGER products_stock_after_movement;
+CREATE TRIGGER products_stock_after_movement
+AFTER INSERT ON stock_movements
+BEGIN
+  UPDATE products
+  SET
+    on_hand_milli = on_hand_milli + NEW.qty_delta_milli,
+    has_stock_movements = 1,
+    cost_changed_at = CASE
+      WHEN NEW.qty_delta_milli > 0
+        AND NEW.unit_cost IS NOT NULL
+        AND NEW.unit_cost >= 0
+        AND NEW.reason_code IN (
+          'opening', 'purchase', 'received_godown', 'received_local', 'received_other'
+        )
+        THEN MAX(cost_changed_at, NEW.created_at)
+      ELSE cost_changed_at
+    END
+  WHERE tenant_id = NEW.tenant_id AND id = NEW.product_id;
+END;
+
+DROP TRIGGER products_bundle_stock_movements;
+CREATE TRIGGER products_bundle_stock_movements
+BEFORE UPDATE OF kind ON products
+WHEN NEW.kind = 'bundle'
+  AND OLD.kind <> 'bundle'
+  AND (OLD.on_hand_milli <> 0 OR OLD.has_stock_movements <> 0)
+BEGIN
+  SELECT RAISE(ABORT, 'a bundle cannot have a stock movement');
+END;
+```
+
 ## 3. Dexie schema (till)
 
 `packages/db/src/dexie.ts`. Same table and column names as D1, **without `tenant_id`**: each tenant has its own Dexie database named **`bikri-<tenant_id>`**, so a till's local data can only ever be one shop's (D-073). `localStorage['bikri.active_tenant']` (non-secret) names the database to open; before enrolment there is none. Index strings list only indexed fields; Dexie stores every column.
@@ -3160,6 +3212,8 @@ export const DEXIE_SCHEMA_V18 = {
 **Dexie V17 (CORE-L1, 27 Nov review)** makes `quotations.quote_no` unique in Dexie (`&quote_no`, matching D1's `UNIQUE (tenant_id, quote_no)`) and adds `[device_id+quote_seq]` so restore recovery finds its last quote number with one index range instead of scanning every quotation. It adds `[status+converted_at]`/`[status+cancelled_at]` so a cashier's "today" quotation tab can find terminal quotes converted/cancelled today even when their business date is older. It drops `quotations.customer_id` and `quotation_lines.product_id`, which no `.where()` caller used; customer/product filtering already happens in memory. Index-only upgrade; no row changes and no server or wire change (`SCHEMA_VERSION` stays 10).
 
 **Dexie V18 (D-308, 27 Nov performance-review cleanup)** adds `sync_conflicts.[tbl+row_id]` and uses it in bill detail: the server stores the conflicted refund/refund-line/void id in `row_id` (never the sale id), so the page looks up only the documents it already loaded instead of parsing every historical `fields_json`. It also stores `party_balances.last_delivery_date` (supplier rows), backfilled once from `purchases`, updated when a delivery is written/pulled and rebuilt by `rebuildCaches`; the supplier directory then reads its existing balance scan rather than scanning lifetime purchases. It drops indexes with no `.where` caller: `payments.[party_type+party_id]`, `supplier_returns.[supplier_id+created_at]`, `product_barcodes.deleted_at`, `bundle_items.deleted_at` and standalone `file_queue.created_at` (`file_queue.status` and `[status+created_at]` stay). Retention now trims resolved `sync_conflicts` older than 90 days. Local-only; D1, money rules and the wire schema are unchanged (`CLIENT_SCHEMA_VERSION` stays 10).
+
+**Dexie V19 (1 Dec performance review, M17)** adds `sales.[device_id+created_at]` so a day close reads only its own till's bills for the period instead of every till's sales followed by a JavaScript filter. It is an index-only upgrade: no row rewrite, no server or wire change.
 
 ### 3.1 Local-only tables
 

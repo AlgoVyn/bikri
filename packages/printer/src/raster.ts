@@ -65,21 +65,6 @@ function toLuma(source: RasterSource): Float32Array {
   return out;
 }
 
-function spread(
-  buf: Float32Array,
-  width: number,
-  height: number,
-  x: number,
-  y: number,
-  value: number,
-): void {
-  if (x < 0 || x >= width || y >= height) {
-    return;
-  }
-  const index = y * width + x;
-  buf[index] = (buf[index] ?? 0) + value;
-}
-
 /**
  * Floyd–Steinberg. 1 = black. Errors use exact sixteenths.
  *
@@ -105,10 +90,24 @@ function ditherPacked(
         data[byteIndex] = (data[byteIndex] ?? 0) | (1 << (7 - (x & 7)));
       }
       const err = old - (black ? 0 : 255);
-      spread(luma, width, height, x + 1, y, err * (7 / 16));
-      spread(luma, width, height, x - 1, y + 1, err * (3 / 16));
-      spread(luma, width, height, x, y + 1, err * (5 / 16));
-      spread(luma, width, height, x + 1, y + 1, err * (1 / 16));
+      // Inline the four bounds checks; `spread()` was four calls per pixel.
+      if (x + 1 < width) {
+        const right = index + 1;
+        luma[right] = (luma[right] ?? 0) + err * (7 / 16);
+      }
+      if (y + 1 < height) {
+        const below = (y + 1) * width;
+        if (x > 0) {
+          const left = below + x - 1;
+          luma[left] = (luma[left] ?? 0) + err * (3 / 16);
+        }
+        const down = below + x;
+        luma[down] = (luma[down] ?? 0) + err * (5 / 16);
+        if (x + 1 < width) {
+          const right = below + x + 1;
+          luma[right] = (luma[right] ?? 0) + err * (1 / 16);
+        }
+      }
     }
   }
   return { widthBytes, height, data };
@@ -141,12 +140,16 @@ function packOpaqueGrayRgba(
         return null;
       }
       // Same operand order as blendedLuma, so v = 128 still rounds below 128.
+      // For r = g = b the float expression is exactly that channel (IEEE-754 gives
+      // 127.999… for 128), so the comparison can skip the three multiplies.
       const black =
         r === 0
           ? true
           : r === 255
             ? false
-            : 0.299 * r + 0.587 * g + 0.114 * b < BLACK_BELOW;
+            : r === g && g === b
+              ? r <= BLACK_BELOW
+              : 0.299 * r + 0.587 * g + 0.114 * b < BLACK_BELOW;
       if (black) {
         data[byteIndex] = (data[byteIndex] ?? 0) | (1 << (7 - (x & 7)));
       }

@@ -24,7 +24,6 @@ import {
 import { CheckIcon } from '../components/icons.tsx';
 import { MoneyInput } from '../components/MoneyInput.tsx';
 import { PhoneInput } from '../components/PhoneInput.tsx';
-import { ReceiptPreview } from '../components/ReceiptPreview.tsx';
 import { ShopIllustration } from '../components/ShopIllustration.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
@@ -45,6 +44,7 @@ import {
 import { isLocale, setLanguage } from '../i18n/i18n.ts';
 import { composing } from '../lib/hotkeys.ts';
 import { type ProcessedLogo, processLogo } from '../lib/logo.ts';
+import { ReceiptPreview } from '../print/ReceiptPreview.tsx';
 import { useSession } from '../state/session.ts';
 import { PinBoxes } from './PinBoxes.tsx';
 

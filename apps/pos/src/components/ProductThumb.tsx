@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getDb } from '../data/db.ts';
 import {
   fileUrlFor,
@@ -8,7 +8,7 @@ import {
   subscribeFileReady,
 } from '../data/fileCache.ts';
 import { TILE_BG, tileBg } from '../lib/tiles.ts';
-import { fetchRemoteFile } from '../sync/files.ts';
+import { fetchRemoteFile, forgetRemoteFileMisses } from '../sync/files.ts';
 
 const SIZES = {
   sm: { box: 'size-8 rounded-control', text: '', px: 32 },
@@ -31,12 +31,18 @@ export function useFileUrl(key: string | null | undefined): string | null {
     key: string;
     url: string | null;
   } | null>(null);
+  const hasUrl = useRef(false);
+  useEffect(() => {
+    hasUrl.current =
+      result !== null && result.key === key && result.url !== null;
+  }, [result, key]);
   useEffect(() => {
     if (!key) return;
     let alive = true;
     const db = getDb();
     retainFileUrl(db.tenantId, key);
     const run = () => {
+      if (hasUrl.current) return;
       void fileUrlFor(db.tenantId, key, () =>
         getFile(db.tenantId, key).then(
           (hit) => hit ?? fetchRemoteFile(db, key),
@@ -44,7 +50,11 @@ export function useFileUrl(key: string | null | undefined): string | null {
       )
         .then((url) => {
           if (!alive) return;
-          setResult({ key, url });
+          setResult((previous) =>
+            previous?.key === key && previous.url === url
+              ? previous
+              : { key, url },
+          );
           if (url !== null) return;
           // A file can be cached while the miss is in flight (upload or a second
           // preview's download); re-check once instead of waiting for another event.
@@ -61,7 +71,10 @@ export function useFileUrl(key: string | null | undefined): string | null {
     const unsubscribe = subscribeFileReady((tenantId, readyKey) => {
       if (tenantId === db.tenantId && readyKey === key) run();
     });
-    const online = () => run();
+    const online = () => {
+      forgetRemoteFileMisses();
+      run();
+    };
     window.addEventListener('online', online);
     run();
     return () => {

@@ -43,7 +43,9 @@ export function startUpdateChecks(
     return cleanup;
   }
 
-  let lastCheckAt = 0;
+  // `registerSW` already performed the startup update check; starting the timer at
+  // zero made the first tab focus fire a duplicate `/sw.js` request seconds later.
+  let lastCheckAt = options.skipStartupCheck ? Date.now() : 0;
   let inFlight = false;
   let active = true;
 

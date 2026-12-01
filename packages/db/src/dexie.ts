@@ -261,10 +261,21 @@ export const DEXIE_SCHEMA_V18 = {
   sync_conflicts: 'id, resolution, [tbl+row_id]',
 } as const;
 
-/** Latest local schema, for diagnostics and tests (D-308). */
-export const DEXIE_SCHEMA_VERSION = 18;
+/** Latest local schema, for diagnostics and tests (D-320). */
+export const DEXIE_SCHEMA_VERSION = 19;
 
-export type DexieTableName = keyof typeof DEXIE_SCHEMA_V18;
+/**
+ * V19 adds `sales.[device_id+created_at]` so a day close reads only its till's bills
+ * instead of every till's sales for the period (M17). Local index only; the wire
+ * schema is unchanged.
+ */
+export const DEXIE_SCHEMA_V19 = {
+  ...DEXIE_SCHEMA_V18,
+  sales:
+    'id, &invoice_no, business_date, created_at, [device_id+invoice_seq], status, [device_id+created_at]',
+} as const;
+
+export type DexieTableName = keyof typeof DEXIE_SCHEMA_V19;
 
 export const LOCAL_ONLY_TABLES = [
   'outbox',
@@ -717,9 +728,11 @@ export class BikriDb extends Dexie {
     this.version(17).stores(DEXIE_SCHEMA_V17);
     // V18 drops unqueried indexes, adds the bill-conflict lookup and backfills supplier
     // last-delivery dates (D-308).
-    this.version(DEXIE_SCHEMA_VERSION)
+    this.version(18)
       .stores(DEXIE_SCHEMA_V18)
       .upgrade((tx) => backfillSupplierDeliveryDates(tx));
+    // V19 is an index-only addition for the day-close device scan (M17).
+    this.version(DEXIE_SCHEMA_VERSION).stores(DEXIE_SCHEMA_V19);
   }
 }
 

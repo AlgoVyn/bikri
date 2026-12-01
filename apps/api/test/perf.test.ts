@@ -477,11 +477,13 @@ describe('T-062 performance', () => {
       where: string;
       index: string;
       tenantEquality?: string;
+      noTempBTree?: boolean;
     }> = [
       {
         tbl: 'sales',
         where: 'replaces_sale_id IS NOT NULL',
-        index: 'sqlite_autoindex_sales_2',
+        index: 'sales_replaces',
+        noTempBTree: true,
       },
       {
         tbl: 'change_log',
@@ -826,6 +828,9 @@ describe('T-062 performance', () => {
       'sales',
       'replaces_sale_id IS NOT NULL',
     );
+    // SQLite picks the TEMP B-TREE plan once statistics exist (M18); without this
+    // the assertion only tested the empty-statistics plan.
+    await env.DB.prepare('ANALYZE sales').run();
     const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${deleteSql}`)
       .bind(shop.tenantId, 2_000)
       .all<{ detail: string }>();

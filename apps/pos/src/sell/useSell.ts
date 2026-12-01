@@ -31,13 +31,16 @@ export function useSellProducts(
   costMethod: 'avg' | 'last' = 'avg',
 ): SellRow[] | undefined {
   const sold = useSold30();
-  // `buildProductRows` always sets the haystack; the cast avoids re-spreading rows.
-  const rows = useCatalogueRows(sold ?? NO_SOLD, costMethod) as
+  // LockScreen prewarms with the shop's real cost method. Until `useShopMoney`
+  // resolves, SellPage passes 'avg'; if the warm snapshot says 'last', use that so
+  // the first render does not build an avg index and rebuild immediately (H9).
+  const warm = getWarmCatalogue(getDb().tenantId);
+  const method =
+    costMethod === 'avg' && warm?.costMethod === 'last' ? 'last' : costMethod;
+  const rows = useCatalogueRows(sold ?? NO_SOLD, method) as
     | SellRow[]
     | undefined;
-  return (
-    rows ?? (getWarmCatalogue(getDb().tenantId)?.rows as SellRow[] | undefined)
-  );
+  return rows ?? (warm?.rows as SellRow[] | undefined);
 }
 
 /** Every word must appear; an exact barcode or SKU also matches. */

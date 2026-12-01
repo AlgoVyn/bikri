@@ -484,7 +484,9 @@ export function buildCatalogueIndex(
   const componentBundles = new Map<string, string[]>();
   for (const item of master.bundleItems) {
     const bundleId = String(item.bundle_id);
-    recipes.set(bundleId, [...(recipes.get(bundleId) ?? []), item]);
+    const recipe = recipes.get(bundleId);
+    if (recipe === undefined) recipes.set(bundleId, [item]);
+    else recipe.push(item);
     const componentId = String(item.component_product_id);
     const usedBy = componentBundles.get(componentId) ?? [];
     if (!usedBy.includes(bundleId)) usedBy.push(bundleId);
@@ -516,6 +518,7 @@ export function patchCatalogueIndex(
   levels: ReadonlyMap<string, number>,
   costMethod: 'avg' | 'last',
 ): ProductListRow[] | null {
+  if (prev.levels === levels) return prev.rows;
   const changed: string[] = [];
   const seen = new Set<string>();
   for (const [id, level] of levels) {

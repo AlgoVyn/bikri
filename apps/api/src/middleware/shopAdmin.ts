@@ -34,7 +34,7 @@ export const shopAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (device.is_admin !== 1 || device.kind !== 'till') {
     throw new ApiError('FORBIDDEN', 403, 'Only an admin device can do this');
   }
-  const path = new URL(c.req.url).pathname;
+  const path = c.req.path;
   // A signed export_id authorises its own pages and is already bound to this
   // tenant/device. Re-reading the owner row and session on every 500-row page made
   // a large export issue hundreds of extra staff queries.

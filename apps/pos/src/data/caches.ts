@@ -396,39 +396,39 @@ export async function checkCaches(
       db.ledger_entries,
     ],
     async () => {
-      const stock: boolean[] = [];
-      const products = pick(
-        (await db.products.toCollection().primaryKeys()) as string[],
+      const stock = await Promise.all(
+        pick((await db.products.toCollection().primaryKeys()) as string[]).map(
+          async (id) => {
+            let expected = 0;
+            await db.stock_movements
+              .where('[product_id+created_at]')
+              .between([id, -Infinity], [id, Infinity])
+              .each((move) => {
+                expected += Number(move.qty_delta_milli);
+              });
+            const cached = (await db.stock_levels.get(id))?.on_hand_milli ?? 0;
+            return cached === expected;
+          },
+        ),
       );
-      for (const id of products) {
-        const moves = await db.stock_movements
-          .where('[product_id+created_at]')
-          .between([id, -Infinity], [id, Infinity])
-          .toArray();
-        const expected = moves.reduce(
-          (sum, move) => sum + Number(move.qty_delta_milli),
-          0,
-        );
-        const cached = (await db.stock_levels.get(id))?.on_hand_milli ?? 0;
-        stock.push(cached === expected);
-      }
-      const parties: boolean[] = [];
       const partyKeys = pick(
         await db.party_balances.toCollection().primaryKeys(),
       );
       const partyRows = await db.party_balances.bulkGet(partyKeys);
-      for (const p of partyRows) {
-        if (!p) continue;
-        const expected = balanceOf(
-          p.party_type,
-          p.party_id,
-          await partyEntries(db, p.party_type, p.party_id),
-        );
-        parties.push(
-          expected.balance === p.balance &&
-            expected.oldest_unpaid_at === p.oldest_unpaid_at,
-        );
-      }
+      const parties = await Promise.all(
+        partyRows.map(async (p) => {
+          if (!p) return true;
+          const expected = balanceOf(
+            p.party_type,
+            p.party_id,
+            await partyEntries(db, p.party_type, p.party_id),
+          );
+          return (
+            expected.balance === p.balance &&
+            expected.oldest_unpaid_at === p.oldest_unpaid_at
+          );
+        }),
+      );
       return [...stock, ...parties];
     },
   );

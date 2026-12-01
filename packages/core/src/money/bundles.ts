@@ -74,6 +74,7 @@ function allocateBigInt(amount: bigint, weights: readonly bigint[]): number[] {
     baseSum += base;
   }
   let leftover = amount - baseSum;
+  if (leftover === 0n) return bases.map(Number);
   remainders.sort((left, right) =>
     left.remainder === right.remainder
       ? left.index - right.index

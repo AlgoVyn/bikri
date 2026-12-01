@@ -2,7 +2,7 @@ import { businessDate } from '@bikri/core';
 import type { RasterSource } from '@bikri/printer';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   buttonPrimary,
@@ -73,6 +73,7 @@ export function SupplierStatement({
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [visibleRows, setVisibleRows] = useState(STATEMENT_PAGE);
+  const busyRef = useRef(false);
   // One layout at a time; the hidden one still mapped every entry and formatted
   // its dates (D-231).
   const wide = useMediaQuery('(min-width: 640px)');
@@ -278,6 +279,8 @@ export function SupplierStatement({
     name,
   });
   const share = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     try {
       const { statementPng } = await import('../udhaar/statementFile.ts');
       const png = await statementPng(await fullMeta());
@@ -289,6 +292,8 @@ export function SupplierStatement({
     } catch (err) {
       if ((err as Error).name !== 'AbortError')
         toast.push(t('done.share_failed'), 'error');
+    } finally {
+      busyRef.current = false;
     }
   };
 

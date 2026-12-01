@@ -211,12 +211,18 @@ async function pushAllUnlocked(
         .map((entry) => entry.seq)
         .filter((seq): seq is number => seq !== undefined);
       claimToken = newId();
-      await db.outbox.where('seq').anyOf(seqs).modify({
-        status: 'sending',
-        sending_at: Date.now(),
-        sent_at: Date.now(),
-        claim_token: claimToken,
-      });
+      const now = Date.now();
+      // The batch already holds the full rows; rewriting them avoids re-reading 200
+      // outbox rows inside `modify` (M13).
+      await db.outbox.bulkPut(
+        batch.map((entry) => ({
+          ...entry,
+          status: 'sending',
+          sending_at: now,
+          sent_at: now,
+          claim_token: claimToken,
+        })),
+      );
     });
     if (batch.length === 0) break;
     let res: PushResponse;

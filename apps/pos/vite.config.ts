@@ -74,7 +74,9 @@ export default defineConfig({
   },
   // Parse locale catalogs with JSON.parse instead of shipping a multi-megabyte JS
   // object literal; V8 parses JSON faster and the startup catalog is the largest one.
-  json: { stringify: true },
+  // `namedExports: false` is required: Vite/Rolldown keeps an object literal when the
+  // module exposes named exports, even with `stringify: true` (H4).
+  json: { stringify: true, namedExports: false },
   plugins: [
     rewriteFontBase(),
     localePreload(),
@@ -136,16 +138,19 @@ export default defineConfig({
               // Keep dynamically imported spreadsheet/QR libraries out of the initial
               // vendor chunk. They are only needed when a file is imported or a QR is
               // rendered, so the catch-all must not pull them into every cold load.
-              test: /^(?!.*node_modules[\\/](read-excel-file|fflate|papaparse|qrcode-generator)[\\/]).*node_modules[\\/]/,
+              test: /^(?!.*node_modules[\\/](read-excel-file|papaparse|qrcode-generator)[\\/]).*node_modules[\\/]/,
               priority: 10,
               minSize: 20_000,
             },
             {
-              // A core helper used by both settings and products must not drag the
-              // whole products feature into a settings first-route closure.
-              name: 'app-data',
-              test: /packages[\\/]core[\\/]src[\\/]percent\.ts/u,
-              priority: 6,
+              // Small helpers used across unrelated areas. Without this group Rolldown
+              // absorbed them into whichever lazy feature imported them first (C1):
+              // public request pages pulled the day-close chunk for `AreaStrings`, and
+              // products owned the sell store. `percent.ts` also lives here so it no
+              // longer emits a second group named `app-data` (H2).
+              name: 'app-helpers',
+              test: /(?:\/src\/(?:i18n\/areas\.tsx|state\/reportScope\.ts|sell\/sellStore\.ts)|packages[\\/]core[\\/]src[\\/]percent\.ts)/u,
+              priority: 5,
               minSize: 0,
             },
             {

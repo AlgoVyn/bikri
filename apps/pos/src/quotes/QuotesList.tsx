@@ -266,7 +266,7 @@ function QuotesListContent({
   const data = useLiveQuery(async () => {
     const empty = {
       quotes: [] as QuoteRow[],
-      names: new Map<string, string[]>(),
+      search: new Map<string, string>(),
       staff: new Map<string, string>(),
       devices: new Map<string, string>(),
     };
@@ -323,7 +323,17 @@ function QuotesListContent({
         cancelledAt: Number(quote.cancelled_at ?? 0) || null,
       }),
     );
-    const names = new Map<string, string[]>();
+    const search = new Map<string, string>();
+    // Precompute once per data change; the filter used to build and lowercase a new
+    // array for every quote and line on every keystroke (H10).
+    for (const quote of quotes) {
+      search.set(
+        String(quote.id),
+        [quote.quote_no, quote.customer_name, quote.customer_phone]
+          .map((value) => String(value ?? '').toLowerCase())
+          .join(' '),
+      );
+    }
     // Line snapshots are only a search aid; do not read them for an empty search.
     if (searchActive && quotes.length > 0) {
       const lines = await rowsAnyOfTable(
@@ -335,11 +345,15 @@ function QuotesListContent({
       for (const line of lines) {
         if (line.deleted_at !== null && line.deleted_at !== undefined) continue;
         const quoteId = String(line.quote_id);
-        const current = names.get(quoteId) ?? [];
-        current.push(String(line.name_snapshot ?? ''));
-        if (typeof line.bundle_name === 'string' && line.bundle_name !== '')
-          current.push(line.bundle_name);
-        names.set(quoteId, current);
+        const current = search.get(quoteId) ?? '';
+        const extra = [
+          String(line.name_snapshot ?? ''),
+          typeof line.bundle_name === 'string' ? line.bundle_name : '',
+        ]
+          .filter((value) => value !== '')
+          .map((value) => value.toLowerCase())
+          .join(' ');
+        search.set(quoteId, extra === '' ? current : `${current} ${extra}`);
       }
     }
     const staff = new Map(
@@ -351,7 +365,7 @@ function QuotesListContent({
         String(row.name ?? row.device_code ?? ''),
       ]),
     );
-    return { quotes, names, staff, devices };
+    return { quotes, search, staff, devices };
   }, [
     range.from,
     range.to,
@@ -394,12 +408,7 @@ function QuotesListContent({
       const display = quoteStatus(quote, today);
       if (status && display !== status) return false;
       if (!needle) return true;
-      return [
-        quote.quote_no,
-        quote.customer_name,
-        quote.customer_phone,
-        ...(data.names.get(quote.id) ?? []),
-      ].some((value) => String(value).toLowerCase().includes(needle));
+      return (data.search.get(String(quote.id)) ?? '').includes(needle);
     });
     return filtered.sort((a, b) => {
       const dir = direction === 'asc' ? 1 : -1;

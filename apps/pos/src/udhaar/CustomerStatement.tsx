@@ -91,6 +91,7 @@ export function CustomerStatement({
   const [to, setTo] = useState('');
   const [visibleRows, setVisibleRows] = useState(STATEMENT_PAGE);
   const tableRef = useRef<HTMLElement>(null);
+  const busyRef = useRef(false);
   // Render one layout: the card list and the table both mapped every entry and
   // formatted two dates per row, even when CSS hid one of them (D-231).
   const wide = useMediaQuery('(min-width: 640px)');
@@ -305,13 +306,19 @@ export function CustomerStatement({
     name,
   });
   const printStatement = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     try {
       await printCustomerStatement(getDb(), await fullMeta());
     } catch (err) {
       toast.push(t(`print.err_${errorCode(err)}`), 'error');
+    } finally {
+      busyRef.current = false;
     }
   };
   const share = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     // Pre-open the WhatsApp tab during the click; opening it after the PNG awaits
     // is blocked as a popup.
     const shareWindow = reminder ? openShareWindow() : null;
@@ -336,6 +343,8 @@ export function CustomerStatement({
       closeShareWindow(shareWindow);
       if ((err as Error).name !== 'AbortError')
         toast.push(t('done.share_failed'), 'error');
+    } finally {
+      busyRef.current = false;
     }
   };
 

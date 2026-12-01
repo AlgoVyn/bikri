@@ -363,7 +363,9 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
   for (const line of lines) {
     if (!line.bundle_group) continue;
     const group = String(line.bundle_group);
-    groupNames.set(group, [...(groupNames.get(group) ?? []), line]);
+    const rows = groupNames.get(group);
+    if (rows === undefined) groupNames.set(group, [line]);
+    else rows.push(line);
   }
   const seenGroups = new Set<string>();
   const canConvert = !terminal && !readOnly && canQuote;

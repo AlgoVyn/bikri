@@ -1202,8 +1202,10 @@ export function SellPage() {
                   setQuery('');
                   return;
                 }
-                if (e.key.length === 1)
-                  stamps.current = [...stamps.current, now].slice(-64);
+                if (e.key.length === 1) {
+                  stamps.current.push(now);
+                  if (stamps.current.length > 64) stamps.current.shift();
+                }
               }}
             />
             {nextQty ? (

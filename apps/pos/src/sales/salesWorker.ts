@@ -119,21 +119,31 @@ async function compute(
 
 let running = false;
 let pending: SalesWorkerRequest | null = null;
-/** Requests replaced before they ran; they receive the next completed result. */
+/**
+ * A CSV is never superseded: it has no cheaper "latest result" to fall back to, and
+ * replacing it made the page fall back to a main-thread full-history read.
+ */
+let pendingCsv: SalesWorkerRequest | null = null;
+/** Page requests replaced before they ran; they receive the next page result. */
 const superseded = new Set<number>();
 
 async function pump(): Promise<void> {
   if (running) return;
   running = true;
   try {
-    while (pending !== null) {
-      const request = pending;
-      pending = null;
+    while (pending !== null || pendingCsv !== null) {
+      // Keep the visible page responsive: the latest page request runs before an
+      // export, but the export is never dropped.
+      const request = pending ?? pendingCsv;
+      if (request === null) break;
+      if (request === pending) pending = null;
+      else pendingCsv = null;
       const response = await compute(request);
       scope.postMessage(response);
       // A page that posted while this request ran must settle even when its own
-      // request was replaced. The next completed result is the current one.
-      if (pending === null) {
+      // request was replaced. The next page result is the current one; never settle
+      // those listeners with a CSV response (it has no summary/days).
+      if (request.csv !== true && pending === null) {
         for (const id of superseded) scope.postMessage({ ...response, id });
         superseded.clear();
       }
@@ -146,6 +156,11 @@ async function pump(): Promise<void> {
 scope.onmessage = (event) => {
   // `compute` reads and writes the module-level cache across awaits. Serialize requests
   // so a slower range cannot overwrite a newer cache or attach its line text to it.
+  if (event.data.csv === true) {
+    pendingCsv = event.data;
+    if (!running) void pump();
+    return;
+  }
   if (running) {
     if (pending !== null) superseded.add(pending.id);
     pending = event.data;
