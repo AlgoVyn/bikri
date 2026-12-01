@@ -63,27 +63,33 @@ export function useSyncStatus() {
     })),
   );
   const counts = useLiveQuery(async () => {
-    const db = getDb();
-    const [pending, failed, status, lastSync, oldestPending] =
-      await Promise.all([
-        db.outbox.where('status').equals('pending').count(),
-        db.outbox.where('status').equals('failed').count(),
-        db.kv.get('tenant_status'),
-        db.kv_runtime.get('last_sync_at'),
-        db.outbox
-          .where('[status+seq]')
-          .between(['pending', 0], ['pending', Number.MAX_SAFE_INTEGER])
-          .first(),
-      ]);
-    return {
-      pending,
-      failed,
-      readOnly:
-        (status?.value as { status?: string } | undefined)?.status ===
-        'read_only',
-      lastSync: (lastSync?.value as number | undefined) ?? null,
-      oldestPendingAt: oldestPending?.created_at ?? null,
-    };
+    try {
+      const db = getDb();
+      const [pending, failed, status, lastSync, oldestPending] =
+        await Promise.all([
+          db.outbox.where('status').equals('pending').count(),
+          db.outbox.where('status').equals('failed').count(),
+          db.kv.get('tenant_status'),
+          db.kv_runtime.get('last_sync_at'),
+          db.outbox
+            .where('[status+seq]')
+            .between(['pending', 0], ['pending', Number.MAX_SAFE_INTEGER])
+            .first(),
+        ]);
+      return {
+        pending,
+        failed,
+        readOnly:
+          (status?.value as { status?: string } | undefined)?.status ===
+          'read_only',
+        lastSync: (lastSync?.value as number | undefined) ?? null,
+        oldestPendingAt: oldestPending?.created_at ?? null,
+      };
+    } catch {
+      // A closing/blocked tenant DB must not surface as an unhandled live-query
+      // rejection while the shell unmounts.
+      return null;
+    }
   }, []);
   if (!counts) return null;
 
