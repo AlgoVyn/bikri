@@ -8,9 +8,12 @@
  * connections; running every one in a FIFO queue made a 200-page pull queue 200 bundles.
  * The worker keeps at most one running and one pending request. A superseded pending
  * request is answered with the next completed bundle so its page promise still settles.
+ *
+ * `dbWorker.ts` is the actual worker entry; it multiplexes this queue with sales history
+ * over one Dexie connection (M1).
  */
 import { businessDate } from '@bikri/core';
-import { openTenantDb } from '@bikri/db';
+import type { openTenantDb } from '@bikri/db';
 import {
   type ReportBundle,
   type ReportOptions,
@@ -19,8 +22,10 @@ import {
   slowMoversReport,
 } from '../data/reportBundle.ts';
 import type { ReportRange } from '../data/reports.ts';
+import { dbFor, dropDb } from '../workerDb.ts';
 
-type Request = {
+export type ReportWorkerRequest = {
+  kind: 'report';
   id: number;
   tenantId: string;
   range: ReportRange;
@@ -29,48 +34,13 @@ type Request = {
   version: number;
 };
 
-type Response = {
+export type ReportWorkerResponse = {
   id: number;
   bundle?: ReportBundle;
   previous?: ReportBundle['summary'];
   slowMovers?: SlowMover[];
   error?: string;
 };
-
-const scope = self as unknown as {
-  onmessage: ((event: MessageEvent<Request>) => void) | null;
-  postMessage: (message: Response) => void;
-};
-
-/* One Dexie connection per tenant in the worker. A report screen sends several
-   requests while a pull changes rows; opening/closing the database each time paid
-   the schema/connection cost repeatedly. */
-let openDb: {
-  tenantId: string;
-  db: ReturnType<typeof openTenantDb>;
-} | null = null;
-
-function dbFor(tenantId: string): ReturnType<typeof openTenantDb> {
-  if (openDb?.tenantId === tenantId) {
-    // A Dexie handle closed by a versionchange (another tab upgraded the DB) or a
-    // failed request must be reopened, not reused for every later report.
-    if (openDb.db.isOpen()) return openDb.db;
-    openDb = null;
-  }
-  openDb?.db.close();
-  openDb = { tenantId, db: openTenantDb(tenantId) };
-  return openDb.db;
-}
-
-function dropDb(db: ReturnType<typeof openTenantDb>): void {
-  if (openDb?.db !== db) return;
-  openDb = null;
-  try {
-    db.close();
-  } catch {
-    // Already closed; the next request opens a fresh handle.
-  }
-}
 
 type ReportCache = {
   key: string;
@@ -86,7 +56,9 @@ let reportCache: ReportCache | null = null;
  */
 let slowCache: { key: string; items: SlowMover[] } | null = null;
 
-async function compute(request: Request): Promise<Response> {
+async function compute(
+  request: ReportWorkerRequest,
+): Promise<ReportWorkerResponse> {
   const { id, tenantId, range, previousRange, options, version } = request;
   // dbFor/openTenantDb can throw (a blocked upgrade, a lost connection); keep it in
   // the try so the page always gets a response instead of waiting forever.
@@ -159,13 +131,10 @@ async function compute(request: Request): Promise<Response> {
 }
 
 let running = false;
-let pending: Request | null = null;
+let pending: ReportWorkerRequest | null = null;
+let postResponse: ((response: ReportWorkerResponse) => void) | null = null;
 /** Requests replaced before they ran; they receive the next completed bundle. */
 const superseded = new Set<number>();
-
-function post(response: Response): void {
-  scope.postMessage(response);
-}
 
 async function pump(): Promise<void> {
   if (running) return;
@@ -175,13 +144,13 @@ async function pump(): Promise<void> {
       const request = pending;
       pending = null;
       const response = await compute(request);
-      post(response);
+      postResponse?.(response);
       // A page that sent a request while this one was running must settle even when its
       // own request was replaced; the next completed bundle is the current one. Wait
       // until no real request is queued, so a superseded id never receives the stale
       // bundle that was already replaced by the one about to run.
       if (pending === null) {
-        for (const id of superseded) post({ ...response, id });
+        for (const id of superseded) postResponse?.({ ...response, id });
         superseded.clear();
       }
     }
@@ -190,8 +159,12 @@ async function pump(): Promise<void> {
   }
 }
 
-scope.onmessage = (event: MessageEvent<Request>) => {
-  const request = event.data;
+/** Adds one report request to the latest-wins queue. */
+export function enqueueReport(
+  request: ReportWorkerRequest,
+  post: (response: ReportWorkerResponse) => void,
+): void {
+  postResponse = post;
   if (running) {
     if (pending !== null) superseded.add(pending.id);
     pending = request;
@@ -199,4 +172,4 @@ scope.onmessage = (event: MessageEvent<Request>) => {
   }
   pending = request;
   void pump();
-};
+}
