@@ -845,33 +845,10 @@ async function voidedSaleIds(db: BikriDb): Promise<Set<string>> {
   return ids;
 }
 
-async function mapLimit<T, R>(
-  items: readonly T[],
-  limit: number,
-  fn: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const workers = Array.from(
-    { length: Math.min(Math.max(limit, 1), items.length) },
-    async () => {
-      while (true) {
-        const index = next;
-        next += 1;
-        if (index >= items.length) return;
-        out[index] = await fn(items[index] as T);
-      }
-    },
-  );
-  await Promise.all(workers);
-  return out;
-}
-
 /**
- * Products with stock that have not sold for 30 days. The recent window is read from
- * the `sale_lines.business_date` index; only the few candidates left after that are
- * probed one at a time with the `[product_id+business_date]` index. Walking every
- * movement the shop ever wrote blocked the counter for seconds (fifth review P0).
+ * Products with stock that have not sold for 30 days. `stock_levels.last_sold_date`
+ * is maintained by sales/pulls and rebuilt from `sale_lines`; the report is an O(P)
+ * scan instead of one reverse seek per unsold SKU (H7).
  */
 export async function slowMoversReport(
   db: BikriDb,
@@ -881,69 +858,58 @@ export async function slowMoversReport(
   const products = (
     await db.products.where('track_stock').equals(1).toArray()
   ).filter((product) => !product.deleted_at);
-  const [levelRows, voidRows] = await Promise.all([
-    db.stock_levels.bulkGet(products.map((product) => String(product.id))),
-    voidedSaleIds(db),
-  ]);
-  const levels = new Map(
-    levelRows
-      .filter(
-        (level): level is { product_id: string; on_hand_milli: number } =>
-          level !== undefined,
-      )
-      .map((level) => [level.product_id, level.on_hand_milli]),
-  );
-  const voided = voidRows;
-  // One bounded range over the last 30 business days. A sale voided after a sync is
-  // excluded here, and the per-product probe below skips it too. `toArray` is much
-  // faster than one cursor step per row on fake-indexeddb/older WebViews; the range
-  // is bounded by 30 days, not by the shop's lifetime.
-  const recentLines = await db.sale_lines
-    .where('business_date')
-    .between(addDays(today, -29), today, true, true)
-    .toArray();
-  const soldRecently = new Set<string>();
-  for (const line of recentLines) {
-    if (!line.product_id || voided.has(String(line.sale_id))) continue;
-    soldRecently.add(String(line.product_id));
+  const ids = products.map((product) => String(product.id));
+  const levelRows = await db.stock_levels.bulkGet(ids);
+  const dates = new Map<string, string | null>();
+  let missing = false;
+  for (let index = 0; index < ids.length; index += 1) {
+    const level = levelRows[index];
+    const value = level?.last_sold_date;
+    if (level !== undefined && value === undefined) missing = true;
+    dates.set(ids[index] as string, value ?? null);
   }
-  const candidates = products.filter(
-    (product) =>
-      (levels.get(String(product.id)) ?? 0) > 0 &&
-      !soldRecently.has(String(product.id)),
+  // A till upgraded from an older build has levels without the date. Backfill once
+  // from the sale history, excluding voided sales, then persist it so the next report
+  // is a pure cache scan.
+  if (missing) {
+    const voided = await voidedSaleIds(db);
+    await db.sale_lines.orderBy('business_date').each((line) => {
+      if (!line.product_id || voided.has(String(line.sale_id))) return;
+      const date = String(line.business_date ?? '');
+      if (date === '') return;
+      const id = String(line.product_id);
+      const previous = dates.get(id);
+      if (previous === undefined) return;
+      if (previous === null || date > previous) dates.set(id, date);
+    });
+    const updates = products.flatMap((product, index) => {
+      const level = levelRows[index];
+      if (level === undefined || level.last_sold_date !== undefined) return [];
+      return [
+        {
+          ...level,
+          last_sold_date: dates.get(String(product.id)) ?? null,
+        },
+      ];
+    });
+    if (updates.length > 0) await db.stock_levels.bulkPut(updates);
+  }
+  const rows: SlowMover[] = [];
+  for (let index = 0; index < products.length; index += 1) {
+    const product = products[index];
+    if (product === undefined) continue;
+    const id = String(product.id);
+    const onHand = levelRows[index]?.on_hand_milli ?? 0;
+    if (onHand <= 0) continue;
+    const lastSale = dates.get(id) ?? null;
+    if (lastSale !== null && lastSale > slowCutoff) continue;
+    rows.push({ product, onHand, lastSale });
+  }
+  return rows.sort(
+    (a, b) =>
+      String(a.lastSale ?? '').localeCompare(String(b.lastSale ?? '')) ||
+      String(a.product.name_en).localeCompare(String(b.product.name_en)),
   );
-  // One reverse seek per candidate is cheap, but a shop with thousands of unsold SKUs
-  // must not open thousands of IndexedDB requests at once.
-  const rows = await mapLimit(
-    candidates,
-    12,
-    async (product): Promise<SlowMover> => {
-      const id = String(product.id);
-      // Newest first; the compound index makes this one bounded reverse seek and
-      // the filter stops at the first non-voided sale (voids are rare).
-      const last = await db.sale_lines
-        .where('[product_id+business_date]')
-        .between([id, ''], [id, '\uffff'], true, true)
-        .reverse()
-        .filter((line) => !voided.has(String(line.sale_id)))
-        .first();
-      return {
-        product,
-        onHand: levels.get(id) ?? 0,
-        lastSale:
-          last && typeof last.business_date === 'string'
-            ? last.business_date
-            : null,
-      };
-    },
-  );
-  return rows
-    .filter((row) => row.lastSale === null || row.lastSale <= slowCutoff)
-    .sort(
-      (a, b) =>
-        String(a.lastSale ?? '').localeCompare(String(b.lastSale ?? '')) ||
-        String(a.product.name_en).localeCompare(String(b.product.name_en)),
-    );
 }
 
 async function stockReport(

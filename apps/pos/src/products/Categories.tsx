@@ -25,12 +25,13 @@ import {
   updateCategory,
 } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
+import { AreaStrings } from '../i18n/areas.tsx';
 import { tileBg } from '../lib/tiles.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 
 /** Categories (screens/08): add, rename, colour, reorder, delete when empty. */
-export function CategoriesPage() {
+function CategoriesPageContent() {
   const { t } = useTranslation();
   const toast = useToast();
   const { can, staff } = useCurrentStaff();
@@ -301,5 +302,13 @@ export function CategoriesPage() {
         }}
       />
     </div>
+  );
+}
+
+export function CategoriesPage() {
+  return (
+    <AreaStrings area="office">
+      <CategoriesPageContent />
+    </AreaStrings>
   );
 }

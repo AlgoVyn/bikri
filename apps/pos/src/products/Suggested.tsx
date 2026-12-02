@@ -13,11 +13,12 @@ import {
   saveNewProduct,
 } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
+import { AreaStrings } from '../i18n/areas.tsx';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 
 /** Electronics starter list (screens/04 first run): names only, the owner sets prices. */
-export function SuggestedPage() {
+function SuggestedPageContent() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const toast = useToast();
@@ -104,5 +105,13 @@ export function SuggestedPage() {
         {t('suggested.add', { count: chosen.length })}
       </button>
     </div>
+  );
+}
+
+export function SuggestedPage() {
+  return (
+    <AreaStrings area="office">
+      <SuggestedPageContent />
+    </AreaStrings>
   );
 }

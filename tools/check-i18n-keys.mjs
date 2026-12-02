@@ -68,6 +68,9 @@ const OFFICE_DIRS = new Set([
   'peek',
   'quotes',
   'quotations',
+  'products',
+  'setup',
+  'enrol',
 ]);
 
 /** Which catalogs a source file may use: base + its feature area. */

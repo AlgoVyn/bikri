@@ -352,7 +352,12 @@ export type OutboxEntry = {
 };
 
 export type KvRow = { key: string; value: unknown };
-export type StockLevel = { product_id: string; on_hand_milli: number };
+export type StockLevel = {
+  product_id: string;
+  on_hand_milli: number;
+  /** Latest non-voided sale business date (local cache; missing on pre-v1.2.13 rows). */
+  last_sold_date?: string | null;
+};
 export type PartyType = 'customer' | 'supplier';
 export type PartyBalance = {
   party_type: PartyType;

@@ -1,4 +1,5 @@
 /** Enrol this device (screens/02, T-034). Rendered by the gate without the app shell. */
+
 import { BASE_PATH } from '@bikri/core';
 import type { BikriDb } from '@bikri/db';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -31,6 +32,7 @@ import {
   unsyncedExport,
 } from '../data/enrol.ts';
 import { verifyPinWithLockout } from '../data/pinLock.ts';
+import { AreaStrings } from '../i18n/areas.tsx';
 import { OfflineError, SyncHttpError } from '../sync/client.ts';
 import { pullAll } from '../sync/pull.ts';
 
@@ -111,7 +113,7 @@ type Stage =
   | { kind: 'failed'; shop: string; db: BikriDb; message: string }
   | { kind: 'left'; shop: string };
 
-export function EnrolPage({
+function EnrolPageContent({
   db,
   shopName,
   revoked,
@@ -540,5 +542,13 @@ export function EnrolPage({
         </div>
       ) : null}
     </>,
+  );
+}
+
+export function EnrolPage(props: Parameters<typeof EnrolPageContent>[0]) {
+  return (
+    <AreaStrings area="office">
+      <EnrolPageContent {...props} />
+    </AreaStrings>
   );
 }
