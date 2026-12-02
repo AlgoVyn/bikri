@@ -13,6 +13,7 @@ import {
   zipStore,
   zipStoreBlob,
 } from './zip.ts';
+import { ZipFileReader } from './zipReader.ts';
 
 if (typeof globalThis.CompressionStream === 'undefined') {
   Object.assign(globalThis, { CompressionStream: NodeCompressionStream });
@@ -22,6 +23,10 @@ if (typeof globalThis.DecompressionStream === 'undefined') {
 }
 
 const text = new TextEncoder();
+
+function blobOf(bytes: Uint8Array): Blob {
+  return new Blob([bytes as Uint8Array<ArrayBuffer>]);
+}
 
 async function deflateRaw(data: Uint8Array): Promise<Uint8Array> {
   const transform = new CompressionStream('deflate-raw');
@@ -169,6 +174,52 @@ describe('zip', () => {
       include: (name) => name.endsWith('.json'),
     });
     expect(entries.map((entry) => entry.name)).toEqual(['json/sales.json']);
+  });
+
+  it('reads one entry at a time through Blob slices', async () => {
+    const files = [
+      { name: 'manifest.json', data: text.encode('{"n":1}') },
+      { name: 'json/sales.json', data: text.encode('[{"id":"s1"}]') },
+    ];
+    const blob = zipStoreBlob(files, Date.UTC(2026, 0, 2, 3, 4, 5));
+    const reader = await new ZipFileReader(blob).open();
+    expect(reader.names()).toEqual(['manifest.json', 'json/sales.json']);
+    expect(reader.has('missing.json')).toBe(false);
+    const decoder = new TextDecoder();
+    // Re-reading is what the restore does for the validation and upload passes.
+    expect(decoder.decode(await reader.read('json/sales.json'))).toBe(
+      '[{"id":"s1"}]',
+    );
+    expect(decoder.decode(await reader.read('json/sales.json'))).toBe(
+      '[{"id":"s1"}]',
+    );
+    await expect(
+      new ZipFileReader(blob).read('manifest.json'),
+    ).rejects.toBeInstanceOf(ZipError);
+  });
+
+  it('reads a deflate entry and refuses an over-cap entry or archive', async () => {
+    const raw = text.encode('hello hello hello hello');
+    const bytes = writeZip([
+      {
+        name: 'a.txt',
+        data: raw,
+        method: 8,
+        compressed: await deflateRaw(raw),
+      },
+    ]);
+    const reader = await new ZipFileReader(blobOf(bytes)).open();
+    expect(new TextDecoder().decode(await reader.read('a.txt'))).toBe(
+      'hello hello hello hello',
+    );
+    await expect(
+      new ZipFileReader(blobOf(bytes), 4).open(),
+    ).rejects.toBeInstanceOf(ZipError);
+
+    const stored = zipStore([{ name: 'a.json', data: text.encode('12345') }]);
+    await expect(
+      new ZipFileReader(blobOf(stored), 1024, 4).open(),
+    ).rejects.toBeInstanceOf(ZipError);
   });
 
   it('refuses a truncated archive and a bad CRC', async () => {

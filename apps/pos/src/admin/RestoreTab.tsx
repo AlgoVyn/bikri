@@ -16,7 +16,7 @@ import {
   initialRestoreState,
   missingRestoreTables,
   type ParsedExport,
-  parseExport,
+  parseExportFile,
   type RestorePhase,
   type RestoreState,
   readRestoreState,
@@ -25,7 +25,7 @@ import {
   writeRestoreState,
 } from './restore.ts';
 import { dangerBtn, FileField, Panel, primaryBtn } from './ui.tsx';
-import { unzip, ZipError } from './zip.ts';
+import { ZipError } from './zip.ts';
 
 const STEP_KEYS = [
   'admin.step_file',
@@ -56,7 +56,7 @@ const activeRestore = new Set<string>();
 function slicesOf(zip: ParsedExport): { tbl: string; count: number }[] {
   return zip.tables.map((table) => ({
     tbl: table.tbl,
-    count: table.rows.length,
+    count: table.count ?? table.rows.length,
   }));
 }
 
@@ -132,58 +132,41 @@ export function RestoreTab({
               setError(null);
               return;
             }
-            void file
-              .arrayBuffer()
-              .then(async (buffer) => {
+            void parseExportFile(file)
+              .then((parsed) => {
                 if (seq !== pickSeq.current) return;
-                try {
-                  const parsed = parseExport(
-                    await unzip(new Uint8Array(buffer), {
-                      // The restore needs the JSON tables; skipping the CSV mirrors
-                      // avoids inflating a second copy of every row.
-                      include: (name) =>
-                        name === 'manifest.json' || name.endsWith('.json'),
-                    }),
-                  );
-                  // A newer pick (or Clear) may have landed while the archive inflated.
-                  if (seq !== pickSeq.current) return;
-                  if (parsed.tenant.id !== tenantId) {
-                    setZip(null);
-                    setError(t('admin.restore_wrong_shop'));
-                    toast.push(t('admin.restore_wrong_shop'), 'error');
-                    return;
-                  }
-                  if (missingRestoreTables(parsed).length > 0) {
-                    setZip(null);
-                    setError(t('admin.restore_incomplete'));
-                    toast.push(t('admin.restore_incomplete'), 'error');
-                    return;
-                  }
-                  const stored =
-                    readRestoreState(tenantId, sessionStorage) ??
-                    initialRestoreState();
-                  const base =
-                    stored.phase === 'done' ? initialRestoreState() : stored;
-                  if (
-                    base.exportedAt !== null &&
-                    base.exportedAt !== parsed.exported_at &&
-                    hasStarted(base)
-                  ) {
-                    setZip(null);
-                    setError(t('admin.restore_different_zip'));
-                    toast.push(t('admin.restore_different_zip'), 'error');
-                    return;
-                  }
-                  const next = { ...base, exportedAt: parsed.exported_at };
-                  setZip(parsed);
-                  setConfirmed(false);
-                  setError(null);
-                  commit(next);
-                } catch {
+                if (parsed.tenant.id !== tenantId) {
                   setZip(null);
-                  setError(t('admin.restore_bad_zip'));
-                  toast.push(t('admin.restore_bad_zip'), 'error');
+                  setError(t('admin.restore_wrong_shop'));
+                  toast.push(t('admin.restore_wrong_shop'), 'error');
+                  return;
                 }
+                if (missingRestoreTables(parsed).length > 0) {
+                  setZip(null);
+                  setError(t('admin.restore_incomplete'));
+                  toast.push(t('admin.restore_incomplete'), 'error');
+                  return;
+                }
+                const stored =
+                  readRestoreState(tenantId, sessionStorage) ??
+                  initialRestoreState();
+                const base =
+                  stored.phase === 'done' ? initialRestoreState() : stored;
+                if (
+                  base.exportedAt !== null &&
+                  base.exportedAt !== parsed.exported_at &&
+                  hasStarted(base)
+                ) {
+                  setZip(null);
+                  setError(t('admin.restore_different_zip'));
+                  toast.push(t('admin.restore_different_zip'), 'error');
+                  return;
+                }
+                const next = { ...base, exportedAt: parsed.exported_at };
+                setZip(parsed);
+                setConfirmed(false);
+                setError(null);
+                commit(next);
               })
               .catch(() => {
                 if (seq !== pickSeq.current) return;
@@ -329,7 +312,11 @@ export function RestoreTab({
                     if (table === undefined || table.tbl !== action.tbl) {
                       throw new ExportZipError();
                     }
-                    const raw = table.rows.slice(action.from, action.to);
+                    const tableRows =
+                      table.loadRows !== undefined && table.rows.length === 0
+                        ? await table.loadRows()
+                        : table.rows;
+                    const raw = tableRows.slice(action.from, action.to);
                     const rows: Record<string, string | number | null>[] = [];
                     for (const row of raw) {
                       const coerced = importableRow(row, action.tbl);
@@ -343,12 +330,14 @@ export function RestoreTab({
                         rows,
                         t('admin.restore_reason'),
                       );
+                    const totalCount = table.count ?? tableRows.length;
+                    if (action.to >= totalCount) table.release?.();
                     const count = Math.max(1, action.to - action.from);
                     setNote(
                       t('admin.restore_importing', {
                         table: action.tbl,
                         done: formatCount(action.to, lang),
-                        total: formatCount(table.rows.length, lang),
+                        total: formatCount(totalCount, lang),
                       }),
                     );
                     cursor = reduceRestore(

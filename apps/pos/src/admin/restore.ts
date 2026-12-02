@@ -4,6 +4,7 @@ import {
   SYNC_IMPORT_ORDER,
 } from '@bikri/core';
 import type { ExportRow } from './types.ts';
+import { ZipFileReader } from './zipReader.ts';
 
 /** Rows per `POST /admin/tenants/:id/import` call (04 §3.7). */
 export const RESTORE_CHUNK = 250;
@@ -250,35 +251,24 @@ export class ExportZipError extends Error {
   }
 }
 
+export type ParsedTable = {
+  tbl: string;
+  /** Present for the in-memory parser and after a lazy table is loaded. */
+  rows: ExportRow[];
+  /** Exact row count, known without holding `rows` for a lazy archive. */
+  count?: number;
+  /** Reads this table from the ZIP again; used by the operator restore. */
+  loadRows?: () => Promise<ExportRow[]>;
+  /** Drops the cached rows after the table has finished uploading. */
+  release?: () => void;
+};
+
 export type ParsedExport = {
   tenant: { id: string; slug: string; display_name: string };
   snapshot_seq: number | null;
   exported_at: number;
-  tables: { tbl: string; rows: ExportRow[] }[];
+  tables: ParsedTable[];
 };
-
-function asRows(value: unknown): ExportRow[] | null {
-  if (!Array.isArray(value)) return null;
-  const rows: ExportRow[] = [];
-  for (const row of value) {
-    if (row === null || typeof row !== 'object' || Array.isArray(row)) {
-      return null;
-    }
-    rows.push(row as ExportRow);
-  }
-  return rows;
-}
-
-function fileText(
-  files: readonly { name: string; data: Uint8Array }[],
-  name: string,
-): string | null {
-  const hit =
-    files.find((file) => file.name === name) ??
-    files.find((file) => file.name.endsWith(`/${name}`));
-  if (hit === undefined) return null;
-  return new TextDecoder().decode(hit.data);
-}
 
 function exportedAtOf(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -289,16 +279,16 @@ function exportedAtOf(value: unknown): number | null {
   return null;
 }
 
-/**
- * Reads a bikri-export manifest. Version 1 lists `tables: [{tbl, rows}]` and
- * `<tbl>.json`. Version 2 (owner export) lists `tables: {name: count}` and
- * `json/<tbl>.json`.
- */
-export function parseExport(
-  files: readonly { name: string; data: Uint8Array }[],
-): ParsedExport {
-  const manifestText = fileText(files, 'manifest.json');
-  if (manifestText === null) throw new ExportZipError();
+type ManifestPlan = {
+  tenant: ParsedExport['tenant'];
+  snapshot_seq: number | null;
+  exported_at: number;
+  ordered: string[];
+  expected: Map<string, number | null>;
+};
+
+/** Parses and validates the manifest once for both the in-memory and streaming readers. */
+function parseManifestText(manifestText: string): ManifestPlan {
   let manifest: unknown;
   try {
     manifest = JSON.parse(manifestText);
@@ -356,51 +346,6 @@ export function parseExport(
       (rank.get(left) ?? Number.MAX_SAFE_INTEGER) -
       (rank.get(right) ?? Number.MAX_SAFE_INTEGER),
   );
-  const tables: ParsedExport['tables'] = [];
-  for (const tbl of ordered) {
-    const text =
-      fileText(files, `${tbl}.json`) ?? fileText(files, `json/${tbl}.json`);
-    // A manifest without its table file is a truncated export; restoring it would
-    // silently replace the shop's data with an empty table. An empty table may omit
-    // the file (older exports did), but a non-empty one may not.
-    if (text === null) {
-      if (expected.get(tbl) === 0) {
-        tables.push({ tbl, rows: [] });
-        continue;
-      }
-      throw new ExportZipError();
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      throw new ExportZipError();
-    }
-    const rows = asRows(parsed);
-    if (rows === null) throw new ExportZipError();
-    // Reject an unimportable row before the operator purges the live shop.
-    if (
-      tbl !== 'devices' &&
-      rows.some((row) => importableRow(row, tbl) === null)
-    )
-      throw new ExportZipError();
-    const want = expected.get(tbl);
-    if (want !== null && want !== undefined && rows.length !== want)
-      throw new ExportZipError();
-    tables.push({ tbl, rows });
-  }
-  const seq = body.snapshot_seq;
-  // The operator export used to report every table's row count as zero, and an empty
-  // archive passed the per-table count check because 0 === 0. A real shop always has at
-  // least its `shop` row, so an archive that claims a snapshot but contains no tenant
-  // rows is not a backup; restoring it would purge the live shop and import nothing.
-  if (
-    tables.every((table) => table.rows.length === 0) &&
-    typeof seq === 'number' &&
-    Number.isFinite(seq) &&
-    seq > 0
-  )
-    throw new ExportZipError();
   return {
     tenant: {
       id: tenantRow.id,
@@ -410,8 +355,132 @@ export function parseExport(
           ? tenantRow.display_name
           : '',
     },
-    snapshot_seq: typeof seq === 'number' && Number.isFinite(seq) ? seq : null,
+    snapshot_seq:
+      typeof body.snapshot_seq === 'number' &&
+      Number.isFinite(body.snapshot_seq)
+        ? body.snapshot_seq
+        : null,
     exported_at: exported,
+    ordered,
+    expected,
+  };
+}
+
+function parseTableJson(text: string): ExportRow[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new ExportZipError();
+  }
+  if (!Array.isArray(parsed)) throw new ExportZipError();
+  for (const row of parsed) {
+    if (row === null || typeof row !== 'object' || Array.isArray(row)) {
+      throw new ExportZipError();
+    }
+  }
+  return parsed as ExportRow[];
+}
+
+/** Rejects an unimportable row before the operator purges the live shop. */
+function validateTable(rows: readonly ExportRow[], tbl: string): void {
+  if (tbl === 'devices') return;
+  for (const row of rows) {
+    if (!importableInto(row, tbl, null)) throw new ExportZipError();
+  }
+}
+
+function parseTableText(text: string, tbl: string): ExportRow[] {
+  const rows = parseTableJson(text);
+  validateTable(rows, tbl);
+  return rows;
+}
+
+/** Same validation as `parseTableText`, without keeping a materialised row array. */
+function countTableText(text: string, tbl: string): number {
+  const rows = parseTableJson(text);
+  validateTable(rows, tbl);
+  return rows.length;
+}
+
+function assertNotEmpty(
+  tables: readonly ParsedTable[],
+  snapshotSeq: number | null,
+): void {
+  // The operator export used to report every table's row count as zero, and an empty
+  // archive passed the per-table count check because 0 === 0. A real shop always has at
+  // least its `shop` row, so an archive that claims a snapshot but contains no tenant
+  // rows is not a backup; restoring it would purge the live shop and import nothing.
+  if (
+    tables.every((table) => (table.count ?? table.rows.length) === 0) &&
+    snapshotSeq !== null &&
+    snapshotSeq > 0
+  )
+    throw new ExportZipError();
+}
+
+/**
+ * Reads a bikri-export manifest and validates every table. Version 1 lists
+ * `tables: [{tbl, rows}]` and `<tbl>.json`; version 2 (owner export) lists
+ * `tables: {name: count}` and `json/<tbl>.json`.
+ *
+ * The archive is read through `Blob.slice`, one table at a time, so a 500 MB
+ * export never sits in the heap with every parsed table at once.
+ */
+export async function parseExportFile(file: Blob): Promise<ParsedExport> {
+  const reader = await new ZipFileReader(file).open();
+  const names = reader.names();
+  const manifestName = names.includes('manifest.json')
+    ? 'manifest.json'
+    : names.find((name) => name.endsWith('/manifest.json'));
+  if (manifestName === undefined) throw new ExportZipError();
+  const decoder = new TextDecoder();
+  const plan = parseManifestText(
+    decoder.decode(await reader.read(manifestName)),
+  );
+  const tables: ParsedTable[] = [];
+  for (const tbl of plan.ordered) {
+    const entryName = reader.has(`${tbl}.json`)
+      ? `${tbl}.json`
+      : reader.has(`json/${tbl}.json`)
+        ? `json/${tbl}.json`
+        : null;
+    if (entryName === null) {
+      if (plan.expected.get(tbl) === 0) {
+        tables.push({ tbl, rows: [], count: 0 });
+        continue;
+      }
+      throw new ExportZipError();
+    }
+    const count = countTableText(
+      decoder.decode(await reader.read(entryName)),
+      tbl,
+    );
+    const want = plan.expected.get(tbl);
+    if (want !== null && want !== undefined && count !== want)
+      throw new ExportZipError();
+    let cached: ExportRow[] | null = null;
+    tables.push({
+      tbl,
+      rows: [],
+      count,
+      loadRows: async () => {
+        cached ??= parseTableText(
+          decoder.decode(await reader.read(entryName)),
+          tbl,
+        );
+        return cached;
+      },
+      release: () => {
+        cached = null;
+      },
+    });
+  }
+  assertNotEmpty(tables, plan.snapshot_seq);
+  return {
+    tenant: plan.tenant,
+    snapshot_seq: plan.snapshot_seq,
+    exported_at: plan.exported_at,
     tables,
   };
 }
@@ -428,9 +497,10 @@ export function missingRestoreTables(
 }
 
 const LOCAL_ONLY_SETS = new Map<string, ReadonlySet<string>>();
+const NO_LOCAL_ONLY: ReadonlySet<string> = new Set();
 
 function localOnlyFor(tbl: string | undefined): ReadonlySet<string> {
-  if (tbl === undefined) return new Set();
+  if (tbl === undefined) return NO_LOCAL_ONLY;
   let set = LOCAL_ONLY_SETS.get(tbl);
   if (set === undefined) {
     set = new Set(LOCAL_ONLY_COLUMNS[tbl] ?? []);
@@ -439,29 +509,44 @@ function localOnlyFor(tbl: string | undefined): ReadonlySet<string> {
   return set;
 }
 
-/** Coerce an export row into the scalars `POST …/import` accepts. */
-export function importableRow(
+/**
+ * Checks (and optionally writes) the scalar form of one export row. Passing a null
+ * `out` validates without allocating the coerced object, which is what the pre-purge
+ * pass over a large table needs.
+ */
+function importableInto(
   row: ExportRow,
-  tbl?: string,
-): Record<string, string | number | null> | null {
+  tbl: string | undefined,
+  out: Record<string, string | number | null> | null,
+): boolean {
   const localOnly = localOnlyFor(tbl);
-  const out: Record<string, string | number | null> = {};
-  for (const [key, value] of Object.entries(row)) {
+  for (const key in row) {
+    if (!Object.hasOwn(row, key)) continue;
     if (key === 'tenant_id' || localOnly.has(key)) continue;
+    const value = row[key];
     if (
       value === null ||
       typeof value === 'string' ||
       typeof value === 'number'
     ) {
-      out[key] = value;
+      if (out !== null) out[key] = value;
       continue;
     }
     if (typeof value === 'boolean') {
-      out[key] = value ? 1 : 0;
+      if (out !== null) out[key] = value ? 1 : 0;
       continue;
     }
-    return null;
+    return false;
   }
-  if (typeof out.id !== 'string') return null;
-  return out;
+  if (out === null) return typeof row.id === 'string';
+  return typeof out.id === 'string';
+}
+
+/** Coerce an export row into the scalars `POST …/import` accepts. */
+export function importableRow(
+  row: ExportRow,
+  tbl?: string,
+): Record<string, string | number | null> | null {
+  const out: Record<string, string | number | null> = {};
+  return importableInto(row, tbl, out) ? out : null;
 }

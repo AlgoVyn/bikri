@@ -1,12 +1,12 @@
 /** Tiny ZIP (STORE writer, STORE + deflate-raw reader). No dependencies. */
 
-const SIG_LOCAL = 0x04034b50;
-const SIG_CENTRAL = 0x02014b50;
+export const SIG_LOCAL = 0x04034b50;
+export const SIG_CENTRAL = 0x02014b50;
 const SIG_EOCD = 0x06054b50;
 const FLAG_UTF8 = 0x0800;
 const VERSION = 20;
 /** A corrupt/crafted archive must not inflate one entry without bound. */
-export const MAX_ENTRY_BYTES = 64 * 1024 * 1024;
+export const MAX_ENTRY_BYTES = 256 * 1024 * 1024;
 
 const CRC_TABLE = new Uint32Array(256);
 for (let n = 0; n < 256; n += 1) {
@@ -337,11 +337,11 @@ export function zipStoreBlob(
   return writer.finish();
 }
 
-function viewOf(bytes: Uint8Array): DataView {
+export function viewOf(bytes: Uint8Array): DataView {
   return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
-function findEocd(bytes: Uint8Array): number {
+export function findEocd(bytes: Uint8Array): number {
   const view = viewOf(bytes);
   const min = Math.max(0, bytes.length - 22 - 0xffff);
   for (let i = bytes.length - 22; i >= min; i -= 1) {
@@ -408,6 +408,21 @@ async function inflateRaw(
   return out;
 }
 
+export async function decodeEntry(
+  compressed: Uint8Array,
+  method: number,
+  rawSize: number,
+  crc: number,
+): Promise<Uint8Array> {
+  let data: Uint8Array;
+  if (method === 0) data = compressed.slice();
+  else if (method === 8) data = await inflateRaw(compressed, rawSize);
+  else throw new ZipError('unsupported method');
+  if (data.length !== rawSize) throw new ZipError('size mismatch');
+  if (crc32(data) !== crc) throw new ZipError('crc mismatch');
+  return data;
+}
+
 async function readEntry(
   bytes: Uint8Array,
   view: DataView,
@@ -424,18 +439,11 @@ async function readEntry(
   const start = localOffset + 30 + nameLen + extraLen;
   const end = start + compSize;
   if (end > bytes.length) throw new ZipError();
-  const compressed = bytes.subarray(start, end);
-  let data: Uint8Array;
-  if (method === 0) data = compressed.slice();
-  else if (method === 8) data = await inflateRaw(compressed, rawSize);
-  else throw new ZipError('unsupported method');
-  if (data.length !== rawSize) throw new ZipError('size mismatch');
-  if (crc32(data) !== crc) throw new ZipError('crc mismatch');
-  return data;
+  return decodeEntry(bytes.subarray(start, end), method, rawSize, crc);
 }
 
 /** Total decompressed bytes one archive may produce (a restore is all JSON tables). */
-export const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
+export const MAX_ARCHIVE_BYTES = 2 * 1024 * 1024 * 1024;
 
 export type UnzipOptions = {
   /** Refuse the archive once this many decompressed bytes have been produced. */
