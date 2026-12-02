@@ -21,6 +21,7 @@ import { getDb } from '../data/db.ts';
 import { formatCode } from '../data/enrol.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
+import { AreaStrings } from '../i18n/areas.tsx';
 import { formatTimestamp } from '../lib/date.ts';
 import { useOnline } from '../shell/TopBarParts.tsx';
 import { useCurrentStaff } from '../state/currentStaff.ts';
@@ -150,7 +151,7 @@ function timeText(
   return formatTimestamp(at, lang, timeZone, 'datetime');
 }
 
-export function DevicesPage() {
+function DevicesPageContent() {
   const { t, i18n } = useTranslation();
   const money = useDisplayMoney();
   const timeZone = useShopTimeZone();
@@ -792,5 +793,13 @@ export function DevicesPage() {
       />
       {dialog}
     </SettingsPageLayout>
+  );
+}
+
+export function DevicesPage() {
+  return (
+    <AreaStrings area="office">
+      <DevicesPageContent />
+    </AreaStrings>
   );
 }

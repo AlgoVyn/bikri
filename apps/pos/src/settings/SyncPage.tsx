@@ -18,6 +18,7 @@ import { getKv, getRuntimeKv } from '../data/kv.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { auditLog, writeAction, writeScope } from '../data/write.ts';
+import { AreaStrings } from '../i18n/areas.tsx';
 import { formatTimestamp } from '../lib/date.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -37,7 +38,7 @@ export function formatWhen(
   return formatTimestamp(at, lang, timeZone, 'datetime');
 }
 
-export function SyncPage() {
+function SyncPageContent() {
   const { t, i18n } = useTranslation();
   const timeZone = useShopTimeZone();
   const db = getDb();
@@ -450,4 +451,12 @@ function discardLabel(entry: OutboxEntry | undefined): string {
   const invoice = entry.row?.invoice_no;
   if (typeof invoice === 'string' && invoice !== '') return invoice;
   return `${entry.tbl} · ${entry.kind}`;
+}
+
+export function SyncPage() {
+  return (
+    <AreaStrings area="office">
+      <SyncPageContent />
+    </AreaStrings>
+  );
 }
