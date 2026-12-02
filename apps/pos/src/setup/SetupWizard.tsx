@@ -5,7 +5,6 @@ import {
   parsePkPhone,
   parseQtyToMilli,
 } from '@bikri/core';
-
 import { useNavigate } from '@tanstack/react-router';
 import {
   type FormEvent,
@@ -42,6 +41,7 @@ import {
   SHOP_GOVT_ID_MAX,
   saveSetupDraft,
 } from '../data/setup.ts';
+import { AreaStrings } from '../i18n/areas.tsx';
 import { isLocale, setLanguage } from '../i18n/i18n.ts';
 import { composing } from '../lib/hotkeys.ts';
 import { type ProcessedLogo, processLogo } from '../lib/logo.ts';
@@ -137,7 +137,7 @@ function Field({
   );
 }
 
-export function SetupWizard() {
+function SetupWizardContent() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const toast = useToast();
@@ -966,5 +966,13 @@ export function SetupWizard() {
         </form>
       </div>
     </main>
+  );
+}
+
+export function SetupWizard() {
+  return (
+    <AreaStrings area="office">
+      <SetupWizardContent />
+    </AreaStrings>
   );
 }
