@@ -58,6 +58,12 @@ let levelsCache: {
  * range (bulk import/restore) falls back to the full read.
  */
 let stockPatch: { tenant: string; keys: Set<string> } | null = null;
+/**
+ * The exact keys a patched levels map changed. `patchCatalogueIndex` reads this instead
+ * of diffing all 5,000 levels on every sale; maps built by a full read have no entry and
+ * take the diff path.
+ */
+const LEVEL_PATCHES = new WeakMap<Map<string, number>, readonly string[]>();
 
 function notifyRevisions(): void {
   for (const listener of revisionListeners) listener();
@@ -203,44 +209,61 @@ function installCatalogueHooks(): void {
   installCrossTabRevisions();
 }
 
-export async function loadCatalogueMaster(
-  db: BikriDb,
-): Promise<CatalogueMaster> {
+let masterInFlight: {
+  tenant: string;
+  revision: number;
+  promise: Promise<CatalogueMaster>;
+} | null = null;
+
+export function loadCatalogueMaster(db: BikriDb): Promise<CatalogueMaster> {
   installCatalogueHooks();
   const startedAt = catalogueRevision;
   if (masterCache?.tenant === db.tenantId && masterCache.revision === startedAt)
-    return masterCache.value;
-  const [products, categories, barcodeRows, bundleItems] = await Promise.all([
-    db.products.toArray(),
-    db.categories.toArray(),
-    db.product_barcodes.toArray(),
-    db.bundle_items.toArray(),
-  ]);
-  const categoryMap = new Map(
-    categories
-      .filter((category) => !category.deleted_at)
-      .map((category) => [category.id, category]),
-  );
-  const barcodes = new Map<string, string[]>();
-  for (const row of barcodeRows) {
-    if (row.deleted_at) continue;
-    const id = String(row.product_id);
-    const list = barcodes.get(id);
-    if (list === undefined) barcodes.set(id, [String(row.barcode)]);
-    else list.push(String(row.barcode));
-  }
-  const value: CatalogueMaster = {
-    products: products.filter((product) => !product.deleted_at),
-    categories: categoryMap,
-    barcodes,
-    bundleItems: bundleItems.filter((row) => !row.deleted_at),
-  };
-  // A write that landed while these tables were being read bumped the revision and
-  // cleared the cache. Do not stamp the stale snapshot with the new revision; the
-  // subscription re-runs this read.
-  if (startedAt === catalogueRevision)
-    masterCache = { tenant: db.tenantId, revision: startedAt, value };
-  return value;
+    return Promise.resolve(masterCache.value);
+  // The lock-screen prewarm and the first /sell render can overlap; one read is enough.
+  if (
+    masterInFlight?.tenant === db.tenantId &&
+    masterInFlight.revision === startedAt
+  )
+    return masterInFlight.promise;
+  let promise!: Promise<CatalogueMaster>;
+  promise = (async () => {
+    const [products, categories, barcodeRows, bundleItems] = await Promise.all([
+      db.products.toArray(),
+      db.categories.toArray(),
+      db.product_barcodes.toArray(),
+      db.bundle_items.toArray(),
+    ]);
+    const categoryMap = new Map(
+      categories
+        .filter((category) => !category.deleted_at)
+        .map((category) => [category.id, category]),
+    );
+    const barcodes = new Map<string, string[]>();
+    for (const row of barcodeRows) {
+      if (row.deleted_at) continue;
+      const id = String(row.product_id);
+      const list = barcodes.get(id);
+      if (list === undefined) barcodes.set(id, [String(row.barcode)]);
+      else list.push(String(row.barcode));
+    }
+    const value: CatalogueMaster = {
+      products: products.filter((product) => !product.deleted_at),
+      categories: categoryMap,
+      barcodes,
+      bundleItems: bundleItems.filter((row) => !row.deleted_at),
+    };
+    // A write that landed while these tables were being read bumped the revision and
+    // cleared the cache. Do not stamp the stale snapshot with the new revision; the
+    // subscription re-runs this read.
+    if (startedAt === catalogueRevision)
+      masterCache = { tenant: db.tenantId, revision: startedAt, value };
+    return value;
+  })().finally(() => {
+    if (masterInFlight?.promise === promise) masterInFlight = null;
+  });
+  masterInFlight = { tenant: db.tenantId, revision: startedAt, promise };
+  return promise;
 }
 
 export function useCatalogueMaster(): CatalogueMaster | undefined {
@@ -270,47 +293,63 @@ export function useCatalogueMaster(): CatalogueMaster | undefined {
   return value;
 }
 
-export async function loadStockLevels(
-  db: BikriDb,
-): Promise<Map<string, number>> {
+let levelsInFlight: {
+  tenant: string;
+  revision: number;
+  promise: Promise<Map<string, number>>;
+} | null = null;
+
+export function loadStockLevels(db: BikriDb): Promise<Map<string, number>> {
   installCatalogueHooks();
   const startedAt = stockRevision;
   if (levelsCache?.tenant === db.tenantId && levelsCache.revision === startedAt)
-    return levelsCache.value;
+    return Promise.resolve(levelsCache.value);
+  if (
+    levelsInFlight?.tenant === db.tenantId &&
+    levelsInFlight.revision === startedAt
+  )
+    return levelsInFlight.promise;
   // A sale writes a few rows; patch only those instead of reading all 5,000 levels.
   // The cache is retained across the revision bump for this path.
   const patch = stockPatch;
-  if (
-    patch !== null &&
-    patch.tenant === db.tenantId &&
-    levelsCache?.tenant === db.tenantId
-  ) {
-    stockPatch = null;
-    const ids = [...patch.keys];
-    const rows = await db.stock_levels.bulkGet(ids);
-    const value = new Map(levelsCache.value);
-    for (let index = 0; index < ids.length; index += 1) {
-      const id = ids[index] as string;
-      const row = rows[index];
-      if (row === undefined) value.delete(id);
-      else value.set(id, row.on_hand_milli);
+  if (patch !== null && patch.tenant === db.tenantId) stockPatch = null;
+  let promise!: Promise<Map<string, number>>;
+  promise = (async () => {
+    if (
+      patch !== null &&
+      patch.tenant === db.tenantId &&
+      levelsCache?.tenant === db.tenantId
+    ) {
+      const ids = [...patch.keys];
+      const rows = await db.stock_levels.bulkGet(ids);
+      const value = new Map(levelsCache.value);
+      for (let index = 0; index < ids.length; index += 1) {
+        const id = ids[index] as string;
+        const row = rows[index];
+        if (row === undefined) value.delete(id);
+        else value.set(id, row.on_hand_milli);
+      }
+      // Stamp with the revision the base cache belonged to, not the current one: a
+      // newer mutation may have queued another patch while bulkGet was waiting, and
+      // the next load must apply it on top of this value.
+      levelsCache = { tenant: db.tenantId, revision: startedAt, value };
+      LEVEL_PATCHES.set(value, ids);
+      return value;
     }
-    // Stamp with the revision the base cache belonged to, not the current one: a
-    // newer mutation may have queued another patch while bulkGet was waiting, and the
-    // next load must apply it on top of this value.
-    levelsCache = { tenant: db.tenantId, revision: startedAt, value };
+    const value = new Map(
+      (await db.stock_levels.toArray()).map((level) => [
+        level.product_id,
+        level.on_hand_milli,
+      ]),
+    );
+    if (startedAt === stockRevision)
+      levelsCache = { tenant: db.tenantId, revision: startedAt, value };
     return value;
-  }
-  stockPatch = null;
-  const value = new Map(
-    (await db.stock_levels.toArray()).map((level) => [
-      level.product_id,
-      level.on_hand_milli,
-    ]),
-  );
-  if (startedAt === stockRevision)
-    levelsCache = { tenant: db.tenantId, revision: startedAt, value };
-  return value;
+  })().finally(() => {
+    if (levelsInFlight?.promise === promise) levelsInFlight = null;
+  });
+  levelsInFlight = { tenant: db.tenantId, revision: startedAt, promise };
+  return promise;
 }
 
 export function useStockLevels(): Map<string, number> | undefined {
@@ -441,22 +480,45 @@ let soldCache: {
   value: Map<string, number>;
 } | null = null;
 
-export async function sold30For(db: BikriDb): Promise<Map<string, number>> {
+let soldInFlight: {
+  tenant: string;
+  epoch: number;
+  promise: Promise<Map<string, number>>;
+} | null = null;
+let soldEpoch = 0;
+
+export function sold30For(db: BikriDb): Promise<Map<string, number>> {
   if (
     soldCache?.tenant === db.tenantId &&
     Date.now() - soldCache.at < SOLD_TTL_MS
   )
-    return soldCache.value;
-  const shop = await db.shop.get('shop');
-  const timeZone = shopTimeZoneValue(shop);
-  const value = await soldByProduct(db, 30, Date.now(), timeZone);
-  soldCache = { tenant: db.tenantId, at: Date.now(), value };
-  return value;
+    return Promise.resolve(soldCache.value);
+  // Lock-screen prewarm and /sell mount overlap; join the same 30-day scan.
+  if (soldInFlight?.tenant === db.tenantId && soldInFlight.epoch === soldEpoch)
+    return soldInFlight.promise;
+  const epoch = soldEpoch;
+  let promise!: Promise<Map<string, number>>;
+  promise = (async () => {
+    const shop = await db.shop.get('shop');
+    const timeZone = shopTimeZoneValue(shop);
+    const value = await soldByProduct(db, 30, Date.now(), timeZone);
+    // A refund/void cleared the cache while this scan was running; do not stamp or
+    // return the stale result. The epoch mismatch starts a fresh scan.
+    if (epoch !== soldEpoch) return sold30For(db);
+    soldCache = { tenant: db.tenantId, at: Date.now(), value };
+    return value;
+  })().finally(() => {
+    if (soldInFlight?.promise === promise) soldInFlight = null;
+  });
+  soldInFlight = { tenant: db.tenantId, epoch, promise };
+  return promise;
 }
 
 /** Clear after a restore/leave-shop or in tests; normal writes keep the 5-minute cache. */
 export function clearSoldCache(): void {
   soldCache = null;
+  soldEpoch += 1;
+  soldInFlight = null;
 }
 
 /**
@@ -656,14 +718,20 @@ export function patchCatalogueIndex(
   costMethod: 'avg' | 'last',
 ): ProductListRow[] | null {
   if (prev.levels === levels) return prev.rows;
-  const changed: string[] = [];
-  const seen = new Set<string>();
-  for (const [id, level] of levels) {
-    seen.add(id);
-    if (prev.levels.get(id) !== level) changed.push(id);
-  }
-  for (const id of prev.levels.keys()) {
-    if (!seen.has(id)) changed.push(id);
+  let changed: readonly string[] | undefined = LEVEL_PATCHES.get(
+    levels as Map<string, number>,
+  );
+  if (changed === undefined) {
+    const diff: string[] = [];
+    const seen = new Set<string>();
+    for (const [id, level] of levels) {
+      seen.add(id);
+      if (prev.levels.get(id) !== level) diff.push(id);
+    }
+    for (const id of prev.levels.keys()) {
+      if (!seen.has(id)) diff.push(id);
+    }
+    changed = diff;
   }
   if (changed.length === 0) return prev.rows;
   if (changed.length > 500) return null;

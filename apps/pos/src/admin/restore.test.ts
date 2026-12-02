@@ -7,7 +7,7 @@ import {
   importableRow,
   initialRestoreState,
   missingRestoreTables,
-  parseExport,
+  parseExportFile,
   RESTORE_CHUNK,
   type RestoreState,
   readRestoreState,
@@ -16,9 +16,13 @@ import {
   type TableSlice,
   writeRestoreState,
 } from './restore.ts';
-import { unzip, zipStore } from './zip.ts';
+import { zipStore } from './zip.ts';
 
 const text = new TextEncoder();
+
+function blobOf(bytes: Uint8Array): Blob {
+  return new Blob([bytes as Uint8Array<ArrayBuffer>]);
+}
 
 const tables: TableSlice[] = [
   { tbl: 'shop', count: 1 },
@@ -176,16 +180,20 @@ describe('export zip manifest', () => {
         data: text.encode(JSON.stringify([{ id: 'shop' }])),
       },
     ]);
-    const parsed = parseExport(await unzip(v1));
+    // The file-backed reader validates each table, keeps no rows, and re-reads one
+    // table at a time for the upload.
+    const parsed = await parseExportFile(blobOf(v1));
     expect(parsed.tenant.id).toBe('t1');
     expect(parsed.snapshot_seq).toBe(9);
     expect(parsed.exported_at).toBe(1000);
-    expect(parsed.tables.map((table) => table.tbl)).toEqual([
-      'shop',
-      'devices',
+    expect(parsed.tables.map((table) => [table.tbl, table.count])).toEqual([
+      ['shop', 1],
+      ['devices', 0],
     ]);
-    expect(parsed.tables[0]?.rows).toEqual([{ id: 'shop' }]);
-    expect(parsed.tables[1]?.rows).toEqual([]);
+    expect(parsed.tables[0]?.rows).toEqual([]);
+    expect(await parsed.tables[0]?.loadRows?.()).toEqual([{ id: 'shop' }]);
+    parsed.tables[0]?.release?.();
+    expect(await parsed.tables[0]?.loadRows?.()).toEqual([{ id: 'shop' }]);
 
     // A non-empty table without its JSON file is a truncated export.
     const truncated = zipStore([
@@ -202,7 +210,7 @@ describe('export zip manifest', () => {
         ),
       },
     ]);
-    await expect(unzip(truncated).then(parseExport)).rejects.toBeInstanceOf(
+    await expect(parseExportFile(blobOf(truncated))).rejects.toBeInstanceOf(
       ExportZipError,
     );
 
@@ -225,7 +233,7 @@ describe('export zip manifest', () => {
         data: text.encode(JSON.stringify([{ id: 's1' }])),
       },
     ]);
-    await expect(unzip(short).then(parseExport)).rejects.toBeInstanceOf(
+    await expect(parseExportFile(blobOf(short))).rejects.toBeInstanceOf(
       ExportZipError,
     );
 
@@ -249,12 +257,12 @@ describe('export zip manifest', () => {
         ),
       },
     ]);
-    const owner = parseExport(await unzip(v2));
+    const owner = await parseExportFile(blobOf(v2));
     expect(owner.exported_at).toBe(Date.parse('2026-10-27T00:00:00.000Z'));
-    expect(owner.tables).toEqual([
-      { tbl: 'shop', rows: [{ id: 'shop', on: true, tenant_id: 't1' }] },
-    ]);
-    expect(importableRow(owner.tables[0]?.rows[0] ?? {})).toEqual({
+    expect(owner.tables.map((table) => table.tbl)).toEqual(['shop']);
+    const ownerRows = await owner.tables[0]?.loadRows?.();
+    expect(ownerRows).toEqual([{ id: 'shop', on: true, tenant_id: 't1' }]);
+    expect(importableRow(ownerRows?.[0] ?? {})).toEqual({
       id: 'shop',
       on: 1,
     });
@@ -274,7 +282,7 @@ describe('export zip manifest', () => {
     const bad = zipStore([
       { name: 'manifest.json', data: text.encode('{"format":"nope"}') },
     ]);
-    await expect(unzip(bad).then(parseExport)).rejects.toBeInstanceOf(
+    await expect(parseExportFile(blobOf(bad))).rejects.toBeInstanceOf(
       ExportZipError,
     );
   });
@@ -298,11 +306,11 @@ describe('export zip manifest', () => {
           ),
         },
       ]);
-    await expect(unzip(empty(9)).then(parseExport)).rejects.toBeInstanceOf(
+    await expect(parseExportFile(blobOf(empty(9)))).rejects.toBeInstanceOf(
       ExportZipError,
     );
     // A genuinely empty snapshot (seq 0) is still a valid parser input.
-    await expect(unzip(empty(0)).then(parseExport)).resolves.toMatchObject({
+    await expect(parseExportFile(blobOf(empty(0)))).resolves.toMatchObject({
       snapshot_seq: 0,
     });
   });
@@ -329,7 +337,7 @@ describe('export zip manifest', () => {
         data: text.encode(JSON.stringify([{ id: 'shop' }])),
       },
     ]);
-    await expect(unzip(duplicate).then(parseExport)).rejects.toBeInstanceOf(
+    await expect(parseExportFile(blobOf(duplicate))).rejects.toBeInstanceOf(
       ExportZipError,
     );
   });

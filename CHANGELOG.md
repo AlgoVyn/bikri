@@ -4,6 +4,15 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.10] — 2026-12-02
+
+### Performance (1 Dec performance review, third batch)
+- Admin restore no longer loads the whole ZIP or every parsed table into memory: a central-directory reader copies only the entry it needs through `Blob.slice()`, validation and upload process one table at a time, and the parsed rows are released when their last chunk is sent. A stored entry is not copied twice during validation, and the validation pass no longer allocates a coerced row per record. The 64 MiB per-entry ceiling becomes 256 MiB with a 2 GiB archive cap.
+- Sync merge batches ledger cache updates: one `party_balances.bulkGet`, concurrent per-party recomputation and one `bulkPut` replace hundreds of sequential round trips inside the merge transaction.
+- Sell/stock: the catalogue row patch consumes the exact `storagemutated` keys instead of diffing all 5,000 levels, and catalogue/stock/sold loaders share one in-flight read when the lock-screen prewarm overlaps `/sell`.
+- Tests: 20 admin ZIP/restore cases (including re-reading one entry and rejecting an over-cap entry/archive) and ledger-cache batching for incremental, recompute and cleared balances.
+
+
 ## [1.2.9] — 2026-12-02
 
 ### Performance (1 Dec performance review, second batch)

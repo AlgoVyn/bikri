@@ -166,64 +166,67 @@ export async function applyLedgerEntry(
 ): Promise<void> {
   const type = row.party_type as PartyType;
   const id = String(row.party_id);
+  const current = await partyBalances(src).get([type, id]);
+  await partyBalances(src).put(await nextLedgerBalance(src, row, current));
+}
+
+/** The cache row after one freshly stored entry, without writing it yet. */
+async function nextLedgerBalance(
+  src: TableSource,
+  row: SyncedRow,
+  current: PartyBalance | undefined,
+): Promise<PartyBalance> {
+  const type = row.party_type as PartyType;
+  const id = String(row.party_id);
   const amount = Number(row.amount);
   const at = Number(row.created_at);
-  const current = await partyBalances(src).get([type, id]);
   if (
     amount > 0 &&
     (current === undefined ||
       (Number.isFinite(at) && at >= Number(current.last_activity_at)))
   ) {
     const balance = (current?.balance ?? 0) + amount;
-    await partyBalances(src).put(
-      withDeliveryDate(
-        {
-          party_type: type,
-          party_id: id,
-          balance,
-          last_activity_at: Math.max(current?.last_activity_at ?? 0, at),
-          oldest_unpaid_at:
-            balance > 0 ? (current?.oldest_unpaid_at ?? at) : null,
-          last_payment_at:
-            row.source_type === 'payment'
-              ? Math.max(Number(current?.last_payment_at ?? 0), at)
-              : (current?.last_payment_at ?? null),
-        },
-        current,
-      ),
+    return withDeliveryDate(
+      {
+        party_type: type,
+        party_id: id,
+        balance,
+        last_activity_at: Math.max(current?.last_activity_at ?? 0, at),
+        oldest_unpaid_at:
+          balance > 0 ? (current?.oldest_unpaid_at ?? at) : null,
+        last_payment_at:
+          row.source_type === 'payment'
+            ? Math.max(Number(current?.last_payment_at ?? 0), at)
+            : (current?.last_payment_at ?? null),
+      },
+      current,
     );
-    return;
   }
   // A credit that clears the account leaves no open debit, so the exact
   // oldest-unpaid date is null and the party's whole history does not need a
   // rescan. A partial credit still takes the exact path below (a payment can
   // clear the oldest debit and part of the next).
   if (amount < 0 && current !== undefined && current.balance + amount <= 0) {
-    await partyBalances(src).put(
-      withDeliveryDate(
-        {
-          party_type: type,
-          party_id: id,
-          balance: current.balance + amount,
-          last_activity_at: Math.max(current.last_activity_at, at),
-          oldest_unpaid_at: null,
-          last_payment_at:
-            row.source_type === 'payment'
-              ? Math.max(Number(current.last_payment_at ?? 0), at)
-              : (current.last_payment_at ?? null),
-        },
-        current,
-      ),
+    return withDeliveryDate(
+      {
+        party_type: type,
+        party_id: id,
+        balance: current.balance + amount,
+        last_activity_at: Math.max(current.last_activity_at, at),
+        oldest_unpaid_at: null,
+        last_payment_at:
+          row.source_type === 'payment'
+            ? Math.max(Number(current.last_payment_at ?? 0), at)
+            : (current.last_payment_at ?? null),
+      },
+      current,
     );
-    return;
   }
-  await partyBalances(src).put(
-    balanceOf(
-      type,
-      id,
-      await partyEntries(src, type, id),
-      current?.last_delivery_date,
-    ),
+  return balanceOf(
+    type,
+    id,
+    await partyEntries(src, type, id),
+    current?.last_delivery_date,
   );
 }
 
@@ -235,13 +238,22 @@ export async function recomputePartyBalance(
   const type = row.party_type as PartyType;
   const id = String(row.party_id);
   const current = await partyBalances(src).get([type, id]);
-  await partyBalances(src).put(
-    balanceOf(
-      type,
-      id,
-      await partyEntries(src, type, id),
-      current?.last_delivery_date,
-    ),
+  await partyBalances(src).put(await recomputedBalance(src, row, current));
+}
+
+/** The full-recompute row for one party, without writing it yet. */
+async function recomputedBalance(
+  src: TableSource,
+  row: SyncedRow,
+  current: PartyBalance | undefined,
+): Promise<PartyBalance> {
+  const type = row.party_type as PartyType;
+  const id = String(row.party_id);
+  return balanceOf(
+    type,
+    id,
+    await partyEntries(src, type, id),
+    current?.last_delivery_date,
   );
 }
 
@@ -262,12 +274,29 @@ export async function applyLedgerEntries(
     if (group) group.push(row);
     else byParty.set(key, [row]);
   }
-  for (const group of byParty.values()) {
-    const first = group[0];
-    if (!first) continue;
-    if (group.length === 1) await applyLedgerEntry(src, first);
-    else await recomputePartyBalance(src, first);
-  }
+  const groups = [...byParty.values()].filter((group) => group.length > 0);
+  if (groups.length === 0) return;
+  // One bulk read of the current cache rows, one concurrent pass per party, and one
+  // bulkPut: the old loop held the merge transaction open for hundreds of round trips
+  // (H11). Groups are unique by party, so the bulkPut keys cannot collide.
+  const current = await partyBalances(src).bulkGet(
+    groups.map((group) => {
+      const first = group[0] as SyncedRow;
+      return [first.party_type as PartyType, String(first.party_id)] as [
+        PartyType,
+        string,
+      ];
+    }),
+  );
+  const next = await Promise.all(
+    groups.map((group, index) => {
+      const first = group[0] as SyncedRow;
+      return group.length === 1
+        ? nextLedgerBalance(src, first, current[index])
+        : recomputedBalance(src, first, current[index]);
+    }),
+  );
+  await partyBalances(src).bulkPut(next);
 }
 
 /** 02 §3.2: clear both caches and recompute them from movements and ledger entries. */
