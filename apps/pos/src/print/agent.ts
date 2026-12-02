@@ -10,7 +10,7 @@ export const AGENT_PROTOCOL = 1;
 /** Older agents are reported in the wizard and cannot be saved (docs/14 §6). */
 export const AGENT_MIN_VERSION = '0.1.9';
 /** Update this tag when publishing a new print-agent release. */
-export const AGENT_RELEASE_TAG = 'print-agent-v0.1.9';
+export const AGENT_RELEASE_TAG = 'print-agent-v0.1.10';
 export const AGENT_RELEASE_URL = `https://github.com/AlgoVyn/bikri/releases/tag/${AGENT_RELEASE_TAG}`;
 const releaseAsset = (name: string) =>
   `https://github.com/AlgoVyn/bikri/releases/download/${AGENT_RELEASE_TAG}/${name}`;

@@ -4,6 +4,12 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.15] — 2026-12-02
+
+### Print agent 0.1.10
+- Publish `print-agent-v0.1.10` and point the wizard downloads at it. Since 0.1.9 this build carries the Windows GDI per-band pagination and opaque-RGBA fast path, CUPS status polling coalescing (400 ms), the 30 s shutdown drain with `BaseContext` cancellation, the CUPS `cancel`/CORS/job-state fixes and the uninstaller/pairing fixes. The protocol remains 1, so 0.1.9 agents stay compatible; `AGENT_MIN_VERSION` stays 0.1.9.
+
+
 ## [1.2.14] — 2026-12-02
 
 ### Performance (1 Dec performance review, unified worker)
