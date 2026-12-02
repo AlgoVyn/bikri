@@ -17,6 +17,7 @@ import {
 import type { PrinterKv } from '../data/receipt.ts';
 import { receiptPaper } from '../data/receipt.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
+import { AreaStrings } from '../i18n/areas.tsx';
 import { formatTimestamp } from '../lib/date.ts';
 import {
   AGENT_URL,
@@ -63,7 +64,7 @@ function timeOf(ms: number, lang: string, timeZone = 'Asia/Karachi'): string {
 }
 
 /** Settings → Printer (screens/17, this device only). */
-export function PrinterPage() {
+function PrinterPageContent() {
   const { t, i18n } = useTranslation();
   const timeZone = useShopTimeZone();
   const toast = useToast();
@@ -464,5 +465,13 @@ export function PrinterPage() {
         ) : null}
       </section>
     </SettingsPageLayout>
+  );
+}
+
+export function PrinterPage() {
+  return (
+    <AreaStrings area="office">
+      <PrinterPageContent />
+    </AreaStrings>
   );
 }

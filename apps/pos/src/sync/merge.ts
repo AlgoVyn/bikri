@@ -9,6 +9,7 @@ import {
   applyLedgerEntries,
   applyPurchaseDates,
   applyStockMovements,
+  recomputeLastSoldDates,
 } from '../data/caches.ts';
 import { SALE_STATUS_RANK } from '../lib/saleStatus.ts';
 import { isPulledTable } from './tables.ts';
@@ -273,6 +274,20 @@ export async function mergeRows(
       const fresh = list.filter((_, index) => !had?.[index]);
       await applyStockMovements({ table: (name) => tx.table(name) }, fresh);
     }
+    if (opts.caches && tbl === 'sale_voids') {
+      // A pulled void can make the product's latest sale invalid; the slow-mover
+      // cache must not keep the voided date (H7).
+      const voidedSales = list.map((row) => String(row.sale_id));
+      const lines = (await tx
+        .table('sale_lines')
+        .where('sale_id')
+        .anyOf(voidedSales)
+        .toArray()) as SyncedRow[];
+      await recomputeLastSoldDates(
+        { table: (name) => tx.table(name) },
+        lines.map((line) => String(line.product_id)),
+      );
+    }
     if (opts.caches && tbl === 'ledger_entries') {
       const fresh = list.filter((_, index) => !had?.[index]);
       // Chronological order lets the cache take the incremental path for new debits.
@@ -305,6 +320,11 @@ export function mergeScope(tbls: Iterable<string>, caches = false): string[] {
     if (tables.has('stock_movements')) names.add('stock_levels');
     if (tables.has('ledger_entries') || tables.has('purchases'))
       names.add('party_balances');
+    // Recomputing a voided product's latest sale reads its lines and updates the level.
+    if (tables.has('sale_voids')) {
+      names.add('sale_lines');
+      names.add('stock_levels');
+    }
   }
   for (const t of tables) if (isPulledTable(t)) names.add(t);
   // A refund line takes its business date from the refund (till-only column).

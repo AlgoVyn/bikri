@@ -1,7 +1,7 @@
 import { businessDate, newId, type Role } from '@bikri/core';
 import type { BikriDb, DexieTableName, MasterRow, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
-import type { TableSource } from './caches.ts';
+import { recomputeLastSoldDates, type TableSource } from './caches.ts';
 import type { LedgerContext } from './products.ts';
 import { shopTimeZoneValue } from './shopTimeZone.ts';
 import { auditLog, type Writer, writeAction } from './write.ts';
@@ -279,6 +279,14 @@ export async function writeVoidRows(
     ];
   });
   if (movements.length > 0) await w.insertMany('stock_movements', movements);
+  // The voided sale may have been the product's latest sale; slow movers would
+  // otherwise keep believing it sold recently (H7).
+  await recomputeLastSoldDates(
+    w,
+    plan.lines
+      .map((line) => plan.productOf.get(line.id))
+      .filter((id): id is string => typeof id === 'string'),
+  );
   if (options.override) {
     await auditLog(w, {
       action: 'override',

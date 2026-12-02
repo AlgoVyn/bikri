@@ -55,6 +55,7 @@ import {
   uniqueSku,
 } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
+import { AreaStrings } from '../i18n/areas.tsx';
 import { categoryName } from '../lib/category.ts';
 import { composing, useHotkey } from '../lib/hotkeys.ts';
 import { qtyWithUnit } from '../lib/productFormat.ts';
@@ -144,7 +145,7 @@ function draftFrom(input: ProductInput): Draft {
 }
 
 /** Add / edit product (screens/08). `duplicateOf` pre-fills a copy (AC 7). */
-export function ProductFormPage({
+function ProductFormPageContent({
   editId,
   duplicateOf,
   barcode,
@@ -1629,5 +1630,15 @@ function BundleRecipeEditor({
         {t('form.bundle_recipe_hint')}
       </p>
     </fieldset>
+  );
+}
+
+export function ProductFormPage(
+  props: Parameters<typeof ProductFormPageContent>[0],
+) {
+  return (
+    <AreaStrings area="office">
+      <ProductFormPageContent {...props} />
+    </AreaStrings>
   );
 }

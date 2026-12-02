@@ -4,6 +4,14 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.13] — 2026-12-02
+
+### Performance (1 Dec performance review, reports/i18n batch)
+- Slow movers use `stock_levels.last_sold_date`: a sale (or pulled sale movement) advances it, a void/re-pull recomputes the affected products, and `rebuildCaches` rebuilds it from non-voided sale lines. The report is an O(products) cache scan instead of one reverse seek per unsold SKU; tills upgraded from an older build backfill once on the first report.
+- The startup locale catalogs now carry only counter/lock/home strings. Setup, enrol, products, settings, devices, sync, owner, prices, count, adjust, categories, suggested, import and the printer setup keys load with the `office` area catalog on their lazy routes. The active `ur` catalog drops from **18.5** to **11.4 KB gz** and initial JS from **189.1** to **182.4 KB gz**; the largest route closure drops from **393.7** to **387.1 KB gz**.
+- Tests: sale/void `last_sold_date` assertions, slow-mover cache coverage, catalog key checks and the existing product/enrol e2e specs.
+
+
 ## [1.2.12] — 2026-12-02
 
 ### Performance (1 Dec performance review, sync/server polish)

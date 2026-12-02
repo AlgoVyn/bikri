@@ -24,6 +24,7 @@ import {
 } from '../data/bulkPrice.ts';
 import { ledgerContext, listCategoryOptions } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
+import { AreaStrings } from '../i18n/areas.tsx';
 import { categoryName } from '../lib/category.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -50,7 +51,7 @@ function changeOf(kind: Kind, raw: string): PriceChange | null {
 }
 
 /** Update prices (bulk), screens/08: filter → change → rounding → preview → apply. */
-export function PricesPage() {
+function PricesPageContent() {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const { staff, can } = useCurrentStaff();
@@ -288,5 +289,13 @@ export function PricesPage() {
         ) : null}
       </TaskLayout>
     </div>
+  );
+}
+
+export function PricesPage() {
+  return (
+    <AreaStrings area="office">
+      <PricesPageContent />
+    </AreaStrings>
   );
 }

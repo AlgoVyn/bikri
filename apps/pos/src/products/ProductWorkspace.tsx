@@ -1,9 +1,10 @@
 import { MasterDetail } from '../components/MasterDetail.tsx';
+import { AreaStrings } from '../i18n/areas.tsx';
 import { ProductDetailPage } from './ProductDetail.tsx';
 import { ProductList } from './ProductList.tsx';
 
 /** Products list + detail side by side on desktop (screens/08/09). */
-export function ProductWorkspace({
+function ProductWorkspaceContent({
   id,
   adjust = false,
 }: {
@@ -33,5 +34,15 @@ export function ProductWorkspace({
       masterTestId="products-master"
       detailTestId="products-detail"
     />
+  );
+}
+
+export function ProductWorkspace(
+  props: Parameters<typeof ProductWorkspaceContent>[0],
+) {
+  return (
+    <AreaStrings area="office">
+      <ProductWorkspaceContent {...props} />
+    </AreaStrings>
   );
 }

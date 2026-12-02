@@ -40,6 +40,10 @@ describe('void recipe (02 §5)', () => {
       ctx,
       NOW,
     );
+    const soldDate = String((await db.sales.get(saleId))?.business_date ?? '');
+    expect((await db.stock_levels.get(phone.id))?.last_sold_date).toBe(
+      soldDate,
+    );
     const { voidRow } = await voidSale(
       db,
       { voidId: 'void-1', saleId, reason: 'Wrong item' },
@@ -64,6 +68,8 @@ describe('void recipe (02 §5)', () => {
     expect(moves).toHaveLength(2);
     expect(moves.every((m) => m.reason_code === 'void_return')).toBe(true);
     expect((await db.sales.get(saleId))?.status).toBe('void');
+    // The voided sale is no longer this product's latest sale (H7).
+    expect((await db.stock_levels.get(phone.id))?.last_sold_date).toBeNull();
     const audit = await db.audit_log
       .where('[entity+entity_id]')
       .equals(['sale_voids', 'void-1'])

@@ -30,6 +30,7 @@ import {
   templateCsv,
 } from '../data/importProducts.ts';
 import { ReadOnlyError } from '../data/write.ts';
+import { AreaStrings } from '../i18n/areas.tsx';
 import { downloadText } from '../lib/download.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -53,7 +54,7 @@ type Stage =
   | { step: 'done'; result: ImportResult; preview: ImportPreview };
 
 /** Import spreadsheet (screens/08): choose → map columns → preview → import. */
-export function ImportPage() {
+function ImportPageContent() {
   const { t } = useTranslation();
   const toast = useToast();
   const { staff, can } = useCurrentStaff();
@@ -518,5 +519,13 @@ function PreviewTable({
         </p>
       ) : null}
     </div>
+  );
+}
+
+export function ImportPage() {
+  return (
+    <AreaStrings area="office">
+      <ImportPageContent />
+    </AreaStrings>
   );
 }

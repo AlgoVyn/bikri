@@ -90,6 +90,7 @@ describe('writeAction (03 §3)', () => {
     expect(await db.stock_levels.get(product.id)).toEqual({
       product_id: product.id,
       on_hand_milli: 5000,
+      last_sold_date: '2026-10-27',
     });
   });
 

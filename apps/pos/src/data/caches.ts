@@ -21,6 +21,54 @@ const partyBalances = (src: TableSource) =>
 const ledgerEntries = (src: TableSource) =>
   src.table('ledger_entries') as Table<SyncedRow, string>;
 
+/**
+ * Recomputes `stock_levels.last_sold_date` for products whose latest sale may have been
+ * voided. Voids are rare, so one bounded reverse seek per affected product is cheaper
+ * than rebuilding the whole cache.
+ */
+export async function recomputeLastSoldDates(
+  src: TableSource,
+  productIds: readonly string[],
+): Promise<void> {
+  const ids = [...new Set(productIds)];
+  if (ids.length === 0) return;
+  const voided = new Set(
+    ((await src.table('sale_voids').toArray()) as SyncedRow[]).map((row) =>
+      String(row.sale_id),
+    ),
+  );
+  const levels = await stockLevels(src).bulkGet(ids);
+  const rows: StockLevel[] = [];
+  for (let index = 0; index < ids.length; index += 1) {
+    const id = ids[index] as string;
+    const last = (await src
+      .table('sale_lines')
+      .where('[product_id+business_date]')
+      .between([id, ''], [id, '\uffff'], true, true)
+      .reverse()
+      .filter((line) => !voided.has(String(line.sale_id)))
+      .first()) as SyncedRow | undefined;
+    rows.push({
+      product_id: id,
+      on_hand_milli: levels[index]?.on_hand_milli ?? 0,
+      last_sold_date:
+        typeof last?.business_date === 'string' ? last.business_date : null,
+    });
+  }
+  await stockLevels(src).bulkPut(rows);
+}
+
+/** Latest sale date from a movement; non-sale movements keep the previous value. */
+function soldDateAfter(
+  previous: string | null | undefined,
+  reason: unknown,
+  businessDate: unknown,
+): string | null {
+  const prior = previous ?? null;
+  if (reason !== 'sale' || typeof businessDate !== 'string') return prior;
+  return prior === null || businessDate > prior ? businessDate : prior;
+}
+
 /** stock_levels += movement (02 §3.1). Call inside the write transaction. */
 export async function applyStockMovement(
   src: TableSource,
@@ -32,6 +80,11 @@ export async function applyStockMovement(
   await stockLevels(src).put({
     product_id: productId,
     on_hand_milli: (level?.on_hand_milli ?? 0) + delta,
+    last_sold_date: soldDateAfter(
+      level?.last_sold_date,
+      row.reason_code,
+      row.business_date,
+    ),
   });
 }
 
@@ -46,21 +99,36 @@ export async function applyStockMovements(
 ): Promise<void> {
   if (rows.length === 0) return;
   const deltas = new Map<string, number>();
+  const sold = new Map<string, string>();
   for (const row of rows) {
     const productId = String(row.product_id);
     deltas.set(
       productId,
       (deltas.get(productId) ?? 0) + Number(row.qty_delta_milli),
     );
+    if (row.reason_code === 'sale' && typeof row.business_date === 'string') {
+      const date = row.business_date;
+      const previous = sold.get(productId);
+      if (previous === undefined || date > previous) sold.set(productId, date);
+    }
   }
   const ids = [...deltas.keys()];
   const levels = await stockLevels(src).bulkGet(ids);
   await stockLevels(src).bulkPut(
-    ids.map((productId, index) => ({
-      product_id: productId,
-      on_hand_milli:
-        (levels[index]?.on_hand_milli ?? 0) + (deltas.get(productId) ?? 0),
-    })),
+    ids.map((productId, index) => {
+      const level = levels[index];
+      const date = sold.get(productId);
+      const last =
+        date === undefined || (level?.last_sold_date ?? '') >= date
+          ? (level?.last_sold_date ?? null)
+          : date;
+      return {
+        product_id: productId,
+        on_hand_milli:
+          (level?.on_hand_milli ?? 0) + (deltas.get(productId) ?? 0),
+        last_sold_date: last,
+      };
+    }),
   );
 }
 
@@ -306,7 +374,7 @@ export async function rebuildCaches(db: BikriDb): Promise<void> {
   // for the whole rebuild. The party pass keeps one party's entries, not every row.
   await db.transaction(
     'rw',
-    [db.stock_levels, db.stock_movements],
+    [db.stock_levels, db.stock_movements, db.sale_lines, db.sale_voids],
     async () => {
       await db.stock_levels.clear();
       const stock = new Map<string, number>();
@@ -314,10 +382,23 @@ export async function rebuildCaches(db: BikriDb): Promise<void> {
         const id = String(m.product_id);
         stock.set(id, (stock.get(id) ?? 0) + Number(m.qty_delta_milli));
       });
+      // The slow-mover report reads this instead of one reverse seek per product.
+      const voided = new Set(
+        (await db.sale_voids.toArray()).map((row) => String(row.sale_id)),
+      );
+      const lastSold = new Map<string, string>();
+      await db.sale_lines.orderBy('business_date').each((line) => {
+        if (!line.product_id || voided.has(String(line.sale_id))) return;
+        const date = String(line.business_date ?? '');
+        if (date === '') return;
+        const id = String(line.product_id);
+        if (date > (lastSold.get(id) ?? '')) lastSold.set(id, date);
+      });
       await db.stock_levels.bulkPut(
         [...stock].map(([product_id, on_hand_milli]) => ({
           product_id,
           on_hand_milli,
+          last_sold_date: lastSold.get(product_id) ?? null,
         })),
       );
     },

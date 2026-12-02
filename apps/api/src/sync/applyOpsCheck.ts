@@ -60,7 +60,7 @@ import {
   supplierReturnLineTotal,
 } from './checks/suppliers.ts';
 import type { PushOp } from './opSchema.ts';
-import { columnsOf, columnsSet } from './tables.ts';
+import { columnsSet } from './tables.ts';
 
 /**
  * Short text columns keep the cap their screen enforces. The structural check below
