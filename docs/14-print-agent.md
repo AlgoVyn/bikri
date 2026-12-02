@@ -221,7 +221,7 @@ States: `received → queued → spooled → printing → done | failed | cancel
 
 ### Versioning
 
-`/health` returns `protocol: 1` and `version`. Bikri requires a minimum protocol and agent version; an older agent is reported in the UI instead of being used silently. `/v1` stays backward compatible within a major protocol. The PWA currently requires protocol `1` and agent **0.1.9** or newer (`AGENT_MIN_VERSION` in `apps/pos/src/print/agent.ts`); the wizard marks an older agent as outdated and refuses to save it.
+`/health` returns `protocol: 1` and `version`. Bikri requires a minimum protocol and agent version; an older agent is reported in the UI instead of being used silently. `/v1` stays backward compatible within a major protocol. The PWA currently requires protocol `1` and agent **0.1.9** or newer (`AGENT_MIN_VERSION` in `apps/pos/src/print/agent.ts`); the wizard marks an older agent as outdated and refuses to save it. The latest published build is **0.1.10** (`AGENT_RELEASE_TAG`), which carries the Windows GDI pagination, CUPS polling and 30 s shutdown fixes; 0.1.9 remains accepted because the protocol is unchanged.
 
 ## 7. Security
 
@@ -531,7 +531,7 @@ GET /v1/health
 ```json
 {
   "app": "bikri-print-agent",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "protocol": 1,
   "platform": "windows/amd64",
   "paired": true,
