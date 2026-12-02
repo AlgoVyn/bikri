@@ -226,25 +226,28 @@ export async function writeVoidRows(
     created_at: w.now,
   };
   await w.insert('sale_voids', voidRow);
-  for (const payment of plan.payments) {
-    await w.insert('payments', {
-      ...base,
-      id: newId(w.now),
-      direction: 'out',
-      method: String(payment.method),
-      purpose: 'void',
-      amount: n(payment.amount),
-      cash_tendered: null,
-      change_given: null,
-      reference: '',
-      sale_id: String(sale.id),
-      refund_id: null,
-      purchase_id: null,
-      supplier_return_id: null,
-      party_type: sale.customer_id ? 'customer' : null,
-      party_id: sale.customer_id ? String(sale.customer_id) : null,
-      note: '',
-    });
+  if (plan.payments.length > 0) {
+    await w.insertMany(
+      'payments',
+      plan.payments.map((payment) => ({
+        ...base,
+        id: newId(w.now),
+        direction: 'out',
+        method: String(payment.method),
+        purpose: 'void',
+        amount: n(payment.amount),
+        cash_tendered: null,
+        change_given: null,
+        reference: '',
+        sale_id: String(sale.id),
+        refund_id: null,
+        purchase_id: null,
+        supplier_return_id: null,
+        party_type: sale.customer_id ? 'customer' : null,
+        party_id: sale.customer_id ? String(sale.customer_id) : null,
+        note: '',
+      })),
+    );
   }
   if (plan.udhaar > 0 && sale.customer_id) {
     await w.insert('ledger_entries', {
@@ -258,21 +261,24 @@ export async function writeVoidRows(
       note: String(sale.invoice_no),
     });
   }
-  for (const line of plan.lines) {
+  const movements = plan.lines.flatMap((line) => {
     const productId = plan.productOf.get(line.id);
-    if (!productId) continue;
-    await w.insert('stock_movements', {
-      ...base,
-      id: newId(w.now),
-      product_id: productId,
-      qty_delta_milli: n(line.qty_milli),
-      reason_code: 'void_return',
-      ref_type: 'void',
-      ref_id: options.voidId,
-      unit_cost: null,
-      note: '',
-    });
-  }
+    if (!productId) return [];
+    return [
+      {
+        ...base,
+        id: newId(w.now),
+        product_id: productId,
+        qty_delta_milli: n(line.qty_milli),
+        reason_code: 'void_return',
+        ref_type: 'void',
+        ref_id: options.voidId,
+        unit_cost: null,
+        note: '',
+      },
+    ];
+  });
+  if (movements.length > 0) await w.insertMany('stock_movements', movements);
   if (options.override) {
     await auditLog(w, {
       action: 'override',

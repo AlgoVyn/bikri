@@ -234,7 +234,9 @@ export function checkBundleSaleGroups(
     const bundleGroup = String(line.bundle_group);
     if (!bundleId || !bundleGroup || bundleId === line.product_id)
       throw new Reject('CONSTRAINT_FAILED');
-    groups.set(bundleGroup, [...(groups.get(bundleGroup) ?? []), line]);
+    const groupLines = groups.get(bundleGroup);
+    if (groupLines) groupLines.push(line);
+    else groups.set(bundleGroup, [line]);
   }
   // A Void & Reissue may keep, remove, re-quantify or re-discount a bundle from the
   // replaced bill. A bundle that was not in the replaced bill (or whose recipe/price
@@ -393,10 +395,12 @@ function replacedBundleSnapshots(
   const byGroup = new Map<string, Record<string, unknown>[]>();
   for (const line of look.saleLinesBySale.get(replacedId) ?? []) {
     if (typeof line.bundle_group !== 'string') continue;
-    byGroup.set(line.bundle_group, [
-      ...(byGroup.get(line.bundle_group) ?? []),
-      line as unknown as Record<string, unknown>,
-    ]);
+    const rows = byGroup.get(line.bundle_group);
+    if (rows) rows.push(line as unknown as Record<string, unknown>);
+    else
+      byGroup.set(line.bundle_group, [
+        line as unknown as Record<string, unknown>,
+      ]);
   }
   const out = [];
   for (const lines of byGroup.values()) {

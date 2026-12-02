@@ -341,8 +341,11 @@ export async function loadLookups(
       }
     }
     // Every referenced line is in `preloadedQuoteLines`, including its `rev` and
-    // `deleted_at`; the master batch must not read it a third time (H15).
+    // `deleted_at`; the master batch must not read it a third time (H15). The full
+    // quotation rows above also populate `look.current`, so the header probe is
+    // redundant too.
     byTable.delete('quotation_lines');
+    byTable.delete('quotations');
   }
 
   const stmts: D1PreparedStatement[] = [

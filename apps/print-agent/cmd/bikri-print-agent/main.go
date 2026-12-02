@@ -97,8 +97,13 @@ func main() {
 		logger.Error("listen", "address", addr, "error", err)
 		os.Exit(1)
 	}
+	// BaseContext lets shutdown time out a handler blocked in a Win32 spool call
+	// instead of leaving the process to exit under it (M21).
+	requestCtx, cancelRequests := context.WithCancel(context.Background())
+	defer cancelRequests()
 	httpServer := &http.Server{
 		Handler:           server.Handler(),
+		BaseContext:       func(net.Listener) context.Context { return requestCtx },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      45 * time.Second,
@@ -129,6 +134,9 @@ func main() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		_ = httpServer.Shutdown(shutdown)
+		// The drain has ended (or timed out); release handlers still blocked in an
+		// OS spool call so the process can exit.
+		cancelRequests()
 		// Shutdown closes the listener, so Serve returns; wait for it instead of
 		// letting main exit under a handler that is still flushing a response.
 		select {

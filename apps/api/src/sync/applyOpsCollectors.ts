@@ -152,6 +152,15 @@ export const collectProducts: LookupCollector = (look, rows) => {
 
 export const collectQuotes: LookupCollector = (look, rows) => {
   for (const r of rows) {
+    // The full quote row already carries rev/deleted_at, so the separate master-table
+    // probe for quotations is redundant (H15).
+    look.current.set(key('quotations', String(r.id)), {
+      id: String(r.id),
+      rev: Number(r.rev),
+      deleted_at: (r.deleted_at as number | null) ?? null,
+      setup_completed_at: null,
+      hard_limit: null,
+    });
     look.quotes.set(String(r.id), {
       id: String(r.id),
       rev: Number(r.rev),
@@ -208,23 +217,22 @@ export function collectPayments(
 ): void {
   for (const r of rows) {
     const paymentKey = `${kind}:${String(r.id)}`;
-    look.linkedPayments.set(paymentKey, [
-      ...(look.linkedPayments.get(paymentKey) ?? []),
-      asPayment(r),
-    ]);
+    const payments = look.linkedPayments.get(paymentKey);
+    if (payments) payments.push(asPayment(r));
+    else look.linkedPayments.set(paymentKey, [asPayment(r)]);
   }
 }
 
 export const collectLedger: LookupCollector = (look, rows) => {
   for (const r of rows) {
-    look.linkedLedger.set(String(r.id), [
-      ...(look.linkedLedger.get(String(r.id)) ?? []),
-      {
-        party_type: String(r.party_type),
-        party_id: String(r.party_id),
-        amount: Number(r.amount),
-      },
-    ]);
+    const ledger = look.linkedLedger.get(String(r.id));
+    const entry = {
+      party_type: String(r.party_type),
+      party_id: String(r.party_id),
+      amount: Number(r.amount),
+    };
+    if (ledger) ledger.push(entry);
+    else look.linkedLedger.set(String(r.id), [entry]);
   }
 };
 
@@ -310,17 +318,17 @@ export const collectBundleRows: LookupCollector = (look, rows) => {
     // Active rows only: a deleted or soft-deleted recipe row no longer makes the
     // product a component nor counts toward the recipe.
     if (deletedAt !== null) continue;
-    look.bundleRecipes.set(bundleId, [
-      ...(look.bundleRecipes.get(bundleId) ?? []),
-      {
-        id: String(r.id),
-        component_product_id: String(r.component_product_id),
-        qty_milli: Number(r.qty_milli ?? 0),
-        sort_order: Number(r.sort_order ?? 0),
-        updated_at: Number(r.updated_at ?? 0),
-        deleted_at: null,
-      },
-    ]);
+    const recipeRow = {
+      id: String(r.id),
+      component_product_id: String(r.component_product_id),
+      qty_milli: Number(r.qty_milli ?? 0),
+      sort_order: Number(r.sort_order ?? 0),
+      updated_at: Number(r.updated_at ?? 0),
+      deleted_at: null,
+    };
+    const recipe = look.bundleRecipes.get(bundleId);
+    if (recipe) recipe.push(recipeRow);
+    else look.bundleRecipes.set(bundleId, [recipeRow]);
     look.bundleItemById.set(String(r.id), {
       bundle_id: bundleId,
       component_product_id: String(r.component_product_id),

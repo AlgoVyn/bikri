@@ -60,7 +60,7 @@ import {
   supplierReturnLineTotal,
 } from './checks/suppliers.ts';
 import type { PushOp } from './opSchema.ts';
-import { columnsOf } from './tables.ts';
+import { columnsOf, columnsSet } from './tables.ts';
 
 /**
  * Short text columns keep the cap their screen enforces. The structural check below
@@ -295,7 +295,7 @@ export function checkOp(
       Math.abs(rowCreatedAt - op.created_at) > MAX_ROW_OP_SKEW_MS
     )
       throw new Reject('CONSTRAINT_FAILED');
-    const cols = new Set(columnsOf(op.tbl as D1Table));
+    const cols = columnsSet(op.tbl as D1Table);
     if (cols.has('device_id') && row.device_id !== ctx.device.id)
       throw new Reject('FORBIDDEN');
     const staff = staffForHistory(

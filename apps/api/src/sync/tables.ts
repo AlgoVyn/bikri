@@ -30,6 +30,17 @@ export function columnsOf(tbl: D1Table): readonly string[] {
   return TABLE_COLUMNS[tbl];
 }
 
+/** The same columns as a set, built once per table instead of once per op (L16). */
+const COLUMN_SETS = new Map<D1Table, ReadonlySet<string>>();
+export function columnsSet(tbl: D1Table): ReadonlySet<string> {
+  let set = COLUMN_SETS.get(tbl);
+  if (set === undefined) {
+    set = new Set(TABLE_COLUMNS[tbl]);
+    COLUMN_SETS.set(tbl, set);
+  }
+  return set;
+}
+
 /**
  * Columns an operator/owner JSON backup carries. It is the client row plus the
  * server-only fields a restore needs (`products.bundle_since`, CORE-M2). CSV and

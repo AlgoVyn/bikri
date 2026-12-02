@@ -6,6 +6,8 @@
  * every statement names the tenant.
  */
 export const MAX_TENANT_FILE_BYTES = 1_000_000_000;
+/** A one-time usage scan must not page through an unbounded object list. */
+const MAX_USAGE_OBJECTS = 50_000;
 
 /**
  * Sums the tenant prefix once, then marks the shop initialized. A concurrent upload can
@@ -17,6 +19,7 @@ export async function initializeFileUsage(
   tenantId: string,
 ): Promise<void> {
   let used = 0;
+  let objects = 0;
   let cursor: string | undefined;
   do {
     const page = await env.FILES.list({
@@ -25,6 +28,13 @@ export async function initializeFileUsage(
       limit: 1000,
     });
     for (const object of page.objects) used += object.size;
+    objects += page.objects.length;
+    if (objects >= MAX_USAGE_OBJECTS) {
+      // A shop with more objects than this is already at the byte cap in practice;
+      // mark it full rather than listing forever on its first upload.
+      used = MAX_TENANT_FILE_BYTES;
+      break;
+    }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   await env.DB.prepare(

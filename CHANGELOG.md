@@ -4,6 +4,17 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.12] — 2026-12-02
+
+### Performance (1 Dec performance review, sync/server polish)
+- Quote validation reuses the full stored header instead of a second master-table probe, skips the per-op totals walk once a header shape is verified, and reuses module-level column sets. The bundle/refund group builders mutate their per-group arrays instead of copying them for every line.
+- Void and supplier-return writes use `insertMany` for their payment/line/movement batches; the remaining `voids` and `supplierReturns` sequential loops are gone.
+- Sell scanning finds a barcode/SKU in the in-memory catalogue first and only falls back to IndexedDB on a miss. The label dialog reuses the catalogue master and precomputes lowercase search text.
+- Operator request list gets a `created_at` index; the quote bundle trigger skips updates that do not change `bundle_id`; the one-time R2 usage scan caps at 50k objects.
+- New shops get a **13,000** daily write budget (was 19,500) to match the post-`applied_tx` write costs; the account alert stays at 70,000.
+- Print agent wires the HTTP `BaseContext` to the shutdown context so a blocked Win32 spool call is released after the 30 s drain.
+
+
 ## [1.2.11] — 2026-12-02
 
 ### Performance (1 Dec performance review, bundle/shell batch)

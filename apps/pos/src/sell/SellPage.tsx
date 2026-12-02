@@ -344,7 +344,12 @@ export function SellPage() {
     // arrive while `findByCode` is still open, and appending to the old text loses it.
     const scanLike = rapid || /^\d{6,}$/u.test(code);
     if (scanLike) consumed(value);
-    const byCode = await findByCode(getDb(), code);
+    // The catalogue snapshot already holds every active barcode and SKU; a scan
+    // should not open an IndexedDB transaction while the cashier waits (L6).
+    const inMemory = rows?.find(
+      (row) => row.barcodes.includes(code) || String(row.product.sku) === code,
+    );
+    const byCode = inMemory?.product ?? (await findByCode(getDb(), code));
     if (byCode) {
       if (!scanLike) consumed(value);
       add(byCode, qty);

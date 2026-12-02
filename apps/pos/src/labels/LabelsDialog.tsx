@@ -6,7 +6,7 @@ import {
   type LabelSizeId,
 } from '@bikri/printer';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buttonPrimary, buttonQuiet } from '../components/classes.ts';
 import { Modal } from '../components/Modal.tsx';
@@ -23,6 +23,7 @@ import { escapeLabelHtml } from '../lib/labelEscape.ts';
 import { printLabelHtml } from '../lib/labelPrint.ts';
 import { formatShopMoney } from '../lib/money';
 import type { LabelSettings } from '../settings/LabelsPage.ts';
+import { useCatalogueMaster } from '../state/catalogue.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 
@@ -94,24 +95,30 @@ function LabelsDialogContent({
     settingsInitialized.current = false;
   }, [open, seedKey]);
 
-  const data = useLiveQuery(async () => {
+  // The catalogue master is already in memory for Sell/Products; reusing it avoids
+  // a second full products + barcodes read every time the label dialog opens (L7).
+  const master = useCatalogueMaster();
+  const labelData = useLiveQuery(async () => {
     const db = getDb();
-    const products = (await db.products.toArray()).filter(
-      (product) => !product.deleted_at,
-    );
-    const barcodes = (await db.product_barcodes.toArray()).filter(
-      (barcode) => !barcode.deleted_at,
-    );
     const shop = await db.shop.get('shop');
     const label = await getKv<LabelSettings>(db, 'label', DEFAULT);
     return {
-      products,
-      barcodes,
       shopName: String(shop?.name ?? ''),
       receiptLanguage: String(shop?.receipt_language ?? 'app'),
       label: { ...DEFAULT, ...label },
     };
   }, []);
+  const data = useMemo(
+    () =>
+      master && labelData
+        ? {
+            products: master.products,
+            barcodes: master.barcodes,
+            ...labelData,
+          }
+        : undefined,
+    [master, labelData],
+  );
 
   useEffect(() => {
     if (!open || !data?.label || settingsInitialized.current) return;
@@ -125,20 +132,11 @@ function LabelsDialogContent({
       new Map((data?.products ?? []).map((product) => [product.id, product])),
     [data?.products],
   );
-  const barcodeByProduct = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const row of data?.barcodes ?? []) {
-      const key = String(row.product_id);
-      if (!map.has(key)) map.set(key, String(row.barcode));
-    }
-    return map;
-  }, [data?.barcodes]);
-
   const rowsWithProducts = rows
     .map((row) => ({
       ...row,
       product: productById.get(row.productId) ?? null,
-      barcode: barcodeByProduct.get(row.productId) ?? null,
+      barcode: data?.barcodes.get(row.productId)?.[0] ?? null,
     }))
     .filter(
       (row): row is typeof row & { product: MasterRow } => row.product !== null,
@@ -156,21 +154,24 @@ function LabelsDialogContent({
     () => new Set(rows.map((row) => row.productId)),
     [rows],
   );
+  // One lowercase haystack per product, no per-keystroke lowercasing of 5,000 rows.
+  const searchable = useMemo(
+    () =>
+      (data?.products ?? []).map((product) => ({
+        product,
+        hay: `${String(product.name_en)} ${String(product.name_ur ?? '')} ${String(product.sku)}`.toLowerCase(),
+      })),
+    [data?.products],
+  );
+  const deferredQuery = useDeferredValue(query);
   const searchMatches = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     if (!q) return [];
-    return (data?.products ?? [])
-      .filter(
-        (product) =>
-          !chosen.has(product.id) &&
-          (String(product.name_en).toLowerCase().includes(q) ||
-            String(product.name_ur ?? '')
-              .toLowerCase()
-              .includes(q) ||
-            String(product.sku).toLowerCase().includes(q)),
-      )
-      .slice(0, 8);
-  }, [query, data?.products, chosen]);
+    return searchable
+      .filter((item) => !chosen.has(item.product.id) && item.hay.includes(q))
+      .slice(0, 8)
+      .map((item) => item.product);
+  }, [deferredQuery, searchable, chosen]);
 
   const totalCopies = rowsWithProducts.reduce(
     (sum, row) => sum + (row.barcode ? Math.max(0, row.copies) : 0),
