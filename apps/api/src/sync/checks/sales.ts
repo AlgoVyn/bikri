@@ -199,9 +199,12 @@ export function checkSalePolicy(
   // A shop setting only governs sales made after it changed; an offline sale keeps the
   // snapshot it was rung with. The envelope time, not the client-authored row time, is
   // the authority for "when it was rung". A setting this device could not have pulled
-  // yet cannot govern the sale either (API-M1).
+  // before the sale cannot govern it either. `deviceSeenAt` is the device's latest
+  // completed pull, which may have happened after the sale (the till was offline, then
+  // caught up before pushing); that pull cannot retroactively make the sale stale.
   const fresh =
     look.shop !== null &&
+    deviceSeenAt <= entryAt &&
     entryAt >= look.shop.updated_at &&
     look.shop.updated_at <= deviceSeenAt;
   if (fresh && look.shop && taxRate !== look.shop.tax_rate_bp)
@@ -350,13 +353,20 @@ export function checkSalePolicy(
     // A cost change after this sale, or one this device could not have pulled yet, makes
     // the snapshot the authoritative historical value. Same-push costed movements are
     // deterministic from the pushed rows, so they are always checked.
+    // The device must have known the current cost before it rang the sale. If the
+    // latest completed pull happened after the sale, the till could not have used a
+    // cost it only learned afterwards; the line's snapshot is the historical truth.
     const costKnown =
       costState?.pushed === true ||
       costChangedAt === 0 ||
-      (entryAt >= costChangedAt && costChangedAt <= deviceSeenAt);
+      (deviceSeenAt <= entryAt &&
+        entryAt >= costChangedAt &&
+        costChangedAt <= deviceSeenAt);
     const shopKnown =
       !look.shop ||
-      (entryAt >= look.shop.updated_at && look.shop.updated_at <= deviceSeenAt);
+      (deviceSeenAt <= entryAt &&
+        entryAt >= look.shop.updated_at &&
+        look.shop.updated_at <= deviceSeenAt);
     if ((product || costState) && costKnown && shopKnown) {
       const expectedCost =
         (look.shop?.cost_method ?? 'avg') === 'last'

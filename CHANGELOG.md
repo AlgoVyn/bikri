@@ -4,6 +4,11 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.16] — 2026-12-02
+
+### Sync
+- A sale rung before the till's latest completed pull keeps its historical cost and shop-setting snapshot. The server no longer rejects an offline sale with `CONSTRAINT_FAILED` when the product's average cost, tax rate/mode or rounding step changed while the till was offline and it only pulled the change before pushing. A sale rung after the till had pulled the change is still validated against it (D-328).
+
 ## [1.2.15] — 2026-12-02
 
 ### Print agent 0.1.10
