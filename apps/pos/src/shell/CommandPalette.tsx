@@ -62,7 +62,12 @@ type Command = {
 };
 
 /** `Ctrl/Cmd+K` command palette and `?` shortcut sheet (docs/08 §6). */
-export function CommandPalette() {
+export function CommandPalette({
+  autoOpen,
+}: {
+  /** The gate mounts the palette on the first hotkey; start already open. */
+  autoOpen?: 'commands' | 'shortcuts';
+} = {}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -70,8 +75,10 @@ export function CommandPalette() {
   const { can } = useCurrentStaff();
   const readOnly = useReadOnly();
   const lock = useSession((state) => state.lock);
-  const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<'commands' | 'shortcuts'>('commands');
+  const [open, setOpen] = useState(autoOpen !== undefined);
+  const [mode, setMode] = useState<'commands' | 'shortcuts'>(
+    autoOpen ?? 'commands',
+  );
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [recentIds, setRecentIds] = useState<string[]>(readRecent);

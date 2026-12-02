@@ -4,6 +4,15 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.11] — 2026-12-02
+
+### Performance (1 Dec performance review, bundle/shell batch)
+- The app shell (and its print queue, top bar, gates and Radix dialog dependency) is a lazy chunk loaded after unlock instead of part of the initial entry. Initial JS drops from **230.0** to **189.1 KB gz** (8 files, 7 modulepreloads); the largest first-route closure drops from **406.0** to **393.5 KB gz**.
+- `CommandPalette`, the global search panel and price check mount only when their hotkey/event first opens them; the first `Ctrl/Cmd+K`, `?`, `/`, `Ctrl+Shift+P` or `bikri:commands` event still opens the right dialog because the gate mounts it already open.
+- Shared shell helpers that were absorbed by feature chunks move to `app-helpers` (`shell/nav`, `shell/useIsDesktop`, `sync/chunk`, `pwa/update*`, `peek` gate/back helpers, `lock/autoLock`, `print/drawer`, `lib/download`). `app-home` no longer carries navigation, `app-quotes` no longer carries the desktop hook, and `app-settings` no longer carries `sync/chunk`.
+- Tests: existing Ctrl+K, price-check and shell e2e specs cover the lazy gates; `pnpm test` remains 820 POS tests.
+
+
 ## [1.2.10] — 2026-12-02
 
 ### Performance (1 Dec performance review, third batch)
