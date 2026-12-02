@@ -1620,6 +1620,64 @@ describe('API-L6 / L7 / L8 / L9', () => {
   });
 });
 
+describe('offline sale cost snapshots', () => {
+  it('accepts a sale whose cost snapshot predates the pull that delivered the change', async () => {
+    const shop = await seedShop('offline cost pull');
+    const now = Date.now();
+    await env.DB.prepare(
+      "UPDATE shop SET updated_at = ?2 WHERE tenant_id = ?1 AND id = 'shop'",
+    )
+      .bind(shop.tenantId, now - 30_000)
+      .run();
+    // The server's average moved before the sale; the till rang the sale while still
+    // offline, then pulled the change before it could push the sale.
+    await env.DB.prepare(
+      'UPDATE products SET avg_cost = 1000, last_cost = 1000, cost_changed_at = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, IDS.product, now - 20_000)
+      .run();
+    const sale = saleOps(shop, shop.till, 1, { now });
+    await env.DB.prepare(
+      'UPDATE devices SET last_seen_at = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, shop.till.id, now + 5_000)
+      .run();
+    const res = await pushOk(shop.till, sale);
+    expect(res.results.map((row) => row.error_code ?? null)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it('still rejects a stale snapshot the till had already pulled before the sale', async () => {
+    const shop = await seedShop('offline cost known');
+    const now = Date.now();
+    await env.DB.prepare(
+      "UPDATE shop SET updated_at = ?2 WHERE tenant_id = ?1 AND id = 'shop'",
+    )
+      .bind(shop.tenantId, now - 30_000)
+      .run();
+    await env.DB.prepare(
+      'UPDATE products SET avg_cost = 1000, last_cost = 1000, cost_changed_at = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, IDS.product, now - 20_000)
+      .run();
+    const sale = saleOps(shop, shop.till, 1, { now });
+    await env.DB.prepare(
+      'UPDATE devices SET last_seen_at = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, shop.till.id, now - 10_000)
+      .run();
+    const res = await pushOk(shop.till, sale);
+    expect(res.results.map((row) => row.error_code ?? null)).toEqual([
+      'CONSTRAINT_FAILED',
+      'CONSTRAINT_FAILED',
+      'CONSTRAINT_FAILED',
+    ]);
+  });
+});
+
 describe('API-L3: reopening a request is a compare-and-swap', () => {
   it('refuses a second reopen and an email that is open elsewhere', async () => {
     const email = `reopen-${Date.now()}@example.com`;
