@@ -94,10 +94,9 @@ export function checkRefund(
   const bundleGroups = new Map<string, string[]>();
   for (const [id, line] of allSaleLines) {
     if (typeof line.bundle_group !== 'string') continue;
-    bundleGroups.set(line.bundle_group, [
-      ...(bundleGroups.get(line.bundle_group) ?? []),
-      id,
-    ]);
+    const ids = bundleGroups.get(line.bundle_group);
+    if (ids) ids.push(id);
+    else bundleGroups.set(line.bundle_group, [id]);
   }
   // `restock` is per refund line, but a bundle group is one return: every component of a
   // touched group must restock or none may (04 §5, API-M2).

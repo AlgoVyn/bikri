@@ -383,13 +383,13 @@ export async function createSupplierReturn(
         created_at: now,
       };
       await w.insert('supplier_returns', row);
-      let lineNo = 0;
-      for (const line of plan.lines) {
-        lineNo += 1;
-        await w.insert('supplier_return_lines', {
+      const lineRows: SyncedRow[] = [];
+      const movements: SyncedRow[] = [];
+      plan.lines.forEach((line, index) => {
+        lineRows.push({
           id: newId(now),
           return_id: input.returnId,
-          line_no: lineNo,
+          line_no: index + 1,
           product_id: line.product.id,
           purchase_line_id: line.purchaseLineId,
           qty_milli: line.qtyMilli,
@@ -399,7 +399,7 @@ export async function createSupplierReturn(
           created_at: now,
         });
         if (line.trackStock) {
-          await w.insert('stock_movements', {
+          movements.push({
             id: newId(now),
             product_id: line.product.id,
             qty_delta_milli: -line.qtyMilli,
@@ -415,7 +415,11 @@ export async function createSupplierReturn(
             created_at: now,
           });
         }
-      }
+      });
+      if (lineRows.length > 0)
+        await w.insertMany('supplier_return_lines', lineRows);
+      if (movements.length > 0)
+        await w.insertMany('stock_movements', movements);
       await w.insert('ledger_entries', {
         id: newId(now),
         party_type: 'supplier',

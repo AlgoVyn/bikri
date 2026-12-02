@@ -3137,6 +3137,30 @@ BEGIN
 END;
 ```
 
+### 2.46 Quote trigger and operator-request index (migration `0046_sync_and_shop_request_indexes.sql`)
+
+The quote-line bundle guard now runs only when `bundle_id` actually changes; updating a line's price/quantity no longer probes `products`. The operator console's unfiltered request list gets a `created_at` index instead of scanning `shop_requests` and sorting it. Server-only; `SCHEMA_VERSION` and `CLIENT_SCHEMA_VERSION` stay **11**.
+
+```sql
+-- L18: skip the product lookup when a quote-line update writes the same bundle_id,
+-- and give the unfiltered operator request list its own created_at index.
+DROP TRIGGER quotation_lines_bundle_exists_update;
+CREATE TRIGGER quotation_lines_bundle_exists_update
+BEFORE UPDATE OF bundle_id ON quotation_lines
+WHEN NEW.bundle_id IS NOT NULL
+  AND NEW.bundle_id IS NOT OLD.bundle_id
+  AND NOT EXISTS (
+    SELECT 1 FROM products p
+    WHERE p.tenant_id = NEW.tenant_id
+      AND p.id = NEW.bundle_id
+  )
+BEGIN
+  SELECT RAISE(ABORT, 'quotation bundle_id is not a product');
+END;
+
+CREATE INDEX shop_requests_created_at ON shop_requests (created_at);
+```
+
 ## 3. Dexie schema (till)
 
 `packages/db/src/dexie.ts`. Same table and column names as D1, **without `tenant_id`**: each tenant has its own Dexie database named **`bikri-<tenant_id>`**, so a till's local data can only ever be one shop's (D-073). `localStorage['bikri.active_tenant']` (non-secret) names the database to open; before enrolment there is none. Index strings list only indexed fields; Dexie stores every column.

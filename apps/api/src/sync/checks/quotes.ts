@@ -189,6 +189,8 @@ type QuoteMemo = {
   header: Record<string, unknown> | null | undefined;
   /** computeCart output per header shape (bill discount/tax/rounding). */
   totals: Map<string, ReturnType<typeof computeCart>>;
+  /** Totals-field comparison per header shape, checked once (H13). */
+  totalsVerified: Set<string>;
   /** Line shape and unique line_no were validated once for these effective lines. */
   shapesChecked: boolean;
 };
@@ -217,6 +219,7 @@ function quoteMemoFor(
       lines: effectiveQuoteLines(look, group, quoteId),
       header: undefined,
       totals: new Map(),
+      totalsVerified: new Set(),
       shapesChecked: false,
     };
     byQuote.set(quoteId, memo);
@@ -461,6 +464,7 @@ function assertTotals(
     }
     memo.totals.set(totalsKey, totals);
   }
+  if (memo.totalsVerified.has(totalsKey)) return totals;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     const expected = totals.lines[i];
@@ -486,6 +490,7 @@ function assertTotals(
     n(header.total) !== totals.total
   )
     throw new Reject('CONSTRAINT_FAILED');
+  memo.totalsVerified.add(totalsKey);
   return totals;
 }
 
