@@ -4,7 +4,6 @@
  * worker keeps the last range in memory so a tab/filter/page change does not re-read
  * IndexedDB. A `version` from the page invalidates it after a write or pull.
  */
-import { openTenantDb } from '@bikri/db';
 import {
   filterSalesHistory,
   loadSalesHistory,
@@ -16,8 +15,10 @@ import {
   type SalesSummary,
   salesCsv,
 } from '../data/salesHistory.ts';
+import { dbFor } from '../workerDb.ts';
 
 export type SalesWorkerRequest = {
+  kind: 'sales';
   id: number;
   tenantId: string;
   range: { from: string; to: string };
@@ -49,26 +50,6 @@ type Cache = {
 };
 
 let cache: Cache | null = null;
-let openDb: {
-  tenantId: string;
-  db: ReturnType<typeof openTenantDb>;
-} | null = null;
-
-function dbFor(tenantId: string): ReturnType<typeof openTenantDb> {
-  if (openDb?.tenantId === tenantId) {
-    if (openDb.db.isOpen()) return openDb.db;
-    openDb = null;
-  }
-  openDb?.db.close();
-  openDb = { tenantId, db: openTenantDb(tenantId) };
-  return openDb.db;
-}
-
-const scope = self as unknown as {
-  onmessage: ((event: MessageEvent<SalesWorkerRequest>) => void) | null;
-  postMessage: (message: SalesWorkerResponse) => void;
-};
-
 async function compute(
   request: SalesWorkerRequest,
 ): Promise<SalesWorkerResponse> {
@@ -119,6 +100,7 @@ async function compute(
 
 let running = false;
 let pending: SalesWorkerRequest | null = null;
+let postResponse: ((response: SalesWorkerResponse) => void) | null = null;
 /**
  * A CSV is never superseded: it has no cheaper "latest result" to fall back to, and
  * replacing it made the page fall back to a main-thread full-history read.
@@ -139,12 +121,12 @@ async function pump(): Promise<void> {
       if (request === pending) pending = null;
       else pendingCsv = null;
       const response = await compute(request);
-      scope.postMessage(response);
+      postResponse?.(response);
       // A page that posted while this request ran must settle even when its own
       // request was replaced. The next page result is the current one; never settle
       // those listeners with a CSV response (it has no summary/days).
       if (request.csv !== true && pending === null) {
-        for (const id of superseded) scope.postMessage({ ...response, id });
+        for (const id of superseded) postResponse?.({ ...response, id });
         superseded.clear();
       }
     }
@@ -153,19 +135,24 @@ async function pump(): Promise<void> {
   }
 }
 
-scope.onmessage = (event) => {
+/** Adds one sales-history request to the serialized queue. */
+export function enqueueSales(
+  request: SalesWorkerRequest,
+  post: (response: SalesWorkerResponse) => void,
+): void {
+  postResponse = post;
   // `compute` reads and writes the module-level cache across awaits. Serialize requests
   // so a slower range cannot overwrite a newer cache or attach its line text to it.
-  if (event.data.csv === true) {
-    pendingCsv = event.data;
+  if (request.csv === true) {
+    pendingCsv = request;
     if (!running) void pump();
     return;
   }
   if (running) {
     if (pending !== null) superseded.add(pending.id);
-    pending = event.data;
+    pending = request;
     return;
   }
-  pending = event.data;
+  pending = request;
   void pump();
-};
+}

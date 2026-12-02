@@ -86,12 +86,12 @@ const PAGE = 50;
 
 /** Build the CSV in the history worker; reuse the open worker when it is healthy. */
 async function exportCsvInWorker(
-  request: Omit<SalesWorkerRequest, 'page' | 'pageSize' | 'csv'>,
+  request: Omit<SalesWorkerRequest, 'kind' | 'page' | 'pageSize' | 'csv'>,
   worker?: Worker | null,
 ): Promise<string> {
   const target =
     worker ??
-    new Worker(new URL('./salesWorker.ts', import.meta.url), {
+    new Worker(new URL('../dbWorker.ts', import.meta.url), {
       type: 'module',
     });
   const owned = worker === undefined || worker === null;
@@ -127,7 +127,13 @@ async function exportCsvInWorker(
     target.addEventListener('message', onMessage);
     target.addEventListener('error', onError);
     target.addEventListener('messageerror', onError);
-    target.postMessage({ ...request, page: 0, pageSize: 1, csv: true });
+    target.postMessage({
+      ...request,
+      kind: 'sales',
+      page: 0,
+      pageSize: 1,
+      csv: true,
+    });
   });
 }
 const SALES_PRESETS: SalesPreset[] = [
@@ -361,7 +367,7 @@ function SalesListContent({
   useEffect(() => {
     let worker: Worker;
     try {
-      worker = new Worker(new URL('./salesWorker.ts', import.meta.url), {
+      worker = new Worker(new URL('../dbWorker.ts', import.meta.url), {
         type: 'module',
       });
     } catch {
@@ -451,6 +457,7 @@ function SalesListContent({
     };
     worker.addEventListener('message', onMessage);
     worker.postMessage({
+      kind: 'sales',
       id,
       tenantId: getDb().tenantId,
       range: { from: range.from, to: range.to },

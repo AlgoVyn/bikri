@@ -218,7 +218,7 @@ function ReportsPageContent() {
   useEffect(() => {
     let worker: Worker;
     try {
-      worker = new Worker(new URL('./reportWorker.ts', import.meta.url), {
+      worker = new Worker(new URL('../dbWorker.ts', import.meta.url), {
         type: 'module',
       });
     } catch {
@@ -388,6 +388,7 @@ function ReportsPageContent() {
           workerFailures.current.set(id, reject);
           worker.addEventListener('message', onMessage);
           worker.postMessage({
+            kind: 'report',
             id,
             tenantId: db.tenantId,
             range: reportRangeValue,
@@ -486,6 +487,7 @@ function ReportsPageContent() {
     };
     worker.addEventListener('message', onMessage);
     worker.postMessage({
+      kind: 'report',
       id,
       tenantId: getDb().tenantId,
       range: data.range,

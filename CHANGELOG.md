@@ -4,6 +4,13 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.14] — 2026-12-02
+
+### Performance (1 Dec performance review, unified worker)
+- `reportWorker` and `salesWorker` are multiplexed by one `dbWorker` entry over one Dexie connection. The duplicate Dexie/`@bikri/db`/`@bikri/core` copies are gone: the offline precache drops from **849.1** to **816.0 KB gz** and the JS chunk count from **64** to **63**. Initial JS (182.4 KB gz) and the largest route closure (387.1 KB gz) are unchanged.
+- The report and sales queues keep their latest-wins/CSV semantics; the worker tests drive `enqueueSales` directly instead of relying on a global `onmessage`.
+
+
 ## [1.2.13] — 2026-12-02
 
 ### Performance (1 Dec performance review, reports/i18n batch)

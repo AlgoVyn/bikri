@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SalesHistoryData } from '../data/salesHistory.ts';
-import type { SalesWorkerRequest, SalesWorkerResponse } from './salesWorker.ts';
-import './salesWorker.ts';
+import {
+  enqueueSales,
+  type SalesWorkerRequest,
+  type SalesWorkerResponse,
+} from './salesWorker.ts';
 
 // OPS-L2: the sales worker has no other unit test. These cases pin the queue that
 // serializes overlapping requests, the full-day page header that `pageOf` preserves,
@@ -50,6 +53,7 @@ function request(
   overrides: Partial<SalesWorkerRequest> = {},
 ): SalesWorkerRequest {
   return {
+    kind: 'sales',
     id: 1,
     tenantId: 't-worker',
     range: { from: '2026-11-01', to: '2026-11-30' },
@@ -91,7 +95,6 @@ describe('salesWorker', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     loaded.length = 0;
-    vi.stubGlobal('postMessage', post);
     loadSalesHistory.mockImplementation(() => {
       const next = deferred<SalesHistoryData>();
       loaded.push(next);
@@ -101,23 +104,17 @@ describe('salesWorker', () => {
   });
 
   it('serializes overlapping requests and never starts a second load while one runs', async () => {
-    const { onmessage } = self as unknown as {
-      onmessage: ((event: MessageEvent<SalesWorkerRequest>) => void) | null;
-    };
-    expect(onmessage).toBeTypeOf('function');
-
-    onmessage?.({
-      data: request({ id: 1, tenantId: 't-serial' }),
-    } as MessageEvent<SalesWorkerRequest>);
+    enqueueSales(request({ id: 1, tenantId: 't-serial' }), post);
     await vi.waitFor(() => expect(loaded).toHaveLength(1));
-    onmessage?.({
-      data: request({
+    enqueueSales(
+      request({
         id: 2,
         tenantId: 't-serial',
         range: { from: '2026-10-01', to: '2026-10-31' },
         version: 2,
       }),
-    } as MessageEvent<SalesWorkerRequest>);
+      post,
+    );
     await flush();
     // Request 2 is queued, not read while request 1 is still loading.
     expect(loaded).toHaveLength(1);
@@ -132,24 +129,18 @@ describe('salesWorker', () => {
   });
 
   it('settles a superseded request with the newest completed page', async () => {
-    const { onmessage } = self as unknown as {
-      onmessage: ((event: MessageEvent<SalesWorkerRequest>) => void) | null;
-    };
-    onmessage?.({
-      data: request({ id: 10, tenantId: 't-overlap' }),
-    } as MessageEvent<SalesWorkerRequest>);
+    enqueueSales(request({ id: 10, tenantId: 't-overlap' }), post);
     await vi.waitFor(() => expect(loaded).toHaveLength(1));
-    onmessage?.({
-      data: request({ id: 11, tenantId: 't-overlap', version: 2 }),
-    } as MessageEvent<SalesWorkerRequest>);
-    onmessage?.({
-      data: request({
+    enqueueSales(request({ id: 11, tenantId: 't-overlap', version: 2 }), post);
+    enqueueSales(
+      request({
         id: 12,
         tenantId: 't-overlap',
         range: { from: '2026-10-01', to: '2026-10-31' },
         version: 3,
       }),
-    } as MessageEvent<SalesWorkerRequest>);
+      post,
+    );
     await flush();
     expect(loaded).toHaveLength(1);
 
@@ -170,30 +161,27 @@ describe('salesWorker', () => {
   });
 
   it('never supersedes a CSV request with a page request', async () => {
-    const { onmessage } = self as unknown as {
-      onmessage: ((event: MessageEvent<SalesWorkerRequest>) => void) | null;
-    };
-    onmessage?.({
-      data: request({ id: 30, tenantId: 't-csv' }),
-    } as MessageEvent<SalesWorkerRequest>);
+    enqueueSales(request({ id: 30, tenantId: 't-csv' }), post);
     await vi.waitFor(() => expect(loaded).toHaveLength(1));
-    onmessage?.({
-      data: request({
+    enqueueSales(
+      request({
         id: 31,
         tenantId: 't-csv',
         range: { from: '2026-10-01', to: '2026-10-31' },
         version: 2,
       }),
-    } as MessageEvent<SalesWorkerRequest>);
-    onmessage?.({
-      data: request({
+      post,
+    );
+    enqueueSales(
+      request({
         id: 32,
         tenantId: 't-csv',
         range: { from: '2026-09-01', to: '2026-09-30' },
         version: 3,
         csv: true,
       }),
-    } as MessageEvent<SalesWorkerRequest>);
+      post,
+    );
     await flush();
     expect(loaded).toHaveLength(1);
 
@@ -214,12 +202,7 @@ describe('salesWorker', () => {
   });
 
   it('returns an error envelope that SalesList treats as a main-thread fallback', async () => {
-    const { onmessage } = self as unknown as {
-      onmessage: ((event: MessageEvent<SalesWorkerRequest>) => void) | null;
-    };
-    onmessage?.({
-      data: request({ id: 21, tenantId: 't-error' }),
-    } as MessageEvent<SalesWorkerRequest>);
+    enqueueSales(request({ id: 21, tenantId: 't-error' }), post);
     await vi.waitFor(() => expect(loaded).toHaveLength(1));
     loaded[0]?.reject(new Error('IndexedDB unavailable'));
     await vi.waitFor(() => expect(posted()).toHaveLength(1));
