@@ -10,7 +10,6 @@ import { PageLoading } from '../components/PageLoading.tsx';
 import { ToastProvider } from '../components/Toast.tsx';
 import { useAppGate } from '../data/useAppGate.ts';
 import { useAutoLock } from '../lock/autoLock.ts';
-import { AppShell } from '../shell/AppShell.tsx';
 import { useSession } from '../state/session.ts';
 import type { SyncEngine } from '../sync/engine.ts';
 
@@ -24,6 +23,10 @@ const LockScreen = lazy(() =>
 
 const EnrolPage = lazy(() =>
   import('../enrol/EnrolPage.tsx').then((m) => ({ default: m.EnrolPage })),
+);
+
+const AppShell = lazy(() =>
+  import('../shell/AppShell.tsx').then((m) => ({ default: m.AppShell })),
 );
 
 function Gate() {
@@ -80,9 +83,11 @@ function Gate() {
   if (onSetup) return <Outlet />;
   return (
     <MoneyGroupingProvider>
-      <AppShell>
-        <Outlet />
-      </AppShell>
+      <Suspense fallback={<PageLoading />}>
+        <AppShell>
+          <Outlet />
+        </AppShell>
+      </Suspense>
     </MoneyGroupingProvider>
   );
 }

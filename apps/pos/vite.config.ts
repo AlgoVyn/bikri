@@ -149,7 +149,7 @@ export default defineConfig({
               // products owned the sell store. `percent.ts` also lives here so it no
               // longer emits a second group named `app-data` (H2).
               name: 'app-helpers',
-              test: /(?:\/src\/(?:i18n\/areas\.tsx|state\/reportScope\.ts|sell\/sellStore\.ts)|packages[\\/]core[\\/]src[\\/]percent\.ts)/u,
+              test: /(?:\/src\/(?:i18n\/areas\.tsx|state\/reportScope\.ts|sell\/sellStore\.ts|sync\/chunk\.ts|shell\/(?:nav|useIsDesktop)\.ts|pwa\/(?:updateStore|useUpdateReady)\.ts|peek\/(?:PeekGate\.tsx|focus\.ts|peek\.ts|recordBack\.ts|usePeekNavigation\.ts)|lock\/autoLock\.ts|print\/drawer\.ts|lib\/download\.ts)|packages[\\/]core[\\/]src[\\/]percent\.ts)/u,
               priority: 5,
               minSize: 0,
             },

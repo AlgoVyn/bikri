@@ -30,7 +30,7 @@ import { AppSessionProvider } from '../state/appSession.tsx';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { Banners } from './Banners.tsx';
-import { CommandPalette } from './CommandPalette.tsx';
+import { CommandPaletteGate } from './CommandPaletteGate.tsx';
 import {
   applyDevicePrefs,
   loadDevicePrefs,
@@ -39,7 +39,7 @@ import {
 import { GlobalSearchGate } from './GlobalSearchGate.tsx';
 import { GlobalSearchTrigger } from './GlobalSearchTrigger.tsx';
 import { NAV, type NavItem, navItemFor } from './nav.ts';
-import { PriceCheck } from './PriceCheck.tsx';
+import { PriceCheckGate } from './PriceCheckGate.tsx';
 import { usePriceCheck } from './priceCheckStore.ts';
 import {
   StaffMenu,
@@ -596,11 +596,9 @@ function AppShellInner({ children }: { children: ReactNode }) {
           {blocked ? null : children}
         </PrivacyProvider>
       </main>
-      <PrivacyProvider active={false}>
-        <PriceCheck />
-      </PrivacyProvider>
+      <PriceCheckGate />
       <GlobalSearchGate />
-      <CommandPalette />
+      <CommandPaletteGate />
       <PrivacyProvider active={privacyActive}>
         <PeekGate />
       </PrivacyProvider>
