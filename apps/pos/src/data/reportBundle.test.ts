@@ -196,6 +196,11 @@ describe('report bundle (screens/16 ACs 1–3, 6)', () => {
     expect(slow.find((row) => row.product.id === 'slow-lines')?.lastSale).toBe(
       old,
     );
+    // Legacy levels had no date; the first report backfills and persists them.
+    expect((await db.stock_levels.get('slow-lines'))?.last_sold_date).toBe(old);
+    expect((await db.stock_levels.get('recent-lines'))?.last_sold_date).toBe(
+      recent,
+    );
   });
 
   it('ignores a void older than the 30-day window when reporting the last sale (SYNC-L8)', async () => {
@@ -246,6 +251,10 @@ describe('report bundle (screens/16 ACs 1–3, 6)', () => {
     } as never);
     const slow = await slowMoversReport(db, TODAY);
     expect(slow.find((row) => row.product.id === 'slow-old')?.lastSale).toBe(
+      lastReal,
+    );
+    // The voided newest line is skipped by the backfill as well.
+    expect((await db.stock_levels.get('slow-old'))?.last_sold_date).toBe(
       lastReal,
     );
   });
