@@ -292,7 +292,6 @@ func (m *Manager) Get(ctx context.Context, id string) (*JobStatus, bool) {
 		// Always release every waiter, even if a backend panics; otherwise the
 		// record would stay "polling" and later Get calls would block forever.
 		m.mu.Lock()
-		rec.polledAt = m.now()
 		if rec.polling == done {
 			rec.polling = nil
 		}
@@ -321,6 +320,9 @@ func (m *Manager) Get(ctx context.Context, id string) (*JobStatus, bool) {
 		rec.Error = status.Error
 		rec.Detail = status.Detail
 		rec.UpdatedAt = m.now().UnixMilli()
+		// Cache only a successful poll; a canceled/failed backend call must be
+		// retried on the next till request, not hidden for a full TTL.
+		rec.polledAt = m.now()
 	}
 	m.mu.Unlock()
 	return m.GetNoPoll(id)

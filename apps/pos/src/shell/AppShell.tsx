@@ -1,4 +1,3 @@
-import { loadAreaCatalog } from '@bikri/i18n';
 import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -20,7 +19,9 @@ import { PrivacyProvider } from '../components/privacy.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { pruneLocalHistoryIfDue } from '../data/retention.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import { ReadOnlyError } from '../data/write.ts';
+import { preloadArea } from '../i18n/areas.tsx';
 import { composing, dialogOpen, ignoresHotkey } from '../lib/hotkeys.ts';
 import { PeekGate } from '../peek/PeekGate.tsx';
 import { recordBackForPath, useRecordBack } from '../peek/recordBack.ts';
@@ -187,7 +188,11 @@ function AppShellInner({ children }: { children: ReactNode }) {
   }, [moreOpen]);
   const openPriceCheck = usePriceCheck((s) => s.setOpen);
   const privacyEnabled = useLiveQuery(
-    async () => (await loadDevicePrefs(getDb())).privacyMode,
+    () =>
+      safeDbQuery(
+        async () => (await loadDevicePrefs(getDb())).privacyMode,
+        true,
+      ),
     [],
   );
   // Mask until the stored preference is known, so a reload can never flash a real amount.
@@ -283,7 +288,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
           : 'en';
     const warm = () => {
       void import('../sell/SellPage.tsx').catch(() => undefined);
-      void loadAreaCatalog('office', language).catch(() => undefined);
+      void preloadArea('office', language).catch(() => undefined);
     };
     if (typeof window.requestIdleCallback === 'function') {
       const id = window.requestIdleCallback(warm, { timeout: 2_000 });

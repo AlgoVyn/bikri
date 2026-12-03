@@ -228,6 +228,21 @@ for (const rel of files) {
 }
 let largestClosure = { rel: '', size: 0 };
 const largestLocaleSize = largestLocale === null ? 0 : gz(largestLocale);
+const largestAreaLocale = (area) => {
+  const chunks = files.filter(
+    (rel) =>
+      rel.startsWith(`assets/${area}/`) &&
+      /\/(?:en|ur|roman-ur)-[^/]+\.js$/u.test(rel),
+  );
+  return chunks.reduce(
+    (best, rel) => (best === null || gz(rel) > gz(best) ? rel : best),
+    null,
+  );
+};
+const adminLocale = largestAreaLocale('admin');
+const publicLocale = largestAreaLocale('public');
+const adminLocaleSize = adminLocale === null ? 0 : gz(adminLocale);
+const publicLocaleSize = publicLocale === null ? 0 : gz(publicLocale);
 for (const rel of files) {
   let budget = 0;
   if (/^assets\/app-[^/]+\.js$/u.test(rel)) budget = ROUTE_CLOSURE_BUDGET;
@@ -251,8 +266,12 @@ for (const rel of files) {
     }
   }
   // The active locale is awaited before the first render, so the first route pays
-  // for it too (M4).
+  // for it too (M4). Admin/public areas load their own catalog the same way.
   if (rel.startsWith('assets/app-')) size += largestLocaleSize;
+  else if (rel.startsWith('assets/admin/'))
+    size += rel === adminLocale ? 0 : adminLocaleSize;
+  else if (rel.startsWith('assets/public/'))
+    size += rel === publicLocale ? 0 : publicLocaleSize;
   if (rel.startsWith('assets/app-') && size > largestClosure.size)
     largestClosure = { rel, size };
   if (size > budget && budget > 0) {

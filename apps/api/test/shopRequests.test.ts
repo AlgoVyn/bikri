@@ -208,13 +208,18 @@ describe('operator request review (D-175)', () => {
       reviewed_by: 'operator@example.com',
     });
     const tenant = await env.DB.prepare(
-      'SELECT owner_email, slug FROM tenants WHERE id = ?1',
+      'SELECT owner_email, slug, daily_write_budget FROM tenants WHERE id = ?1',
     )
       .bind(result.tenant.id)
-      .first<{ owner_email: string; slug: string }>();
+      .first<{
+        owner_email: string;
+        slug: string;
+        daily_write_budget: number;
+      }>();
     expect(tenant).toEqual({
       owner_email: email,
       slug: result.tenant.slug,
+      daily_write_budget: 13_000,
     });
     expect(
       await count(

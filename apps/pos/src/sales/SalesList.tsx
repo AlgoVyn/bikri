@@ -444,7 +444,10 @@ function SalesListContent({
       worker.removeEventListener('message', onMessage);
       if (event.data.error !== undefined || event.data.summary === undefined) {
         // A worker that returns an error is no better than one that crashed; switch
-        // to the main-thread path rather than showing a permanent spinner.
+        // to the main-thread path rather than showing a permanent spinner. Terminate
+        // it so its Dexie connection is not held until unmount.
+        worker.terminate();
+        workerRef.current = null;
         setWorkerFailed(true);
         return;
       }

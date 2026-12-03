@@ -139,17 +139,8 @@ function packOpaqueGrayRgba(
       if (a !== 255 || r !== g || g !== b) {
         return null;
       }
-      // Same operand order as blendedLuma, so v = 128 still rounds below 128.
-      // For r = g = b the float expression is exactly that channel (IEEE-754 gives
-      // 127.999… for 128), so the comparison can skip the three multiplies.
-      const black =
-        r === 0
-          ? true
-          : r === 255
-            ? false
-            : r === g && g === b
-              ? r <= BLACK_BELOW
-              : 0.299 * r + 0.587 * g + 0.114 * b < BLACK_BELOW;
+      // Every pixel reached here is opaque gray, so the luma is exactly `r`.
+      const black = r <= BLACK_BELOW;
       if (black) {
         data[byteIndex] = (data[byteIndex] ?? 0) | (1 << (7 - (x & 7)));
       }

@@ -71,7 +71,21 @@ const OFFICE_DIRS = new Set([
   'products',
   'setup',
   'enrol',
+  'stock',
 ]);
+
+/**
+ * Routes that mount a component directly (not under an AreaStrings parent), so the
+ * component itself must load its area catalog. Keep this list in sync with new direct
+ * office routes; the stock-count cold-load regression was exactly this gap.
+ */
+const DIRECT_AREA_ROUTES = [
+  {
+    route: 'routes/stock/count.tsx',
+    component: 'products/StockCount.tsx',
+    area: 'office',
+  },
+];
 
 /** Which catalogs a source file may use: base + its feature area. */
 function allowedKeys(file) {
@@ -121,6 +135,23 @@ const used = new Set();
 const literal = /\bt\(\s*(['"`])((?:\\.|(?!\1).)+)\1/gu;
 /** Any quoted string that exactly names a catalog key (i18nKey props, constants). */
 const quoted = /(['"`])([A-Za-z0-9_.-]+)\1/gu;
+
+for (const { route, component, area } of DIRECT_AREA_ROUTES) {
+  const routePath = join(SOURCE, route);
+  const componentPath = join(SOURCE, component);
+  if (!existsSync(routePath) || !existsSync(componentPath)) {
+    missing.push(`${route}: direct area route or component is missing`);
+    continue;
+  }
+  const source = readFileSync(componentPath, 'utf8');
+  const wraps =
+    new RegExp(`<AreaStrings\\s+area=["']${area}["']`, 'u').test(source) ||
+    new RegExp(`useAreaStrings\\(["']${area}["']\\)`, 'u').test(source);
+  if (!wraps)
+    missing.push(
+      `${component}: direct ${area} route component must load its area strings`,
+    );
+}
 for (const file of files) {
   const source = readFileSync(file, 'utf8');
   const keys = allowedKeys(file);
@@ -154,7 +185,22 @@ for (const file of files) {
   }
   for (const match of source.matchAll(quoted)) {
     const value = match[2];
-    if (keys.has(value)) mark(value);
+    if (keys.has(value)) {
+      mark(value);
+      continue;
+    }
+    // A quoted key stored in an object/constant must belong to this file's area. This
+    // catches e.g. an office-only `count.title` left on HomePage, which a literal
+    // `t('…')` scan never sees.
+    if (
+      typeof value === 'string' &&
+      value.includes('.') &&
+      (office.has(value) || admin.has(value) || publicKeys.has(value)) &&
+      !base.has(value)
+    )
+      missing.push(
+        `${relative(ROOT, file)}: ${value} belongs to another area catalog`,
+      );
   }
   // Dynamic keys built outside a direct `t(\`…\`)` call (a ternary, a helper argument,
   // an object field) still name a catalog branch. Mark that branch used so the unused

@@ -107,6 +107,12 @@ export async function loadLookups(
       voidSaleIds.add(op.row.sale_id);
     if (op.tbl === 'sales' && typeof op.row?.customer_id === 'string')
       partyIds.customer.add(op.row.customer_id);
+    if (
+      op.tbl === 'quotations' &&
+      op.kind !== 'delete' &&
+      typeof op.row?.customer_id === 'string'
+    )
+      partyIds.customer.add(op.row.customer_id);
     if (op.tbl === 'purchases' && typeof op.row?.supplier_id === 'string')
       partyIds.supplier.add(op.row.supplier_id);
     if (

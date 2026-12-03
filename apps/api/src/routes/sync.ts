@@ -308,16 +308,20 @@ export async function pull(c: Context<AppEnv>): Promise<Response> {
   // `last_seen_at` is the freshness watermark for cost/price validation. Advance it
   // only after the till has received the final page, never before the query succeeds,
   // and at most every 15 minutes so an idle 60-second poll does not write every time.
-  if (!hasMore && now - Number(device.last_seen_at ?? 0) >= 15 * 60_000)
-    c.executionCtx.waitUntil(
-      db
-        .run(
-          'UPDATE devices SET last_seen_at = ?2 WHERE tenant_id = ?1 AND id = ?3 AND (last_seen_at IS NULL OR last_seen_at < ?2)',
-          now,
-          device.id,
-        )
-        .catch(() => undefined),
-    );
+  if (!hasMore && now - Number(device.last_seen_at ?? 0) >= 15 * 60_000) {
+    const write = db
+      .run(
+        'UPDATE devices SET last_seen_at = ?2 WHERE tenant_id = ?1 AND id = ?3 AND (last_seen_at IS NULL OR last_seen_at < ?2)',
+        now,
+        device.id,
+      )
+      .catch(() => undefined);
+    try {
+      c.executionCtx.waitUntil(write);
+    } catch {
+      await write;
+    }
+  }
   const meta = JSON.stringify({
     // Advance past hidden bundle rows even when the visible page is shorter.
     next_since: rawPage.at(-1)?.seq ?? q.since,

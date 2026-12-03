@@ -320,21 +320,28 @@ export function loadStockLevels(db: BikriDb): Promise<Map<string, number>> {
       patch.tenant === db.tenantId &&
       levelsCache?.tenant === db.tenantId
     ) {
+      // Capture the base before awaiting: a rebuild/import can set `levelsCache` to
+      // null or replace it with a newer snapshot while `bulkGet` is in flight.
+      const base = levelsCache;
       const ids = [...patch.keys];
       const rows = await db.stock_levels.bulkGet(ids);
-      const value = new Map(levelsCache.value);
-      for (let index = 0; index < ids.length; index += 1) {
-        const id = ids[index] as string;
-        const row = rows[index];
-        if (row === undefined) value.delete(id);
-        else value.set(id, row.on_hand_milli);
+      if (levelsCache === base) {
+        const value = new Map(base.value);
+        for (let index = 0; index < ids.length; index += 1) {
+          const id = ids[index] as string;
+          const row = rows[index];
+          if (row === undefined) value.delete(id);
+          else value.set(id, row.on_hand_milli);
+        }
+        // Stamp with the revision the base cache belonged to, not the current one: a
+        // newer mutation may have queued another patch while bulkGet was waiting, and
+        // the next load must apply it on top of this value.
+        levelsCache = { tenant: db.tenantId, revision: startedAt, value };
+        LEVEL_PATCHES.set(value, ids);
+        return value;
       }
-      // Stamp with the revision the base cache belonged to, not the current one: a
-      // newer mutation may have queued another patch while bulkGet was waiting, and
-      // the next load must apply it on top of this value.
-      levelsCache = { tenant: db.tenantId, revision: startedAt, value };
-      LEVEL_PATCHES.set(value, ids);
-      return value;
+      // A concurrent rebuild won; fall through to a complete read instead of
+      // resurrecting the older snapshot.
     }
     const value = new Map(
       (await db.stock_levels.toArray()).map((level) => [

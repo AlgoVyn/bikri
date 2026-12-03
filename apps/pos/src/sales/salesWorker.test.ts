@@ -17,7 +17,12 @@ const { loadSalesHistory, filterSalesHistory, post } = vi.hoisted(() => ({
 }));
 
 vi.mock('@bikri/db', () => ({
-  openTenantDb: () => ({ isOpen: () => true, close: () => undefined }),
+  openTenantDb: () => ({
+    isOpen: () => true,
+    hasFailed: () => false,
+    close: () => undefined,
+    on: () => undefined,
+  }),
 }));
 
 vi.mock('../data/salesHistory.ts', async (importOriginal) => {

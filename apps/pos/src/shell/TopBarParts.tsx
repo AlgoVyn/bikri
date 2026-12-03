@@ -18,6 +18,7 @@ import { LanguageMenu } from '../components/LanguageSelect.tsx';
 import { getDb } from '../data/db.ts';
 import { tenantInfo } from '../data/localTenant.ts';
 import { unresolvedFailedCount } from '../data/printJobs.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useSession } from '../state/session.ts';
 import { useSyncState } from '../sync/state.ts';
@@ -25,12 +26,16 @@ import { useSyncState } from '../sync/state.ts';
 /** The shop's own name (shop row, else the tenant's display name). */
 export function useShopName(): string | null {
   return (
-    useLiveQuery(async () => {
-      const db = getDb();
-      const shop = (await db.shop.toArray()).find((s) => !s.deleted_at);
-      if (shop?.name) return String(shop.name);
-      return (await tenantInfo(db))?.display_name ?? null;
-    }, []) ?? null
+    useLiveQuery(
+      () =>
+        safeDbQuery(async () => {
+          const db = getDb();
+          const shop = (await db.shop.toArray()).find((s) => !s.deleted_at);
+          if (shop?.name) return String(shop.name);
+          return (await tenantInfo(db))?.display_name ?? null;
+        }, null),
+      [],
+    ) ?? null
   );
 }
 
@@ -174,13 +179,20 @@ export type SyncStatus = ReturnType<typeof useSyncStatus>;
 /** Printer status for the avatar dot and the staff-menu status row (T-020). */
 export function usePrinterStatus() {
   const { t } = useTranslation();
-  const data = useLiveQuery(async () => {
-    const db = getDb();
-    return {
-      printer: (await db.kv.get('printer'))?.value ?? null,
-      failed: await unresolvedFailedCount(db),
-    };
-  }, []);
+  const data = useLiveQuery(
+    () =>
+      safeDbQuery(
+        async () => {
+          const db = getDb();
+          return {
+            printer: (await db.kv.get('printer'))?.value ?? null,
+            failed: await unresolvedFailedCount(db),
+          };
+        },
+        { printer: null, failed: 0 },
+      ),
+    [],
+  );
   const printer = data?.printer ?? null;
   const failed = data?.failed ?? 0;
   const loading = data === undefined;

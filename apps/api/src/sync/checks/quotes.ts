@@ -17,6 +17,7 @@ import {
   isBusinessDate,
   overrideFor,
   overrideForLine,
+  partyUsableAt,
   Reject,
   staffForHistory,
 } from '../applyOpsShared.ts';
@@ -629,6 +630,18 @@ export function checkQuoteHeader(
 ): void {
   const id = str(row.id);
   if (!id) throw new Reject('CONSTRAINT_FAILED');
+  // Two header writes for one quote in one transaction cannot both pass the `rev`
+  // guard. Reject the group at planning time instead of rolling back and retrying it
+  // until the client gives up.
+  if (
+    group.filter(
+      (candidate) =>
+        candidate.tbl === 'quotations' &&
+        candidate.kind !== 'delete' &&
+        candidate.row?.id === id,
+    ).length > 1
+  )
+    throw new Reject('CONSTRAINT_FAILED');
   const current = look.quotes.get(id);
   const header = headerFrom(current, row, op.changed_fields);
   // A quote can be edited/converted offline and synced after the cashier's shift ended;
@@ -697,6 +710,20 @@ export function checkQuoteHeader(
       throw new Reject('CONSTRAINT_FAILED');
     if (!staffForHistory(look, group, header.staff_id, header.created_at))
       throw new Reject('FORBIDDEN');
+    const customerId = header.customer_id;
+    if (
+      customerId !== null &&
+      customerId !== undefined &&
+      !partyUsableAt(
+        look,
+        group,
+        'customer',
+        customerId,
+        header.created_at,
+        true,
+      )
+    )
+      throw new Reject('CONSTRAINT_FAILED');
   } else {
     // These identify the document; a later edit cannot rewrite them.
     const changedFields = op.changed_fields ?? [];
@@ -797,7 +824,7 @@ export function checkQuoteHeader(
         candidate.kind === 'insert' &&
         candidate.row?.id === saleId,
     );
-    if (!inGroup && !look.sales.has(saleId))
+    if (!inGroup && !look.sales.has(saleId) && !look.pushedSales.has(saleId))
       throw new Reject('CONSTRAINT_FAILED');
     if (header.cancelled_at !== null || str(header.cancelled_reason) !== '')
       throw new Reject('CONSTRAINT_FAILED');

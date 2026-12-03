@@ -1,0 +1,122 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReportBundle } from '../data/reportBundle.ts';
+import {
+  enqueueReport,
+  type ReportWorkerRequest,
+  type ReportWorkerResponse,
+} from './reportWorker.ts';
+
+const { reportBundle, slowMoversReport } = vi.hoisted(() => ({
+  reportBundle: vi.fn(),
+  slowMoversReport: vi.fn(),
+}));
+
+vi.mock('../workerDb.ts', () => ({
+  dbFor: () => ({}),
+  dropDb: vi.fn(),
+}));
+
+vi.mock('../data/reportBundle.ts', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../data/reportBundle.ts')>();
+  return { ...actual, reportBundle, slowMoversReport };
+});
+
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason: unknown) => void;
+};
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((ok, fail) => {
+    resolve = ok;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+const bundle = (marker: string): ReportBundle =>
+  ({ marker }) as unknown as ReportBundle;
+
+function request(
+  id: number,
+  options: Record<string, unknown> = {},
+): ReportWorkerRequest {
+  return {
+    kind: 'report',
+    id,
+    tenantId: `t-${id}`,
+    range: { from: '2026-11-01', to: '2026-11-30' },
+    options: {
+      now: Date.now(),
+      today: '2026-11-30',
+      timeZone: 'Asia/Karachi',
+      ...options,
+    },
+    version: 1,
+  };
+}
+
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
+};
+
+describe('reportWorker queue', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    slowMoversReport.mockResolvedValue([]);
+  });
+
+  it('keeps bundle and slow-mover requests in separate slots', async () => {
+    const first = deferred<ReportBundle>();
+    reportBundle.mockReturnValueOnce(first.promise);
+    const post = vi.fn<(response: ReportWorkerResponse) => void>();
+
+    enqueueReport(request(1), post);
+    await vi.waitFor(() => expect(reportBundle).toHaveBeenCalledTimes(1));
+    enqueueReport(request(2, { slowMoversOnly: true }), post);
+    await flush();
+    expect(slowMoversReport).not.toHaveBeenCalled();
+
+    first.resolve(bundle('one'));
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls.map(([response]) => response)).toEqual([
+      expect.objectContaining({ id: 1, bundle: bundle('one') }),
+      expect.objectContaining({ id: 2, slowMovers: [] }),
+    ]);
+  });
+
+  it('settles a superseded bundle with the next bundle, never a slow response', async () => {
+    const first = deferred<ReportBundle>();
+    const third = deferred<ReportBundle>();
+    reportBundle
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(third.promise);
+    const post = vi.fn<(response: ReportWorkerResponse) => void>();
+
+    enqueueReport(request(10), post);
+    await vi.waitFor(() => expect(reportBundle).toHaveBeenCalledTimes(1));
+    enqueueReport(request(11), post);
+    enqueueReport(request(12), post);
+    enqueueReport(request(13, { slowMoversOnly: true }), post);
+
+    first.resolve(bundle('one'));
+    await vi.waitFor(() => expect(reportBundle).toHaveBeenCalledTimes(2));
+    third.resolve(bundle('three'));
+    await vi.waitFor(() =>
+      expect(post.mock.calls.map(([response]) => response.id)).toEqual(
+        expect.arrayContaining([10, 11, 12, 13]),
+      ),
+    );
+    const responses = post.mock.calls.map(([response]) => response);
+    expect(responses.find((response) => response.id === 11)?.bundle).toEqual(
+      bundle('three'),
+    );
+    expect(
+      responses.find((response) => response.id === 13)?.slowMovers,
+    ).toEqual([]);
+  });
+});

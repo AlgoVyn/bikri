@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   crc32,
   MAX_ENTRY_BYTES,
+  SIG_CENTRAL,
   unzip,
   writeZip,
   ZipError,
@@ -219,6 +220,29 @@ describe('zip', () => {
     const stored = zipStore([{ name: 'a.json', data: text.encode('12345') }]);
     await expect(
       new ZipFileReader(blobOf(stored), 1024, 4).open(),
+    ).rejects.toBeInstanceOf(ZipError);
+
+    // A STORE entry whose declared compressed size is larger than its raw size must be
+    // rejected before read() allocates the declared slice.
+    const central = (() => {
+      const view = new DataView(
+        stored.buffer,
+        stored.byteOffset,
+        stored.byteLength,
+      );
+      for (let at = 0; at + 4 <= stored.length; at += 1) {
+        if (view.getUint32(at, true) === SIG_CENTRAL) return at;
+      }
+      throw new Error('central directory not found');
+    })();
+    const oversized = stored.slice();
+    new DataView(
+      oversized.buffer,
+      oversized.byteOffset,
+      oversized.byteLength,
+    ).setUint32(central + 20, 5_000, true);
+    await expect(
+      new ZipFileReader(blobOf(oversized), 1024).open(),
     ).rejects.toBeInstanceOf(ZipError);
   });
 

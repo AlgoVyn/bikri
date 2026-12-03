@@ -262,7 +262,7 @@ export const DEXIE_SCHEMA_V18 = {
 } as const;
 
 /** Latest local schema, for diagnostics and tests (D-320). */
-export const DEXIE_SCHEMA_VERSION = 20;
+export const DEXIE_SCHEMA_VERSION = 21;
 
 /**
  * V19 adds `sales.[device_id+created_at]` so a day close reads only its till's bills
@@ -285,7 +285,16 @@ export const DEXIE_SCHEMA_V20 = {
   kv_runtime: 'key',
 } as const;
 
-export type DexieTableName = keyof typeof DEXIE_SCHEMA_V20;
+/**
+ * V21 is a data-only repair for cache rows written by v1.2.13–v1.2.16: non-sale
+ * movements stamped `null` on legacy `last_sold_date` values, and the report backfill
+ * race could clobber `on_hand_milli`. Recompute on-hand from `stock_movements` and clear
+ * the date once; `slowMoversReport` rebuilds it from non-voided `sale_lines` on the next
+ * report. No index or wire change.
+ */
+export const DEXIE_SCHEMA_V21 = DEXIE_SCHEMA_V20;
+
+export type DexieTableName = keyof typeof DEXIE_SCHEMA_V21;
 
 export const LOCAL_ONLY_TABLES = [
   'outbox',
@@ -612,6 +621,24 @@ async function moveRuntimeKv(tx: Transaction): Promise<void> {
   }
 }
 
+/** V21 repairs stock balances and clears the slow-mover date cache for a backfill. */
+async function repairStockCache(tx: Transaction): Promise<void> {
+  const stock = new Map<string, number>();
+  await (
+    tx.table('stock_movements') as Table<Record<string, unknown>, string>
+  ).each((movement) => {
+    const id = movement.product_id;
+    if (typeof id !== 'string' || id === '') return;
+    stock.set(id, (stock.get(id) ?? 0) + Number(movement.qty_delta_milli ?? 0));
+  });
+  await (tx.table('stock_levels') as Table<StockLevel, string>)
+    .toCollection()
+    .modify((level) => {
+      level.on_hand_milli = stock.get(level.product_id) ?? 0;
+      delete level.last_sold_date;
+    });
+}
+
 export class BikriDb extends Dexie {
   readonly tenantId: string;
   shop!: Rows<MasterRow>;
@@ -771,9 +798,13 @@ export class BikriDb extends Dexie {
     this.version(19).stores(DEXIE_SCHEMA_V19);
     // V20 moves sync runtime keys out of `kv` so an idle poll no longer invalidates
     // setting live queries; the upgrade copies the existing values (H8).
-    this.version(DEXIE_SCHEMA_VERSION)
+    this.version(20)
       .stores(DEXIE_SCHEMA_V20)
       .upgrade((tx) => moveRuntimeKv(tx));
+    // V21 repairs pre-v1.2.17 stock/dates once; the report backfills dates on demand.
+    this.version(DEXIE_SCHEMA_VERSION)
+      .stores(DEXIE_SCHEMA_V21)
+      .upgrade((tx) => repairStockCache(tx));
   }
 }
 

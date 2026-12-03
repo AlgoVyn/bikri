@@ -115,6 +115,14 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
       sale_id: 'late-sale',
       created_at: NOW + 2_000,
     } as never);
+    await db.quotations.put({
+      id: 'late-quote',
+      quote_no: 'Q-LATE',
+      status: 'converted',
+      converted_sale_id: 'late-sale',
+      converted_at: NOW + 1_500,
+      created_at: NOW,
+    } as never);
     const later = await buildShopExport(db, { now: NOW + 1_000 });
     const laterEntries = await unzip(
       new Uint8Array(await later.blob.arrayBuffer()),
@@ -133,6 +141,24 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
     ) as { id: string }[];
     expect(laterSales.map((sale) => sale.id)).not.toContain('late-sale');
     expect(laterLines.map((line) => line.id)).not.toContain('late-line');
+    const laterQuotes = JSON.parse(
+      laterText.decode(
+        laterEntries.find((entry) => entry.name === 'json/quotations.json')
+          ?.data,
+      ),
+    ) as {
+      id: string;
+      status: string;
+      converted_sale_id: string | null;
+      converted_at: number | null;
+    }[];
+    expect(
+      laterQuotes.find((quote) => quote.id === 'late-quote'),
+    ).toMatchObject({
+      status: 'open',
+      converted_sale_id: null,
+      converted_at: null,
+    });
   });
 
   it('uses the shop time zone for CSV timestamps and keeps hidden columns out', async () => {

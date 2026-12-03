@@ -7,6 +7,7 @@ import {
   clearServerExportSession,
   type ServerExportPage,
   type ServerExportStart,
+  ServerExportStuck,
 } from './serverExport.ts';
 import { dropTestDbs } from './testDb.ts';
 import { addShop, readyDb } from './testShop.ts';
@@ -186,5 +187,23 @@ describe('owner server export (T-053, 13 §7.3)', () => {
     const names = entries.map((entry) => entry.name);
     expect(names).toContain('json/products.json');
     expect(names).toContain('json/sales.json');
+  });
+
+  it('fails a page that claims more rows but makes no progress', async () => {
+    const db = await readyDb('server-export-stuck');
+    await addShop(db, { name: 'Stuck Shop' });
+    request.mockImplementation(async (_db, _staff, path) => {
+      if (path === '/export') return start as never;
+      const url = new URL(path, 'http://bikri');
+      return {
+        tbl: url.searchParams.get('tbl') ?? '',
+        rows: [],
+        next_after: url.searchParams.get('after') ?? '',
+        has_more: true,
+      } as never;
+    });
+    await expect(buildServerExport(db, 'st-1')).rejects.toBeInstanceOf(
+      ServerExportStuck,
+    );
   });
 });

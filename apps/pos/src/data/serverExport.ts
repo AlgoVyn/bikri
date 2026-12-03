@@ -24,6 +24,14 @@ import {
 export const SERVER_EXPORT_PAGE = 500;
 const SESSION_KEY = 'bikri.server_export';
 
+/** A page claimed more rows but made no progress; fail instead of truncating the zip. */
+export class ServerExportStuck extends Error {
+  constructor() {
+    super('server export page guard');
+    this.name = 'ServerExportStuck';
+  }
+}
+
 export type ServerExportTable = { tbl: string; rows: number };
 
 export type ServerExportStart = {
@@ -177,6 +185,7 @@ async function buildOnce(
     let columns: string[] | null = null;
     let rows = 0;
     let after = '';
+    let complete = false;
     for (let guard = 0; guard < 100_000; guard += 1) {
       const result = await page(
         db,
@@ -208,15 +217,17 @@ async function buildOnce(
         rows: table.rows,
         done: rows,
       });
-      if (
-        !result.has_more ||
-        result.rows.length === 0 ||
-        result.next_after === after
-      ) {
+      if (!result.has_more) {
+        complete = true;
         break;
       }
+      // A page that claims more rows but makes no progress must fail loudly instead of
+      // producing a backup that silently stops mid-table.
+      if (result.rows.length === 0 || result.next_after === after)
+        throw new ServerExportStuck();
       after = result.next_after;
     }
+    if (!complete) throw new ServerExportStuck();
     json.addTo(writer, `json/${table.tbl}.json`);
     if (csv.empty) csv.push('\uFEFF');
     csv.addTo(writer, `csv/${table.tbl}.csv`);

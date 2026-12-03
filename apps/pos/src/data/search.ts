@@ -27,6 +27,7 @@ type ProductRow = {
 type CustomerRow = {
   id: string;
   name: string;
+  contactName: string;
   phone: string;
   deleted: boolean;
   searchName: string;
@@ -56,6 +57,7 @@ type RawProductRow = {
 type RawCustomerRow = {
   id: unknown;
   name?: unknown;
+  contact_name?: unknown;
   phone?: unknown;
   deleted_at?: unknown;
 };
@@ -84,13 +86,15 @@ function prepareProduct(row: RawProductRow): ProductRow {
 
 function prepareCustomer(row: RawCustomerRow): CustomerRow {
   const name = String(row.name ?? '');
+  const contactName = String(row.contact_name ?? '').trim();
   const phone = String(row.phone ?? '');
   return {
     id: String(row.id),
     name,
+    contactName,
     phone,
     deleted: Boolean(row.deleted_at),
-    searchName: name.toLowerCase(),
+    searchName: `${name} ${contactName}`.trim().toLowerCase(),
     searchDigits: phone.replace(/\D/gu, ''),
   };
 }
@@ -260,7 +264,9 @@ export async function searchAll(
         kind: 'customer',
         id: c.id,
         title: c.name,
-        detail: c.phone,
+        detail: c.contactName
+          ? `${c.contactName}${c.phone ? ` · ${c.phone}` : ''}`
+          : c.phone,
       });
       if (customers.length === PER_GROUP) break;
     }

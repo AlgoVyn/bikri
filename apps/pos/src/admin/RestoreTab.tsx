@@ -400,6 +400,9 @@ export function RestoreTab({
                   toast.push(message, 'error');
                 })
                 .finally(() => {
+                  // Abort or a mid-table error must not pin the parsed table arrays in
+                  // state until another file is chosen.
+                  for (const table of loaded.tables) table.release?.();
                   activeRestore.delete(tenantId);
                   setRunning(false);
                   onActiveChange?.(false);

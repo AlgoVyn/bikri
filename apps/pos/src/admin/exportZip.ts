@@ -1,4 +1,4 @@
-import { APP_VERSION } from '@bikri/core';
+import { APP_VERSION, DEFAULT_TIME_ZONE, isTimeZone } from '@bikri/core';
 import {
   ExportStream,
   exportCsvHeader,
@@ -66,6 +66,9 @@ export async function buildTenantExport(
   const encoder = new TextEncoder();
   const writer = new ZipStoreWriter(exportedAt);
   const tables: { tbl: string; rows: number }[] = [];
+  // The shop row is exported first; use its time zone for every CSV timestamp so a
+  // non-Karachi shop gets the same offsets as the owner export.
+  let timeZone = DEFAULT_TIME_ZONE;
   for (const table of start.tables) {
     onProgress({ tbl: table.tbl, done: 0, total: table.rows });
     // Stream JSON and CSV into per-page Blobs, so a 200k-row table never exists as
@@ -78,13 +81,19 @@ export async function buildTenantExport(
     let count = 0;
     await eachPage(tenantId, table.tbl, exportedAt, (rows, done) => {
       json.push(rows);
+      if (table.tbl === 'shop') {
+        const stored = rows.find(
+          (row) => typeof row.timezone === 'string' && isTimeZone(row.timezone),
+        );
+        if (stored !== undefined) timeZone = String(stored.timezone);
+      }
       if (rows.length > 0) {
         columns ??= observedCsvColumns(table.tbl, rows);
         if (!csvStarted) {
           csv.push(exportCsvHeader(columns));
           csvStarted = true;
         }
-        csv.push(exportCsvRows(rows, columns, 'Asia/Karachi'));
+        csv.push(exportCsvRows(rows, columns, timeZone));
         count += rows.length;
       }
       onProgress({
@@ -93,7 +102,7 @@ export async function buildTenantExport(
         total: Math.max(table.rows, done),
       });
     });
-    if (table.rows === 0 && count === 0) csv.push('\uFEFF');
+    if (csv.empty) csv.push('\uFEFF');
     json.addTo(writer, `json/${table.tbl}.json`);
     csv.addTo(writer, `csv/${table.tbl}.csv`);
     tables.push({ tbl: table.tbl, rows: count });

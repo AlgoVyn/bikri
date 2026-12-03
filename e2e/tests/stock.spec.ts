@@ -159,6 +159,16 @@ test.describe('Stock adjust (T-021)', () => {
     await expect(page).toHaveURL(/\/bikri\/?$/u);
   });
 
+  test('stock count deep link loads office strings on a cold route', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/stock/count');
+    await expect(
+      page.getByRole('heading', { name: 'Stock count', level: 1 }),
+    ).toBeVisible();
+    await expect(page.getByText('count.title')).toHaveCount(0);
+  });
+
   test('stock count: scan adds 1, typed counts, draft kept, Finish uses on hand at Finish', async ({
     page,
   }) => {

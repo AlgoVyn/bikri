@@ -183,6 +183,7 @@ const CACHE_TABLES = new Set([
   'stock_movements',
   'ledger_entries',
   'purchases',
+  'sale_voids',
 ]);
 
 /** Only a row-shaped error is quarantined; storage/abort errors must keep the cursor. */

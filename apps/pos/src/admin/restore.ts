@@ -81,6 +81,7 @@ function nextSlice(
     if (
       table === undefined ||
       table.tbl === 'devices' ||
+      table.tbl === 'audit_log' ||
       table.count <= 0 ||
       offset >= table.count
     ) {
@@ -98,7 +99,7 @@ function nextSlice(
   return null;
 }
 
-/** The next operator call for this state. Devices and empty tables are skipped. */
+/** The next operator call for this state. Devices, `audit_log` and empty tables are skipped. */
 export function restoreAction(
   state: RestoreState,
   tables: readonly TableSlice[],
@@ -384,7 +385,8 @@ function parseTableJson(text: string): ExportRow[] {
 
 /** Rejects an unimportable row before the operator purges the live shop. */
 function validateTable(rows: readonly ExportRow[], tbl: string): void {
-  if (tbl === 'devices') return;
+  // `devices` and `audit_log` are server-owned/retained; the import route rejects both.
+  if (tbl === 'devices' || tbl === 'audit_log') return;
   for (const row of rows) {
     if (!importableInto(row, tbl, null)) throw new ExportZipError();
   }
@@ -409,8 +411,12 @@ function assertNotEmpty(
 ): void {
   // The operator export used to report every table's row count as zero, and an empty
   // archive passed the per-table count check because 0 === 0. A real shop always has at
-  // least its `shop` row, so an archive that claims a snapshot but contains no tenant
-  // rows is not a backup; restoring it would purge the live shop and import nothing.
+  // least its `shop` row, so an archive with no shop row is not a backup; restoring it
+  // would purge the live shop and import nothing. Check `shop` directly as well as the
+  // old snapshot guard: owner exports and nightly extracts omit `snapshot_seq`.
+  const shop = tables.find((table) => table.tbl === 'shop');
+  if (shop !== undefined && (shop.count ?? shop.rows.length) < 1)
+    throw new ExportZipError();
   if (
     tables.every((table) => (table.count ?? table.rows.length) === 0) &&
     snapshotSeq !== null &&
@@ -434,17 +440,27 @@ export async function parseExportFile(file: Blob): Promise<ParsedExport> {
     ? 'manifest.json'
     : names.find((name) => name.endsWith('/manifest.json'));
   if (manifestName === undefined) throw new ExportZipError();
+  // A backup unpacked and re-zipped inside a folder keeps the manifest at
+  // `bikri-export/manifest.json` and its tables at `bikri-export/json/<tbl>.json`.
+  // Use the manifest's directory for every entry probe, with the old unprefixed
+  // paths as a fallback for hand-built archives.
+  const prefix =
+    manifestName === 'manifest.json'
+      ? ''
+      : manifestName.slice(0, -'manifest.json'.length);
   const decoder = new TextDecoder();
   const plan = parseManifestText(
     decoder.decode(await reader.read(manifestName)),
   );
   const tables: ParsedTable[] = [];
   for (const tbl of plan.ordered) {
-    const entryName = reader.has(`${tbl}.json`)
-      ? `${tbl}.json`
-      : reader.has(`json/${tbl}.json`)
-        ? `json/${tbl}.json`
-        : null;
+    const entryName =
+      [
+        `${prefix}${tbl}.json`,
+        `${prefix}json/${tbl}.json`,
+        `${tbl}.json`,
+        `json/${tbl}.json`,
+      ].find((name) => reader.has(name)) ?? null;
     if (entryName === null) {
       if (plan.expected.get(tbl) === 0) {
         tables.push({ tbl, rows: [], count: 0 });

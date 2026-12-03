@@ -282,6 +282,13 @@ const HOT_QUERIES: Array<{
     tenantLeading: false,
   },
   {
+    name: 'admin shop requests by time',
+    sql: 'SELECT id FROM shop_requests WHERE created_at < ?1 ORDER BY created_at DESC LIMIT 50',
+    args: [0],
+    index: 'shop_requests_created_at',
+    tenantLeading: false,
+  },
+  {
     name: 'tenant devices',
     sql: 'SELECT * FROM devices WHERE tenant_id = ?1 ORDER BY revoked_at IS NOT NULL, enrolled_at',
     args: ['t'],
@@ -561,7 +568,7 @@ describe('T-062 performance', () => {
       // 150 reference bills incl. indexes and change_log must fit daily_write_budget (D-076).
       expect(usage, shop.slug).toBeDefined();
       // The reference bill is 60 rows after the per-tx receipt (D-315): 150 bills
-      // is 9,000. The default budget is 19,500; a regression above 80 rows/bill
+      // is 9,000. The default budget is 13,000; a regression above 80 rows/bill
       // must fail here.
       expect(Number(usage?.rows_written ?? 0)).toBeGreaterThan(8_000);
       expect(Number(usage?.rows_written ?? 0)).toBeLessThanOrEqual(12_000);

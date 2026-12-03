@@ -198,7 +198,7 @@ Base URL: `http://127.0.0.1:17890/v1`. JSON is UTF-8; binary payloads are base64
 - `printer`: exact name returned by `/printers`.
 - `paperMm`: physical paper width (58 or 80).
 - `widthDots`: raw jobs = ESC/POS print-area dots (384 for 58 mm, 512 for 80 mm/42, 576 for 80 mm/48); driver jobs = PNG canvas width (the full paper/head width, e.g. 576).
-- `copies`: 1–3; the agent repeats the job, not Bikri.
+- `copies`: 1–3; raw ESC/POS jobs are repeated by Bikri (which sends `1`) so the drawer kicks once, while driver jobs let the agent repeat the job.
 - `jobId` is the idempotency key. The agent remembers recent ids for 24 h and returns the same result on a duplicate without printing again. A duplicate of a **done** job returns the stored success; a duplicate of a **failed** or **canceled** job starts a new attempt so the till's Retry works.
 
 ### Job response and states
@@ -210,7 +210,7 @@ Base URL: `http://127.0.0.1:17890/v1`. JSON is UTF-8; binary payloads are base64
 States: `received → queued → spooled → printing → done | failed | canceled`.
 
 - Cancelling a job while the backend is still spooling marks it `canceled` (the backend cannot be cancelled yet because no spool id exists). When `Print` returns the spool id, the agent cancels that OS job immediately, so a receipt the till dropped is not printed. A cancel never overwrites a retry attempt that replaced the job record, and a status poll or backend error never resurrects a terminal state.
-- A repeated `GET /v1/jobs/{id}` poll is coalesced: concurrent requests for one job share a single backend status call, and a completed poll is served from a 200 ms cache. This keeps the till's 100 ms polling cadence from spawning an `lpstat` subprocess per request; terminal states are still read from memory and never polled again.
+- A repeated `GET /v1/jobs/{id}` poll is coalesced: concurrent requests for one job share a single backend status call, and a completed poll is served from a 400 ms cache. This keeps the till's 100 ms polling cadence from spawning an `lpstat` subprocess per request; terminal states are still read from memory and never polled again.
 - Windows: poll `GetJob`/`EnumJobs` and map `JOB_STATUS_PRINTED`, `JOB_STATUS_ERROR`, `JOB_STATUS_OFFLINE`, `JOB_STATUS_PAPEROUT`, `JOB_STATUS_USER_INTERVENTION`.
 - CUPS: parse `lpstat -W not-completed`; a job that is no longer in that list is treated as done (a failed job stays active with a reason). Polling `-W completed` was removed because its answer was ignored.
 - Direct TCP: `done` after the write; `failed` on a socket error; no physical confirmation.
@@ -498,7 +498,7 @@ Implemented in this repository (Phase 1):
   - Windows spooler `RAW` printing, printer enumeration, `GetJob` status and cancel;
   - Windows GDI image printing for compatibility mode, paginated as contiguous per-page DIB bands (correct page order, every source row once) with transparent PNGs composited over white;
   - CUPS `lp`/`lpstat`/`cancel` backend for Linux and macOS; the cancel id is validated and passed without the unsupported `--` terminator;
-  - health/printers keep the last known queue list when a slow enumeration outlives the 300 ms health probe, CUPS runs `lpstat -d` and `lpstat -v` concurrently, and repeated job-status polls share one backend call with a 200 ms cache;
+  - health/printers keep the last known queue list when a slow enumeration outlives the 300 ms health probe, CUPS runs `lpstat -d` and `lpstat -v` concurrently, and repeated job-status polls share one backend call with a 400 ms cache;
   - the Windows raw/GDI paths check the request deadline around blocking spooler calls (a syscall cannot be cancelled, but it is not followed by more work after it returns), and the GDI path releases the decoded image and encoded PNG before spooling;
   - Go unit tests and cross-builds for Windows, Linux and macOS; the uninstallers remove the per-user config, and startup errors are logged before exit.
 - **Bikri PWA**:

@@ -84,6 +84,7 @@ function ShopForm() {
   const [saving, setSaving] = useState(false);
   /** A typed phone that cannot be parsed must block Save, not erase the saved one. */
   const [phoneValid, setPhoneValid] = useState(true);
+  const [branchPhoneValid, setBranchPhoneValid] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
   const loaded = useRef(false);
 
@@ -93,13 +94,15 @@ function ShopForm() {
     const settings = shopSettings(data.shop);
     setForm(settings);
     setTaxText(String(settings.tax_rate_bp / 100));
-    if (data.branch)
+    if (data.branch) {
       setBranch({
         name: String(data.branch.name ?? ''),
         bill_prefix: String(data.branch.bill_prefix ?? ''),
         address: String(data.branch.address ?? ''),
         phone: String(data.branch.phone ?? ''),
       });
+      setBranchPhoneValid(true);
+    }
     if (data.logo) setLogoBitmap(data.logo);
   }, [data]);
 
@@ -165,6 +168,10 @@ function ShopForm() {
     }
   };
   const saveBranch = async () => {
+    if (!branchPhoneValid) {
+      toast.push(t('errors.phone_invalid'), 'error');
+      return;
+    }
     if (!data?.branch || !branchGuard.lock()) return;
     try {
       await updateBranchSettings(
@@ -675,13 +682,14 @@ function ShopForm() {
               showWhatsApp={false}
               value={branch.phone}
               onChange={(phone) => setBranch({ ...branch, phone: phone ?? '' })}
+              onValidityChange={setBranchPhoneValid}
             />
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               className={buttonQuiet}
-              disabled={readOnly}
+              disabled={readOnly || !branchPhoneValid}
               onClick={() => void saveBranch()}
             >
               {t('office.settings.save')}

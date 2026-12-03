@@ -177,10 +177,11 @@ describe('operator tenants (04 §3.7, screens/19)', () => {
     });
     expect(res.status).toBe(201);
     const body = await json<{
-      tenant: { id: string; owner_email: string };
+      tenant: { id: string; owner_email: string; daily_write_budget: number };
       owner_code: { code: string; link: string; expires_at: number };
     }>(res);
     expect(body.tenant.owner_email).toBe('owner@example.com');
+    expect(body.tenant.daily_write_budget).toBe(13_000);
     expect(body.owner_code.code).toMatch(
       /^[2-9A-HJKMNP-TV-Z]{4}-[2-9A-HJKMNP-TV-Z]{4}$/,
     );

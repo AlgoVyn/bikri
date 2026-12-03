@@ -143,6 +143,13 @@ beforeAll(() => {
     created_at: T,
     updated_at: T,
   });
+  insert('customers', {
+    id: 'c1',
+    name: 'Existing customer',
+    phone: '+923001234567',
+    created_at: T,
+    updated_at: T,
+  });
   product('p1', 'Costed movement', 1500); // has a costed movement
   product('p2', 'No movements', 3000); // no movements: 0024 + 0031 repair it
   product('p3', 'Non-costed count', 1500); // 0030 repairs it
@@ -398,6 +405,31 @@ describe('incremental migration backfills (OPS-M1)', () => {
       'quotation_lines_bundle_product_required_insert',
     );
     expect(triggers).toContain('products_bundle_since_clear');
+
+    // 0044/0045/0046 backfills and index coverage on populated rows.
+    expect(
+      one<{ contact_name: string }>(
+        "SELECT contact_name FROM customers WHERE id = 'c1'",
+      ).contact_name,
+    ).toBe('');
+    expect(
+      db
+        .prepare(
+          "SELECT id, has_stock_movements FROM products WHERE id IN ('p1','p2','p3') ORDER BY id",
+        )
+        .all(),
+    ).toEqual([
+      { id: 'p1', has_stock_movements: 1 },
+      { id: 'p2', has_stock_movements: 0 },
+      { id: 'p3', has_stock_movements: 1 },
+    ]);
+    expect(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'shop_requests_created_at'",
+        )
+        .all(),
+    ).toEqual([{ name: 'shop_requests_created_at' }]);
   });
 
   it('leaves a costed product on hand and the database consistent', () => {

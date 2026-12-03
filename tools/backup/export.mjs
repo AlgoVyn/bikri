@@ -75,11 +75,15 @@ export function parseWranglerJson(stdout) {
  * table as INSERTs (the migrations use UPDATEs while creating it).
  */
 export function parseDumpSchemaVersion(sql) {
-  const inserted = /['"]schema_version['"]\s*,\s*['"]?(\d+)['"]?/iu.exec(sql);
+  const text = stripLeadingComments(sql);
+  const inserted =
+    /INSERT\s+INTO\s+["`[]?meta["`\]]?[^;]*['"]schema_version['"]\s*,\s*['"]?(\d+)['"]?/iu.exec(
+      text,
+    );
   if (inserted?.[1]) return Number(inserted[1]);
   const updated =
     /UPDATE\s+["`[]?meta["`\]]?\s+SET\s+["`[]?value["`\]]?\s*=\s*['"]?(\d+)['"]?[^;]*schema_version/iu.exec(
-      sql,
+      text,
     );
   return updated?.[1] ? Number(updated[1]) : null;
 }
@@ -137,8 +141,9 @@ export function assertDumpShape(
  * The dump must contain the schema, not just a header (09 §2 step 3). A dump taken
  * while production is behind the repo is still a valid backup; warn and continue
  * unless `strict` is requested (CI). The `d1_migrations` rows identify exactly which
- * tables are new; without them, a lower `meta.schema_version` is the fallback. Without
- * either proof, a missing table is always an error so a truncated dump cannot pass.
+ * tables are new; `meta.schema_version` is only diagnostic in the warning. Without a
+ * trusted migration history, a missing table is always an error so a truncated dump
+ * cannot pass.
  */
 export function assertSqlDump(sql, { strict = false } = {}) {
   assertDumpShape(
@@ -189,6 +194,26 @@ function* sqlStatements(sql) {
     }
   }
   if (sql.slice(start).trim() !== '') yield sql.slice(start);
+}
+
+/** Removes leading SQL line/block comments before an INSERT keyword check. */
+function stripLeadingComments(text) {
+  let out = text.trimStart();
+  for (;;) {
+    if (out.startsWith('--')) {
+      const newline = out.indexOf('\n');
+      if (newline < 0) return '';
+      out = out.slice(newline + 1).trimStart();
+      continue;
+    }
+    if (out.startsWith('/*')) {
+      const end = out.indexOf('*/');
+      if (end < 0) return '';
+      out = out.slice(end + 2).trimStart();
+      continue;
+    }
+    return out;
+  }
 }
 
 /**
@@ -286,7 +311,7 @@ export function countDumpRows(sql) {
   /** @type {Map<string, number>} */
   const counts = new Map();
   for (const statement of sqlStatements(sql)) {
-    const text = statement.trim();
+    const text = stripLeadingComments(statement);
     if (!/^INSERT\s+INTO/iu.test(text)) continue;
     const head = /^INSERT\s+INTO\s+["`[]?([A-Za-z0-9_]+)["`\]]?/iu.exec(text);
     const table = head?.[1]?.toLowerCase();
@@ -336,7 +361,7 @@ export function countDumpRows(sql) {
 export function parseDumpTenants(sql) {
   const tenants = [];
   for (const statement of sqlStatements(sql)) {
-    const text = statement.trim();
+    const text = stripLeadingComments(statement);
     const head =
       /^INSERT\s+INTO\s+["`[]?tenants["`\]]?\s*\(([^)]*)\)\s*VALUES\s*([\s\S]*)$/iu.exec(
         text,
@@ -592,6 +617,12 @@ function wrangler(args) {
 export async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
   if (args['self-check'] === true) {
+    // Import the sibling scripts too: the files backup and tenant extract run under
+    // plain Node without a full workspace install, so a TS-import regression must fail
+    // this check rather than the nightly workflow.
+    await import('./files.mjs');
+    await import('./retention.mjs');
+    await import('./tenant-extract.mjs');
     console.log(
       `backup self-check: ${BACKUP_TABLES.length} tenant tables, ${EXPORT_TABLES.length} export tables, repo schema ${REPO_SCHEMA_VERSION}`,
     );
@@ -620,8 +651,6 @@ export async function main(argv = process.argv.slice(2)) {
     tenants,
     counts,
   } = await scanDumpFile(sqlPath, { strict: args.strict === true });
-  if (tenants.length === 0)
-    throw new Error('D1 export has no tenant rows in the dump');
 
   const manifest = buildManifest({
     date,

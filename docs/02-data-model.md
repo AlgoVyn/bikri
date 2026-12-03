@@ -27,7 +27,7 @@ This document is the **source of truth** for table and column names. D1 (server)
 | **Ledger** (append-only) | `sales`, `sale_lines`, `payments`, `refunds`, `refund_lines`, `sale_voids`, `ledger_entries`, `stock_movements`, `purchases`, `purchase_lines`, `supplier_returns`, `supplier_return_lines`, `expenses`, `cash_moves`, `day_closes`, `audit_log` | Insert only. Never updated or deleted, except the **derived cache** column `sales.status` which both sides recompute ([§4](#4-derived-values)). Migration `0010` enforces this with `BEFORE UPDATE`/`BEFORE DELETE` triggers; deletes are allowed only while the tenant is in `maintenance` (restore purge) or `deleting` (tenant deletion). |
 | **Server-owned** (tenant-scoped) | `devices`, `branch_device_codes`, `enrolment_codes`, `owner_email_codes`, `change_log`, `change_log_watermarks`, `applied_tx`, `sync_conflicts` | Written only by the Worker, always with the caller's `tenant_id`. `devices` and `sync_conflicts` are pulled read-only by tills (`devices` without `token_hash` and `enrolled_by`); `owner_email_codes` and `branch_device_codes` are never pulled or exported. |
 | **Platform** (not tenant-scoped) | `tenants`, `tenant_usage`, `expense_category_templates`, `meta`, `shop_requests`, `operator_audit` | Primary database only; written by the Worker and the operator console; never pulled by tills ([13 §5](13-multi-tenancy.md#5-tenant-scoping-rules-for-implementers)). |
-| **Local-only** (Dexie) | `outbox`, `kv`, `carts`, `held_bills`, `file_queue`, `print_jobs`, `stock_levels`, `party_balances`, `pull_shadow` | Never synced. |
+| **Local-only** (Dexie) | `outbox`, `kv`, `kv_runtime`, `carts`, `held_bills`, `file_queue`, `print_jobs`, `stock_levels`, `party_balances`, `pull_shadow` | Never synced. |
 
 Common columns on every synced row: `id`, `created_at` (plus `tenant_id` in D1 only). Ledger rows also carry `device_id`, `staff_id`, `branch_id`, `business_date` where listed.
 
@@ -3167,7 +3167,7 @@ CREATE INDEX shop_requests_created_at ON shop_requests (created_at);
 
 ```ts
 // Example only — exact index strings to implement.
-export const DEXIE_SCHEMA_V18 = {
+export const DEXIE_SCHEMA_V21 = {
   // master
   shop: 'id',
   branches: 'id, deleted_at',
@@ -3185,7 +3185,7 @@ export const DEXIE_SCHEMA_V18 = {
   quotation_lines: 'id, quote_id', // V16; V17 drops product_id (restore reads all lines by quote)
   sync_conflicts: 'id, resolution, [tbl+row_id]',   // pulled read-only; V12 drops row_id/at; V18 adds the bill-detail conflict lookup
   // ledger
-  sales: 'id, &invoice_no, business_date, created_at, [device_id+invoice_seq], status',
+  sales: 'id, &invoice_no, business_date, created_at, [device_id+invoice_seq], [device_id+created_at], status', // V19 device/time
   sale_lines: 'id, sale_id, business_date, [product_id+business_date], [bundle_id+business_date]', // V7 date/product; V8 bundle; V11 bundle+date; V12 drops standalone product_id; V14 drops standalone bundle_id
 
   payments: 'id, business_date, sale_id, [device_id+created_at], created_at', // V7 adds created_at for the promise refresh; V18 drops the unused party index
@@ -3205,11 +3205,12 @@ export const DEXIE_SCHEMA_V18 = {
   // local-only
   outbox: '++seq, &op_id, tx_id, [status+seq], [tbl+row_id]', // V5 status+seq; V12 drops standalone status; V14 adds tx_id for discard; V15 drops created_at
   kv: 'key',
+  kv_runtime: 'key',              // V20 sync runtime counters
   carts: 'id',                    // up to 3 open carts: 'c1','c2','c3'
   held_bills: 'id, created_at',
   file_queue: '++id, status, [status+created_at]', // V12 adds the retention index; V18 drops the unused standalone created_at; status stays standalone for old rows without created_at
   print_jobs: 'id, sale_id, refund_id, quotation_id, day_close_id, supplier_return_id, [status+created_at], created_at', // V3 document ids; V6 compound; V12 drops standalone status; V16 quotation_id
-  stock_levels: 'product_id',     // { product_id, on_hand_milli }
+  stock_levels: 'product_id',     // { product_id, on_hand_milli, last_sold_date? }
   party_balances: '[party_type+party_id]', // { party_type, party_id, balance, last_activity_at, oldest_unpaid_at, last_payment_at?, last_delivery_date? } (V11 last payment; V18 supplier last delivery)
   pull_shadow: '[tbl+id]',        // { row, source: 'local'|'server' } restore point or skipped server row (03 §4.2)
 };
@@ -3241,6 +3242,8 @@ export const DEXIE_SCHEMA_V18 = {
 
 **Dexie V20 (1 Dec performance review, H8)** adds `kv_runtime` and moves `last_sync_at`, `last_pull_at`, `last_push_at` and `clock_skew_ms` into it. Sync cycles write those keys constantly; keeping them in `kv` woke live queries that only read a user setting. The upgrade copies and removes the existing keys once. Local-only; no server or wire change.
 
+**Dexie V21 (2 Dec review remediation, POS-H1–H3)** repairs `stock_levels` once from `stock_movements` (`on_hand_milli`) and clears `last_sold_date`. Tills that ran v1.2.13–v1.2.16 could have a stock balance clobbered by the report backfill, a `null` stamped on a legacy row by a non-sale movement, or a stale date left by a void-only pull; the first `slowMoversReport` then backfills dates from non-voided `sale_lines`. It is a data-only local upgrade (no index or wire change; `CLIENT_SCHEMA_VERSION` stays 11).
+
 ### 3.1 Local-only tables
 
 | Table | Shape | Purpose |
@@ -3252,7 +3255,7 @@ export const DEXIE_SCHEMA_V18 = {
 | `file_queue` | `{ id, kind: 'product_image'|'logo', target_id, blob, sha256, status, created_at? }` | Images waiting for upload; failed entries older than 30 days are trimmed |
 | `print_jobs` | `{ id, sale_id?, refund_id?, quotation_id?, day_close_id?, supplier_return_id?, kind: 'sale'|'refund'|'void'|'test'|'day_close'|'statement'|'supplier'|'quotation', status: 'queued'|'printing'|'done'|'failed', started_at?, error?, reprint?, created_at }` | Print history and retry; `done` jobs older than 90 days are trimmed |
 | `kv_runtime` | `{ key, value }` | Sync runtime only (V20): `last_sync_at`, `last_pull_at`, `last_push_at`, `clock_skew_ms`. Kept separate from `kv` so a sync tick does not invalidate user-setting live queries |
-| `stock_levels` | `{ product_id, on_hand_milli }` | Cache = Σ `stock_movements.qty_delta_milli`; updated in the same transaction as each movement; rebuildable |
+| `stock_levels` | `{ product_id, on_hand_milli, last_sold_date? }` | Cache = Σ `stock_movements.qty_delta_milli`; updated in the same transaction as each movement; `last_sold_date` is a non-indexed slow-mover cache; rebuildable |
 | `party_balances` | `{ party_type, party_id, balance, last_activity_at, oldest_unpaid_at, last_payment_at?, last_delivery_date? }` | Cache = Σ `ledger_entries.amount`; rebuildable. `last_delivery_date` (supplier rows, V18) = latest `purchases.business_date`, maintained on write/pull/rebuild |
 
 `CartLine = { key, product_id | null, name, name_ur?, sku, qty_milli, unit_price, discount_type?, discount_value, unit_cost, image_key?, list_price?, note?, track_stock?, unit?, bundle_id?, bundle_group?, bundle_name?, bundle_name_ur?, bundle_qty?, bundle_price?, bundle_list_price?, bundle_base_price?, bundle_discount_type?, bundle_discount_value?, bundle_component_qty_milli? }`.

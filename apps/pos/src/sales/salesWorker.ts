@@ -15,7 +15,7 @@ import {
   type SalesSummary,
   salesCsv,
 } from '../data/salesHistory.ts';
-import { dbFor } from '../workerDb.ts';
+import { dbFor, dropDb } from '../workerDb.ts';
 
 export type SalesWorkerRequest = {
   kind: 'sales';
@@ -54,8 +54,9 @@ async function compute(
   request: SalesWorkerRequest,
 ): Promise<SalesWorkerResponse> {
   const { id, tenantId, range, filter, page, pageSize, version } = request;
+  let db: ReturnType<typeof dbFor> | null = null;
   try {
-    const db = dbFor(tenantId);
+    db = dbFor(tenantId);
     const key = `${range.from}\u0000${range.to}`;
     if (
       cache?.tenantId !== tenantId ||
@@ -91,6 +92,10 @@ async function compute(
       rowCount: history.rows.length,
     };
   } catch (error) {
+    // A failed read can leave the worker's connection/caches unusable; the next request
+    // should open a fresh handle instead of reusing a poisoned one.
+    if (db !== null) dropDb(db);
+    cache = null;
     return {
       id,
       error: error instanceof Error ? error.message : String(error),
@@ -103,9 +108,10 @@ let pending: SalesWorkerRequest | null = null;
 let postResponse: ((response: SalesWorkerResponse) => void) | null = null;
 /**
  * A CSV is never superseded: it has no cheaper "latest result" to fall back to, and
- * replacing it made the page fall back to a main-thread full-history read.
+ * replacing it made the page fall back to a main-thread full-history read. Keep every
+ * requested export queued so its listener settles.
  */
-let pendingCsv: SalesWorkerRequest | null = null;
+const pendingCsv: SalesWorkerRequest[] = [];
 /** Page requests replaced before they ran; they receive the next page result. */
 const superseded = new Set<number>();
 
@@ -113,13 +119,12 @@ async function pump(): Promise<void> {
   if (running) return;
   running = true;
   try {
-    while (pending !== null || pendingCsv !== null) {
+    while (pending !== null || pendingCsv.length > 0) {
       // Keep the visible page responsive: the latest page request runs before an
-      // export, but the export is never dropped.
-      const request = pending ?? pendingCsv;
+      // export, but every export is kept.
+      const request = pending ?? pendingCsv.shift() ?? null;
       if (request === null) break;
       if (request === pending) pending = null;
-      else pendingCsv = null;
       const response = await compute(request);
       postResponse?.(response);
       // A page that posted while this request ran must settle even when its own
@@ -144,7 +149,7 @@ export function enqueueSales(
   // `compute` reads and writes the module-level cache across awaits. Serialize requests
   // so a slower range cannot overwrite a newer cache or attach its line text to it.
   if (request.csv === true) {
-    pendingCsv = request;
+    pendingCsv.push(request);
     if (!running) void pump();
     return;
   }

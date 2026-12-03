@@ -28,6 +28,7 @@ import {
   startCount,
   updateCount,
 } from '../data/stock.ts';
+import { AreaStrings } from '../i18n/areas.tsx';
 import { beep } from '../lib/beep.ts';
 import { categoryName } from '../lib/category.ts';
 import { isLatinName } from '../lib/productFormat.ts';
@@ -40,7 +41,7 @@ const ROW_PX_PHONE = 136;
 const OVERSCAN = 8;
 
 /** Stock count (screens/09): scope → counted list → Finish count. */
-export function StockCountPage() {
+function StockCountBody() {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const { staff, can } = useCurrentStaff();
@@ -499,3 +500,12 @@ const CountRow = memo(function CountRow({
     </li>
   );
 });
+
+/** The `/stock/count` route mounts this component directly, outside ProductWorkspace. */
+export function StockCountPage() {
+  return (
+    <AreaStrings area="office">
+      <StockCountBody />
+    </AreaStrings>
+  );
+}

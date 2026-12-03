@@ -351,6 +351,17 @@ export async function buildShopExport(
         const copy = { ...row };
         delete copy.tenant_id;
         for (const field of hiddenJson) delete copy[field];
+        // A quote converted after the export started points at a sale that the
+        // point-in-time filter leaves out. Mask the conversion so restore does not
+        // fail the composite FK.
+        if (name === 'quotations') {
+          const convertedAt = Number(copy.converted_at ?? 0);
+          if (convertedAt > now) {
+            copy.status = 'open';
+            copy.converted_sale_id = null;
+            copy.converted_at = null;
+          }
+        }
         clean.push(copy);
       }
       if (clean.length > 0) {
