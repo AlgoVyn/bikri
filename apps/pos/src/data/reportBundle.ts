@@ -882,26 +882,45 @@ export async function slowMoversReport(
       if (previous === undefined) return;
       if (previous === null || date > previous) dates.set(id, date);
     });
-    const updates = products.flatMap((product, index) => {
-      const level = levelRows[index];
-      if (level === undefined || level.last_sold_date !== undefined) return [];
-      return [
-        {
-          ...level,
-          last_sold_date: dates.get(String(product.id)) ?? null,
-        },
-      ];
+    // Re-read inside a short write transaction: the scan above can take seconds and a
+    // concurrent sale/delivery/pull may have changed on_hand_milli (or already set the
+    // date) since `levelRows` was read.
+    await db.transaction('rw', [db.stock_levels], async () => {
+      const fresh = await db.stock_levels.bulkGet(ids);
+      const updates = products.flatMap((product, index) => {
+        const level = fresh[index];
+        if (level === undefined) return [];
+        const date = dates.get(String(product.id)) ?? null;
+        // Fill a missing legacy date, and repair a `null` stamped on a row that has
+        // non-voided sale history by the old non-sale movement path (POS-H2).
+        if (level.last_sold_date === undefined)
+          return [{ ...level, last_sold_date: date }];
+        if (level.last_sold_date === null && date !== null)
+          return [{ ...level, last_sold_date: date }];
+        return [];
+      });
+      if (updates.length > 0) await db.stock_levels.bulkPut(updates);
     });
-    if (updates.length > 0) await db.stock_levels.bulkPut(updates);
   }
+  // The report itself should use the post-backfill balances, not the pre-scan snapshot.
+  const finalLevels = missing ? await db.stock_levels.bulkGet(ids) : levelRows;
   const rows: SlowMover[] = [];
   for (let index = 0; index < products.length; index += 1) {
     const product = products[index];
     if (product === undefined) continue;
     const id = String(product.id);
-    const onHand = levelRows[index]?.on_hand_milli ?? 0;
+    const onHand = finalLevels[index]?.on_hand_milli ?? 0;
     if (onHand <= 0) continue;
-    const lastSale = dates.get(id) ?? null;
+    // Use the newest of the stored cache and the date computed by this scan. A
+    // legacy/corrupt `null` is not authoritative when the scan found a sale.
+    const storedDate = finalLevels[index]?.last_sold_date ?? null;
+    const computedDate = dates.get(id) ?? null;
+    const lastSale =
+      storedDate === null
+        ? computedDate
+        : computedDate === null || storedDate >= computedDate
+          ? storedDate
+          : computedDate;
     if (lastSale !== null && lastSale > slowCutoff) continue;
     rows.push({ product, onHand, lastSale });
   }

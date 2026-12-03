@@ -158,6 +158,7 @@ function SetupWizardContent() {
   const [showMore, setShowMore] = useState(false);
   const [product, setProduct] = useState<ProductDraft | null>(null);
   const [errors, setErrors] = useState<Errors>({});
+  const [phoneValid, setPhoneValid] = useState(true);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -202,7 +203,8 @@ function SetupWizardContent() {
       const name = shop.name.trim();
       if (name.length < 2 || name.length > 60)
         e.shop_name = t('setup.errors.shop_name');
-      if (!parsePkPhone(shop.phone, 'any')) e.phone = t('errors.phone_invalid');
+      if (!phoneValid || !parsePkPhone(shop.phone, 'any'))
+        e.phone = t('errors.phone_invalid');
       const address = shop.address.trim();
       if (address.length < 5 || address.length > 120)
         e.address = t('setup.errors.address');
@@ -523,6 +525,7 @@ function SetupWizardContent() {
                   kind="any"
                   value={shop.phone}
                   onChange={(e164) => setShop({ ...shop, phone: e164 ?? '' })}
+                  onValidityChange={setPhoneValid}
                 />
                 {err('phone') ? (
                   <p

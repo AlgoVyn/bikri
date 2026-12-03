@@ -10,6 +10,9 @@ import {
   ZipError,
 } from './zip.ts';
 
+/** A central directory larger than this is not a Bikri backup. */
+const MAX_CENTRAL_DIRECTORY_BYTES = 16 * 1024 * 1024;
+
 /** One central-directory record, read without loading the archive. */
 export type ZipDirectoryEntry = {
   name: string;
@@ -57,7 +60,11 @@ export class ZipFileReader {
     const count = view.getUint16(eocd + 8, true);
     const cdSize = view.getUint32(eocd + 12, true);
     const cdOffset = view.getUint32(eocd + 16, true);
-    if (cdOffset > this.file.size || cdSize > this.file.size - cdOffset) {
+    if (
+      cdOffset > this.file.size ||
+      cdSize > this.file.size - cdOffset ||
+      cdSize > MAX_CENTRAL_DIRECTORY_BYTES
+    ) {
       throw new ZipError();
     }
     const directory = new Uint8Array(
@@ -85,7 +92,13 @@ export class ZipFileReader {
       ) {
         throw new ZipError('zip64');
       }
-      if (rawSize > this.maxEntryBytes) throw new ZipError('entry too large');
+      if (
+        rawSize > this.maxEntryBytes ||
+        compSize > this.maxEntryBytes ||
+        (method === 0 && compSize !== rawSize)
+      ) {
+        throw new ZipError('entry too large');
+      }
       const nameStart = p + 46;
       const nameEnd = nameStart + nameLen;
       if (nameEnd > directory.length) throw new ZipError();

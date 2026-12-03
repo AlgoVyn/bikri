@@ -56,7 +56,7 @@ pnpm exec wrangler r2 bucket create bikri-backups
 ## 3. Create the first shop
 
 1. Open `https://algovyn.com/bikri/admin` (Cloudflare Access prompts for the operator email code).
-2. **Tenants → New**: display name, slug (`a-z`, digits, `-`, 3–30), owner email, daily write budget (default 19,500 rows; a reference shop needs about 14,500).
+2. **Tenants → New**: display name, slug (`a-z`, digits, `-`, 3–30), owner email, daily write budget (default 13,000 rows; a reference shop now writes about 9,000).
 3. Copy the owner pairing code/link once and send it to the owner. The plain code is never shown again.
 4. The owner opens the link on the first till, enters their name and chooses the owner PIN. The setup wizard creates the shop, branch, tax and receipt settings.
 5. In the console, the shop shows its devices and sync status. Rename or revoke devices from **Devices**.
@@ -86,7 +86,7 @@ If `EMAIL_ROUTING_TOKEN` is not set, add the address in the Cloudflare dashboard
 | Delete a shop | Tenant → **Delete** | Type the slug. Devices stop at once; the cron removes rows and `t/<tenant>/` files; the tenant row stays as a tombstone. Offer an export first. |
 | Owner email change | Tenant → **Edit** | Also add/verify the address in Cloudflare Email Routing. |
 | Owner PIN reset | Tenant → **Reset owner PIN** | The console hashes the new PIN in the browser; the plain PIN never reaches the Worker. |
-| Budgets | Tenant → daily write budget | Keep the sum of active shops ≤ 70,000 rows on Free: three and a half reference shops at 19,500 each. Ten shops need Workers Paid or lower volume. |
+| Budgets | Tenant → daily write budget | Keep the sum of active shops ≤ 70,000 rows on Free: five reference shops at 13,000 each. Ten shops need Workers Paid or lower volume. |
 
 Status changes, exports, imports, restores and support access write an audit row **inside that shop**, visible to the owner in Settings → Activity; status changes and support access include the reason.
 

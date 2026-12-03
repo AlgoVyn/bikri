@@ -252,6 +252,37 @@ describe('nightly D1 export', () => {
     ]);
   });
 
+  it('strips leading comments before counting rows and reading tenants', () => {
+    const sql = [
+      '-- a leading line comment',
+      `INSERT INTO "sales" ("tenant_id","id") VALUES('t1','s1');`,
+      '/* a leading block comment */',
+      `INSERT INTO "tenants" ("id","slug","status") VALUES('t1','shop','active');`,
+      '-- schema comment',
+      `INSERT INTO "meta" ("key","value") VALUES('schema_version','11');`,
+    ].join('\n');
+    expect(countDumpRows(sql)).toEqual([
+      { tbl: 'sales', tenant_id: 't1', n: 1 },
+    ]);
+    expect(parseDumpTenants(sql)).toEqual([
+      { id: 't1', slug: 'shop', status: 'active' },
+    ]);
+    expect(parseDumpSchemaVersion(sql)).toBe(11);
+  });
+
+  it('anchors schema_version to the meta INSERT', () => {
+    expect(
+      parseDumpSchemaVersion(
+        `INSERT INTO "meta" ("key","value") VALUES('schema_version','11');`,
+      ),
+    ).toBe(11);
+    expect(
+      parseDumpSchemaVersion(
+        `INSERT INTO "sales" ("note") VALUES('schema_version, 9');`,
+      ),
+    ).toBeNull();
+  });
+
   it('refuses an unparseable INSERT for a tenant table', () => {
     expect(() => countDumpRows(`INSERT INTO "sales" VALUES('t1');`)).toThrow(
       'cannot parse INSERT for sales',

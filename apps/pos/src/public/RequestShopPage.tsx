@@ -49,12 +49,17 @@ function RequestShop() {
   const [form, setForm] = useState<FormState>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [phoneValid, setPhoneValid] = useState(true);
 
   const set = (key: keyof FormState, value: string) =>
     setForm((current) => ({ ...current, [key]: value }));
 
   const submit = async () => {
     if (busy) return;
+    if (!phoneValid) {
+      toast.push(t('errors.phone_invalid'), 'error');
+      return;
+    }
     setBusy(true);
     try {
       const response = await fetch(`${API_BASE}/public/shop-requests`, {
@@ -175,6 +180,7 @@ function RequestShop() {
             showWhatsApp={false}
             value={form.phone}
             onChange={(phone) => set('phone', phone ?? '')}
+            onValidityChange={setPhoneValid}
           />
           <label className="flex flex-col gap-1 text-small">
             <span>{t('register.city')}</span>
@@ -225,7 +231,7 @@ function RequestShop() {
             type="submit"
             data-testid="register-submit"
             className={`${buttonPrimary} w-full`}
-            disabled={busy}
+            disabled={busy || !phoneValid}
           >
             {busy ? t('register.submitting') : t('register.submit')}
           </button>

@@ -473,6 +473,83 @@ describe('sync isolation', () => {
     });
   }, 60_000);
 
+  it('I29: 0044/0045 colliding ids keep contact names and stock flags separate', async () => {
+    const a = await seedShop('Flag A');
+    const b = await seedShop('Flag B');
+    await env.DB.prepare(
+      'UPDATE customers SET contact_name = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(a.tenantId, IDS.customer, 'A contact')
+      .run();
+    await env.DB.prepare(
+      'UPDATE customers SET contact_name = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(b.tenantId, IDS.customer, 'B contact')
+      .run();
+    const move = op('stock_movements', 'insert', {
+      id: newId(),
+      product_id: IDS.product,
+      qty_delta_milli: 1000,
+      reason_code: 'received_local',
+      ref_type: 'adjustment',
+      ref_id: null,
+      unit_cost: 100,
+      branch_id: a.branchId,
+      device_id: a.till.id,
+      staff_id: IDS.owner,
+      business_date: '2026-10-27',
+      created_at: Date.now(),
+    });
+    await pushOk(a.till, [move]);
+
+    // The D1 trigger uses the tenant-leading flag, not the colliding product id.
+    await expect(
+      env.DB.prepare(
+        "UPDATE products SET kind = 'bundle', track_stock = 0 WHERE tenant_id = ?1 AND id = ?2",
+      )
+        .bind(a.tenantId, IDS.product)
+        .run(),
+    ).rejects.toThrow(/bundle cannot have a stock movement/u);
+    await env.DB.prepare(
+      "UPDATE products SET kind = 'bundle', track_stock = 0 WHERE tenant_id = ?1 AND id = ?2",
+    )
+      .bind(b.tenantId, IDS.product)
+      .run();
+    expect(
+      await env.DB.prepare(
+        'SELECT kind, has_stock_movements FROM products WHERE tenant_id = ?1 AND id = ?2',
+      )
+        .bind(a.tenantId, IDS.product)
+        .first(),
+    ).toEqual({ kind: 'simple', has_stock_movements: 1 });
+    expect(
+      await env.DB.prepare(
+        'SELECT kind, has_stock_movements FROM products WHERE tenant_id = ?1 AND id = ?2',
+      )
+        .bind(b.tenantId, IDS.product)
+        .first(),
+    ).toEqual({ kind: 'bundle', has_stock_movements: 0 });
+    expect(
+      await env.DB.prepare(
+        'SELECT contact_name FROM customers WHERE tenant_id = ?1 AND id = ?2',
+      )
+        .bind(a.tenantId, IDS.customer)
+        .first(),
+    ).toEqual({ contact_name: 'A contact' });
+    expect(
+      await env.DB.prepare(
+        'SELECT contact_name FROM customers WHERE tenant_id = ?1 AND id = ?2',
+      )
+        .bind(b.tenantId, IDS.customer)
+        .first(),
+    ).toEqual({ contact_name: 'B contact' });
+    const pulled = await pullAll(a.till);
+    const product = pulled.find(
+      (row) => row.tbl === 'products' && row.row.id === IDS.product,
+    );
+    expect(product?.row).not.toHaveProperty('has_stock_movements');
+  });
+
   it('I25: bundles and recipes stay inside their tenant', async () => {
     const a = await seedShop('Iso bundle A');
     const b = await seedShop('Iso bundle B');

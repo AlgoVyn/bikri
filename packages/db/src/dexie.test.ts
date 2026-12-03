@@ -12,6 +12,7 @@ import {
   DEXIE_SCHEMA_V17,
   DEXIE_SCHEMA_V19,
   DEXIE_SCHEMA_V20,
+  DEXIE_SCHEMA_V21,
   DEXIE_SCHEMA_VERSION,
   deleteTenantDb,
   LOCAL_ONLY_TABLES,
@@ -44,7 +45,7 @@ describe('Dexie schema (02 §3)', () => {
   });
 
   it('has every synced table plus devices, sync_conflicts and the local-only tables', () => {
-    const tables = Object.keys(DEXIE_SCHEMA_V20).sort();
+    const tables = Object.keys(DEXIE_SCHEMA_V21).sort();
     expect(tables).toEqual(
       [
         ...MASTER_TABLES,
@@ -82,6 +83,37 @@ describe('Dexie schema (02 §3)', () => {
     expect(await db.kv.get('device_token')).toEqual({
       key: 'device_token',
       value: 'keep',
+    });
+  });
+
+  it('repairs stock balances and clears last-sold dates on the V21 upgrade', async () => {
+    const old = new Dexie(tenantDbName('upgrade-v21'));
+    old.version(20).stores(DEXIE_SCHEMA_V20);
+    await old.open();
+    await old.table('stock_levels').bulkPut([
+      { product_id: 'p1', on_hand_milli: 1, last_sold_date: null },
+      { product_id: 'p2', on_hand_milli: 2, last_sold_date: '2026-01-01' },
+      { product_id: 'p3', on_hand_milli: 3 },
+    ]);
+    await old.table('stock_movements').bulkPut([
+      { id: 'm1', product_id: 'p1', qty_delta_milli: 1000 },
+      { id: 'm2', product_id: 'p2', qty_delta_milli: 500 },
+    ]);
+    old.close();
+
+    const db = open('upgrade-v21');
+    await db.open();
+    expect(await db.stock_levels.get('p1')).toEqual({
+      product_id: 'p1',
+      on_hand_milli: 1000,
+    });
+    expect(await db.stock_levels.get('p2')).toEqual({
+      product_id: 'p2',
+      on_hand_milli: 500,
+    });
+    expect(await db.stock_levels.get('p3')).toEqual({
+      product_id: 'p3',
+      on_hand_milli: 0,
     });
   });
 

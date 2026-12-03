@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyLedgerEntries } from './caches.ts';
+import {
+  applyLedgerEntries,
+  applyStockMovement,
+  applyStockMovements,
+} from './caches.ts';
 import { dropTestDbs, freshDb } from './testDb.ts';
 
 afterEach(dropTestDbs);
@@ -81,5 +85,65 @@ describe('ledger cache batches', () => {
     const db = freshDb('caches-empty');
     await applyLedgerEntries(db, []);
     expect(await db.party_balances.count()).toBe(0);
+  });
+});
+
+describe('stock last-sold cache', () => {
+  const movement = (
+    id: string,
+    productId: string,
+    delta: number,
+    reason: string,
+    date = '2026-10-20',
+  ) => ({
+    id,
+    product_id: productId,
+    qty_delta_milli: delta,
+    reason_code: reason,
+    business_date: date,
+  });
+
+  it('keeps the legacy undefined sentinel on non-sale movements', async () => {
+    const db = freshDb('caches-sentinel');
+    await db.stock_levels.put({ product_id: 'p1', on_hand_milli: 5 });
+    await applyStockMovement(db, movement('m1', 'p1', 2, 'purchase') as never);
+    const level = await db.stock_levels.get('p1');
+    expect(level?.on_hand_milli).toBe(7);
+    expect(level?.last_sold_date).toBeUndefined();
+  });
+
+  it('keeps the sentinel on a batch and initializes new rows', async () => {
+    const db = freshDb('caches-sentinel-batch');
+    await db.stock_levels.put({ product_id: 'p1', on_hand_milli: 5 });
+    await applyStockMovements(db, [
+      movement('m1', 'p1', 2, 'count') as never,
+      movement('m2', 'p2', 1, 'sale') as never,
+    ]);
+    expect(await db.stock_levels.get('p1')).toMatchObject({
+      on_hand_milli: 7,
+    });
+    expect((await db.stock_levels.get('p1'))?.last_sold_date).toBeUndefined();
+    expect(await db.stock_levels.get('p2')).toMatchObject({
+      on_hand_milli: 1,
+      last_sold_date: '2026-10-20',
+    });
+  });
+
+  it('advances a backfilled null or date on a sale', async () => {
+    const db = freshDb('caches-advance');
+    await db.stock_levels.bulkPut([
+      { product_id: 'p1', on_hand_milli: 0, last_sold_date: null },
+      { product_id: 'p2', on_hand_milli: 0, last_sold_date: '2026-10-01' },
+    ]);
+    await applyStockMovements(db, [
+      movement('m1', 'p1', 1, 'sale', '2026-10-20') as never,
+      movement('m2', 'p2', 1, 'sale', '2026-10-20') as never,
+    ]);
+    expect((await db.stock_levels.get('p1'))?.last_sold_date).toBe(
+      '2026-10-20',
+    );
+    expect((await db.stock_levels.get('p2'))?.last_sold_date).toBe(
+      '2026-10-20',
+    );
   });
 });

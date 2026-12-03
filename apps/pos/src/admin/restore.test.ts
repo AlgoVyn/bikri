@@ -309,10 +309,54 @@ describe('export zip manifest', () => {
     await expect(parseExportFile(blobOf(empty(9)))).rejects.toBeInstanceOf(
       ExportZipError,
     );
-    // A genuinely empty snapshot (seq 0) is still a valid parser input.
-    await expect(parseExportFile(blobOf(empty(0)))).resolves.toMatchObject({
-      snapshot_seq: 0,
-    });
+    // `snapshot_seq: 0` is not a reason to accept a shopless archive: restoring it
+    // would still purge the live shop and import nothing.
+    await expect(parseExportFile(blobOf(empty(0)))).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+    await expect(parseExportFile(blobOf(empty(null)))).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+  });
+
+  it('skips server-owned audit_log rows during restore', () => {
+    const tables: TableSlice[] = [
+      { tbl: 'shop', count: 1 },
+      { tbl: 'audit_log', count: 3 },
+      { tbl: 'staff', count: 1 },
+    ];
+    let state = initialRestoreState();
+    state = reduceRestore(state, { type: 'maintenance_on' }, tables);
+    state = reduceRestore(state, { type: 'purged', remaining: 0 }, tables);
+    expect(restoreAction(state, tables)).toMatchObject({ tbl: 'shop' });
+    state = reduceRestore(state, { type: 'imported', count: 1 }, tables);
+    expect(restoreAction(state, tables)).toMatchObject({ tbl: 'staff' });
+  });
+
+  it('reads a backup re-zipped inside a top-level folder', async () => {
+    const archive = zipStore([
+      {
+        name: 'bikri-export/manifest.json',
+        data: text.encode(
+          JSON.stringify({
+            format: 'bikri-export',
+            version: 2,
+            tenant: { id: 't1', slug: 'shop', display_name: 'Shop' },
+            snapshot_seq: 9,
+            exported_at: 1000,
+            tables: { shop: 1 },
+          }),
+        ),
+      },
+      {
+        name: 'bikri-export/json/shop.json',
+        data: text.encode(JSON.stringify([{ id: 'shop' }])),
+      },
+    ]);
+    const parsed = await parseExportFile(blobOf(archive));
+    expect(parsed.tables.map((table) => [table.tbl, table.count])).toEqual([
+      ['shop', 1],
+    ]);
   });
 
   it('rejects a manifest that names the same table twice', async () => {

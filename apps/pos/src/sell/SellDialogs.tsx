@@ -32,6 +32,7 @@ import {
 } from '../data/cart.ts';
 import {
   createCustomer,
+  customerContactName,
   DuplicatePhoneError,
   filterCustomers,
   loadCustomerDirectory,
@@ -449,6 +450,7 @@ export function CustomerDialog({
   const [name, setName] = useState('');
   const [contactName, setContactName] = useState('');
   const [phone, setPhone] = useState<string | null>(null);
+  const [phoneValid, setPhoneValid] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const guard = useSubmitGuard();
@@ -459,6 +461,7 @@ export function CustomerDialog({
     setName('');
     setContactName('');
     setPhone(null);
+    setPhoneValid(true);
     setError(null);
   }, [open]);
   // Load the directory only while the picker is open. Mounting it closed made
@@ -479,6 +482,10 @@ export function CustomerDialog({
     e.preventDefault();
     if (!name.trim()) {
       setError(t('sell.customer_name_required'));
+      return;
+    }
+    if (!phoneValid) {
+      setError(t('errors.phone_invalid'));
       return;
     }
     if (!guard.lock()) return;
@@ -540,9 +547,13 @@ export function CustomerDialog({
             label={t('ui.phone_label')}
             value={phone ?? ''}
             onChange={setPhone}
+            onValidityChange={setPhoneValid}
           />
           {error ? <p className="text-small text-danger">{error}</p> : null}
-          <Actions submit={t('sell.customer_save')} disabled={saving} />
+          <Actions
+            submit={t('sell.customer_save')}
+            disabled={saving || !phoneValid}
+          />
         </form>
       ) : (
         <>
@@ -588,6 +599,11 @@ export function CustomerDialog({
                 >
                   <span>
                     {String(h.customer.name)}
+                    {customerContactName(h.customer) ? (
+                      <span className="ms-2 text-small text-text-muted">
+                        {customerContactName(h.customer)}
+                      </span>
+                    ) : null}
                     {h.customer.phone ? (
                       <bdi
                         dir="ltr"

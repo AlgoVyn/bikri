@@ -4,6 +4,17 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.17] — 2026-12-03
+
+### Whole-codebase review recheck remediation
+- **Restore:** operator restore skips the retained `audit_log` table, refuses a shopless archive even without a `snapshot_seq`, reads backups re-zipped inside a folder, releases parsed rows on abort/error, and caps ZIP entry/central-directory sizes. The operator export uses the shop's time zone, keeps a BOM on an empty CSV, and fails a stalled pagination instead of silently truncating (`CORE-C1`, `CORE-M1`–`M4`, `CORE-L1`–`L3`).
+- **Sync cache:** the `last_sold_date` backfill re-reads `stock_levels` inside a write transaction, preserves the legacy `undefined` sentinel on non-sale movements, includes `sale_voids` in pulled cache maintenance, and defers void recomputation until the whole page is stored. Quick-sale and untracked products no longer create `"null"`/zero rows (`POS-H1`–`H3`, `POS-M1`). Dexie V21 repairs existing `on_hand_milli` from `stock_movements` and clears `last_sold_date` once, so tills that ran v1.2.13–v1.2.16 recover before the first Products report.
+- **Workers & catalogue:** report bundles and slow-mover requests use separate latest-wins slots; the shared worker DB reuses one handle while Dexie is opening, drops it on `versionchange`, queues every CSV request, and terminates a failed sales worker; the catalogue patch captures its base across the `bulkGet` await (`POS-M2`–`M4`).
+- **i18n & UI:** Home uses a base `home.stock_count` string, `/stock/count` loads the office catalog, language switches preload active areas and keep the page tree mounted with an error/retry state, the operator New Shop default is 13,000, sibling shell live queries tolerate a closing tenant DB, lazy overlays stay mounted after first open, `contact_name` is searchable/shown, four phone forms block invalid input, and LockScreen prewarm promises are caught (`UI-H1`–`H3`, `UI-M1`–`M3`, `UI-L1`–`L3`).
+- **API:** duplicate quote header writes in one transaction are rejected instead of livelocking; `pushedSales` covers split sale/quote transactions; new quotes validate their customer; `waitUntil` has a non-Workers fallback; the one-time file-usage scan stops at 40,000 objects (`API-M1`, `API-L1`–`L3`).
+- **Printing & agent:** local builds strip the `print-agent-v` tag prefix; receipt previews apply RTL/small styles; labels guard a missing price; Windows GDI aborts on an empty band queue; the raster gray path is simplified; docs align on the 400 ms poll cache and raw-vs-driver copies (`PRT-L1`–`L6`).
+- **Tools & docs:** migration 0044–0046 backfills and colliding-ID isolation are covered, the `shop_requests_created_at` plan and 13,000 default are tested, `check-i18n-keys` catches area-key leaks and direct-route wrapping, the nightly `--self-check` imports sibling scripts, bundle-size checks count admin/public locale catalogs, and stale budget/chunk/schema/version docs are corrected (`OPS-M1`–`M2`, `OPS-L1`–`L3`).
+
 ## [1.2.16] — 2026-12-02
 
 ### Sync
@@ -111,7 +122,7 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ### Sync and data correctness
 - Migration `0043` narrows `quotation_lines_bundle_product_required_update` to `UPDATE OF bundle_id, product_id`, so a legacy malformed quotation line can be soft-deleted (D-318).
-- The per-push D1 call budget now counts every real call, so its `x-briki-d1-calls` telemetry and soft-cap checks include the few calls above 40 (still below Cloudflare's 50); the lookup batch asserts its statement/collector alignment (D-318).
+- The per-push D1 call budget now counts every real call, so its `x-bikri-d1-calls` telemetry and soft-cap checks include the few calls above 40 (still below Cloudflare's 50); the lookup batch asserts its statement/collector alignment (D-318).
 - Sales history reads refunds with the chunked `anyOf` helper, with no full-table fallback above 200 refunded bills (D-318).
 - The catalogue reacts to Dexie's `storagemutated` once per write instead of twice through table hooks (D-318).
 - Restore recovery drops an override audit for another till's new quote that it cannot recover (D-318).

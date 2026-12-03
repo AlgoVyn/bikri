@@ -7,7 +7,7 @@
  */
 export const MAX_TENANT_FILE_BYTES = 1_000_000_000;
 /** A one-time usage scan must not page through an unbounded object list. */
-const MAX_USAGE_OBJECTS = 50_000;
+export const MAX_USAGE_OBJECTS = 40_000;
 
 /**
  * Sums the tenant prefix once, then marks the shop initialized. A concurrent upload can

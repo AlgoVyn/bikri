@@ -40,6 +40,58 @@ describe('mergeRows', () => {
     const purchases = mergeScope(['purchases'], true);
     expect(purchases).toContain('party_balances');
     expect(purchases).not.toContain('stock_levels');
+    const voids = mergeScope(['sale_voids'], true);
+    expect(voids).toEqual(
+      expect.arrayContaining(['sale_lines', 'stock_levels']),
+    );
+  });
+
+  it('recomputes a voided product and ignores quick-sale null product ids', async () => {
+    const db = await readyDb('merge-voids');
+    await db.stock_levels.put({
+      product_id: 'p1',
+      on_hand_milli: 1000,
+      last_sold_date: '2026-10-20',
+    });
+    await db.sale_lines.add({
+      id: 'sl1',
+      sale_id: 's1',
+      product_id: 'p1',
+      business_date: '2026-10-20',
+      created_at: 100,
+    } as never);
+    await merge(
+      db,
+      [
+        {
+          tbl: 'sale_voids',
+          row: row('v1', {
+            sale_id: 's1',
+            reason: 'test',
+            replacement_sale_id: null,
+            device_id: 'd1',
+            staff_id: 'st1',
+            business_date: '2026-10-20',
+            created_at: 100,
+          }),
+        },
+        {
+          tbl: 'sale_lines',
+          row: row('sl-quick', {
+            sale_id: 's2',
+            product_id: null,
+            business_date: '2026-10-20',
+            qty_milli: 1000,
+            unit_price: 1000,
+            gross: 1000,
+            created_at: 100,
+          }),
+        },
+      ],
+      true,
+    );
+    expect((await db.stock_levels.get('p1'))?.last_sold_date).toBeNull();
+    expect(await db.stock_levels.get('null')).toBeUndefined();
   });
 
   it('derives refund line dates from refunds on the same pull page', async () => {

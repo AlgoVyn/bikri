@@ -67,6 +67,52 @@ describe('quotations (D-305)', () => {
     ).toEqual({ last_quote_seq: 1 });
   });
 
+  it('rejects two header writes for one quote in one transaction', async () => {
+    const shop = await seedShop('Quote duplicate header');
+    const quote = quoteOps(shop, shop.till, 1);
+    const duplicate = op(
+      'quotations',
+      'upsert',
+      { ...quote.row, note: 'second header' },
+      {
+        tx_id: String(quote.ops[0]?.tx_id ?? ''),
+        base_rev: 0,
+        changed_fields: ['note'],
+      },
+    );
+    const res = await pushOk(shop.till, [
+      quote.ops[0] as (typeof quote.ops)[number],
+      duplicate,
+      quote.ops[1] as (typeof quote.ops)[number],
+    ]);
+    expect(res.results).toHaveLength(3);
+    expect(
+      res.results.every(
+        (row) =>
+          row.result === 'rejected' && row.error_code === 'CONSTRAINT_FAILED',
+      ),
+    ).toBe(true);
+    expect(
+      await count(
+        'SELECT COUNT(*) AS n FROM quotations WHERE tenant_id = ?1',
+        shop.tenantId,
+      ),
+    ).toBe(0);
+  });
+
+  it('rejects a new quote for a soft-deleted customer', async () => {
+    const shop = await seedShop('Quote deleted customer');
+    await env.DB.prepare(
+      'UPDATE customers SET deleted_at = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, IDS.customer, Date.now())
+      .run();
+    const quote = quoteOps(shop, shop.till, 1);
+    const res = await pushOk(shop.till, quote.ops);
+    expect(res.results.every((row) => row.result === 'rejected')).toBe(true);
+    expect(res.results[0]?.error_code).toBe('CONSTRAINT_FAILED');
+  });
+
   it('edits an open quote and rejects a cancelled one', async () => {
     const shop = await seedShop('Quote edit');
     const quote = quoteOps(shop, shop.till, 1);
@@ -192,6 +238,33 @@ describe('quotations (D-305)', () => {
         .bind(shop.tenantId, quote.quoteId)
         .first<{ converted_sale_id: string }>(),
     ).toEqual({ converted_sale_id: secondId });
+  });
+
+  it('accepts a quote conversion whose sale arrives in an earlier transaction', async () => {
+    const shop = await seedShop('Quote split conversion');
+    const quote = quoteOps(shop, shop.till, 1);
+    await pushOk(shop.till, quote.ops);
+    const sale = saleOps(shop, shop.till, 1, { total: 150000 });
+    const saleId = String(sale[0]?.row?.id ?? '');
+    const convert = op(
+      'quotations',
+      'upsert',
+      {
+        ...quote.row,
+        status: 'converted',
+        converted_sale_id: saleId,
+        converted_at: Date.now(),
+      },
+      {
+        tx_id: newId(),
+        base_rev: 1,
+        changed_fields: ['status', 'converted_sale_id', 'converted_at'],
+      },
+    );
+    // The quote conversion deliberately uses a different tx_id from the sale; the
+    // server must see the sale through `look.pushedSales`, not only D1.
+    const res = await pushOk(shop.till, [...sale, convert]);
+    expect(res.results.at(-1)).toMatchObject({ result: 'applied' });
   });
 
   it('writes and validates a bundle quote as component snapshot lines', async () => {

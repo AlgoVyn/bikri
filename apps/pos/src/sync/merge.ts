@@ -206,6 +206,7 @@ export async function mergeRows(
   }
 
   const storedPurchases: SyncedRow[] = [];
+  const voidedSaleIds: string[] = [];
   for (const [tbl, list] of byTable) {
     const table = tx.table(tbl) as Table<SyncedRow, string>;
     // A single row uses put() so the row-by-row quarantine path still sees the real
@@ -275,18 +276,9 @@ export async function mergeRows(
       await applyStockMovements({ table: (name) => tx.table(name) }, fresh);
     }
     if (opts.caches && tbl === 'sale_voids') {
-      // A pulled void can make the product's latest sale invalid; the slow-mover
-      // cache must not keep the voided date (H7).
-      const voidedSales = list.map((row) => String(row.sale_id));
-      const lines = (await tx
-        .table('sale_lines')
-        .where('sale_id')
-        .anyOf(voidedSales)
-        .toArray()) as SyncedRow[];
-      await recomputeLastSoldDates(
-        { table: (name) => tx.table(name) },
-        lines.map((line) => String(line.product_id)),
-      );
+      // Defer the recompute until every table on this page has been stored: a void can
+      // arrive before a replacement sale's `sale_lines` in first-seen table order.
+      for (const row of list) voidedSaleIds.push(String(row.sale_id));
     }
     if (opts.caches && tbl === 'ledger_entries') {
       const fresh = list.filter((_, index) => !had?.[index]);
@@ -299,6 +291,25 @@ export async function mergeRows(
       await applyLedgerEntries({ table: (name) => tx.table(name) }, ordered);
     }
     if (opts.caches && tbl === 'purchases') storedPurchases.push(...list);
+  }
+  if (opts.caches && voidedSaleIds.length > 0) {
+    // A pulled void can make the product's latest sale invalid; the slow-mover cache
+    // must not keep the voided date (H7). Read after the byTable loop so same-page
+    // replacement lines are visible.
+    const ids = [...new Set(voidedSaleIds)];
+    const lines = (await tx
+      .table('sale_lines')
+      .where('sale_id')
+      .anyOf(ids)
+      .toArray()) as SyncedRow[];
+    await recomputeLastSoldDates(
+      { table: (name) => tx.table(name) },
+      lines
+        .map((line) =>
+          typeof line.product_id === 'string' ? line.product_id : '',
+        )
+        .filter((id) => id !== ''),
+    );
   }
   if (storedPurchases.length > 0)
     await applyPurchaseDates(

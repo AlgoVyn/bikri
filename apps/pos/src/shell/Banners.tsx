@@ -4,6 +4,7 @@ import { InfoIcon, LockIcon } from '../components/icons.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { getKv, setKv } from '../data/kv.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { formatTimestamp } from '../lib/date.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
@@ -17,20 +18,24 @@ export function Banners() {
   const timeZone = useShopTimeZone();
   const { staff, role } = useCurrentStaff();
   const toast = useToast();
-  const state = useLiveQuery(async () => {
-    const db = getDb();
-    return {
-      status: await getKv<TenantStatus | null>(db, 'tenant_status', null),
-      support: await getKv<Support | null>(db, 'support', null),
-      canEnd:
-        role === 'owner' &&
-        Boolean(
-          (await getKv<{ is_admin?: boolean } | null>(db, 'device', null))
-            ?.is_admin,
-        ) &&
-        Boolean(await getKv<string | null>(db, 'device_token', null)),
-    };
-  }, [role]);
+  const state = useLiveQuery(
+    () =>
+      safeDbQuery(async () => {
+        const db = getDb();
+        return {
+          status: await getKv<TenantStatus | null>(db, 'tenant_status', null),
+          support: await getKv<Support | null>(db, 'support', null),
+          canEnd:
+            role === 'owner' &&
+            Boolean(
+              (await getKv<{ is_admin?: boolean } | null>(db, 'device', null))
+                ?.is_admin,
+            ) &&
+            Boolean(await getKv<string | null>(db, 'device_token', null)),
+        };
+      }, null),
+    [role],
+  );
   const endSupport = async () => {
     if (!staff) return;
     const db = getDb();

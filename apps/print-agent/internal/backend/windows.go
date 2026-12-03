@@ -714,6 +714,7 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 	}
 	bands := gdiBands(height, destHeight, pageHeight)
 	if len(bands) == 0 {
+		abort()
 		return &Error{Code: "SPOOL_ERROR", Message: "the image has no printable rows"}
 	}
 	for i := 0; i < max(1, job.Copies); i++ {

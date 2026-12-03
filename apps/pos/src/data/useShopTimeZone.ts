@@ -6,11 +6,17 @@ import {
   useContext,
 } from 'react';
 import { getDb } from './db.ts';
+import { safeDbQuery } from './safeDb.ts';
 import { shopTimeZone } from './shopTimeZone.ts';
 
 /** The shop's time zone, with the documented default until the shop row loads. */
 function useShopTimeZoneLive(): string {
-  return useLiveQuery(() => shopTimeZone(getDb()), []) ?? 'Asia/Karachi';
+  return (
+    useLiveQuery(
+      () => safeDbQuery(() => shopTimeZone(getDb()), 'Asia/Karachi'),
+      [],
+    ) ?? 'Asia/Karachi'
+  );
 }
 
 const ShopTimeZoneContext = createContext<string | null>(null);
@@ -18,7 +24,10 @@ const ShopTimeZoneReadyContext = createContext<boolean | null>(null);
 
 /** One live query for the shell; every `useShopTimeZone` site reads the context. */
 export function ShopTimeZoneProvider({ children }: { children: ReactNode }) {
-  const value = useLiveQuery(() => shopTimeZone(getDb()), []);
+  const value = useLiveQuery(
+    () => safeDbQuery(() => shopTimeZone(getDb()), 'Asia/Karachi'),
+    [],
+  );
   return createElement(
     ShopTimeZoneContext.Provider,
     { value: value ?? 'Asia/Karachi' },

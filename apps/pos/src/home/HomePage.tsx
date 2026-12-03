@@ -376,7 +376,7 @@ export function HomePage() {
       })),
     {
       to: '/stock/count',
-      label: 'count.title',
+      label: 'home.stock_count',
       desc: 'home.desc_count',
       keys: '',
       Icon: CountIcon,

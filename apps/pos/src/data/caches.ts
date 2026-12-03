@@ -30,7 +30,9 @@ export async function recomputeLastSoldDates(
   src: TableSource,
   productIds: readonly string[],
 ): Promise<void> {
-  const ids = [...new Set(productIds)];
+  // Quick-sale lines have a null product_id and untracked products have no
+  // `stock_levels` row. Neither should create a bogus/zero cache row.
+  const ids = [...new Set(productIds)].filter((id) => id !== '');
   if (ids.length === 0) return;
   const voided = new Set(
     ((await src.table('sale_voids').toArray()) as SyncedRow[]).map((row) =>
@@ -41,6 +43,8 @@ export async function recomputeLastSoldDates(
   const rows: StockLevel[] = [];
   for (let index = 0; index < ids.length; index += 1) {
     const id = ids[index] as string;
+    const level = levels[index];
+    if (level === undefined) continue;
     const last = (await src
       .table('sale_lines')
       .where('[product_id+business_date]')
@@ -50,21 +54,26 @@ export async function recomputeLastSoldDates(
       .first()) as SyncedRow | undefined;
     rows.push({
       product_id: id,
-      on_hand_milli: levels[index]?.on_hand_milli ?? 0,
+      on_hand_milli: level.on_hand_milli,
       last_sold_date:
         typeof last?.business_date === 'string' ? last.business_date : null,
     });
   }
-  await stockLevels(src).bulkPut(rows);
+  if (rows.length > 0) await stockLevels(src).bulkPut(rows);
 }
 
-/** Latest sale date from a movement; non-sale movements keep the previous value. */
+/**
+ * Latest sale date from a movement; non-sale movements keep the previous value.
+ * `undefined` is the legacy/unbackfilled sentinel: preserve it so the one-time
+ * `slowMoversReport` backfill can still rebuild the date from sale history.
+ */
 function soldDateAfter(
   previous: string | null | undefined,
   reason: unknown,
   businessDate: unknown,
-): string | null {
-  const prior = previous ?? null;
+): string | null | undefined {
+  if (previous === undefined) return undefined;
+  const prior = previous;
   if (reason !== 'sale' || typeof businessDate !== 'string') return prior;
   return prior === null || businessDate > prior ? businessDate : prior;
 }
@@ -81,7 +90,7 @@ export async function applyStockMovement(
     product_id: productId,
     on_hand_milli: (level?.on_hand_milli ?? 0) + delta,
     last_sold_date: soldDateAfter(
-      level?.last_sold_date,
+      level === undefined ? null : level.last_sold_date,
       row.reason_code,
       row.business_date,
     ),
@@ -117,11 +126,16 @@ export async function applyStockMovements(
   await stockLevels(src).bulkPut(
     ids.map((productId, index) => {
       const level = levels[index];
+      const prior = level?.last_sold_date;
       const date = sold.get(productId);
       const last =
-        date === undefined || (level?.last_sold_date ?? '') >= date
-          ? (level?.last_sold_date ?? null)
-          : date;
+        prior === undefined
+          ? level === undefined
+            ? (date ?? null)
+            : undefined
+          : date === undefined || (prior ?? '') >= date
+            ? (prior ?? null)
+            : date;
       return {
         product_id: productId,
         on_hand_milli:

@@ -5,6 +5,7 @@ import {
   formatReceiptPhone,
   formatTaxRate,
   itemLayoutFor,
+  lineNeedsRtl,
   POWERED_BY,
   receiptLabelsFor,
   receiptTextLines,
@@ -167,7 +168,12 @@ export function ReceiptPreview({
               // The receipt lines are stable and style-only; index is the only key.
               // biome-ignore lint/suspicious/noArrayIndexKey: rendered receipt rows have no id
               key={index}
-              className={`whitespace-pre ${line.bold ? 'font-bold' : ''}`}
+              className={`whitespace-pre ${line.bold ? 'font-bold' : ''} ${line.size === 'small' ? 'text-caption' : ''}`}
+              dir={
+                !line.cells?.length && lineNeedsRtl(line.text ?? '')
+                  ? 'rtl'
+                  : undefined
+              }
               style={{ textAlign: line.align }}
             >
               {line.cells && line.cells.length > 0 ? (

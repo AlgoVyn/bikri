@@ -6,11 +6,14 @@ import {
 } from '@bikri/i18n';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { languageKeys } from './i18n.ts';
+import { buttonPrimary } from '../components/classes.ts';
+import { i18n, languageKeys } from './i18n.ts';
 
 const loaded = new Set<string>();
 /** Several components can mount the same area at once; download its catalog once. */
 const inFlight = new Map<string, Promise<Record<string, unknown>>>();
+/** Areas currently mounted by a page; a language switch preloads them before changing. */
+const activeAreas = new Set<CatalogArea>();
 
 function canonicalLanguage(language: string): LocaleCode {
   if (language === 'ur') return 'ur';
@@ -18,40 +21,102 @@ function canonicalLanguage(language: string): LocaleCode {
   return 'en';
 }
 
-export function useAreaStrings(area: CatalogArea): boolean {
-  const { i18n } = useTranslation();
-  const lang = canonicalLanguage(i18n.language);
+async function loadArea(area: CatalogArea, lang: LocaleCode): Promise<void> {
   const id = `${area}:${lang}`;
-  const [ready, setReady] = useState(() => loaded.has(id));
+  if (loaded.has(id)) return;
+  let pending = inFlight.get(id);
+  if (pending === undefined) {
+    pending = loadAreaCatalog(area, lang);
+    inFlight.set(id, pending);
+  }
+  try {
+    const bundle = await pending;
+    for (const key of languageKeys(lang))
+      i18n.addResourceBundle(key, 'translation', bundle, true, false);
+    loaded.add(id);
+  } finally {
+    if (inFlight.get(id) === pending) inFlight.delete(id);
+  }
+}
+
+/** Loads one area and registers its strings (used for idle warm-up). */
+export async function preloadArea(
+  area: CatalogArea,
+  locale: LocaleCode,
+): Promise<void> {
+  await loadArea(area, canonicalLanguage(locale));
+}
+
+/** Loads every area a mounted page uses before the language changes. */
+export async function ensureLoadedAreas(locale: LocaleCode): Promise<void> {
+  const lang = canonicalLanguage(locale);
+  await Promise.all([...activeAreas].map((area) => loadArea(area, lang)));
+}
+
+type AreaStringsStatus = {
+  ready: boolean;
+  failed: boolean;
+  retry: () => void;
+};
+
+export function useAreaStringsStatus(area: CatalogArea): AreaStringsStatus {
+  const { i18n: translation } = useTranslation();
+  const lang = canonicalLanguage(translation.language);
+  const id = `${area}:${lang}`;
+  const [attempt, setAttempt] = useState(0);
+  const [status, setStatus] = useState<{ ready: boolean; failed: boolean }>(
+    () => ({ ready: loaded.has(id), failed: false }),
+  );
   useEffect(() => {
+    // The retry counter only exists to re-run this effect after a failed chunk load.
+    void attempt;
+    activeAreas.add(area);
     if (loaded.has(id)) {
-      setReady(true);
+      setStatus({ ready: true, failed: false });
       return;
     }
-    setReady(false);
+    setStatus({ ready: false, failed: false });
     let alive = true;
     let pending = inFlight.get(id);
     if (pending === undefined) {
       pending = loadAreaCatalog(area, lang);
       inFlight.set(id, pending);
-      void pending.finally(() => {
+    }
+    void pending
+      .then((bundle) => {
+        for (const key of languageKeys(lang))
+          translation.addResourceBundle(
+            key,
+            'translation',
+            bundle,
+            true,
+            false,
+          );
+        loaded.add(id);
+        if (alive) setStatus({ ready: true, failed: false });
+      })
+      .catch(() => {
+        if (alive) setStatus({ ready: false, failed: true });
+      })
+      .finally(() => {
         if (inFlight.get(id) === pending) inFlight.delete(id);
       });
-    }
-    void pending.then((bundle) => {
-      for (const key of languageKeys(lang))
-        i18n.addResourceBundle(key, 'translation', bundle, true, false);
-      loaded.add(id);
-      if (alive) setReady(true);
-    });
     return () => {
       alive = false;
     };
-  }, [area, lang, id, i18n]);
-  return ready;
+  }, [area, lang, id, translation, attempt]);
+  return {
+    ready: status.ready,
+    failed: status.failed,
+    retry: () => setAttempt((value) => value + 1),
+  };
 }
 
-/** Renders `children` once the area's strings are in. */
+export function useAreaStrings(area: CatalogArea): boolean {
+  return useAreaStringsStatus(area).ready;
+}
+
+/** Renders `children` once the area's strings are in; keeps them mounted on a switch. */
 export function AreaStrings({
   area,
   children,
@@ -59,8 +124,35 @@ export function AreaStrings({
   area: CatalogArea;
   children: ReactNode;
 }) {
-  const ready = useAreaStrings(area);
+  const { ready, failed, retry } = useAreaStringsStatus(area);
   const { t } = useTranslation();
-  if (!ready) return <p className="sr-only">{t('common.loading')}</p>;
-  return <>{children}</>;
+  const [everReady, setEverReady] = useState(ready);
+  useEffect(() => {
+    if (ready) setEverReady(true);
+  }, [ready]);
+  if (!ready && !everReady) {
+    if (failed)
+      return (
+        <div role="alert" className="p-4 text-small text-text-muted">
+          <p>{t('errors.generic')}</p>
+          <button type="button" className={buttonPrimary} onClick={retry}>
+            {t('common.retry')}
+          </button>
+        </div>
+      );
+    return <p className="sr-only">{t('common.loading')}</p>;
+  }
+  return (
+    <>
+      {failed ? (
+        <div role="alert" className="p-2 text-small text-text-muted">
+          <span>{t('errors.generic')}</span>{' '}
+          <button type="button" className={buttonPrimary} onClick={retry}>
+            {t('common.retry')}
+          </button>
+        </div>
+      ) : null}
+      {children}
+    </>
+  );
 }

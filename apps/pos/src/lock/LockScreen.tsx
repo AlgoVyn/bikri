@@ -46,9 +46,11 @@ export function LockScreen() {
   // The lock screen sits outside AppShell, so apply the device's chosen theme here too.
   useEffect(() => {
     let alive = true;
-    void loadDevicePrefs(getDb()).then((prefs) => {
-      if (alive) applyDevicePrefs(prefs, i18n.language);
-    });
+    void loadDevicePrefs(getDb())
+      .then((prefs) => {
+        if (alive) applyDevicePrefs(prefs, i18n.language);
+      })
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
@@ -64,7 +66,7 @@ export function LockScreen() {
         String(shop?.cost_method) === 'last' ? 'last' : 'avg',
       );
     })().catch(() => undefined);
-    void import('../sell/SellPage.tsx');
+    void import('../sell/SellPage.tsx').catch(() => undefined);
   }, [db]);
   const unlock = useSession((s) => s.unlock);
   const shopName = useShopName();

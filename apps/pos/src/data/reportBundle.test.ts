@@ -138,6 +138,113 @@ describe('report bundle (screens/16 ACs 1–3, 6)', () => {
     );
   });
 
+  it('backfills last_sold_date without clobbering the current on-hand value', async () => {
+    const db = await readyDb('report-slow-backfill');
+    await addShop(db, { timezone: TZ });
+    await db.products.add({
+      id: 'legacy-level',
+      name_en: 'Legacy item',
+      sku: 'LEGACY-1',
+      price: 1000,
+      avg_cost: 500,
+      track_stock: 1,
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      rev: 1,
+    } as never);
+    await db.stock_levels.put({
+      product_id: 'legacy-level',
+      on_hand_milli: 7,
+    });
+    await db.sale_lines.add({
+      id: 'legacy-line',
+      sale_id: 'legacy-sale',
+      product_id: 'legacy-level',
+      business_date: addDays(TODAY, -5),
+      qty_milli: 1000,
+      unit_price: 1000,
+      gross: 1000,
+      created_at: NOW,
+    } as never);
+    // Older v1.2.13–16 code could stamp `null` on a legacy row even though it had
+    // sales. The report must still use the date computed by this backfill pass.
+    await db.products.add({
+      id: 'corrupt-null',
+      name_en: 'Corrupt null',
+      sku: 'NULL-1',
+      price: 1000,
+      avg_cost: 500,
+      track_stock: 1,
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      rev: 1,
+    } as never);
+    await db.stock_levels.put({
+      product_id: 'corrupt-null',
+      on_hand_milli: 7,
+      last_sold_date: null,
+    });
+    await db.sale_lines.add({
+      id: 'corrupt-null-line',
+      sale_id: 'corrupt-null-sale',
+      product_id: 'corrupt-null',
+      business_date: addDays(TODAY, -45),
+      qty_milli: 1000,
+      unit_price: 1000,
+      gross: 1000,
+      created_at: NOW,
+    } as never);
+    await db.products.add({
+      id: 'stale-date',
+      name_en: 'Stale date',
+      sku: 'STALE-1',
+      price: 1000,
+      avg_cost: 500,
+      track_stock: 1,
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      rev: 1,
+    } as never);
+    await db.stock_levels.put({
+      product_id: 'stale-date',
+      on_hand_milli: 7,
+      last_sold_date: addDays(TODAY, -60),
+    });
+    await db.sale_lines.add({
+      id: 'stale-date-line',
+      sale_id: 'stale-date-sale',
+      product_id: 'stale-date',
+      business_date: addDays(TODAY, -45),
+      qty_milli: 1000,
+      unit_price: 1000,
+      gross: 1000,
+      created_at: NOW,
+    } as never);
+    const slow = await slowMoversReport(db, TODAY);
+    expect(await db.stock_levels.get('legacy-level')).toMatchObject({
+      on_hand_milli: 7,
+      last_sold_date: addDays(TODAY, -5),
+    });
+    expect(
+      slow.find((row) => row.product.id === 'corrupt-null')?.lastSale,
+    ).toBe(addDays(TODAY, -45));
+    expect(await db.stock_levels.get('corrupt-null')).toMatchObject({
+      on_hand_milli: 7,
+      last_sold_date: addDays(TODAY, -45),
+    });
+    expect(slow.find((row) => row.product.id === 'stale-date')?.lastSale).toBe(
+      addDays(TODAY, -45),
+    );
+    // The next report must not regress after the one-time scan filled the legacy row.
+    const again = await slowMoversReport(db, TODAY);
+    expect(
+      again.find((row) => row.product.id === 'corrupt-null')?.lastSale,
+    ).toBe(addDays(TODAY, -45));
+  });
+
   it('finds slow movers from indexed sale lines, not a lifetime movement scan', async () => {
     const db = await readyDb('report-slow-lines');
     await addShop(db, { timezone: TZ });

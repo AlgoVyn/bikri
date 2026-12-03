@@ -35,7 +35,7 @@ type Op =
 - Every repository write adds one outbox entry per row in the **same Dexie transaction** as the row itself: `{ seq (auto), op_id (ULID), tx_id (ULID shared by the transaction), tbl, kind, row_id, row, base_rev, changed_fields, created_at, status: 'pending', attempts: 0 }`.
 - Several edits of the same master row while still pending are **coalesced**: the newer op replaces the older pending op's `row`, unions `changed_fields`, keeps the older `base_rev`. An op that has **ever been sent** (`sent_at` set) is never coalesced again: a lost response may have left its transaction in `applied_tx`, so the newer edit gets a fresh op id and `base_rev`. A later pull applies or merges it normally.
 - Every entry carries `tx_id` (one ULID per Dexie transaction, i.e. per user action). Entries are pushed in `seq` order, in batches of up to **200 ops** and **512 KB** of JSON, and a batch is only cut **between** transactions, so all rows of one action (a refund with its payment and ledger entry, an override with its audit row) always arrive in the same push. To guarantee that, no transaction may write more than 200 ops: bills, refunds, deliveries and supplier returns are limited to **60 lines** (≤ ~190 ops), product import writes chunks of 50 rows and bulk price update chunks of 100 products per transaction. A bundle create/edit writes one product, at most 20 `bundle_items` and its audit rows, well inside the limit; a bundle sale is just its component sale lines and stock movements. The repository layer asserts this limit in tests.
-- After a successful push, acknowledged entries are deleted (not kept) and `kv.last_push_at` is set. Settlement writes the live rows, `pull_shadow` changes and revision updates as one `bulkPut`/`bulkDelete` pass per store instead of one `put`/`update` per op; a batch's restore-point rule is unchanged. A push with no pending or sending row skips the reclaim transaction entirely (two indexed counts and return).
+- After a successful push, acknowledged entries are deleted (not kept) and `kv_runtime.last_push_at` is set. Settlement writes the live rows, `pull_shadow` changes and revision updates as one `bulkPut`/`bulkDelete` pass per store instead of one `put`/`update` per op; a batch's restore-point rule is unchanged. A push with no pending or sending row skips the reclaim transaction entirely (two indexed counts and return).
 - An entry rejected by the server (`result: 'rejected'`) stays with `status: 'failed'` and `last_error`; the avatar status dot turns red and Settings → Sync lists failed ops with the error and a "Discard" (owner only) or "Retry" action. Failed ops do not block later ops. Retry reads the rejected transaction through the `tx_id` index and rewrites its rows in one `bulkPut`.
 
 ## 4. Protocol
@@ -49,7 +49,7 @@ Request:
 {
   "device_id": "01JC0Z8K3V7R1M2Q4S6T8V0X2Y",
   "schema_version": 11,
-  "app_version": "1.2.7",
+  "app_version": "1.2.17",
   "ops": [
     { "op_id": "01JC1A...", "tbl": "sales", "kind": "insert", "row": { "id": "01JC1A...", "invoice_no": "INV-A-1042", "...": "..." } },
     { "op_id": "01JC1B...", "tbl": "products", "kind": "upsert", "base_rev": 3, "changed_fields": ["price"], "row": { "id": "01J9...", "price": 155000, "...": "..." } }

@@ -31,6 +31,7 @@ import {
 import { KeyBadge } from '../components/KeyBadge.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import { composing, dialogOpen, ignoresHotkey } from '../lib/hotkeys.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -64,9 +65,12 @@ type Command = {
 /** `Ctrl/Cmd+K` command palette and `?` shortcut sheet (docs/08 §6). */
 export function CommandPalette({
   autoOpen,
+  onMounted,
 }: {
   /** The gate mounts the palette on the first hotkey; start already open. */
   autoOpen?: 'commands' | 'shortcuts';
+  /** Lets the gate hand the hotkey listeners over to this mounted palette. */
+  onMounted?: () => void;
 } = {}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -84,9 +88,16 @@ export function CommandPalette({
   const [recentIds, setRecentIds] = useState<string[]>(readRecent);
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    onMounted?.();
+  }, [onMounted]);
   const privacyEnabled =
     useLiveQuery(
-      async () => (await loadDevicePrefs(getDb())).privacyMode,
+      () =>
+        safeDbQuery(
+          async () => (await loadDevicePrefs(getDb())).privacyMode,
+          false,
+        ),
       [],
       false,
     ) ?? false;

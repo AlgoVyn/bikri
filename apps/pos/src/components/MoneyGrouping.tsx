@@ -2,6 +2,7 @@ import type { NumberGrouping } from '@bikri/core';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { createContext, type ReactNode, useContext } from 'react';
 import { getDb } from '../data/db.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import { setShopGrouping } from '../lib/money.ts';
 
 const MoneyGroupingContext = createContext<NumberGrouping>('intl');
@@ -13,10 +14,11 @@ const MoneyGroupingContext = createContext<NumberGrouping>('intl');
 export function MoneyGroupingProvider({ children }: { children: ReactNode }) {
   const grouping =
     useLiveQuery(
-      async () => {
-        const shop = await getDb().shop.get('shop');
-        return shop?.number_grouping === 'lakh' ? 'lakh' : 'intl';
-      },
+      () =>
+        safeDbQuery(async () => {
+          const shop = await getDb().shop.get('shop');
+          return shop?.number_grouping === 'lakh' ? 'lakh' : 'intl';
+        }, 'intl'),
       [],
       'intl',
     ) ?? 'intl';

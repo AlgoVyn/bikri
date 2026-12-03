@@ -81,4 +81,58 @@ describe('operator export', () => {
     // The server sends rows: 0 for every table; the page must still be fetched.
     expect(calls.some((url) => url.includes('tbl=products'))).toBe(true);
   });
+
+  it('uses the shop time zone and writes a BOM for an empty CSV', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('tbl=shop')) {
+          return json({
+            tbl: 'shop',
+            rows: [{ id: 'shop', timezone: 'Asia/Kathmandu' }],
+            next_after: 'shop',
+            has_more: false,
+          });
+        }
+        if (url.includes('tbl=sales')) {
+          return json({
+            tbl: 'sales',
+            rows: [{ id: 's1', created_at: 1_700_000_000_000 }],
+            next_after: 's1',
+            has_more: false,
+          });
+        }
+        if (url.includes('tbl=refunds')) {
+          return json({
+            tbl: 'refunds',
+            rows: [],
+            next_after: '',
+            has_more: false,
+          });
+        }
+        return json({
+          tenant: { id: 't1', slug: 'shop', display_name: 'Shop' },
+          snapshot_seq: 4,
+          exported_at: 1_700_000_000_000,
+          tables: [
+            { tbl: 'shop', rows: 0 },
+            { tbl: 'sales', rows: 0 },
+            { tbl: 'refunds', rows: 0 },
+          ],
+        });
+      }),
+    );
+    const built = await buildTenantExport('t1', () => undefined);
+    const files = await unzip(new Uint8Array(await built.blob.arrayBuffer()));
+    const text = new TextDecoder();
+    const salesCsv = text.decode(
+      files.find((file) => file.name === 'csv/sales.csv')?.data,
+    );
+    expect(salesCsv.trim()).toContain('+05:45');
+    const refundsCsv = files.find((file) => file.name === 'csv/refunds.csv');
+    expect(refundsCsv?.data[0]).toBe(0xef);
+    expect(refundsCsv?.data[1]).toBe(0xbb);
+    expect(refundsCsv?.data[2]).toBe(0xbf);
+  });
 });

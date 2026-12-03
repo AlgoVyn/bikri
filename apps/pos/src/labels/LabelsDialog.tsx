@@ -255,7 +255,7 @@ function LabelsDialogContent({
         labels.push(`<div class="label">
           ${settings.showShop ? `<div class="shop" dir="auto">${escapeLabelHtml(data?.shopName ?? '')}</div>` : ''}
           <div class="name" dir="auto">${escapeLabelHtml(labelName(product))}</div>
-          ${settings.showPrice ? `<div class="price">${formatShopMoney(Number(product.price))}</div>` : ''}
+          ${settings.showPrice ? `<div class="price">${formatShopMoney(Number(product.price ?? 0))}</div>` : ''}
           <div class="bars">${svg.svg}</div>
           <div class="value">${escapeLabelHtml(row.barcode)}</div>
         </div>`);

@@ -131,27 +131,41 @@ async function compute(
 }
 
 let running = false;
-let pending: ReportWorkerRequest | null = null;
+/** Bundle and slow-mover requests have different response shapes; keep separate slots. */
+let pendingBundle: ReportWorkerRequest | null = null;
+let pendingSlow: ReportWorkerRequest | null = null;
 let postResponse: ((response: ReportWorkerResponse) => void) | null = null;
-/** Requests replaced before they ran; they receive the next completed bundle. */
-const superseded = new Set<number>();
+/** Replaced same-kind requests receive the next completed response of that kind. */
+const supersededBundle = new Set<number>();
+const supersededSlow = new Set<number>();
+
+const isSlow = (request: ReportWorkerRequest): boolean =>
+  request.options.slowMoversOnly === true;
 
 async function pump(): Promise<void> {
   if (running) return;
   running = true;
   try {
-    while (pending !== null) {
-      const request = pending;
-      pending = null;
+    while (pendingBundle !== null || pendingSlow !== null) {
+      const request = pendingBundle ?? pendingSlow;
+      if (request === null) break;
+      const slow = isSlow(request);
+      if (slow) pendingSlow = null;
+      else pendingBundle = null;
       const response = await compute(request);
       postResponse?.(response);
       // A page that sent a request while this one was running must settle even when its
-      // own request was replaced; the next completed bundle is the current one. Wait
-      // until no real request is queued, so a superseded id never receives the stale
-      // bundle that was already replaced by the one about to run.
-      if (pending === null) {
-        for (const id of superseded) postResponse?.({ ...response, id });
-        superseded.clear();
+      // own request was replaced; the next completed response of the same kind is the
+      // current one. Never settle a slow-mover listener with a bundle (or vice versa).
+      if (slow) {
+        if (pendingSlow === null) {
+          for (const id of supersededSlow)
+            postResponse?.({ id, slowMovers: response.slowMovers });
+          supersededSlow.clear();
+        }
+      } else if (pendingBundle === null) {
+        for (const id of supersededBundle) postResponse?.({ ...response, id });
+        supersededBundle.clear();
       }
     }
   } finally {
@@ -165,11 +179,21 @@ export function enqueueReport(
   post: (response: ReportWorkerResponse) => void,
 ): void {
   postResponse = post;
-  if (running) {
-    if (pending !== null) superseded.add(pending.id);
-    pending = request;
+  if (isSlow(request)) {
+    if (running) {
+      if (pendingSlow !== null) supersededSlow.add(pendingSlow.id);
+      pendingSlow = request;
+      return;
+    }
+    pendingSlow = request;
+    void pump();
     return;
   }
-  pending = request;
+  if (running) {
+    if (pendingBundle !== null) supersededBundle.add(pendingBundle.id);
+    pendingBundle = request;
+    return;
+  }
+  pendingBundle = request;
   void pump();
 }

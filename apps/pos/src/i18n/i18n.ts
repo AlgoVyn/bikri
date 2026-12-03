@@ -67,6 +67,16 @@ export async function ensureLanguage(locale: LocaleCode): Promise<void> {
 export async function setLanguage(locale: LocaleCode): Promise<void> {
   localStorage.setItem(LANGUAGE_KEY, locale);
   await ensureLanguage(locale);
+  // Load the areas used by the current page before changing the language, so a
+  // switch inside a form does not flash raw keys or unmount the page tree. Dynamic
+  // import avoids a static `i18n -> areas -> i18n` cycle. A failed preload must not
+  // block the switch: `AreaStrings` shows its retry state for the missing area.
+  try {
+    const { ensureLoadedAreas } = await import('./areas.tsx');
+    await ensureLoadedAreas(locale);
+  } catch {
+    // The area's own `AreaStrings` retry handles a failed chunk.
+  }
   await i18n.changeLanguage(locale);
   applyDocumentLanguage(locale);
 }
