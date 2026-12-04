@@ -116,6 +116,24 @@ export function useAreaStrings(area: CatalogArea): boolean {
   return useAreaStringsStatus(area).ready;
 }
 
+/**
+ * Like `useAreaStringsStatus`, but remembers that the area loaded once. A later
+ * language-switch failure keeps the mounted tree instead of unmounting it and lets
+ * the caller show a retry alert beside the stale strings.
+ */
+export function useAreaStringsEverReady(
+  area: CatalogArea,
+): AreaStringsStatus & {
+  everReady: boolean;
+} {
+  const status = useAreaStringsStatus(area);
+  const [everReady, setEverReady] = useState(status.ready);
+  useEffect(() => {
+    if (status.ready) setEverReady(true);
+  }, [status.ready]);
+  return { ...status, everReady };
+}
+
 /** Renders `children` once the area's strings are in; keeps them mounted on a switch. */
 export function AreaStrings({
   area,
@@ -124,12 +142,8 @@ export function AreaStrings({
   area: CatalogArea;
   children: ReactNode;
 }) {
-  const { ready, failed, retry } = useAreaStringsStatus(area);
+  const { ready, failed, retry, everReady } = useAreaStringsEverReady(area);
   const { t } = useTranslation();
-  const [everReady, setEverReady] = useState(ready);
-  useEffect(() => {
-    if (ready) setEverReady(true);
-  }, [ready]);
   if (!ready && !everReady) {
     if (failed)
       return (

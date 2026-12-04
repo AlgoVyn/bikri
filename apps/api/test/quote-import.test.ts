@@ -46,6 +46,27 @@ describe('quotation import backstops', () => {
     }
   });
 
+  it('restores products.has_stock_movements from a JSON backup', async () => {
+    const shop = await seedShop('Quote import stock flag');
+    await maintenance(shop.tenantId, true);
+    try {
+      const id = newId();
+      const res = await importRows(shop.tenantId, 'products', [
+        productRow(id, { has_stock_movements: 1 }),
+      ]);
+      expect(res.status, await res.text()).toBe(200);
+      expect(
+        await env.DB.prepare(
+          'SELECT has_stock_movements FROM products WHERE tenant_id = ?1 AND id = ?2',
+        )
+          .bind(shop.tenantId, id)
+          .first<{ has_stock_movements: number }>(),
+      ).toEqual({ has_stock_movements: 1 });
+    } finally {
+      await maintenance(shop.tenantId, false);
+    }
+  });
+
   it('CORE-M3: /import rejects an invalid round_total_to and a partial bundle line', async () => {
     const shop = await seedShop('Quote import guards');
     const quote = quoteOps(shop, shop.till, 1);

@@ -162,7 +162,10 @@ export function useThermalPrintAction({
         setError(labels.error);
         return;
       }
-      setPreviewUrl(URL.createObjectURL(blob));
+      const url = URL.createObjectURL(blob);
+      // Track the URL before React commits so an immediate close still revokes it.
+      previewRef.current = url;
+      setPreviewUrl(url);
     } catch {
       if (request.current === token) setError(labels.error);
     } finally {
@@ -171,11 +174,14 @@ export function useThermalPrintAction({
   };
   const print = async () => {
     if (!previewUrl || printing) return;
+    const token = request.current;
     setPrinting(true);
     try {
       await printReceipt();
+      if (request.current !== token) return;
       close();
     } catch (err) {
+      if (request.current !== token) return;
       onError(t(`print.err_${errorCode(err)}`));
       setPrinting(false);
     }

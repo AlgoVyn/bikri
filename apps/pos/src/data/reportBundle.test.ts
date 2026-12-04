@@ -1,7 +1,7 @@
 import { businessDate } from '@bikri/core';
 import type { SyncedRow } from '@bikri/db';
 import { loadAreaCatalog } from '@bikri/i18n';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { seedSampleDay } from '../dev/sampleDay.ts';
 import { i18n, initI18n } from '../i18n/i18n.ts';
 import { ledgerContext, saveNewProduct } from './catalog.ts';
@@ -231,6 +231,8 @@ describe('report bundle (screens/16 ACs 1–3, 6)', () => {
     expect(
       slow.find((row) => row.product.id === 'corrupt-null')?.lastSale,
     ).toBe(addDays(TODAY, -45));
+    // A null that predates the scan is the old corrupt-cache value and is repaired;
+    // a null written by a concurrent void during the scan is not (POS-L1).
     expect(await db.stock_levels.get('corrupt-null')).toMatchObject({
       on_hand_milli: 7,
       last_sold_date: addDays(TODAY, -45),
@@ -243,6 +245,67 @@ describe('report bundle (screens/16 ACs 1–3, 6)', () => {
     expect(
       again.find((row) => row.product.id === 'corrupt-null')?.lastSale,
     ).toBe(addDays(TODAY, -45));
+  });
+
+  it('does not resurrect a date nulled by a void during the backfill scan', async () => {
+    const db = await readyDb('report-concurrent-void');
+    await addShop(db, { timezone: TZ });
+    for (const id of ['legacy-scan', 'voided-during-scan']) {
+      await db.products.add({
+        id,
+        name_en: id,
+        sku: id.toUpperCase(),
+        price: 1000,
+        avg_cost: 500,
+        track_stock: 1,
+        created_at: NOW,
+        updated_at: NOW,
+        deleted_at: null,
+        rev: 1,
+      } as never);
+      await db.stock_levels.put({
+        product_id: id,
+        on_hand_milli: 7,
+        ...(id === 'voided-during-scan'
+          ? { last_sold_date: addDays(TODAY, -60) }
+          : {}),
+      });
+    }
+    await db.sale_lines.add({
+      id: 'voided-during-scan-line',
+      sale_id: 'voided-during-scan-sale',
+      product_id: 'voided-during-scan',
+      business_date: addDays(TODAY, -45),
+      qty_milli: 1000,
+      unit_price: 1000,
+      gross: 1000,
+      created_at: NOW,
+    } as never);
+
+    // The pre-scan row still has a date; the concurrent void sets it to null
+    // before the write transaction re-reads. The old repair branch saw only the
+    // fresh null and wrote the scanned date back, undoing the void.
+    const real = db.stock_levels.bulkGet;
+    let calls = 0;
+    const spy = vi
+      .spyOn(db.stock_levels, 'bulkGet')
+      .mockImplementation((ids) => {
+        calls += 1;
+        if (calls !== 2) return real.call(db.stock_levels, ids);
+        return (async () => {
+          await db.stock_levels.update('voided-during-scan', {
+            last_sold_date: null,
+          });
+          return real.call(db.stock_levels, ids);
+        })() as ReturnType<typeof db.stock_levels.bulkGet>;
+      });
+
+    await slowMoversReport(db, TODAY);
+    spy.mockRestore();
+    expect(await db.stock_levels.get('voided-during-scan')).toMatchObject({
+      on_hand_milli: 7,
+      last_sold_date: null,
+    });
   });
 
   it('finds slow movers from indexed sale lines, not a lifetime movement scan', async () => {

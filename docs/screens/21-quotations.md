@@ -116,7 +116,7 @@ When the cart was opened from `New quote`, `Edit` or `Duplicate`, Sell shows a q
 - 58 mm and 80 mm, ESC/POS, raster/Urdu and the browser-print fallback follow [06](../06-printing.md). The slip ends with the standard `Powered by AlgoVyn` line because it is a customer-facing document.
 - `Share` builds the Option B A4 quotation PDF and shares/downloads it; with a customer phone it opens the same `https://wa.me/<number>?text=` link as bills. There is no public quote link or online acceptance page in v1.2.
 - `Export CSV` exports the current filtered list with the header in [screens/README](README.md#csv-headers-req-b02-t-049); the detail has no CSV action. The full shop export/backup includes `quotations` and `quotation_lines` like every other synced table.
-- Print/send/export work offline and in a read-only shop. A failed print is retried from the print queue; the quote is already saved.
+- Print/share/export work offline and in a read-only shop. A failed print is retried from the print queue; the quote is already saved.
 
 ## Fields and validation
 
@@ -152,7 +152,7 @@ No new permission key is added in v1.2. If a shop wants to prevent cashiers from
 - **Empty list**: quote icon, “No quotations yet”, `New quote`.
 - **No search results**: “Nothing matches ‘xyz’” + `Clear filters`.
 - **Offline**: everything on this screen works; the sync badge shows waiting changes. Creating, editing and converting queue normally.
-- **Read-only**: list/detail/print/send/export work; New/Edit/Save/Convert/Cancel are hidden or disabled with `tenant.readOnly.blocked`.
+- **Read-only**: list/detail/print/share/export work; New/Edit/Save/Convert/Cancel are hidden or disabled with `tenant.readOnly.blocked`.
 - **Expired**: warning banner; Convert still available with the re-pricing confirmation.
 - **Converted**: terminal; the sale link is shown; Edit/Convert/Cancel hidden.
 - **Cancelled**: terminal; reason shown in the detail.
@@ -185,7 +185,7 @@ No new permission key is added in v1.2. If a shop wants to prevent cashiers from
 7. Converting twice/closing the tab: abandoning the cart leaves the quote open; a double-click on `Done` never creates two sales.
 8. An expired quote shows `Expired`; `Convert` asks for re-pricing, `Convert at today's prices` works, and `Use quoted prices` requires `catalog.edit`/override and writes the audit row.
 9. A quote with a bundle stores the component snapshot; printing shows one bundle header and the component names/quantities; converting reuses the held-bill bundle revalidation and never creates a synthetic bundle sale line.
-10. Any user with `sale.create` can create, edit, convert and cancel a quote; a user without it cannot. Read-only hides all writes; print/send/export still work.
+10. Any user with `sale.create` can create, edit, convert and cancel a quote; a user without it cannot. Read-only hides all writes; print/share/export still work.
 11. Offline: create, edit, reload, print and convert all work; after reconnect the quote and its conversion sync; a second till receives the quote and can convert it.
 12. Two tills edit the same quote offline: the field merge is recorded; a converted/cancelled quote cannot be edited; two offline conversions do not lose either sale.
 13. The Quotes tab/route is available in the same three languages and RTL; numbers remain Western digits and LTR; the layout works at 1280×800 and 390×844.

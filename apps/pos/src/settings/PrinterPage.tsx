@@ -198,6 +198,7 @@ function PrinterPageContent() {
   const kind = printerKind(printer);
   const switchKind = (next: 'thermal' | 'a4') => {
     if (next === kind) return;
+    const currentAgent = printer?.agent;
     if (next === 'a4') {
       const thermalTransport =
         kind === 'thermal' ? printer?.transport : printer?.thermal_transport;
@@ -210,22 +211,49 @@ function PrinterPageContent() {
               mode: printer.agent.mode,
             }
           : printer?.thermal_agent;
+      const a4Agent =
+        kind === 'a4' &&
+        printer?.transport === 'agent' &&
+        printer.agent !== undefined
+          ? {
+              printerName: printer.agent.printerName,
+              mode: printer.agent.mode,
+            }
+          : printer?.a4_agent;
+      // Only reuse the A4 queue when the current agent build advertises A4
+      // support; otherwise fall back to the OS dialog and keep the queue saved.
+      const useAgent =
+        a4Agent !== undefined &&
+        agentHealth !== null &&
+        agentCompatibleFor('a4', agentHealth) &&
+        currentAgent !== undefined;
       update({
         kind: 'a4',
-        transport:
-          printer?.transport === 'agent' && printer.agent?.mode === 'driver'
-            ? 'agent'
-            : 'system',
+        transport: useAgent ? 'agent' : 'system',
         ...(thermalTransport ? { thermal_transport: thermalTransport } : {}),
         thermal_agent: thermalAgent,
+        ...(a4Agent ? { a4_agent: a4Agent } : {}),
+        ...(useAgent && a4Agent && currentAgent
+          ? { agent: { ...currentAgent, ...a4Agent } }
+          : {}),
       });
       return;
     }
+    const a4Agent =
+      kind === 'a4' &&
+      printer?.transport === 'agent' &&
+      printer.agent !== undefined
+        ? {
+            printerName: printer.agent.printerName,
+            mode: printer.agent.mode,
+          }
+        : printer?.a4_agent;
     update({
       kind: 'thermal',
-      transport:
-        printer?.thermal_transport ??
-        (printer?.transport === 'system' ? 'system' : printer?.transport),
+      // No saved thermal transport means there was no thermal printer before the
+      // A4 switch; leave it unset so the shell does not report a ready printer.
+      transport: printer?.thermal_transport,
+      ...(a4Agent ? { a4_agent: a4Agent } : {}),
       ...(printer?.thermal_agent && printer.agent
         ? {
             agent: {
@@ -469,9 +497,20 @@ function PrinterPageContent() {
                 checked={printer.transport === 'agent'}
                 disabled={
                   printer.transport !== 'agent' &&
-                  !agentCompatibleFor('a4', agentHealth)
+                  (!printer.a4_agent || !agentCompatibleFor('a4', agentHealth))
                 }
-                onChange={(v) => update({ transport: v ? 'agent' : 'system' })}
+                onChange={(v) => {
+                  if (!v) {
+                    update({ transport: 'system' });
+                    return;
+                  }
+                  if (printer.transport === 'agent') return;
+                  if (printer.a4_agent && printer.agent)
+                    update({
+                      transport: 'agent',
+                      agent: { ...printer.agent, ...printer.a4_agent },
+                    });
+                }}
               />
             ) : null}
             {desktop ? (

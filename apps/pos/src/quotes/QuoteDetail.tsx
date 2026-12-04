@@ -289,6 +289,7 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
         delivery,
         win,
       });
+      setSendOpen(false);
       const message = sendResultMessage(result);
       if (message) toast.push(t(message), 'info');
     } catch {
@@ -345,6 +346,7 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
   moreActions.push({
     label: t('ui.send'),
     mobileOnly: true,
+    disabled: sending,
     onSelect: () => setSendOpen(true),
   });
   if (!desktop && canConvert)
@@ -865,10 +867,7 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
         onSelect={() => undefined}
         phone={quote.customer_phone ? String(quote.customer_phone) : null}
         busy={sending}
-        onSend={(delivery) => {
-          setSendOpen(false);
-          void doSend(delivery);
-        }}
+        onSend={(delivery) => void doSend(delivery)}
       />
       {a4.dialog}
       {thermal.dialog}

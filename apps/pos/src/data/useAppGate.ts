@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { getDb, NoActiveTenantError } from './db.ts';
 import { ensureLocalTenant } from './localTenant.ts';
+import { safeDbQuery } from './safeDb.ts';
 import { isSetupDone } from './setup.ts';
 import { DEV_TENANT_ID } from './tenant.ts';
 
@@ -42,6 +43,14 @@ export type GateInfo = {
   shopName: string | null;
 };
 
+const EMPTY_DEVICE = {
+  enrolled: false,
+  revoked: false,
+  setupCompleted: false,
+  initialSyncPending: false,
+  shopName: null,
+} as const;
+
 export function useAppGate(): GateInfo {
   // Open the cached tenant database during the first render, not after an effect tick:
   // the gate can start its setup/status reads immediately and the app does not flash a
@@ -73,28 +82,36 @@ export function useAppGate(): GateInfo {
     };
   }, [db]);
   const done = useLiveQuery(
-    async () => (db && ready ? isSetupDone(db) : undefined),
+    async () =>
+      safeDbQuery(async () => {
+        if (!db || !ready) return undefined;
+        return isSetupDone(db);
+      }, false),
     [db, ready],
   );
-  const device = useLiveQuery(async () => {
-    if (!db || !ready) return undefined;
-    const [token, revoked, tenant, setup, pending] = await Promise.all([
-      db.kv.get('device_token'),
-      db.kv.get('revoked'),
-      db.kv.get('tenant'),
-      db.kv.get('shop_setup_completed'),
-      db.kv.get('initial_sync_pending'),
-    ]);
-    return {
-      enrolled: Boolean(token?.value),
-      revoked: Boolean(revoked?.value),
-      setupCompleted: setup?.value === true,
-      initialSyncPending: pending?.value === true,
-      shopName:
-        (tenant?.value as { display_name?: string } | undefined)
-          ?.display_name ?? null,
-    };
-  }, [db, ready]);
+  const device = useLiveQuery(
+    async () =>
+      safeDbQuery(async () => {
+        if (!db || !ready) return undefined;
+        const [token, revoked, tenant, setup, pending] = await Promise.all([
+          db.kv.get('device_token'),
+          db.kv.get('revoked'),
+          db.kv.get('tenant'),
+          db.kv.get('shop_setup_completed'),
+          db.kv.get('initial_sync_pending'),
+        ]);
+        return {
+          enrolled: Boolean(token?.value),
+          revoked: Boolean(revoked?.value),
+          setupCompleted: setup?.value === true,
+          initialSyncPending: pending?.value === true,
+          shopName:
+            (tenant?.value as { display_name?: string } | undefined)
+              ?.display_name ?? null,
+        };
+      }, EMPTY_DEVICE),
+    [db, ready],
+  );
   const gate: AppGate = noTenant
     ? 'enrol'
     : !db || !ready || done === undefined || device === undefined

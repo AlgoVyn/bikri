@@ -290,6 +290,59 @@ describe('push (03 §4.1, §9)', () => {
     ).toBe('Ali Raza');
   });
 
+  it('contact_name cap and schema-10 omission preservation (D-319)', async () => {
+    const shop = await seedShop('Contact cap');
+    await env.DB.prepare(
+      'UPDATE customers SET contact_name = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, IDS.customer, 'Keep me')
+      .run();
+    const tooLong = await pushOk(shop.till, [
+      op(
+        'customers',
+        'upsert',
+        { ...productRow(IDS.customer), contact_name: 'x'.repeat(61) },
+        { base_rev: 1, changed_fields: ['contact_name'] },
+      ),
+    ]);
+    expect(tooLong.results[0]?.error_code).toBe('CONSTRAINT_FAILED');
+
+    // A schema-10 client does not know the new column. Its upsert omits
+    // contact_name from changed_fields, so the stored value must survive.
+    const oldClient = await push(
+      shop.till,
+      [
+        op(
+          'customers',
+          'upsert',
+          {
+            id: IDS.customer,
+            name: 'Ali updated',
+            phone: '',
+            address: '',
+            note: '',
+            credit_limit: null,
+            hard_limit: 0,
+            created_at: Date.now(),
+            updated_at: Date.now(),
+            deleted_at: null,
+            updated_by: IDS.owner,
+            contact_name: '',
+          },
+          { base_rev: 1, changed_fields: ['name'] },
+        ),
+      ],
+      10,
+    );
+    expect(oldClient.status, await oldClient.text()).toBe(200);
+    const stored = await env.DB.prepare(
+      'SELECT name, contact_name FROM customers WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, IDS.customer)
+      .first();
+    expect(stored).toEqual({ name: 'Ali updated', contact_name: 'Keep me' });
+  });
+
   it('6 + 11: invalid ops are isolated by bisection and the rest are applied', async () => {
     const shop = await seedShop('Bisect');
     const ops = [];
@@ -1145,9 +1198,9 @@ describe('sale policy (07 §6)', () => {
       .bind(shop.tenantId, IDS.product)
       .run();
     await env.DB.prepare(
-      'UPDATE devices SET last_seen_at = ?3 WHERE tenant_id = ?1 AND id = ?2',
+      'UPDATE devices SET last_seen_at = ?3, enrolled_at = ?4 WHERE tenant_id = ?1 AND id = ?2',
     )
-      .bind(shop.tenantId, shop.till.id, seenAt)
+      .bind(shop.tenantId, shop.till.id, seenAt, now - 600_000)
       .run();
     await env.DB.prepare(
       `INSERT INTO stock_movements

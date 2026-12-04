@@ -19,7 +19,7 @@ import {
   UserIcon,
 } from '../components/icons.tsx';
 import { getDb } from '../data/db.ts';
-import { useAreaStrings } from '../i18n/areas.tsx';
+import { useAreaStringsEverReady } from '../i18n/areas.tsx';
 import { categoryName } from '../lib/category.ts';
 import { formatBusinessDate, formatTimestamp } from '../lib/date.ts';
 import { isLatinName } from '../lib/productFormat.ts';
@@ -99,7 +99,12 @@ export function PeekHost() {
  */
 function PeekContent({ target }: { target: PeekTarget }) {
   const { t, i18n } = useTranslation();
-  const officeStringsReady = useAreaStrings('office');
+  const {
+    ready: officeStringsReady,
+    failed: officeStringsFailed,
+    retry: retryOfficeStrings,
+    everReady: officeStringsEverReady,
+  } = useAreaStringsEverReady('office');
   const navigate = useNavigate();
   const location = useLocation();
   const origin = parseOrigin(
@@ -346,16 +351,26 @@ function PeekContent({ target }: { target: PeekTarget }) {
     </Dialog.Root>
   );
 
-  if (!officeStringsReady) {
+  if (!officeStringsReady && !officeStringsEverReady) {
     return shell(
-      t('common.loading'),
+      officeStringsFailed ? t('errors.generic') : t('common.loading'),
       '',
       null,
-      <>
-        <div className="h-20 animate-pulse rounded-card bg-surface-2" />
-        <div className="h-32 animate-pulse rounded-card bg-surface-2" />
-        <div className="h-28 animate-pulse rounded-card bg-surface-2" />
-      </>,
+      officeStringsFailed ? (
+        <button
+          type="button"
+          className={buttonPrimary}
+          onClick={retryOfficeStrings}
+        >
+          {t('common.retry')}
+        </button>
+      ) : (
+        <>
+          <div className="h-20 animate-pulse rounded-card bg-surface-2" />
+          <div className="h-32 animate-pulse rounded-card bg-surface-2" />
+          <div className="h-28 animate-pulse rounded-card bg-surface-2" />
+        </>
+      ),
     );
   }
 

@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { idbAll, openReadyShop, setLanguage } from './helpers.ts';
+import {
+  clickPageAction,
+  idbAll,
+  openReadyShop,
+  setLanguage,
+} from './helpers.ts';
 
 // D-330: one printer per till, Option B A4 documents and the one Share sheet.
 
@@ -74,10 +79,7 @@ test.describe('A4 printing (D-330)', () => {
     });
   });
 
-  test('Urdu A4 invoice preview renders the RTL document', async ({
-    page,
-  }, testInfo) => {
-    test.skip(testInfo.project.name !== 'desktop', 'desktop preview actions');
+  test('Urdu A4 invoice preview renders the RTL document', async ({ page }) => {
     await openReadyShop(page, '/bikri/settings/printer');
     await page.getByRole('button', { name: 'A4 office printer' }).click();
     await setLanguage(page, 'ur');
@@ -254,5 +256,117 @@ test.describe('A4 printing (D-330)', () => {
     await expect(
       statement.getByRole('img', { name: 'A4 statement' }),
     ).toBeVisible();
+  });
+
+  test('switching A4 back to thermal does not fabricate a ready printer', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/settings/printer');
+    await page.getByRole('button', { name: 'A4 office printer' }).click();
+    await page.getByRole('button', { name: 'Thermal receipt printer' }).click();
+    const kv = await idbAll<{ key: string; value: unknown }>(page, 'kv');
+    expect(kv.find((row) => row.key === 'printer')?.value).toMatchObject({
+      kind: 'thermal',
+    });
+    expect(
+      (kv.find((row) => row.key === 'printer')?.value as { transport?: string })
+        ?.transport,
+    ).toBeUndefined();
+    await expect(page.getByTestId('printer-summary')).toContainText(
+      'No printer',
+    );
+  });
+
+  test('A4 cancellation notice opens for a voided bill', async ({ page }) => {
+    await openReadyShop(page, '/bikri/sell');
+    await page.evaluate(async () => {
+      await window.__bikriTest?.seedProducts([
+        { name: 'Earbuds', price: 350000, cost: 200000, stock: 5 },
+      ]);
+      await window.__bikriTest?.setKv('printer', {
+        kind: 'a4',
+        transport: 'system',
+        auto_print: false,
+        a4: { amount_words: true },
+      });
+    });
+    await page.getByTestId('sell-tile').filter({ hasText: 'Earbuds' }).click();
+    await page.keyboard.press('F8');
+    await page
+      .getByRole('dialog', { name: 'Take payment' })
+      .getByTestId('pay-done')
+      .click();
+    const done = page.getByRole('dialog', { name: 'Sale complete' });
+    await done.getByRole('button', { name: 'Open bill' }).click();
+    await page
+      .getByTestId('sales-detail')
+      .getByTestId('page-actions-more')
+      .click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const confirm = page.getByRole('dialog', { name: 'Cancel this bill?' });
+    await confirm.getByRole('button', { name: 'Customer cancelled' }).click();
+    await confirm.getByRole('button', { name: 'Yes, cancel bill' }).click();
+    await page
+      .getByRole('button', { name: 'Print cancellation notice' })
+      .click();
+    const preview = page.getByRole('dialog', {
+      name: 'A4 cancellation notice',
+    });
+    await expect(
+      preview.getByRole('img', { name: 'A4 cancellation notice' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+
+  test('A4 Z-report preview opens after a day close', async ({ page }) => {
+    await openReadyShop(page, '/bikri/');
+    await page.evaluate(() => window.__bikriTest?.seedTodaySales());
+    await page.evaluate(() =>
+      window.__bikriTest?.setKv('printer', {
+        kind: 'a4',
+        transport: 'system',
+        print_day_close: false,
+        a4: { amount_words: true },
+      }),
+    );
+    await page.goto('/bikri/day-close');
+    await page.getByRole('button', { name: 'Total', exact: true }).click();
+    await page.getByLabel('Total counted').fill('750');
+    await page.getByRole('button', { name: 'Close day' }).click();
+    await expect(page.getByTestId('day-closed')).toBeVisible();
+    await page.getByRole('button', { name: 'Print Z-report' }).click();
+    const preview = page.getByRole('dialog', { name: 'A4 Z-report' });
+    await expect(
+      preview.getByRole('img', { name: 'A4 Z-report' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+
+  test('A4 bill share works offline', async ({ page }) => {
+    await openReadyShop(page, '/bikri/setup');
+    await page.evaluate(async () => {
+      await window.__bikriTest?.seedDemo();
+      await window.__bikriTest?.setKv('printer', {
+        kind: 'a4',
+        transport: 'system',
+        auto_print: false,
+        a4: { amount_words: true },
+      });
+    });
+    const sales = await idbAll<{ id: string }>(page, 'sales');
+    const saleId = sales.at(-1)?.id;
+    expect(saleId).toBeTruthy();
+    await page.goto(`/bikri/sales/${saleId}`);
+    await page.context().setOffline(true);
+    try {
+      await clickPageAction(page, /^Share$/);
+      const send = page.getByRole('dialog', { name: 'Share' });
+      await send.getByRole('button', { name: 'A4 invoice PDF' }).click();
+      await expect(
+        send.getByRole('button', { name: 'Download', exact: true }),
+      ).toBeVisible();
+    } finally {
+      await page.context().setOffline(false);
+    }
   });
 });

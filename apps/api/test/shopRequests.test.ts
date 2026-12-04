@@ -11,7 +11,10 @@ import { api, json } from './helpers/fixtures.ts';
 type Err = { error: { code: string } };
 
 let ip = 0;
-const nextIp = () => `10.80.0.${++ip}`;
+// A fresh third octet per worker keeps a persisted local rate-limit window from a
+// previous test run from affecting this file (the limiter is per IP + minute).
+const ipBase = Math.floor(Math.random() * 200) + 1;
+const nextIp = () => `10.80.${ipBase}.${++ip}`;
 
 function requestFields(email: string, extra: Record<string, unknown> = {}) {
   return {

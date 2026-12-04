@@ -195,37 +195,51 @@ func TestGDIFitRect(t *testing.T) {
 		name                  string
 		width, height         int
 		areaWidth, areaHeight int
+		dpiX, dpiY            int
 		wantX, wantY          int
 		wantWidth, wantHeight int
 	}{
 		{
 			// 1240×1754 fits a 600 dpi A4 printable area by height.
 			name: "a4 by height", width: 1240, height: 1754,
-			areaWidth: 4800, areaHeight: 6800,
+			areaWidth: 4800, areaHeight: 6800, dpiX: 600, dpiY: 600,
 			wantX: 0, wantY: 5, wantWidth: 4800, wantHeight: 6790,
+		},
+		{
+			// Anisotropic device pixels must not stretch the source.
+			name: "anisotropic dpi", width: 100, height: 100,
+			areaWidth: 600, areaHeight: 600, dpiX: 600, dpiY: 300,
+			wantX: 0, wantY: 150, wantWidth: 600, wantHeight: 300,
 		},
 		{
 			// A Letter-wide but short area fits by width and centres vertically.
 			name: "wide area", width: 100, height: 200,
-			areaWidth: 1000, areaHeight: 1000,
+			areaWidth: 1000, areaHeight: 1000, dpiX: 1, dpiY: 1,
 			wantX: 250, wantY: 0, wantWidth: 500, wantHeight: 1000,
 		},
 		{
 			// A page taller than the area is shrunk, never split.
 			name: "tall page", width: 100, height: 400,
-			areaWidth: 1000, areaHeight: 1000,
+			areaWidth: 1000, areaHeight: 1000, dpiX: 1, dpiY: 1,
 			wantX: 375, wantY: 0, wantWidth: 250, wantHeight: 1000,
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := gdiFitRect(tc.width, tc.height, tc.areaWidth, tc.areaHeight)
+			got := gdiFitRect(
+				tc.width,
+				tc.height,
+				tc.areaWidth,
+				tc.areaHeight,
+				tc.dpiX,
+				tc.dpiY,
+			)
 			if got != (gdiRect{X: tc.wantX, Y: tc.wantY, Width: tc.wantWidth, Height: tc.wantHeight}) {
 				t.Fatalf("gdiFitRect() = %+v, want %+v", got, gdiRect{X: tc.wantX, Y: tc.wantY, Width: tc.wantWidth, Height: tc.wantHeight})
 			}
 		})
 	}
-	if got := gdiFitRect(0, 100, 100, 100); got != (gdiRect{}) {
+	if got := gdiFitRect(0, 100, 100, 100, 1, 1); got != (gdiRect{}) {
 		t.Fatalf("empty image = %+v", got)
 	}
 }

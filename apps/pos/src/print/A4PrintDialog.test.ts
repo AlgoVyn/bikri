@@ -17,7 +17,7 @@ vi.mock('./systemPrint.ts', () => ({
 
 const health: AgentHealth = {
   app: 'bikri-print-agent',
-  version: '0.1.11',
+  version: '0.1.12',
   protocol: 1,
   platform: 'linux/amd64',
   paired: true,
@@ -78,6 +78,37 @@ afterEach(async () => {
 });
 
 describe('A4 print fallback', () => {
+  it('uses dedicated print URLs and revokes them after the print dialog', async () => {
+    await getDb().kv.put({
+      key: 'printer',
+      value: { kind: 'a4', transport: 'system' },
+    });
+    const create = vi
+      .spyOn(URL, 'createObjectURL')
+      .mockReturnValue('blob:print-page');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    let cleanup: (() => void) | undefined;
+    vi.mocked(printHtmlViaSystem).mockImplementationOnce(
+      async (_html, _width, _doc, _printWindow, onCleanup) => {
+        cleanup = onCleanup;
+        return { ok: true };
+      },
+    );
+    await printA4Preview([page()], ['blob:preview']);
+    expect(create).toHaveBeenCalled();
+    expect(printHtmlViaSystem).toHaveBeenCalledWith(
+      expect.stringContaining('blob:print-page'),
+      210,
+      undefined,
+      undefined,
+      expect.any(Function),
+    );
+    cleanup?.();
+    expect(revoke).toHaveBeenCalledWith('blob:print-page');
+    create.mockRestore();
+    revoke.mockRestore();
+  });
+
   it('propagates an agent page failure instead of reprinting the first page', async () => {
     await a4Agent();
     let calls = 0;

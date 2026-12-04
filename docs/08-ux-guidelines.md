@@ -66,6 +66,7 @@ Bikri uses the **Algovyn brand colours** (Bikri is an Algovyn product), not a pa
 | `--color-warning-rail` | `#D9AE4A` | `#D9AE4A` | Rail offline dot on the staff avatar (6.47:1 on the navy rail) | D-311, D-314 |
 | `--color-warning-subtle` / ink | `#FEF3C7` / `#92400E` | `#2A2108` / `#F3E0A8` | Warning banners | site notice colours / Graphite (D-217) |
 | `--color-success` | `#047857` | `#4BC2BF` | Synced, drawer correct | emerald-700 (site) / brand turquoise (D-217) |
+| `--color-success-rail` | `#4BC2BF` | `#4BC2BF` | Rail online/synced dot on the staff avatar | D-335 |
 | `--color-success-subtle` / ink | `#D1FAE5` / `#065F46` | `#0C2E2D` / `#B7EBE9` | Success banners | emerald-100 (site) / turquoise tint (D-217) |
 | `--color-info` | `#005A96` | `#7EB7DD` | Neutral notices | brand 700 / Graphite info (D-217) |
 | `--color-info-subtle` / ink | `#F0F9FF` / `#00497A` | `#102A3C` / `#D6EAF8` | Info banners | brand 50 / Graphite (D-217) |

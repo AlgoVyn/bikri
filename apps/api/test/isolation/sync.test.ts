@@ -501,6 +501,21 @@ describe('sync isolation', () => {
       created_at: Date.now(),
     });
     await pushOk(a.till, [move]);
+    // A spoofed has_stock_movements is server-managed and must not overwrite the
+    // trigger-maintained value.
+    const spoof = await pushOk(a.till, [
+      op(
+        'products',
+        'upsert',
+        {
+          ...productRow(IDS.product),
+          name_en: 'Spoofed',
+          has_stock_movements: 0,
+        },
+        { base_rev: 3, changed_fields: ['name_en'] },
+      ),
+    ]);
+    expect(spoof.results[0]?.error_code ?? null).toBeNull();
 
     // The D1 trigger uses the tenant-leading flag, not the colliding product id.
     await expect(

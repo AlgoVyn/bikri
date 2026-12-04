@@ -89,6 +89,29 @@ describe('reportWorker queue', () => {
     ]);
   });
 
+  it('keeps the error on a superseded slow-mover response', async () => {
+    const first = deferred<[]>();
+    slowMoversReport
+      .mockReturnValueOnce(first.promise)
+      .mockRejectedValueOnce(new Error('slow report failed'));
+    const post = vi.fn<(response: ReportWorkerResponse) => void>();
+
+    enqueueReport(request(20, { slowMoversOnly: true }), post);
+    await vi.waitFor(() => expect(slowMoversReport).toHaveBeenCalledTimes(1));
+    enqueueReport(request(21, { slowMoversOnly: true }), post);
+    enqueueReport(request(22, { slowMoversOnly: true }), post);
+    first.resolve([]);
+    await vi.waitFor(() =>
+      expect(post.mock.calls.map(([response]) => response.id)).toEqual(
+        expect.arrayContaining([20, 21, 22]),
+      ),
+    );
+    const superseded = post.mock.calls
+      .map(([response]) => response)
+      .find((response) => response.id === 21);
+    expect(superseded).toMatchObject({ error: 'slow report failed' });
+  });
+
   it('settles a superseded bundle with the next bundle, never a slow response', async () => {
     const first = deferred<ReportBundle>();
     const third = deferred<ReportBundle>();

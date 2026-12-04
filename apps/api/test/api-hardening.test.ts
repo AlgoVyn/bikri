@@ -838,9 +838,9 @@ describe('API-M1: offline sales and same-day cashier reversals', () => {
     const changedAt = now - 2 * 3_600_000;
     const rungAt = now - 3_600_000;
     await env.DB.prepare(
-      'UPDATE devices SET last_seen_at = ?2 WHERE tenant_id = ?1 AND id = ?3',
+      'UPDATE devices SET last_seen_at = ?2, enrolled_at = ?4 WHERE tenant_id = ?1 AND id = ?3',
     )
-      .bind(shop.tenantId, seen, shop.till.id)
+      .bind(shop.tenantId, seen, shop.till.id, now - 4 * 3_600_000)
       .run();
     await env.DB.prepare(
       'UPDATE shop SET tax_rate_bp = 1700, updated_at = ?2 WHERE tenant_id = ?1',
@@ -1625,6 +1625,11 @@ describe('offline sale cost snapshots', () => {
     const shop = await seedShop('offline cost pull');
     const now = Date.now();
     await env.DB.prepare(
+      'UPDATE devices SET enrolled_at = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, shop.till.id, now - 60_000)
+      .run();
+    await env.DB.prepare(
       "UPDATE shop SET updated_at = ?2 WHERE tenant_id = ?1 AND id = 'shop'",
     )
       .bind(shop.tenantId, now - 30_000)
@@ -1653,6 +1658,11 @@ describe('offline sale cost snapshots', () => {
   it('still rejects a stale snapshot the till had already pulled before the sale', async () => {
     const shop = await seedShop('offline cost known');
     const now = Date.now();
+    await env.DB.prepare(
+      'UPDATE devices SET enrolled_at = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, shop.till.id, now - 60_000)
+      .run();
     await env.DB.prepare(
       "UPDATE shop SET updated_at = ?2 WHERE tenant_id = ?1 AND id = 'shop'",
     )

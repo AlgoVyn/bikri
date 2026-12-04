@@ -2,6 +2,7 @@ import { Link, Outlet, useLocation } from '@tanstack/react-router';
 import { type CSSProperties, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BikriMark } from '../components/BikriMark.tsx';
+import { buttonPrimary, buttonQuiet } from '../components/classes.ts';
 import {
   ClockIcon,
   CloudIcon,
@@ -11,7 +12,7 @@ import {
 } from '../components/icons.tsx';
 import { LanguageMenu, LanguageSelect } from '../components/LanguageSelect.tsx';
 import { useScrollStripMask } from '../components/ScrollStrip.tsx';
-import { useAreaStrings } from '../i18n/areas.tsx';
+import { useAreaStringsEverReady } from '../i18n/areas.tsx';
 import { applyStoredTheme } from '../shell/devicePrefs.ts';
 import { getSession } from './api.ts';
 
@@ -41,7 +42,7 @@ const mobileNavLink =
 export function AdminShell() {
   const { t } = useTranslation();
   const { pathname } = useLocation();
-  const ready = useAreaStrings('admin');
+  const { ready, failed, retry, everReady } = useAreaStringsEverReady('admin');
   const [email, setEmail] = useState<string | null>(null);
   const [compactRail, setCompactRail] = useState(readCompactRail);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -103,7 +104,17 @@ export function AdminShell() {
     });
   };
 
-  if (!ready) return <p className="sr-only">{t('common.loading')}</p>;
+  if (!ready && !everReady) {
+    if (!failed) return <p className="sr-only">{t('common.loading')}</p>;
+    return (
+      <div role="alert" className="p-6 text-small text-text-muted">
+        <p>{t('errors.generic')}</p>
+        <button type="button" className={buttonPrimary} onClick={retry}>
+          {t('common.retry')}
+        </button>
+      </div>
+    );
+  }
 
   const signedIn = email === null ? null : t('admin.signed_in', { email });
   return (
@@ -308,6 +319,17 @@ export function AdminShell() {
             />
             {t('admin.operator_label')}
           </p>
+          {failed ? (
+            <div
+              role="alert"
+              className="mb-4 flex items-center gap-2 text-small text-text-muted"
+            >
+              <span>{t('errors.generic')}</span>
+              <button type="button" className={buttonQuiet} onClick={retry}>
+                {t('common.retry')}
+              </button>
+            </div>
+          ) : null}
           <Outlet />
         </main>
       </div>

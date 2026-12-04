@@ -22,6 +22,7 @@ import {
   staffForHistory,
 } from '../applyOpsShared.ts';
 import type { PushOp } from '../opSchema.ts';
+import { deviceKnewAt } from './freshness.ts';
 
 const QUOTE_NO = /^QTN-([A-Z]{1,3})-(\d+)$/u;
 const n = (v: unknown): number => Number(v ?? 0);
@@ -509,6 +510,7 @@ function assertQuotePolicy(
   editor: StaffRow | null,
   entryAt: number,
   deviceSeenAt: number,
+  deviceEnrolledAt: number,
   priceLineIds?: ReadonlySet<string>,
 ): void {
   const quoteId = str(header.id);
@@ -541,8 +543,12 @@ function assertQuotePolicy(
     const share = base === 0 ? 10_000 : mulDivRound(discount, 10_000, base);
     const limitFresh =
       !editor ||
-      (entryAt >= Number(editor.updated_at ?? 0) &&
-        Number(editor.updated_at ?? 0) <= deviceSeenAt);
+      deviceKnewAt(
+        Number(editor.updated_at ?? 0),
+        entryAt,
+        deviceSeenAt,
+        deviceEnrolledAt,
+      );
     if (
       limitFresh &&
       share > Number(editor.max_discount_bp ?? 0) &&
@@ -578,8 +584,12 @@ function assertQuotePolicy(
       if (!bundle) continue;
       const priceKnown =
         (bundle as { pushed?: boolean }).pushed === true ||
-        (Number(bundle.updated_at ?? 0) <= deviceSeenAt &&
-          entryAt >= Number(bundle.updated_at ?? 0));
+        deviceKnewAt(
+          Number(bundle.updated_at ?? 0),
+          entryAt,
+          deviceSeenAt,
+          deviceEnrolledAt,
+        );
       if (!priceKnown) continue;
       const bundlePrice = n(line.bundle_price ?? 0);
       if (bundlePrice >= Number(bundle.price ?? 0)) continue;
@@ -602,8 +612,12 @@ function assertQuotePolicy(
     if (priceLineIds !== undefined && !priceLineIds.has(line.id)) continue;
     const priceKnown =
       (product as { pushed?: boolean }).pushed === true ||
-      (Number(product.updated_at ?? 0) <= deviceSeenAt &&
-        entryAt >= Number(product.updated_at ?? 0));
+      deviceKnewAt(
+        Number(product.updated_at ?? 0),
+        entryAt,
+        deviceSeenAt,
+        deviceEnrolledAt,
+      );
     if (!priceKnown) continue;
     if (
       !canEditPrice &&
@@ -745,6 +759,21 @@ export function checkQuoteHeader(
       n(header.quote_seq) !== n(current.quote_seq)
     )
       throw new Reject('CONSTRAINT_FAILED');
+    if (
+      changedFields.includes('customer_id') &&
+      header.customer_id !== null &&
+      header.customer_id !== undefined &&
+      String(header.customer_id) !== String(current.customer_id ?? '') &&
+      !partyUsableAt(
+        look,
+        group,
+        'customer',
+        header.customer_id,
+        header.updated_at ?? op.created_at,
+        true,
+      )
+    )
+      throw new Reject('CONSTRAINT_FAILED');
     if (current.status === 'converted') {
       const allowed = new Set([
         'status',
@@ -873,6 +902,7 @@ export function checkQuoteHeader(
       editor,
       n(header.updated_at ?? op.created_at),
       Number(ctx.deviceSeenAt ?? ctx.device.last_seen_at ?? 0),
+      Number(ctx.device.enrolled_at ?? 0),
       current ? new Set<string>() : undefined,
     );
   }
@@ -937,6 +967,7 @@ export function checkQuoteLine(
       editor,
       n(header.updated_at ?? op.created_at),
       Number(ctx.deviceSeenAt ?? ctx.device.last_seen_at ?? 0),
+      Number(ctx.device.enrolled_at ?? 0),
       priceLineIds,
     );
   }

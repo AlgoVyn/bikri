@@ -237,7 +237,7 @@ export function CustomerStatement({
       date: dateText(today, i18n.language, tz),
     },
   );
-  const reminder = reminderLink(phone, reminderText);
+  const reminder = balance > 0 ? reminderLink(phone, reminderText) : null;
   // The data layer returns the newest page; the printed statement and CSV load every
   // row separately, so paging the screen does not truncate an export.
   const shownRows = statement.rows;
@@ -359,7 +359,10 @@ export function CustomerStatement({
     try {
       const { statementPdf } = await import('./statementFile.ts');
       const blob = await statementPdf(await fullMeta());
-      const text = reminderText || `${t('office.udhaar.statement')} · ${name}`;
+      const text =
+        balance > 0
+          ? reminderText
+          : `${t('office.udhaar.statement')} · ${name}`;
       const result = await deliverFile({
         blob,
         filename: `statement-${name}.pdf`,

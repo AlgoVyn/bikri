@@ -4,6 +4,20 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.19] — 2026-12-04
+
+### 4 Dec whole-codebase review remediation
+- **Sync correctness:** a sale/quote is checked against a shop setting, product price, discount limit or bundle recipe only when the till could have pulled it before ringing (`deviceKnewAt`), while a value that predates enrolment and a same-push costed movement are always checked. This fixes the remaining pull-before-push rejections of legitimate offline sales (`API-M1`, `API-M2`).
+- **Costs:** a direct `last_cost` edit on an untracked product advances `cost_changed_at` (migration `0047`), so an offline sale that predates the edit keeps its historical snapshot instead of being rejected forever (`API-M3`).
+- **Quotes:** editing an open quote to a soft-deleted customer is rejected like creation (`API-L1`).
+- **POS caches:** overlapping `stock_levels` patches carry their base revision, so a slower older patch can no longer erase a newer sale's balance; the root gate tolerates a closing tenant DB, slow-mover nulls written by a concurrent void are not resurrected, and superseded slow-mover errors keep their message (`POS-M1`, `POS-M2`, `POS-L1`, `POS-L2`).
+- **A4 documents:** statement rows draw their divider at the real row bottom, invoices/quotations show inclusive-tax disclosure, use the shop receipt footer, honour the shop-name/logo/cashier/payment visibility toggles, print backdated bills on their business date, and escape/validate print image URLs. Print object URLs have a dedicated lifecycle revoked after `afterprint`, the thermal hook ignores a late print result after close, and box values/document numbers are width-bounded (`PRT-M1`–`PRT-M3`, `PRT-L2`–`PRT-L5`).
+- **Printer switching:** A4 ↔ thermal keeps both agent queues, defaults to the system dialog unless a compatible A4 queue was saved, and the shell/pay dialog no longer treat an unset transport as a ready printer (`UI-M1`, `UI-L1`).
+- **Print agent 0.1.12:** CUPS A4 jobs use `fit-to-page` with A4 media instead of natural scaling at 151 ppi, so a single invoice no longer tiles across 2–4 sheets. Windows `DocumentPropertiesW` rejects a failed/oversized DEVMODE query and non-IDOK results, and `gdiFitRect` preserves aspect on anisotropic DPI. A4 now requires 0.1.12 (`PRT-H1`, `PRT-L1`).
+- **Restore & core:** the pre-purge restore check mirrors the import route's id/safe-integer/string limits plus staff-PIN and shop-timezone checks; Dexie V21 inserts missing `stock_levels` rows for movements; Urdu amount-in-words uses `ایک سو` consistently (`CORE-L1`–`CORE-L3`).
+- **UI & sharing:** area catalogs use a retryable ever-ready state, the quote send sheet keeps its busy state until delivery, settled/credit customers get neutral statement text, and supplier return send buttons meet the touch/accessible-name rules (`UI-M2`, `UI-L2`–`UI-L4`).
+- **Tooling, docs & coverage:** `check-docs` flags links into gitignored reviews, the bundle gate counts the root locale in admin/public closures, and the i18n checker discovers direct area routes and wrapped layouts. Tests now cover the five remaining A4 builders, statement row geometry, `sendFile`, restore limits, same-push/offline freshness, `has_stock_movements`, schema-10 omission, quote customer edits, and the migration trigger (`OPS-M1`–`OPS-L4`).
+
 ## [1.2.18] — 2026-12-04
 
 ### A4 documents and supplier sharing

@@ -450,6 +450,14 @@ func TestCupsDriverArgsAreNotPageRelative(t *testing.T) {
 	if got := strings.Join(cupsDriverArgs(Job{WidthDots: 0, PaperMM: 80}, 0), " "); got != "-o natural-scaling=100" {
 		t.Fatalf("fallback args = %q", got)
 	}
+	// A4 must fit the sheet to the PPD imageable area, not print at 151 ppi.
+	a4 := strings.Join(
+		cupsDriverArgs(Job{WidthDots: 1240, PaperMM: 210}, 1754),
+		" ",
+	)
+	if a4 != "-o fit-to-page -o media=iso_a4_210x297mm" {
+		t.Fatalf("A4 driver args = %q", a4)
+	}
 }
 
 func TestQueueFault(t *testing.T) {

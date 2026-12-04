@@ -11,10 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { functionArityFindings } from './check-migrations-safe.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const LOCAL_ONLY = [
-  join(ROOT, 'docs/reference/dukaan'),
-  join(ROOT, 'docs/reviews'),
-];
+const REVIEWS = join(ROOT, 'docs/reviews');
+const LOCAL_ONLY = [join(ROOT, 'docs/reference/dukaan'), REVIEWS];
 
 /** @param {string} dir @returns {string[]} */
 function mdFiles(dir) {
@@ -83,6 +81,14 @@ for (const file of files) {
     const [pathPart = '', anchorPart] = link.split('#');
     const target =
       pathPart === '' ? file : resolve(dirname(file), decodeURI(pathPart));
+    if (target.startsWith(REVIEWS)) {
+      // Reviews are gitignored local-only artefacts. Linking one from a tracked
+      // markdown file 404s on GitHub, so flag it instead of silently skipping it.
+      problems.push(
+        `${relative(ROOT, file)}: link to gitignored review ${link}`,
+      );
+      continue;
+    }
     if (LOCAL_ONLY.some((l) => target.startsWith(l))) continue;
     if (!existsSync(target)) {
       problems.push(`${relative(ROOT, file)}: broken link ${link}`);

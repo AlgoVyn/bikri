@@ -222,7 +222,7 @@ function PayStep({
   const printOn =
     printerKind(printer) === 'a4'
       ? false
-      : (print ?? (printer ? printer.auto_print !== false : false));
+      : (print ?? (printer?.transport ? printer.auto_print !== false : false));
   const customer = useCustomer(cart.customer_id);
   const merged = mergeRows(rows);
   const s = settle(total, merged);

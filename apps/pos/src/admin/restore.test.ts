@@ -278,6 +278,20 @@ describe('export zip manifest', () => {
         'refund_lines',
       ),
     ).toEqual({ id: 'line-1', refund_id: 'refund-1' });
+    // The pre-purge guard mirrors the import route's row invariants.
+    expect(importableRow({ id: '' })).toBeNull();
+    expect(importableRow({ id: 'x'.repeat(65) })).toBeNull();
+    expect(importableRow({ id: 'a', n: 1.5 })).toBeNull();
+    expect(importableRow({ id: 'a', s: 'x'.repeat(4_001) })).toBeNull();
+    expect(
+      importableRow(
+        { id: 's', pin_hash: 'x', pin_salt: 'y', pin_iterations: 1 },
+        'staff',
+      ),
+    ).toBeNull();
+    expect(
+      importableRow({ id: 'shop', timezone: 'Not/AZone' }, 'shop'),
+    ).toBeNull();
 
     const bad = zipStore([
       { name: 'manifest.json', data: text.encode('{"format":"nope"}') },
@@ -315,6 +329,40 @@ describe('export zip manifest', () => {
       ExportZipError,
     );
     await expect(parseExportFile(blobOf(empty(null)))).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+  });
+
+  it('rejects table-specific import invariants before the purge', async () => {
+    const archive = zipStore([
+      {
+        name: 'manifest.json',
+        data: text.encode(
+          JSON.stringify({
+            format: 'bikri-export',
+            version: 2,
+            tenant: { id: 't1', slug: 't1', display_name: 'T' },
+            exported_at: 1000,
+            tables: { shop: 1, staff: 1 },
+          }),
+        ),
+      },
+      {
+        name: 'json/shop.json',
+        data: text.encode(
+          JSON.stringify([{ id: 'shop', timezone: 'Not/AZone' }]),
+        ),
+      },
+      {
+        name: 'json/staff.json',
+        data: text.encode(
+          JSON.stringify([
+            { id: 's1', pin_hash: 'x', pin_salt: 'y', pin_iterations: 1 },
+          ]),
+        ),
+      },
+    ]);
+    await expect(parseExportFile(blobOf(archive))).rejects.toBeInstanceOf(
       ExportZipError,
     );
   });

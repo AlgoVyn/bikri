@@ -7,6 +7,7 @@ import {
   formatIsoDate,
   formatItemCount,
   formatReceiptDate,
+  formatTaxRate,
   POWERED_BY,
   type RasterSource,
   type ReceiptLine,
@@ -130,15 +131,18 @@ function saleBox(
   input: NonNullable<Awaited<ReturnType<typeof loadSaleReceipt>>>,
   labels: A4Context['labels'],
 ): A4Document['box'] {
-  const rows: A4Detail[] = input.payments.map((payment) => ({
-    label:
-      payment.method === 'cash'
-        ? labels.cash
-        : payment.method === 'card'
-          ? labels.card
-          : labels.bankWallet,
-    value: money(payment.amount, input.shop),
-  }));
+  const rows: A4Detail[] =
+    input.shop.showPaymentDetails === false
+      ? []
+      : input.payments.map((payment) => ({
+          label:
+            payment.method === 'cash'
+              ? labels.cash
+              : payment.method === 'card'
+                ? labels.card
+                : labels.bankWallet,
+          value: money(payment.amount, input.shop),
+        }));
   if (input.sale.udhaarAmount > 0) {
     rows.push({
       label: labels.udhaar,
@@ -179,6 +183,10 @@ export async function saleA4Document(
     ? await db.branches.get(String(sale.branch_id))
     : undefined;
   const labels = ctx.labels;
+  const receiptDate =
+    input.sale.late === true
+      ? formatIsoDate(input.sale.businessDate)
+      : formatReceiptDate(input.sale.createdAt, input.shop.timeZone);
   const totals = [
     { label: labels.subtotal, value: money(input.sale.subtotal, input.shop) },
     ...(input.sale.billDiscount > 0
@@ -194,7 +202,17 @@ export async function saleA4Document(
           {
             label: labels.salesTax
               .replace('{label}', input.shop.taxLabel)
-              .replace('{rate}', String(input.sale.taxRateBp / 100)),
+              .replace('{rate}', formatTaxRate(input.sale.taxRateBp)),
+            value: money(input.sale.tax, input.shop),
+          },
+        ]
+      : []),
+    ...(input.sale.taxInclusive && input.sale.tax > 0
+      ? [
+          {
+            label: labels.includesTax
+              .replace('{label}', input.shop.taxLabel)
+              .replace('{rate}', formatTaxRate(input.sale.taxRateBp)),
             value: money(input.sale.tax, input.shop),
           },
         ]
@@ -215,7 +233,7 @@ export async function saleA4Document(
     logo: input.shop.showLogo === false || !ctx.printLogo ? null : ctx.logo,
     title: labels.invoiceTitle,
     number: input.sale.invoiceNo,
-    date: formatReceiptDate(input.sale.createdAt, input.shop.timeZone),
+    date: receiptDate,
     detailsHeading: labels.invoiceDetails,
     party: input.sale.customerName?.trim()
       ? {
@@ -229,11 +247,10 @@ export async function saleA4Document(
       : undefined,
     details: [
       { label: labels.bill, value: input.sale.invoiceNo },
-      {
-        label: labels.date,
-        value: formatReceiptDate(input.sale.createdAt, input.shop.timeZone),
-      },
-      { label: labels.cashier, value: input.staffName ?? '—' },
+      { label: labels.date, value: receiptDate },
+      ...(input.shop.showCashierOnReceipt === false
+        ? []
+        : [{ label: labels.cashier, value: input.staffName ?? '—' }]),
       { label: labels.branch, value: branch ? String(branch.name) : '—' },
       { label: labels.device, value: device ? String(device.name) : '—' },
       {
@@ -252,7 +269,8 @@ export async function saleA4Document(
       options.words === false || !ctx.amountWords
         ? undefined
         : amountInWords(input.sale.total, ctx.lang),
-    terms: labels.invoiceTerms,
+    terms: input.shop.receiptFooter.trim() || undefined,
+    note: input.sale.late === true ? labels.recordedLate : undefined,
     poweredBy: POWERED_BY,
   };
 }
@@ -282,7 +300,17 @@ export async function quotationA4Document(
           {
             label: labels.salesTax
               .replace('{label}', input.shop.taxLabel)
-              .replace('{rate}', String(input.quote.taxRateBp / 100)),
+              .replace('{rate}', formatTaxRate(input.quote.taxRateBp)),
+            value: money(input.quote.tax, input.shop),
+          },
+        ]
+      : []),
+    ...(input.quote.taxInclusive && input.quote.tax > 0
+      ? [
+          {
+            label: labels.includesTax
+              .replace('{label}', input.shop.taxLabel)
+              .replace('{rate}', formatTaxRate(input.quote.taxRateBp)),
             value: money(input.quote.tax, input.shop),
           },
         ]
@@ -322,7 +350,9 @@ export async function quotationA4Document(
         label: labels.validUntil,
         value: formatIsoDate(input.quote.validUntil),
       },
-      { label: labels.cashier, value: input.quote.staffName ?? '—' },
+      ...(input.shop.showCashierOnReceipt === false
+        ? []
+        : [{ label: labels.cashier, value: input.quote.staffName ?? '—' }]),
     ],
     showRate: true,
     showDiscount: true,
@@ -409,7 +439,9 @@ export async function refundA4Document(
         label: labels.date,
         value: formatReceiptDate(input.refundCreatedAt, input.shop.timeZone),
       },
-      { label: labels.cashier, value: input.staffName ?? '—' },
+      ...(input.shop.showCashierOnReceipt === false
+        ? []
+        : [{ label: labels.cashier, value: input.staffName ?? '—' }]),
     ],
     showRate: false,
     showDiscount: false,
@@ -578,7 +610,9 @@ export async function voidA4Document(
         label: labels.date,
         value: formatReceiptDate(Number(voidRow.created_at), shop.timeZone),
       },
-      { label: labels.cashier, value: staff ? String(staff.name) : '—' },
+      ...(shop.showCashierOnReceipt === false
+        ? []
+        : [{ label: labels.cashier, value: staff ? String(staff.name) : '—' }]),
     ],
     showRate: false,
     showDiscount: false,
@@ -641,7 +675,7 @@ export async function testA4Document(db: BikriDb): Promise<A4Document> {
       rows: [{ label: labels.cash, value: amount(subtotal) }],
     },
     words: ctx.amountWords ? amountInWords(subtotal, ctx.lang) : undefined,
-    terms: labels.invoiceTerms,
+    terms: shop.receiptFooter.trim() || undefined,
     poweredBy: POWERED_BY,
   };
 }

@@ -13,6 +13,7 @@ import {
   prepareLogo,
   type RasterSource,
 } from '@bikri/printer';
+import { safeFilename } from '../lib/filename.ts';
 import { prepareRasterFonts } from './canvasRaster.ts';
 import { cellBoxes } from './cellLayout.ts';
 
@@ -391,7 +392,7 @@ export function downloadBlob(
   const url = URL.createObjectURL(blob);
   const a = doc.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = safeFilename(filename);
   a.rel = 'noopener';
   doc.body.append(a);
   a.click();

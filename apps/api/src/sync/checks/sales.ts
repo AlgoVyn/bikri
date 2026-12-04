@@ -26,6 +26,7 @@ import {
 } from '../applyOpsShared.ts';
 import type { PushOp } from '../opSchema.ts';
 import { checkBundleSaleGroups } from './bundles.ts';
+import { deviceKnewAt } from './freshness.ts';
 
 /** Sales are reconciled with their lines, payments and udhaar ledger row (07 §2). */
 export function checkSaleInsert(
@@ -174,6 +175,7 @@ export function checkSalePolicy(
   entryAt: number,
   costs: CostMap,
   deviceSeenAt: number,
+  deviceEnrolledAt: number,
 ): void {
   const n = (value: unknown) => Number(value ?? 0);
   if (!allowed('sale.create')) throw new Reject('FORBIDDEN');
@@ -192,6 +194,7 @@ export function checkSalePolicy(
     lines.map((line) => line),
     entryAt,
     deviceSeenAt,
+    deviceEnrolledAt,
     allowed,
   );
   const taxRate = n(row.tax_rate_bp);
@@ -204,9 +207,7 @@ export function checkSalePolicy(
   // caught up before pushing); that pull cannot retroactively make the sale stale.
   const fresh =
     look.shop !== null &&
-    deviceSeenAt <= entryAt &&
-    entryAt >= look.shop.updated_at &&
-    look.shop.updated_at <= deviceSeenAt;
+    deviceKnewAt(look.shop.updated_at, entryAt, deviceSeenAt, deviceEnrolledAt);
   if (fresh && look.shop && taxRate !== look.shop.tax_rate_bp)
     throw new Reject('CONSTRAINT_FAILED');
   if (fresh && look.shop && inclusive !== (look.shop.tax_mode === 'inclusive'))
@@ -358,16 +359,23 @@ export function checkSalePolicy(
     // cost it only learned afterwards; the line's snapshot is the historical truth.
     const costKnown =
       costState?.pushed === true ||
-      costChangedAt === 0 ||
-      (deviceSeenAt <= entryAt &&
-        entryAt >= costChangedAt &&
-        costChangedAt <= deviceSeenAt);
+      deviceKnewAt(costChangedAt, entryAt, deviceSeenAt, deviceEnrolledAt);
     const shopKnown =
       !look.shop ||
-      (deviceSeenAt <= entryAt &&
-        entryAt >= look.shop.updated_at &&
-        look.shop.updated_at <= deviceSeenAt);
-    if ((product || costState) && costKnown && shopKnown) {
+      deviceKnewAt(
+        look.shop.updated_at,
+        entryAt,
+        deviceSeenAt,
+        deviceEnrolledAt,
+      );
+    // A same-push costed movement is deterministic. When its average and last cost
+    // agree, the shop's cost method cannot change the expected value either, so it
+    // can be checked even when the shop settings pull is newer than the sale.
+    const samePushCost = costState?.pushed === true;
+    const costMethodKnown =
+      shopKnown ||
+      (samePushCost && costState?.avg_cost === costState?.last_cost);
+    if ((product || costState) && costKnown && costMethodKnown) {
       const expectedCost =
         (look.shop?.cost_method ?? 'avg') === 'last'
           ? (costState?.last_cost ?? product?.last_cost ?? 0)
@@ -380,13 +388,14 @@ export function checkSalePolicy(
     // or edited is known to it.
     const priceKnown =
       product?.pushed === true ||
-      (product !== undefined && product.updated_at <= deviceSeenAt);
-    if (
-      product &&
-      !line.bundle_id &&
-      priceKnown &&
-      entryAt >= product.updated_at
-    ) {
+      (product !== undefined &&
+        deviceKnewAt(
+          product.updated_at,
+          entryAt,
+          deviceSeenAt,
+          deviceEnrolledAt,
+        ));
+    if (product && !line.bundle_id && priceKnown) {
       // A reissue that keeps an original line's price is not a new discount: the shop
       // promised that price on the voided bill, and the bundle check already matches
       // unchanged reissue groups the same way (POS-H2). Only a changed (lower) price
@@ -469,7 +478,7 @@ export function checkSalePolicy(
     // this device could not have pulled yet cannot reject an offline sale (API-M1).
     const limitFresh =
       !staff ||
-      (entryAt >= staff.updated_at && staff.updated_at <= deviceSeenAt);
+      deviceKnewAt(staff.updated_at, entryAt, deviceSeenAt, deviceEnrolledAt);
     if (
       limitFresh &&
       share > maxBp &&

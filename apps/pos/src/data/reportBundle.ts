@@ -891,11 +891,16 @@ export async function slowMoversReport(
         const level = fresh[index];
         if (level === undefined) return [];
         const date = dates.get(String(product.id)) ?? null;
-        // Fill a missing legacy date, and repair a `null` stamped on a row that has
-        // non-voided sale history by the old non-sale movement path (POS-H2).
+        // Fill a missing legacy date. A `null` written during this scan by a
+        // concurrent void is authoritative; only a null that was already there
+        // when the scan started is the old corrupt-cache value we repair (POS-L1).
         if (level.last_sold_date === undefined)
           return [{ ...level, last_sold_date: date }];
-        if (level.last_sold_date === null && date !== null)
+        if (
+          level.last_sold_date === null &&
+          levelRows[index]?.last_sold_date === null &&
+          date !== null
+        )
           return [{ ...level, last_sold_date: date }];
         return [];
       });

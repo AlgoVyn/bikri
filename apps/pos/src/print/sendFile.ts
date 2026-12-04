@@ -1,4 +1,5 @@
 import { waLink } from '../data/receipt.ts';
+import { safeFilename } from '../lib/filename.ts';
 import { downloadBlob } from './receiptImage.ts';
 import { shareImage } from './shareImage.ts';
 import { closeShareWindow, navigateShareWindow } from './shareWindow.ts';
@@ -37,16 +38,17 @@ export async function deliverFile({
   delivery: SendDelivery;
   win: Window | null;
 }): Promise<SendResult> {
+  const name = safeFilename(filename);
   if (delivery === 'whatsapp' && phone) {
     const link = waLink(phone, text);
     if (link && win) {
-      downloadBlob(blob, filename);
+      downloadBlob(blob, name);
       if (navigateShareWindow(win, link)) return 'whatsapp';
       throw new Error('share blocked');
     }
   }
   if (delivery === 'share') {
-    const file = new File([blob], filename, { type: blob.type });
+    const file = new File([blob], name, { type: blob.type });
     try {
       const result = await shareImage(file, { text, title });
       return result === 'shared' ? 'shared' : 'downloaded';
@@ -57,6 +59,6 @@ export async function deliverFile({
     }
   }
   closeShareWindow(win);
-  downloadBlob(blob, filename);
+  downloadBlob(blob, name);
   return 'downloaded';
 }

@@ -60,12 +60,14 @@ export function useA4Preview() {
   );
   const set = (blobs: readonly Blob[] | null) => {
     for (const item of itemsRef.current) URL.revokeObjectURL(item.url);
-    setItems(
-      (blobs ?? []).map((blob) => ({
-        blob,
-        url: URL.createObjectURL(blob),
-      })),
-    );
+    const next = (blobs ?? []).map((blob) => ({
+      blob,
+      url: URL.createObjectURL(blob),
+    }));
+    // Update the ref before React commits: a close/unmount that runs before the
+    // next render must still revoke these URLs.
+    itemsRef.current = next;
+    setItems(next);
   };
   return {
     urls: items.map((item) => item.url),
@@ -123,9 +125,32 @@ export async function printA4Preview(
   if (options.signal?.aborted)
     throw new DOMException('print cancelled', 'AbortError');
   if (start >= urls.length) return;
-  const result = await printHtmlViaSystem(a4PrintHtml(urls.slice(start)), 210);
-  if (!result.ok)
-    throw new PrintError(result.code === 'TIMEOUT' ? 'TIMEOUT' : 'UNSUPPORTED');
+  // The preview owns its object URLs and revokes them as soon as the dialog
+  // closes. The print iframe keeps its own URLs alive until `afterprint`; sharing
+  // the preview URLs would revoke them while the browser is still spooling.
+  const printUrls = blobs.slice(start).map((blob) => URL.createObjectURL(blob));
+  let revoked = false;
+  const revoke = () => {
+    if (revoked) return;
+    revoked = true;
+    for (const url of printUrls) URL.revokeObjectURL(url);
+  };
+  try {
+    const result = await printHtmlViaSystem(
+      a4PrintHtml(printUrls),
+      210,
+      undefined,
+      undefined,
+      revoke,
+    );
+    if (!result.ok)
+      throw new PrintError(
+        result.code === 'TIMEOUT' ? 'TIMEOUT' : 'UNSUPPORTED',
+      );
+  } catch (err) {
+    revoke();
+    throw err;
+  }
 }
 
 /** Preview/confirm before the browser's A4 print dialog. */

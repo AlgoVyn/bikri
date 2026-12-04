@@ -1,0 +1,196 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { shopMoney } from '../data/cart.ts';
+import { closeDay } from '../data/dayClose.ts';
+import { saveQuote } from '../data/quotes.ts';
+import { refundSale } from '../data/refunds.ts';
+import { completeSale } from '../data/sale.ts';
+import { dropTestDbs } from '../data/testDb.ts';
+import { addShop, NOW, sale, shopWithStock, t2Cart } from '../data/testShop.ts';
+import { voidSale } from '../data/voids.ts';
+import {
+  dayCloseA4Document,
+  quotationA4Document,
+  refundA4Document,
+  saleA4Document,
+  supplierReturnA4Document,
+  voidA4Document,
+} from './a4Documents.ts';
+
+afterEach(dropTestDbs);
+
+async function sold(prefix: string) {
+  const fx = await shopWithStock(prefix);
+  await addShop(fx.db);
+  const input = sale(t2Cart(fx.phone, fx.buds), [
+    { method: 'cash', amount: 5000000 },
+  ]);
+  await completeSale(fx.db, input, fx.ctx, NOW);
+  return { ...fx, saleId: input.saleId };
+}
+
+describe('Option B A4 builders', () => {
+  it('builds a quotation from the held quote', async () => {
+    const fx = await shopWithStock('a4-quote');
+    await addShop(fx.db);
+    const cart = {
+      ...t2Cart(fx.phone, fx.buds),
+      quote: {
+        quote_id: null,
+        quote_no: null,
+        valid_until: '2026-11-03',
+        terms: '50% advance',
+        mode: 'new' as const,
+      },
+    };
+    await fx.db.carts.put(cart);
+    const { quote } = await saveQuote(fx.db, {
+      cartId: 'c1',
+      cart,
+      money: shopMoney(await fx.db.shop.get('shop')),
+      validUntil: '2026-11-03',
+      terms: '50% advance',
+      staffId: 'st-1',
+      now: NOW,
+    });
+    const doc = await quotationA4Document(fx.db, quote.id);
+    expect(doc).toMatchObject({
+      title: 'QUOTATION',
+      number: quote.quote_no,
+      terms: '50% advance',
+    });
+    expect(doc?.details.map((row) => row.label)).toContain('Cashier');
+  });
+
+  it('honours inclusive tax, receipt footer, visibility toggles and late bills', async () => {
+    const fx = await shopWithStock('a4-fidelity');
+    await addShop(fx.db, {
+      tax_rate_bp: 1700,
+      tax_mode: 'inclusive',
+      tax_label: 'GST',
+      receipt_footer: 'Custom shop terms',
+      show_cashier_on_receipt: 0,
+      show_payment_details: 0,
+      show_shop_name_on_receipt: 0,
+      show_logo_on_receipt: 0,
+    });
+    const input = sale(
+      t2Cart(fx.phone, fx.buds),
+      [{ method: 'cash', amount: 5000000 }],
+      { money: shopMoney(await fx.db.shop.get('shop')) },
+    );
+    await completeSale(fx.db, input, fx.ctx, NOW);
+    await fx.db.sales.update(input.saleId, { business_date: '2026-10-26' });
+    const doc = await saleA4Document(fx.db, input.saleId);
+    expect(doc?.terms).toBe('Custom shop terms');
+    expect(doc?.shop.showShopName).toBe(false);
+    expect(doc?.shop.showLogo).toBe(false);
+    expect(doc?.details.map((row) => row.label)).not.toContain('Cashier');
+    expect(doc?.box?.rows).toEqual([]);
+    expect(doc?.totals.map((row) => row.label)).toContain('Includes GST 17%:');
+    expect(doc?.note).toBe('RECORDED LATE');
+    expect(doc?.date).toBe('26-10-2026');
+  });
+
+  it('builds a refund receipt with its original bill link', async () => {
+    const fx = await sold('a4-refund');
+    const line = (
+      await fx.db.sale_lines.where('sale_id').equals(fx.saleId).toArray()
+    ).find((row) => row.name_snapshot === 'Earbuds');
+    await refundSale(
+      fx.db,
+      {
+        refundId: 'refund-a4',
+        saleId: fx.saleId,
+        lines: [{ saleLineId: line?.id ?? '', qtyMilli: 1000, restock: true }],
+        method: 'cash',
+        reason: 'Faulty',
+      },
+      fx.ctx,
+      NOW,
+    );
+    const doc = await refundA4Document(fx.db, 'refund-a4');
+    expect(doc).toMatchObject({
+      title: 'REFUND RECEIPT',
+      number: 'A-A-1',
+    });
+    expect(doc?.lines[0]?.name).toBe('Earbuds');
+  });
+
+  it('builds a cancellation notice from the void row', async () => {
+    const fx = await sold('a4-void');
+    await voidSale(
+      fx.db,
+      { voidId: 'void-a4', saleId: fx.saleId, reason: 'Customer changed mind' },
+      fx.ctx,
+      NOW,
+    );
+    const doc = await voidA4Document(fx.db, fx.saleId);
+    expect(doc?.title).toBe('BILL CANCELLED');
+    expect(doc?.notice).toContain('Customer changed mind');
+  });
+
+  it('builds a supplier return slip', async () => {
+    const fx = await shopWithStock('a4-return');
+    await addShop(fx.db);
+    await fx.db.suppliers.put({
+      id: 'sup-a4',
+      name: 'Ali Traders',
+      phone: '',
+      address: '',
+      note: '',
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      rev: 1,
+    } as never);
+    await fx.db.supplier_returns.put({
+      id: 'return-a4',
+      supplier_id: 'sup-a4',
+      purchase_id: null,
+      reason: 'Damaged',
+      total: 200000,
+      refund_received: 200000,
+      refund_method: 'cash',
+      line_count: 1,
+      note: '',
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: '2026-10-27',
+      created_at: NOW,
+    } as never);
+    await fx.db.supplier_return_lines.put({
+      id: 'return-line-a4',
+      return_id: 'return-a4',
+      line_no: 1,
+      product_id: String(fx.buds.id),
+      purchase_line_id: null,
+      qty_milli: 1000,
+      unit_credit: 200000,
+      line_total: 200000,
+      cost_snapshot: 200000,
+      created_at: NOW,
+    } as never);
+    const doc = await supplierReturnA4Document(fx.db, 'return-a4');
+    expect(doc).toMatchObject({
+      title: 'RETURN TO SUPPLIER',
+      total: 'Rs 2,000',
+    });
+    expect(doc?.lines[0]?.name).toBe('Earbuds');
+  });
+
+  it('builds a Z-report with its stored totals', async () => {
+    const fx = await shopWithStock('a4-z');
+    await addShop(fx.db);
+    const row = await closeDay(
+      fx.db,
+      { dayCloseId: 'close-a4', countedCash: 0 },
+      fx.ctx,
+      { now: NOW },
+    );
+    const doc = await dayCloseA4Document(fx.db, String(row.id));
+    expect(doc).not.toBeNull();
+    expect(doc?.title).toBe('DAY CLOSE');
+    expect(doc?.totals.length).toBeGreaterThan(0);
+  });
+});

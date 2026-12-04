@@ -57,7 +57,12 @@ let levelsCache: {
  * `stock_levels` rows; patching those rows avoids re-reading all 5,000 levels. A broad
  * range (bulk import/restore) falls back to the full read.
  */
-let stockPatch: { tenant: string; keys: Set<string> } | null = null;
+let stockPatch: {
+  tenant: string;
+  keys: Set<string>;
+  /** `stockRevision` the cache was at before this patch was queued. */
+  baseRevision: number;
+} | null = null;
 /**
  * The exact keys a patched levels map changed. `patchCatalogueIndex` reads this instead
  * of diffing all 5,000 levels on every sale; maps built by a full read have no entry and
@@ -191,9 +196,13 @@ function installCrossTabRevisions(): void {
         bumpStock();
         return;
       }
-      stockPatch = { tenant: patch.tenant, keys };
+      stockPatch = {
+        tenant: patch.tenant,
+        keys,
+        baseRevision: previous.baseRevision,
+      };
     } else {
-      stockPatch = patch;
+      stockPatch = { ...patch, baseRevision: stockRevision };
     }
     bumpStock(false);
   });
@@ -318,7 +327,8 @@ export function loadStockLevels(db: BikriDb): Promise<Map<string, number>> {
     if (
       patch !== null &&
       patch.tenant === db.tenantId &&
-      levelsCache?.tenant === db.tenantId
+      levelsCache?.tenant === db.tenantId &&
+      patch.baseRevision === levelsCache.revision
     ) {
       // Capture the base before awaiting: a rebuild/import can set `levelsCache` to
       // null or replace it with a newer snapshot while `bulkGet` is in flight.

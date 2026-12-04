@@ -303,7 +303,13 @@ export function PrinterWizard({
             const list = await agent.printers(url, token);
             setAgentPrinters(list);
             if (!draft.agent?.token && pending) {
-              patch({ transport: 'agent', agent: pending });
+              patch({
+                transport: 'agent',
+                agent: {
+                  ...pending,
+                  mode: a4 ? 'driver' : pending.mode,
+                },
+              });
             }
           } catch (err) {
             if (isStaleAgentToken(err)) {

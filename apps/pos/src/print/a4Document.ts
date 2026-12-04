@@ -216,7 +216,6 @@ type Layout = {
   tableBottom: number;
   settleTop: number;
   wordsTop: number;
-  termsTop: number;
   footerTop: number;
   detailsHeight: number;
 };
@@ -256,7 +255,6 @@ function computeLayout(doc: A4Document): Layout {
     MIN_HEIGHT - 78,
   );
   const wordsTop = footerTop - bottomHeight - 30;
-  const termsTop = wordsTop + wordsHeight + (doc.words ? 30 : 0);
   const height = Math.max(MIN_HEIGHT, footerTop + 78);
   return {
     height,
@@ -264,7 +262,6 @@ function computeLayout(doc: A4Document): Layout {
     tableBottom,
     settleTop,
     wordsTop,
-    termsTop,
     footerTop,
     detailsHeight,
   };
@@ -298,7 +295,7 @@ export async function renderA4Document(
   const logoX = rtl ? WIDTH - MARGIN - 92 : MARGIN;
   if (doc.logo) {
     drawBitmap(ctx, doc.logo, logoX, headerY, 92, 92);
-  } else {
+  } else if (doc.shop.showLogo !== false) {
     const markX = rtl ? WIDTH - MARGIN - 84 : MARGIN;
     ctx.fillStyle = NAVY;
     rounded(ctx, markX, headerY, 84, 84, 14);
@@ -316,13 +313,14 @@ export async function renderA4Document(
     );
   }
   const shopX = rtl ? WIDTH - MARGIN - 116 : MARGIN + 116;
-  text(ctx, doc.shop.name, shopX, headerY + 30, {
-    font: font(700, 34),
-    fill: NAVY,
-    align: startSide,
-    maxWidth: 480,
-    rtl,
-  });
+  if (doc.shop.showShopName !== false)
+    text(ctx, doc.shop.name, shopX, headerY + 30, {
+      font: font(700, 34),
+      fill: NAVY,
+      align: startSide,
+      maxWidth: 480,
+      rtl,
+    });
   text(ctx, doc.shop.address, shopX, headerY + 58, {
     font: font(400, 17),
     fill: MUTED,
@@ -358,7 +356,8 @@ export async function renderA4Document(
     font: "600 18px 'JetBrains Mono', monospace",
     fill: INK,
     align: endSide,
-    rtl,
+    maxWidth: 450,
+    rtl: false,
   });
   text(ctx, doc.date, titleX, headerY + 86, {
     font: font(400, 16),
@@ -689,6 +688,7 @@ export async function renderA4Document(
         font: font(600, 16),
         fill: INK,
         align: endSide,
+        maxWidth: 180,
       });
     });
     if (doc.box.note) {
@@ -902,6 +902,7 @@ function paintPageNumber(
   doc: A4Document,
   page: number,
   pages: number,
+  footerTop: number,
 ): void {
   if (!doc.labels.pageOf || pages <= 1) return;
   const rtl = doc.lang === 'ur';
@@ -911,7 +912,7 @@ function paintPageNumber(
       .replace('{page}', String(page))
       .replace('{pages}', String(pages)),
     WIDTH / 2,
-    A4_HEIGHT - 88,
+    footerTop - 10,
     {
       font: canvasFont(doc.lang, 400, 13),
       fill: MUTED,
@@ -930,7 +931,7 @@ export async function renderA4Pages(
   if (!groups) {
     const page = await renderA4Document(doc);
     const ctx = page.getContext('2d');
-    if (ctx) paintPageNumber(ctx, doc, 1, 1);
+    if (ctx) paintPageNumber(ctx, doc, 1, 1, computeLayout(doc).footerTop);
     return [page];
   }
   const pages: HTMLCanvasElement[] = [];
@@ -958,7 +959,14 @@ export async function renderA4Pages(
     };
     const page = await renderA4Document(pageDoc);
     const ctx = page.getContext('2d');
-    if (ctx) paintPageNumber(ctx, doc, index + 1, groups.length);
+    if (ctx)
+      paintPageNumber(
+        ctx,
+        doc,
+        index + 1,
+        groups.length,
+        computeLayout(pageDoc).footerTop,
+      );
     pages.push(page);
     lineStart += lines.length;
   }
@@ -975,12 +983,25 @@ export async function a4DocumentPdf(doc: A4Document): Promise<Blob> {
   return canvasesToPdfBlob(await renderA4Pages(doc), 210);
 }
 
+function a4ImageSrc(url: string): string {
+  if (
+    !/^blob:/u.test(url) &&
+    !/^data:image\/(?:png|jpeg|webp);base64,/iu.test(url)
+  )
+    throw new Error('unsafe A4 image URL');
+  return url
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
 /** Hidden-iframe pages for the browser/OS print dialog. */
 export function a4PrintHtml(pngUrls: readonly string[]): string {
   const pages = pngUrls
     .map(
       (url, index) =>
-        `<img class="page${index === pngUrls.length - 1 ? ' last' : ''}" src="${url}" alt="">`,
+        `<img class="page${index === pngUrls.length - 1 ? ' last' : ''}" src="${a4ImageSrc(url)}" alt="">`,
     )
     .join('');
   return `<!doctype html><html><head><meta charset="utf-8"><style>

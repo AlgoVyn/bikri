@@ -94,16 +94,26 @@ type gdiRect struct {
 // gdiFitRect centres an image inside the printable area without cropping or
 // changing its aspect ratio. A4 documents are already one page; fitting them
 // here avoids the thermal band split that used to cut a page at VERTRES.
-func gdiFitRect(width, height, areaWidth, areaHeight int) gdiRect {
+func gdiFitRect(
+	width, height, areaWidth, areaHeight, dpiX, dpiY int,
+) gdiRect {
 	if width < 1 || height < 1 || areaWidth < 1 || areaHeight < 1 {
 		return gdiRect{}
 	}
+	if dpiX <= 0 {
+		dpiX = 1
+	}
+	if dpiY <= 0 {
+		dpiY = 1
+	}
+	// Device pixels are not necessarily square. Convert both dimensions into
+	// physical units before choosing the scale, then back to device pixels.
 	scale := math.Min(
-		float64(areaWidth)/float64(width),
-		float64(areaHeight)/float64(height),
+		float64(areaWidth)/(float64(width)*float64(dpiX)),
+		float64(areaHeight)/(float64(height)*float64(dpiY)),
 	)
-	outWidth := int(math.Round(float64(width) * scale))
-	outHeight := int(math.Round(float64(height) * scale))
+	outWidth := int(math.Round(float64(width) * scale * float64(dpiX)))
+	outHeight := int(math.Round(float64(height) * scale * float64(dpiY)))
 	if outWidth < 1 {
 		outWidth = 1
 	}

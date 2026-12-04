@@ -269,9 +269,9 @@ for (const rel of files) {
   // for it too (M4). Admin/public areas load their own catalog the same way.
   if (rel.startsWith('assets/app-')) size += largestLocaleSize;
   else if (rel.startsWith('assets/admin/'))
-    size += rel === adminLocale ? 0 : adminLocaleSize;
+    size += largestLocaleSize + (rel === adminLocale ? 0 : adminLocaleSize);
   else if (rel.startsWith('assets/public/'))
-    size += rel === publicLocale ? 0 : publicLocaleSize;
+    size += largestLocaleSize + (rel === publicLocale ? 0 : publicLocaleSize);
   if (rel.startsWith('assets/app-') && size > largestClosure.size)
     largestClosure = { rel, size };
   if (size > budget && budget > 0) {

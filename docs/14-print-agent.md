@@ -221,7 +221,7 @@ States: `received → queued → spooled → printing → done | failed | cancel
 
 ### Versioning
 
-`/health` returns `protocol: 1`, `version` and the media widths the build accepts (`papers: [58, 80, 210]`). Bikri requires a minimum protocol and agent version; an older agent is reported in the UI instead of being used silently. `/v1` stays backward compatible within a major protocol. The PWA requires protocol `1` and agent **0.1.9** or newer for thermal printing (`AGENT_MIN_VERSION` in `apps/pos/src/print/agent.ts`); an A4 till additionally needs **0.1.11** or an explicit `papers` entry for 210 mm (`AGENT_A4_MIN_VERSION`). The wizard marks an older agent as outdated and refuses to save it as an A4 transport; the A4 print action also probes `/health` and falls back to the system dialog instead of sending a 210 mm job to a thermal-only agent. The A4-capable build is **0.1.11** (`AGENT_RELEASE_TAG`), which adds A4 `papers`, Windows `DEVMODE`/fit-to-page printing and the CUPS A4 height fix.
+`/health` returns `protocol: 1`, `version` and the media widths the build accepts (`papers: [58, 80, 210]`). Bikri requires a minimum protocol and agent version; an older agent is reported in the UI instead of being used silently. `/v1` stays backward compatible within a major protocol. The PWA requires protocol `1` and agent **0.1.9** or newer for thermal printing (`AGENT_MIN_VERSION` in `apps/pos/src/print/agent.ts`); an A4 till additionally needs **0.1.12** and its `papers` entry for 210 mm (`AGENT_A4_MIN_VERSION`). 0.1.11 advertised 210 mm but tiled CUPS A4 pages, so it is rejected for A4. The wizard marks an older agent as outdated and refuses to save it as an A4 transport; the A4 print action also probes `/health` and falls back to the system dialog instead of sending a 210 mm job to a thermal-only agent. The A4-capable build is **0.1.12** (`AGENT_RELEASE_TAG`), which adds A4 `papers`, Windows `DEVMODE`/fit-to-page printing and the CUPS `fit-to-page` fix that stops A4 sheets tiling across 2–4 pages.
 
 ## 7. Security
 
@@ -330,7 +330,11 @@ Build matrix: `windows/amd64`, `windows/arm64` (optional), `linux/amd64`, `linux
 
 ```ts
 type PrinterKv = {
+  kind?: 'thermal' | 'a4';
   transport?: 'usb' | 'serial' | 'system' | 'agent';
+  thermal_transport?: 'usb' | 'serial' | 'system' | 'agent';
+  thermal_agent?: { printerName: string; mode: 'raw' | 'driver' };
+  a4_agent?: { printerName: string; mode: 'raw' | 'driver' };
   agent?: {
     url: string;          // default http://127.0.0.1:17890
     token: string;        // local secret, never exported
@@ -338,7 +342,8 @@ type PrinterKv = {
     printerName: string;
     mode: 'raw' | 'driver';
   };
-  paper_mm?: 58 | 80 | 210;
+  paper_mm?: 58 | 80;     // 210 only travels as paperMm on the agent job
+  a4?: { amount_words?: boolean };
   chars_per_line?: number;
   dots?: number;
   // ... existing cut/drawer/logo/QR/copies fields
@@ -532,7 +537,7 @@ GET /v1/health
 ```json
 {
   "app": "bikri-print-agent",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "protocol": 1,
   "platform": "windows/amd64",
   "paired": true,

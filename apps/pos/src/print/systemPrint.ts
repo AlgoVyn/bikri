@@ -77,6 +77,7 @@ export async function printHtmlViaSystem(
   widthMm: 58 | 80 | 210,
   doc: Document = document,
   printWindow: (win: Window) => void = (win) => win.print(),
+  onCleanup?: () => void,
 ): Promise<SystemPrintResult> {
   const frame = doc.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
@@ -135,10 +136,14 @@ export async function printHtmlViaSystem(
     }
     // Safari/Firefox/mobile may show the dialog asynchronously; removing the
     // frame immediately cancels it. Keep it until afterprint (or a safe fallback).
+    let cleanedUp = false;
     const cleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
       if (timer !== null) clearTimeout(timer);
       timer = null;
       frame.remove();
+      onCleanup?.();
     };
     win.addEventListener('afterprint', cleanup, { once: true });
     timer = setTimeout(cleanup, CLEANUP_TIMEOUT_MS);
@@ -149,7 +154,9 @@ export async function printHtmlViaSystem(
   } finally {
     if (!printed) {
       if (timer !== null) clearTimeout(timer);
+      timer = null;
       frame.remove();
+      onCleanup?.();
     }
   }
 }
