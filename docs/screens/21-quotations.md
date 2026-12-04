@@ -2,7 +2,7 @@
 
 **Routes** `/quotations`, `/quotations/:id`. The `Quotations` tab on Sales opens `/quotations`; the Sales rail item stays active. At ≥ 1280 px the list and the selected quote share one master–detail workspace; below 1280 px the quote is a full page with a back arrow.
 
-**Permissions.** Creating, editing, converting and cancelling a quotation requires only `sale.create` (anyone who can sell can quote). Discounts and price overrides use the Sell rules (`sale.discount`, `staff.max_discount_bp`, `catalog.edit`); the override dialog and audit rows are the same as on a sale. A below-cost line is only a warning on the quote and is enforced by `sale.below_cost` when the quote is converted. The list's `Export CSV` requires `export.data`. A quote's `Print`, `Share` and `PDF` only require access to the quote; the detail has no CSV action. A cashier without `report.view` sees open quotes of any date (so they can convert one) and converted/cancelled quotes from today only. A read-only shop can list, open, print, share and PDF quotations; `New quote`, `Edit`, `Save`, `Convert` and `Cancel` are hidden or disabled with the read-only message.
+**Permissions.** Creating, editing, converting and cancelling a quotation requires only `sale.create` (anyone who can sell can quote). Discounts and price overrides use the Sell rules (`sale.discount`, `staff.max_discount_bp`, `catalog.edit`); the override dialog and audit rows are the same as on a sale. A below-cost line is only a warning on the quote and is enforced by `sale.below_cost` when the quote is converted. The list's `Export CSV` requires `export.data`. A quote's `Print` and `Share` only require access to the quote; the detail has no CSV action. A cashier without `report.view` sees open quotes of any date (so they can convert one) and converted/cancelled quotes from today only. A read-only shop can list, open, print and send quotations; `New quote`, `Edit`, `Save`, `Convert` and `Cancel` are hidden or disabled with the read-only message.
 
 A quotation is a **non-financial sales document**. It stores the prices and terms offered to a customer. It never moves stock, never creates a payment or ledger row, never affects udhaar or the day close, and is not a sale until it is converted. The quote number is always separate from the invoice number.
 
@@ -14,10 +14,10 @@ There is no quotation screen in the Dukaan reference set. The list/detail struct
 
 | State | Meaning | Actions |
 |---|---|---|
-| **Open** | The customer has a live price offer. Editable; the default for every new quote. | Edit, Duplicate, Print, Share, PDF, Convert, Cancel |
+| **Open** | The customer has a live price offer. Editable; the default for every new quote. | Edit, Duplicate, Print, Share, Convert, Cancel |
 | **Expired** (derived) | `status = 'open'` and `valid_until` is before today in the shop time zone. Not stored, so no cron is needed. | Same as Open, with an expiry warning; conversion asks whether to re-price |
-| **Converted** | A sale was completed from this quote. Terminal. | View, Print, Share, PDF, open the sale; Duplicate |
-| **Cancelled** | Staff withdrew the offer with a reason. Terminal. | View, Print, Share, PDF, Duplicate |
+| **Converted** | A sale was completed from this quote. Terminal. | View, Print, Share, open the sale; Duplicate |
+| **Cancelled** | Staff withdrew the offer with a reason. Terminal. | View, Print, Share, Duplicate |
 
 A quote is **never** deleted from history. Discarding an unsaved draft simply leaves the cart; discarding a saved open quote uses `Cancel` with a reason. `Duplicate` creates a new open quote with a new number, same lines/customer/terms and a fresh default validity; it does not reuse the old number.
 
@@ -47,7 +47,7 @@ The Sales page gains a compact segmented tab row under its page header:
 
 - Quote icon, quote number in mono (`QTN-A-1042`), status pill.
 - Created date/time, valid-until date with `n days left` or `Expired`, staff, device, branch.
-- Actions: `Convert to sale` (filled primary; hidden when converted/cancelled), `Print`, `Share` and `PDF` (quiet), and a `More` menu with `Edit`, `Duplicate` and `Cancel`. On phones `Print` and `PDF` move into the `More` menu; the row keeps `Convert`, `Share` and `More`. The `More` menu keeps `Duplicate` for converted/cancelled quotes.
+- Actions: `Convert to sale` (filled primary; hidden when converted/cancelled), `Print` (profile format; preview, then print), `Share` (Option B A4 quotation PDF; WhatsApp when the customer has a phone, otherwise Web Share/download), and a `More` menu with `Edit`, `Duplicate` and `Cancel`. On phones `Print` moves into the `More` menu; the row keeps `Convert`, `Share` and `More`. The `More` menu keeps `Duplicate` for converted/cancelled quotes.
 - A green `Converted to INV-A-1048` bar with the invoice number opening a read-only bill peek; `Open full bill` opens the sale, when applicable.
 
 **Body**
@@ -56,7 +56,7 @@ The Sales page gains a compact segmented tab row under its page header:
 2. **Notice banner**: `Quotation only — this is not a tax invoice.` For an expired quote, a warning banner replaces it: `This quotation expired on 22 Nov 2026. Convert at today's prices, or use the quoted prices with a manager approval.`
 3. **Lines table**: item, qty, unit price, discount, line total. Bundle groups use the same block as a bill: one bundle header with a neutral `Bundle` pill, then the component names and total quantities, with no component prices. Quick-sale lines show their typed name; deleted products remain readable from the snapshot. Line notes (serial/IMEI) appear under the name.
 4. **Totals**: `Subtotal (n items)`, `Item discounts`, `Discount`, `Sales tax` (or the inclusive line under the total), `Rounding` when non-zero, and `Total`. These are the values stored on the quote, not recomputed from today's prices.
-5. **Terms/notes**: the optional note, printed and shared with the quote.
+5. **Terms/notes**: the optional note, printed and sent with the quote.
 6. **Footer**: created by, device, and the conversion state.
 
 There are **no** payments, refunds, change, udhaar, stock or day-close sections on a quotation. A quotation is not a bill.
@@ -71,7 +71,7 @@ There are **no** payments, refunds, change, udhaar, stock or day-close sections 
 |---|---|
 | Customer | Optional. Defaults to `Walk-in customer`. Search by name/phone; `+ New customer` uses the normal customer dialog. The chosen name and phone are snapshotted on the quote. |
 | Valid until | Required date, default today + 7 days, minimum today, maximum today + 365 days, shop time zone. The customer can accept any time up to and including this date. |
-| Note / terms | Optional, 0–500 characters. Printed and shared; not a substitute for the receipt footer. |
+| Note / terms | Optional, 0–500 characters. Printed and sent; not a substitute for the receipt footer. |
 | Summary | Item count and total from the current cart; read-only. |
 | Actions | `Cancel` (nothing written) and `Save quotation` (primary). `Ctrl+S` saves. |
 
@@ -110,13 +110,13 @@ When the cart was opened from `New quote`, `Edit` or `Duplicate`, Sell shows a q
 - If two tills convert the same quote offline, both sales are real and both are accepted. The quote points to the latest conversion; the first is still visible in audit and on its own bill. Never reject a sale because a quotation status changed.
 - Converted and cancelled quotes cannot be edited or converted again; use `Duplicate` for a new offer.
 
-## Print, share and export
+## Print, send and export
 
 - **Print** uses a new quotation template in `packages/printer`: `QUOTATION` title, quote no, date, valid until, customer, staff, item lines (the same bundle header/component block as a sale), totals, terms, and `This is a quotation, not a tax invoice` plus `Prices valid until <date>`. There are no payment, change, udhaar or `Cash` rows.
 - 58 mm and 80 mm, ESC/POS, raster/Urdu and the browser-print fallback follow [06](../06-printing.md). The slip ends with the standard `Powered by AlgoVyn` line because it is a customer-facing document.
-- `Share` renders the quotation slip to a PNG and opens the OS share sheet with that file plus a text message; with a customer phone it downloads the PNG and opens the same `https://wa.me/<number>?text=` link as bills. `PDF` downloads a one-page PDF of the same rendered slip. There is no public quote link or online acceptance page in v1.2.
+- `Share` builds the Option B A4 quotation PDF and shares/downloads it; with a customer phone it opens the same `https://wa.me/<number>?text=` link as bills. There is no public quote link or online acceptance page in v1.2.
 - `Export CSV` exports the current filtered list with the header in [screens/README](README.md#csv-headers-req-b02-t-049); the detail has no CSV action. The full shop export/backup includes `quotations` and `quotation_lines` like every other synced table.
-- Print/share/export work offline and in a read-only shop. A failed print is retried from the print queue; the quote is already saved.
+- Print/send/export work offline and in a read-only shop. A failed print is retried from the print queue; the quote is already saved.
 
 ## Fields and validation
 
@@ -142,8 +142,8 @@ When the cart was opened from `New quote`, `Edit` or `Duplicate`, Sell shows a q
 | Below-cost line on conversion | normal Sell rule (`sale.below_cost` or override); saving the quote only shows the warning |
 | Cancel an issued quote | `sale.create` (anyone who can quote) |
 | Export CSV (list) | `export.data` |
-| Print, share, PDF | anyone who can open the quote |
-| Read-only shop | view, print, share and export only; all writes blocked by the read-only guard |
+| Print, Share | anyone who can open the quote |
+| Read-only shop | view, print, send and export only; all writes blocked by the read-only guard |
 
 No new permission key is added in v1.2. If a shop wants to prevent cashiers from creating quotes, the owner can grant a dedicated `quote.create` key later; that is a separate decision.
 
@@ -152,7 +152,7 @@ No new permission key is added in v1.2. If a shop wants to prevent cashiers from
 - **Empty list**: quote icon, “No quotations yet”, `New quote`.
 - **No search results**: “Nothing matches ‘xyz’” + `Clear filters`.
 - **Offline**: everything on this screen works; the sync badge shows waiting changes. Creating, editing and converting queue normally.
-- **Read-only**: list/detail/print/share/export work; New/Edit/Save/Convert/Cancel are hidden or disabled with `tenant.readOnly.blocked`.
+- **Read-only**: list/detail/print/send/export work; New/Edit/Save/Convert/Cancel are hidden or disabled with `tenant.readOnly.blocked`.
 - **Expired**: warning banner; Convert still available with the re-pricing confirmation.
 - **Converted**: terminal; the sale link is shown; Edit/Convert/Cancel hidden.
 - **Cancelled**: terminal; reason shown in the detail.
@@ -185,10 +185,10 @@ No new permission key is added in v1.2. If a shop wants to prevent cashiers from
 7. Converting twice/closing the tab: abandoning the cart leaves the quote open; a double-click on `Done` never creates two sales.
 8. An expired quote shows `Expired`; `Convert` asks for re-pricing, `Convert at today's prices` works, and `Use quoted prices` requires `catalog.edit`/override and writes the audit row.
 9. A quote with a bundle stores the component snapshot; printing shows one bundle header and the component names/quantities; converting reuses the held-bill bundle revalidation and never creates a synthetic bundle sale line.
-10. Any user with `sale.create` can create, edit, convert and cancel a quote; a user without it cannot. Read-only hides all writes; print/share/export still work.
+10. Any user with `sale.create` can create, edit, convert and cancel a quote; a user without it cannot. Read-only hides all writes; print/send/export still work.
 11. Offline: create, edit, reload, print and convert all work; after reconnect the quote and its conversion sync; a second till receives the quote and can convert it.
 12. Two tills edit the same quote offline: the field merge is recorded; a converted/cancelled quote cannot be edited; two offline conversions do not lose either sale.
 13. The Quotes tab/route is available in the same three languages and RTL; numbers remain Western digits and LTR; the layout works at 1280×800 and 390×844.
-14. The list `Export CSV` has the documented header and only the current filter; `Share` produces the quotation as a PNG and `PDF` downloads the same slip; the full export/restore includes `quotations`/`quotation_lines` and the isolation suite has colliding quote ids across two tenants.
+14. The list `Export CSV` has the documented header and only the current filter; `Share` builds the Option B A4 quotation PDF; the full export/restore includes `quotations`/`quotation_lines` and the isolation suite has colliding quote ids across two tenants.
 15. The quotation list/detail never changes Sales reports, day close, profit, customer balances or stock, and is not included in any sales total.
 16. An old client below client schema 10 never receives quotation rows from pull or snapshot; a current client does.

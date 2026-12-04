@@ -12,6 +12,8 @@ export type SystemPrintResult =
 const LOAD_TIMEOUT_MS = 8000;
 /** `fonts.ready` can wait forever for a face the iframe never receives. */
 const FONT_TIMEOUT_MS = 2000;
+/** A broken image must not stop the print dialog. */
+const IMAGE_TIMEOUT_MS = 2000;
 /** Safety net for browsers that never fire afterprint (the dialog is already gone). */
 const CLEANUP_TIMEOUT_MS = 60_000;
 
@@ -26,6 +28,26 @@ function fontsReady(doc: Document): Promise<void> {
       resolve();
     };
     ready.then(done, done);
+  });
+}
+
+/** Wait for the iframe's images (A4 previews) but never longer than IMAGE_TIMEOUT_MS. */
+async function imagesReady(doc: Document): Promise<void> {
+  const pending = Array.from(doc.images).filter((image) => !image.complete);
+  if (pending.length === 0) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, IMAGE_TIMEOUT_MS);
+    let left = pending.length;
+    const done = () => {
+      left -= 1;
+      if (left > 0) return;
+      clearTimeout(timer);
+      resolve();
+    };
+    for (const image of pending) {
+      image.addEventListener('load', done, { once: true });
+      image.addEventListener('error', done, { once: true });
+    }
   });
 }
 
@@ -52,7 +74,7 @@ function fontFaceCss(doc: Document): string {
 
 export async function printHtmlViaSystem(
   html: string,
-  widthMm: 58 | 80,
+  widthMm: 58 | 80 | 210,
   doc: Document = document,
   printWindow: (win: Window) => void = (win) => win.print(),
 ): Promise<SystemPrintResult> {
@@ -99,13 +121,18 @@ export async function printHtmlViaSystem(
     }
     // Noto Naskh Arabic UI / JetBrains Mono must be ready before the driver rasterises.
     await fontsReady(win.document);
-    // One page as long as the receipt (06 §5.3 / D-087).
-    const style = win.document.createElement('style');
-    style.textContent = fitPageCss(
-      widthMm,
-      win.document.documentElement.scrollHeight,
-    );
-    win.document.head.append(style);
+    // The A4 page is one image; printing before it decodes can produce a blank sheet.
+    await imagesReady(win.document);
+    // Receipts get a page as long as their content (06 §5.3 / D-087); A4 pages
+    // carry their own @page rule in the document.
+    if (widthMm !== 210) {
+      const style = win.document.createElement('style');
+      style.textContent = fitPageCss(
+        widthMm,
+        win.document.documentElement.scrollHeight,
+      );
+      win.document.head.append(style);
+    }
     // Safari/Firefox/mobile may show the dialog asynchronously; removing the
     // frame immediately cancels it. Keep it until afterprint (or a safe fallback).
     const cleanup = () => {

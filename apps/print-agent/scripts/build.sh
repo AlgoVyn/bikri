@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-raw_version="${VERSION:-$(git describe --tags --match 'print-agent-v*' --always --dirty 2>/dev/null || echo 0.1.10)}"
+raw_version="${VERSION:-$(git describe --tags --match 'print-agent-v*' --always --dirty 2>/dev/null || echo 0.1.11)}"
 version="${raw_version#print-agent-v}"
 mkdir -p dist
 rm -rf dist/windows-amd64 dist/linux-amd64 dist/linux-arm64 \

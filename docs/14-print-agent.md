@@ -58,7 +58,7 @@ The OS already has the driver, queue and port. The agent uses them instead of re
 - Mobile agents (Android/iOS tills keep WebUSB/system printing).
 - Direct ZPL/TSPL label commands (roadmap T-104).
 - Fleet management, remote configuration or central monitoring.
-- A4 invoice layout beyond what the existing HTML/bitmap renderer produces.
+- A4 page layout is owned by the till; the agent only spools the already-rendered 210 mm PNG pages in driver mode.
 
 ## 4. Architecture
 
@@ -117,7 +117,7 @@ Bikri sends the exact bytes it already produces in `packages/printer` — text, 
 
 ### 5.2 Driver-rendered image (compatibility fallback)
 
-Bikri renders the receipt to a PNG at the **full paper/head dot width** (576 dots for 80 mm, 384 for 58 mm) and centres a narrower print profile inside it: for 80 mm paper with a printer still set to 58 mm, the 384-dot content sits in a 576-dot canvas with 96 white dots on each side. It sends `paperMm` (physical paper) and `widthDots` (the PNG width). The agent prints it 1:1 through the OS driver.
+Bikri renders the receipt to a PNG at the **full paper/head dot width** (576 dots for 80 mm, 384 for 58 mm) and centres a narrower print profile inside it: for 80 mm paper with a printer still set to 58 mm, the 384-dot content sits in a 576-dot canvas with 96 white dots on each side. It sends `paperMm` (physical paper) and `widthDots` (the PNG width). The agent prints it 1:1 through the OS driver. For A4, the till sends one 1240 x 1754 PNG per page with `paperMm: 210`; CUPS uses `iso_a4_210x297mm` and raises the ppi just enough that 1754 px does not exceed 297 mm, while Windows merges A4 portrait into the queue's `DEVMODE` and fits the page inside the printable area (it does not split at `VERTRES`). A4 is driver-mode only.
 
 **Windows**
 
@@ -196,8 +196,8 @@ Base URL: `http://127.0.0.1:17890/v1`. JSON is UTF-8; binary payloads are base64
 - `encoding`: `"escpos"` (raw) or `"png"` (driver).
 - `data`: complete document. For raw, Bikri already includes cut/drawer commands; the agent must not append its own.
 - `printer`: exact name returned by `/printers`.
-- `paperMm`: physical paper width (58 or 80).
-- `widthDots`: raw jobs = ESC/POS print-area dots (384 for 58 mm, 512 for 80 mm/42, 576 for 80 mm/48); driver jobs = PNG canvas width (the full paper/head width, e.g. 576).
+- `paperMm`: physical paper width (`58`, `80` or `210`; `210` is driver-mode only).
+- `widthDots`: raw jobs = ESC/POS print-area dots (384 for 58 mm, 512 for 80 mm/42, 576 for 80 mm/48); driver jobs = PNG canvas width (the full paper/head width, e.g. 576; A4 pages are 1240 at 150 dpi).
 - `copies`: 1–3; raw ESC/POS jobs are repeated by Bikri (which sends `1`) so the drawer kicks once, while driver jobs let the agent repeat the job.
 - `jobId` is the idempotency key. The agent remembers recent ids for 24 h and returns the same result on a duplicate without printing again. A duplicate of a **done** job returns the stored success; a duplicate of a **failed** or **canceled** job starts a new attempt so the till's Retry works.
 
@@ -221,7 +221,7 @@ States: `received → queued → spooled → printing → done | failed | cancel
 
 ### Versioning
 
-`/health` returns `protocol: 1` and `version`. Bikri requires a minimum protocol and agent version; an older agent is reported in the UI instead of being used silently. `/v1` stays backward compatible within a major protocol. The PWA currently requires protocol `1` and agent **0.1.9** or newer (`AGENT_MIN_VERSION` in `apps/pos/src/print/agent.ts`); the wizard marks an older agent as outdated and refuses to save it. The latest published build is **0.1.10** (`AGENT_RELEASE_TAG`), which carries the Windows GDI pagination, CUPS polling and 30 s shutdown fixes; 0.1.9 remains accepted because the protocol is unchanged.
+`/health` returns `protocol: 1`, `version` and the media widths the build accepts (`papers: [58, 80, 210]`). Bikri requires a minimum protocol and agent version; an older agent is reported in the UI instead of being used silently. `/v1` stays backward compatible within a major protocol. The PWA requires protocol `1` and agent **0.1.9** or newer for thermal printing (`AGENT_MIN_VERSION` in `apps/pos/src/print/agent.ts`); an A4 till additionally needs **0.1.11** or an explicit `papers` entry for 210 mm (`AGENT_A4_MIN_VERSION`). The wizard marks an older agent as outdated and refuses to save it as an A4 transport; the A4 print action also probes `/health` and falls back to the system dialog instead of sending a 210 mm job to a thermal-only agent. The A4-capable build is **0.1.11** (`AGENT_RELEASE_TAG`), which adds A4 `papers`, Windows `DEVMODE`/fit-to-page printing and the CUPS A4 height fix.
 
 ## 7. Security
 
@@ -338,7 +338,7 @@ type PrinterKv = {
     printerName: string;
     mode: 'raw' | 'driver';
   };
-  paper_mm?: 58 | 80;
+  paper_mm?: 58 | 80 | 210;
   chars_per_line?: number;
   dots?: number;
   // ... existing cut/drawer/logo/QR/copies fields
@@ -364,7 +364,7 @@ type PrinterKv = {
 ### Wizard / Settings
 
 - New connection option **"Print service (recommended)"** in `PrinterWizard`, visible on Windows/Linux/macOS.
-- Flow: detect `/health` → install link if missing → pair (code from agent UI) → choose printer from `/printers` → choose raw/driver → test print → save.
+- Flow: detect `/health` → install link if missing → pair (code from agent UI) → choose printer from `/printers` → choose raw/driver → test print → save. A4 settings use the agent-only pairing flow and save `kind: 'a4'`, `transport: 'agent'`, `mode: 'driver'`.
 - Settings → Printer shows agent status, version, selected queue and last job status; the separate agent page is only a fallback for recovery.
 - Fallback message and a one-click "Switch to system printing" if the agent is unavailable.
 - i18n keys in `en.json`, `ur.json`, `roman-ur.json`; unit tests with a fake agent; Playwright test against a mock agent; docs 06/17 updated.
@@ -404,6 +404,7 @@ No changes to `apps/api`, D1, sync, auth or tenancy. The agent is per-till infra
 - **Config:** `%APPDATA%\bikri-print-agent\config.json` (per-user Windows; `os.UserConfigDir()` = `%APPDATA%`), `~/.config/bikri-print-agent/config.json` (Linux), `~/Library/Application Support/bikri-print-agent/config.json` (macOS). Token stored as a hash; file permissions restricted. Development origins passed with `--allow-origin` exist only for that run and are never written. `port` must be 1–65535; a hand-edited value fails startup instead of binding an ephemeral or invalid port. A config with `paired: true` and no `tokenHash` loads as unpaired, so the page offers a new pairing code instead of locking the till out. The log is opened before the config is loaded and every startup failure (unreadable/corrupt config, invalid or busy port, backend init) is written to it, so a Windows GUI build with no stderr cannot exit silently.
 - **Logs:** Windows `%LOCALAPPDATA%\Bikri\PrintAgent\logs\agent.log` (plus `crash.log` for fatal panics, appended across restarts), Linux `~/.local/state/bikri-print-agent/logs/agent.log`, macOS `~/Library/Logs/BikriPrintAgent/agent.log`; JSON lines, rotated at 5 MB while running with one previous file; no receipt payloads. Logs go to the rotating file even when the process has no usable stderr (Windows GUI builds) or a log write fails.
 - **Health:** `/health` and `/diagnostics` (token required). Bikri's "Copy printer info" combines agent version, platform, queues and last error. A slow enumeration does not make health report zero printers: if the 300 ms health probe expires while a background refresh is still running (or its own first refresh is slow), `/health` and `/printers` return the last known queue list. The refresh itself keeps running for the next caller.
+- **A4:** the A4 settings card exposes the same pairing flow; the agent validates every page's PNG and prints each page as an A4 driver job. The till falls back to the system dialog when no agent is paired or the paired agent does not advertise 210 mm support.
 - **Update:** signed `latest.json` with version, SHA-256 and minimum protocol; v1 notifies and links to the installer; auto-update only after signature verification is implemented.
 - **Uninstall:** removes the app, autostart, shortcuts, logs and the per-user config (`%APPDATA%\bikri-print-agent`, `~/.config/bikri-print-agent` with its state under `~/.local/state/bikri-print-agent`, `~/Library/Application Support/bikri-print-agent`), so a reinstall starts unpaired rather than "already paired" with a token the till no longer has; leaves OS queues and drivers untouched.
 - **Support bundle:** metadata only; explicitly excludes receipt data, tokens and customer information.
@@ -531,11 +532,12 @@ GET /v1/health
 ```json
 {
   "app": "bikri-print-agent",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "protocol": 1,
   "platform": "windows/amd64",
   "paired": true,
-  "printers": 2
+  "printers": 2,
+  "papers": [58, 80, 210]
 }
 ```
 

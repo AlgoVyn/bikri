@@ -486,8 +486,11 @@ func validateRequest(req JobRequest) error {
 	if req.Mode == "driver" && req.Encoding != "png" {
 		return errors.New(`driver jobs need encoding="png"`)
 	}
-	if req.PaperMM != 0 && req.PaperMM != 58 && req.PaperMM != 80 {
-		return errors.New("paperMm must be 58 or 80")
+	if req.PaperMM != 0 && req.PaperMM != 58 && req.PaperMM != 80 && req.PaperMM != 210 {
+		return errors.New("paperMm must be 58, 80 or 210")
+	}
+	if req.PaperMM == 210 && req.Mode != "driver" {
+		return errors.New("A4 (210 mm) jobs need driver mode")
 	}
 	if req.WidthDots < 0 || req.WidthDots > 2048 {
 		return errors.New("widthDots is out of range")

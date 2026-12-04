@@ -2,14 +2,13 @@ import { businessDate } from '@bikri/core';
 import type { RasterSource } from '@bikri/printer';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   buttonPrimary,
   buttonQuiet,
   pageClass,
 } from '../components/classes.ts';
-import { ExportMenu } from '../components/ExportMenu.tsx';
 import { ChevronRightIcon, SuppliersIcon } from '../components/icons.tsx';
 import { MoneyText } from '../components/MoneyText.tsx';
 import { PageActions } from '../components/PageActions.tsx';
@@ -23,6 +22,7 @@ import {
 import { SubpageHeader } from '../components/SubpageHeader.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
+import { type PrinterKv, printerKind, waNumber } from '../data/receipt.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import {
   supplierBalance,
@@ -32,15 +32,31 @@ import {
 import { plainKey, useHotkey } from '../lib/hotkeys.ts';
 import { createStatementExports } from '../lib/statementExports.ts';
 import { useRecordBack } from '../peek/recordBack.ts';
-import { shareImage } from '../print/shareImage.ts';
+import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
+import { a4DocumentPdf } from '../print/a4Document.ts';
+import { supplierReturnA4Document } from '../print/a4Documents.ts';
+import { SendDialog } from '../print/SendDialog.tsx';
+import {
+  deliverFile,
+  type SendDelivery,
+  sendResultMessage,
+} from '../print/sendFile.ts';
+import { closeShareWindow, openShareWindow } from '../print/shareWindow.ts';
+import { useThermalPrintAction } from '../print/ThermalPrintDialog.tsx';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
+import {
+  printCustomerStatement,
+  statementPreviewPng,
+} from '../udhaar/creditPrint.ts';
 import { DeliveryDetailDialog } from './DeliveryDetailDialog.tsx';
 import {
   dateText,
+  shortDateText,
   supplierBalanceTone,
   supplierEntryDescription,
+  supplierEntryDescriptionShort,
 } from './format.ts';
 import { PaySupplierDialog } from './PaySupplierDialog.tsx';
 import { SupplierDialog } from './SupplierDialog.tsx';
@@ -64,6 +80,7 @@ export function SupplierStatement({
   const recordBack = useRecordBack('/suppliers', 'nav.suppliers');
   const { can, role } = useCurrentStaff();
   const canSeeDelivery = can('purchase.create') || can('cost.view');
+  const canSeeCosts = can('cost.view') || can('purchase.create');
   const readOnly = useReadOnly();
   const [payOpen, setPayOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -73,10 +90,19 @@ export function SupplierStatement({
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [visibleRows, setVisibleRows] = useState(STATEMENT_PAGE);
-  const busyRef = useRef(false);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [returnShareId, setReturnShareId] = useState<string | null>(null);
+  const [sendingReturn, setSendingReturn] = useState(false);
   // One layout at a time; the hidden one still mapped every entry and formatted
   // its dates (D-231).
   const wide = useMediaQuery('(min-width: 640px)');
+  const printer =
+    useLiveQuery(
+      async () =>
+        ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
+      [],
+    ) ?? null;
   const range =
     from || to
       ? { from: from || '0000-01-01', to: to || '9999-12-31' }
@@ -95,6 +121,8 @@ export function SupplierStatement({
       shopName: String(shop?.name ?? ''),
       shopAddress: String(shop?.address ?? ''),
       shopPhone: String(shop?.phone ?? ''),
+      showLogo: Number(shop?.show_logo_on_receipt ?? 1) !== 0,
+      showShopName: Number(shop?.show_shop_name_on_receipt ?? 1) !== 0,
       logo: ((await db.kv.get('logo_bitmap'))?.value ??
         null) as RasterSource | null,
     };
@@ -147,13 +175,31 @@ export function SupplierStatement({
     { enabled: can('purchase.create') && !readOnly },
   );
 
+  const a4 = useA4PrintAction({
+    title: t('ui.a4_statement_title'),
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => {
+      const { statementPngPages } = await import('../udhaar/statementFile.ts');
+      return statementPngPages(await fullMeta());
+    },
+  });
+  const thermal = useThermalPrintAction({
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => statementPreviewPng(getDb(), await fullMeta()),
+    onPrint: async () => {
+      await printCustomerStatement(getDb(), await fullMeta());
+    },
+  });
+
   const tz = data?.tz ?? 'Asia/Karachi';
   type StatementData = NonNullable<typeof data>['statement'];
   const mapRows = useCallback(
     (value: StatementData) =>
       value.rows.map((row) => ({
         date: dateText(String(row.entry.business_date), i18n.language, tz),
+        dateShort: shortDateText(String(row.entry.business_date), tz),
         description: supplierEntryDescription(t, row),
+        descriptionShort: supplierEntryDescriptionShort(t, row),
         got: row.got,
         paid: row.paid,
         debit: row.got,
@@ -183,11 +229,15 @@ export function SupplierStatement({
     shopName,
     shopAddress,
     shopPhone,
+    showLogo,
+    showShopName,
     logo,
   } = data;
   const name = String(supplier.name);
   const supplierPhone = String(supplier.phone ?? '');
   const supplierAddress = String(supplier.address ?? '');
+  // The stored phone may not be a usable wa.me number; do not offer WhatsApp for it.
+  const sharePhone = waNumber(supplierPhone) ? supplierPhone : null;
   // The data layer returns the newest page; CSV/PDF/share load every row separately.
   const shownRows = statement.rows;
   const shownOpening = statement.openingBalance;
@@ -200,6 +250,13 @@ export function SupplierStatement({
         ? String(row.entry.source_id)
         : null
       : null;
+  const returnIdFor = (row: (typeof shownRows)[number]): string | null =>
+    can('export.data') &&
+    canSeeCosts &&
+    row.kind === 'return' &&
+    row.entry.source_id
+      ? String(row.entry.source_id)
+      : null;
   const periodValue =
     from || to
       ? `${from ? dateText(from, i18n.language, tz) : '…'} – ${
@@ -210,7 +267,9 @@ export function SupplierStatement({
     shopName,
     shopAddress,
     shopPhone,
-    logo,
+    logo: printer?.print_logo === false ? null : logo,
+    showLogo,
+    showShopName,
     customerName: name,
     phone: supplierPhone,
     balance,
@@ -243,6 +302,7 @@ export function SupplierStatement({
       totalCredit: t('office.suppliers.total_credit'),
       closing: t('office.suppliers.closing_balance'),
       generatedBy: t('office.suppliers.generated_by'),
+      pageOf: t('ui.a4_page_of', { page: '{page}', pages: '{pages}' }),
       asOf: t('office.suppliers.as_of', {
         date: dateText(businessDate(Date.now(), tz), i18n.language, tz),
       }),
@@ -254,7 +314,7 @@ export function SupplierStatement({
       supplierId,
       Number.POSITIVE_INFINITY,
       range,
-      true,
+      canSeeCosts,
     );
   const fullMeta = async () => {
     const full = await fullStatement();
@@ -264,7 +324,67 @@ export function SupplierStatement({
       openingBalance: full.openingBalance,
     };
   };
-  const { exportCsv, exportPdf } = createStatementExports({
+  const printStatement = async () => {
+    if (printerKind(printer) === 'a4') {
+      await a4.start();
+      return;
+    }
+    await thermal.start();
+  };
+  const sendStatement = async (delivery: SendDelivery) => {
+    if (sending) return;
+    const win = delivery === 'whatsapp' ? openShareWindow() : null;
+    setSending(true);
+    try {
+      const { statementPdf } = await import('../udhaar/statementFile.ts');
+      const blob = await statementPdf(await fullMeta());
+      const result = await deliverFile({
+        blob,
+        filename: `statement-${name}.pdf`,
+        text: `${t('office.suppliers.statement')} · ${name}`,
+        title: name,
+        phone: sharePhone,
+        delivery,
+        win,
+      });
+      setSendOpen(false);
+      const message = sendResultMessage(result);
+      if (message) toast.push(t(message), 'info');
+    } catch {
+      closeShareWindow(win);
+      toast.push(t('ui.send_failed'), 'error');
+    } finally {
+      setSending(false);
+    }
+  };
+  const shareReturn = async (delivery: SendDelivery) => {
+    if (!returnShareId || sendingReturn) return;
+    const currentReturnId = returnShareId;
+    const win = delivery === 'whatsapp' ? openShareWindow() : null;
+    setSendingReturn(true);
+    try {
+      const doc = await supplierReturnA4Document(getDb(), currentReturnId);
+      if (!doc) throw new Error('missing supplier return');
+      const result = await deliverFile({
+        blob: await a4DocumentPdf(doc),
+        filename: `supplier-return-${currentReturnId.slice(-8)}.pdf`,
+        text: `${t('office.suppliers.return_title')} · ${name}`,
+        title: name,
+        phone: sharePhone,
+        delivery,
+        win,
+      });
+      setReturnShareId((id) => (id === currentReturnId ? null : id));
+      const message = sendResultMessage(result);
+      if (message) toast.push(t(message), 'info');
+    } catch {
+      closeShareWindow(win);
+      toast.push(t('ui.send_failed'), 'error');
+    } finally {
+      setSendingReturn(false);
+    }
+  };
+  const { exportCsv } = createStatementExports({
     t,
     toast,
     loadFull: fullStatement,
@@ -278,24 +398,6 @@ export function SupplierStatement({
     filePrefix: 'supplier',
     name,
   });
-  const share = async () => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    try {
-      const { statementPng } = await import('../udhaar/statementFile.ts');
-      const png = await statementPng(await fullMeta());
-      const file = new File([png], `supplier-${name}.png`, {
-        type: 'image/png',
-      });
-      if ((await shareImage(file, { title: name })) === 'downloaded')
-        toast.push(t('done.image_saved'));
-    } catch (err) {
-      if ((err as Error).name !== 'AbortError')
-        toast.push(t('done.share_failed'), 'error');
-    } finally {
-      busyRef.current = false;
-    }
-  };
 
   return (
     <div
@@ -358,12 +460,24 @@ export function SupplierStatement({
                     {t('office.suppliers.pay_supplier')}
                   </button>
                 ) : null}
-                {can('export.data') && rows.length > 0 ? (
-                  <ExportMenu
-                    onCsv={() => void exportCsv()}
-                    onPdf={() => void exportPdf()}
-                    onShare={() => void share()}
-                  />
+                {can('export.data') ? (
+                  <>
+                    <button
+                      type="button"
+                      className={buttonQuiet}
+                      onClick={() => void printStatement()}
+                    >
+                      {t('office.suppliers.print_statement')}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="supplier-share-statement"
+                      className={buttonQuiet}
+                      onClick={() => setSendOpen(true)}
+                    >
+                      {t('ui.send')}
+                    </button>
+                  </>
                 ) : null}
               </>
             }
@@ -392,22 +506,21 @@ export function SupplierStatement({
                     },
                   ]
                 : []),
-              ...(can('export.data') && rows.length > 0
+              ...(can('export.data')
                 ? [
                     {
-                      label: t('ui.export_csv'),
+                      label: t('office.suppliers.print_statement'),
                       mobileOnly: true,
+                      onSelect: () => void printStatement(),
+                    },
+                    {
+                      label: t('ui.send'),
+                      mobileOnly: true,
+                      onSelect: () => setSendOpen(true),
+                    },
+                    {
+                      label: t('office.suppliers.export_csv'),
                       onSelect: () => void exportCsv(),
-                    },
-                    {
-                      label: t('ui.export_pdf'),
-                      mobileOnly: true,
-                      onSelect: () => void exportPdf(),
-                    },
-                    {
-                      label: t('ui.export_share'),
-                      mobileOnly: true,
-                      onSelect: () => void share(),
                     },
                   ]
                 : []),
@@ -484,9 +597,20 @@ export function SupplierStatement({
                     <ChevronRightIcon className="size-3.5 shrink-0 rtl:rotate-180" />
                   </button>
                 ) : (
-                  <p className="mt-1 flex items-center gap-1">
+                  <span className="mt-1 flex items-center gap-2">
                     {rows[index]?.description}
-                  </p>
+                    {returnIdFor(row) ? (
+                      <button
+                        type="button"
+                        className="text-caption underline underline-offset-2"
+                        onClick={() =>
+                          setReturnShareId(returnIdFor(row) ?? null)
+                        }
+                      >
+                        {t('ui.send')}
+                      </button>
+                    ) : null}
+                  </span>
                 )}
                 <dl className="mt-2 grid grid-cols-2 gap-2">
                   <div>
@@ -527,17 +651,31 @@ export function SupplierStatement({
               header: t('office.suppliers.description'),
               cell: (row, index) => {
                 const purchaseId = purchaseIdFor(row);
-                return purchaseId ? (
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 text-start underline-offset-2 hover:underline"
-                    onClick={() => openDelivery(purchaseId)}
-                  >
+                const returnId = returnIdFor(row);
+                if (purchaseId)
+                  return (
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1 text-start underline-offset-2 hover:underline"
+                      onClick={() => openDelivery(purchaseId)}
+                    >
+                      {rows[index]?.description}
+                      <ChevronRightIcon className="size-3.5 shrink-0 rtl:rotate-180" />
+                    </button>
+                  );
+                return (
+                  <span className="inline-flex items-center gap-2">
                     {rows[index]?.description}
-                    <ChevronRightIcon className="size-3.5 shrink-0 rtl:rotate-180" />
-                  </button>
-                ) : (
-                  rows[index]?.description
+                    {returnId ? (
+                      <button
+                        type="button"
+                        className="text-caption underline underline-offset-2"
+                        onClick={() => setReturnShareId(returnId)}
+                      >
+                        {t('ui.send')}
+                      </button>
+                    ) : null}
+                  </span>
                 );
               },
             },
@@ -581,6 +719,8 @@ export function SupplierStatement({
         onMore={() => setVisibleRows((count) => count + STATEMENT_PAGE)}
       />
 
+      {a4.dialog}
+      {thermal.dialog}
       <PaySupplierDialog
         open={payOpen}
         onOpenChange={setPayOpen}
@@ -609,6 +749,42 @@ export function SupplierStatement({
               });
           }
         }}
+      />
+      <SendDialog
+        open={sendOpen}
+        onClose={() => setSendOpen(false)}
+        title={t('ui.send')}
+        subtitle={name}
+        options={[
+          {
+            id: 'statement',
+            label: t('ui.send_statement'),
+            hint: t('ui.send_statement_hint'),
+          },
+        ]}
+        selected="statement"
+        onSelect={() => undefined}
+        phone={sharePhone}
+        busy={sending}
+        onSend={(delivery) => void sendStatement(delivery)}
+      />
+      <SendDialog
+        open={returnShareId !== null}
+        onClose={() => setReturnShareId(null)}
+        title={t('ui.send')}
+        subtitle={name}
+        options={[
+          {
+            id: 'return',
+            label: t('ui.send_return'),
+            hint: t('ui.send_return_hint'),
+          },
+        ]}
+        selected="return"
+        onSelect={() => undefined}
+        phone={sharePhone}
+        busy={sendingReturn}
+        onSend={(delivery) => void shareReturn(delivery)}
       />
     </div>
   );

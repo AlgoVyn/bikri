@@ -23,13 +23,102 @@ func acceptDefaultPrinterBuffer(r1 uintptr, errno uint32, needed uint32) bool {
 // GDI device-capability indices, map mode and raster op used by the Windows
 // image path.
 const (
-	gdiLogPixelsX = 88
-	gdiLogPixelsY = 90
-	gdiHorzRes    = 8
-	gdiVertRes    = 10
-	gdiMMText     = 1
-	gdiHalftone   = 4
+	gdiLogPixelsX     = 88
+	gdiLogPixelsY     = 90
+	gdiHorzRes        = 8
+	gdiVertRes        = 10
+	gdiPhysicalWidth  = 110
+	gdiPhysicalHeight = 111
+	gdiMMText         = 1
+	gdiHalftone       = 4
 )
+
+// DEVMODE fields and values used to select A4 portrait on a Windows queue.
+const (
+	dmOrientationField = 0x00000001
+	dmPaperSizeField   = 0x00000002
+	dmInBuffer         = 0x00000008
+	dmOutBuffer        = 0x00000002
+	dmOrientPortrait   = 1
+	dmPaperA4          = 9
+)
+
+// devModeW is the fixed part of DEVMODEW (wingdi.h). The driver may append
+// private bytes after it; callers allocate DocumentPropertiesW's reported size
+// and only read/write these fields.
+type devModeW struct {
+	DeviceName       [32]uint16
+	SpecVersion      uint16
+	DriverVersion    uint16
+	Size             uint16
+	DriverExtra      uint16
+	Fields           uint32
+	Orientation      int16
+	PaperSize        int16
+	PaperLength      int16
+	PaperWidth       int16
+	Scale            int16
+	Copies           int16
+	DefaultSource    int16
+	PrintQuality     int16
+	Color            int16
+	Duplex           int16
+	YResolution      int16
+	TTOption         int16
+	Collate          int16
+	FormName         [32]uint16
+	LogPixels        uint16
+	BitsPerPel       uint32
+	PelsWidth        uint32
+	PelsHeight       uint32
+	DisplayFlags     uint32
+	DisplayFrequency uint32
+	ICMMethod        uint32
+	ICMIntent        uint32
+	MediaType        uint32
+	DitherType       uint32
+	Reserved1        uint32
+	Reserved2        uint32
+	PanningWidth     uint32
+	PanningHeight    uint32
+}
+
+// gdiRect is a destination rectangle in device pixels.
+type gdiRect struct {
+	X      int
+	Y      int
+	Width  int
+	Height int
+}
+
+// gdiFitRect centres an image inside the printable area without cropping or
+// changing its aspect ratio. A4 documents are already one page; fitting them
+// here avoids the thermal band split that used to cut a page at VERTRES.
+func gdiFitRect(width, height, areaWidth, areaHeight int) gdiRect {
+	if width < 1 || height < 1 || areaWidth < 1 || areaHeight < 1 {
+		return gdiRect{}
+	}
+	scale := math.Min(
+		float64(areaWidth)/float64(width),
+		float64(areaHeight)/float64(height),
+	)
+	outWidth := int(math.Round(float64(width) * scale))
+	outHeight := int(math.Round(float64(height) * scale))
+	if outWidth < 1 {
+		outWidth = 1
+	}
+	if outHeight < 1 {
+		outHeight = 1
+	}
+	outWidth = min(outWidth, areaWidth)
+	outHeight = min(outHeight, areaHeight)
+	return gdiRect{
+		X:      (areaWidth - outWidth) / 2,
+		Y:      (areaHeight - outHeight) / 2,
+		Width:  outWidth,
+		Height: outHeight,
+	}
+}
 
 // gdiTargetSize converts the source bitmap into device pixels. The image path
 // draws in MM_TEXT, where one unit is one printer pixel, so sending a 576-dot

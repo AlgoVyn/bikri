@@ -9,8 +9,10 @@ export const AGENT_URL = 'http://127.0.0.1:17890';
 export const AGENT_PROTOCOL = 1;
 /** Older agents are reported in the wizard and cannot be saved (docs/14 §6). */
 export const AGENT_MIN_VERSION = '0.1.9';
+/** A4 driver jobs need `paperMm: 210` support, added in this agent release. */
+export const AGENT_A4_MIN_VERSION = '0.1.11';
 /** Update this tag when publishing a new print-agent release. */
-export const AGENT_RELEASE_TAG = 'print-agent-v0.1.10';
+export const AGENT_RELEASE_TAG = 'print-agent-v0.1.11';
 export const AGENT_RELEASE_URL = `https://github.com/AlgoVyn/bikri/releases/tag/${AGENT_RELEASE_TAG}`;
 const releaseAsset = (name: string) =>
   `https://github.com/AlgoVyn/bikri/releases/download/${AGENT_RELEASE_TAG}/${name}`;
@@ -26,6 +28,22 @@ export const AGENT_DOWNLOADS = {
 export const AGENT_SHA256_URL = releaseAsset('SHA256SUMS');
 export type AgentDownloadKey = keyof typeof AGENT_DOWNLOADS;
 export type AgentPlatform = 'windows' | 'linux' | 'macos' | null;
+
+/**
+ * The print agent runs on a desktop OS, not on a phone, tablet or iPad. A touch
+ * Windows all-in-one still qualifies; an iPadOS browser reports Macintosh, so
+ * maxTouchPoints distinguishes it from a Mac desktop.
+ */
+export function agentSetupSupported(
+  ua = typeof navigator === 'undefined' ? '' : navigator.userAgent,
+  maxTouchPoints = typeof navigator === 'undefined'
+    ? 0
+    : (navigator.maxTouchPoints ?? 0),
+): boolean {
+  if (/Mobi|Android|iPad|Tablet/iu.test(ua)) return false;
+  if (/Macintosh/iu.test(ua) && maxTouchPoints > 1) return false;
+  return ua.length > 0;
+}
 
 /** Best-effort platform for choosing the primary download; never used for security. */
 export function agentPlatform(
@@ -54,6 +72,8 @@ export type AgentHealth = {
   platform: string;
   paired: boolean;
   printers: number;
+  /** Media widths this agent accepts; absent on agents older than 0.1.11. */
+  papers?: number[];
   /** Present only while unpaired; short-lived, shown inside Bikri. */
   pairingCode?: string;
 };
@@ -70,7 +90,7 @@ export type AgentPrintRequest = {
   jobId: string;
   printer: string;
   mode: AgentMode;
-  paperMm: 58 | 80;
+  paperMm: 58 | 80 | 210;
   /** Raw: ESC/POS print-area dots. Driver: PNG canvas width in dots. */
   widthDots?: number;
   copies?: number;
@@ -194,6 +214,23 @@ export function agentCompatible(health: AgentHealth | null): boolean {
     health.protocol === AGENT_PROTOCOL &&
     agentVersionAtLeast(health.version)
   );
+}
+
+/** A4 driver jobs need an agent that advertises 210 mm support. */
+export function agentSupportsA4(health: AgentHealth | null): boolean {
+  if (health === null || health.protocol !== AGENT_PROTOCOL) return false;
+  if (Array.isArray(health.papers)) return health.papers.includes(210);
+  // Agents before 0.1.11 do not advertise `papers`; accept only the release
+  // that introduced A4, never an older thermal-only build.
+  return agentVersionAtLeast(health.version, AGENT_A4_MIN_VERSION);
+}
+
+/** Whether an agent can drive the selected printer kind. */
+export function agentCompatibleFor(
+  kind: 'thermal' | 'a4',
+  health: AgentHealth | null,
+): boolean {
+  return agentCompatible(health) && (kind !== 'a4' || agentSupportsA4(health));
 }
 
 const HEALTH_TIMEOUT_MS = 5000;

@@ -110,7 +110,7 @@ test.describe('Quotations (v1.2)', () => {
       ).toHaveLength(0);
       expect(await idbAll(page, 'quotation_lines')).toHaveLength(1);
 
-      // Share uses the OS share sheet with the quotation text.
+      // Share uses the OS share sheet with the quotation PDF and text.
       await page.evaluate(() => {
         Object.defineProperty(navigator, 'canShare', {
           configurable: true,
@@ -123,7 +123,11 @@ test.describe('Quotations (v1.2)', () => {
           },
         });
       });
-      await detailAction(page, 'share-quote', /Share|شیئر/u);
+      await detailAction(page, 'send-quote', /Share|شیئر/u);
+      await page
+        .getByRole('dialog', { name: /Share|شیئر/u })
+        .getByRole('button', { name: /Share|WhatsApp|شیئر|واٹس/u })
+        .click();
       await expect
         .poll(() =>
           page.evaluate(
@@ -132,16 +136,7 @@ test.describe('Quotations (v1.2)', () => {
               '',
           ),
         )
-        .toContain('QUOTATION');
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              (window as unknown as { __shared?: ShareData }).__shared?.text ??
-              '',
-          ),
-        )
-        .toContain('not a tax invoice');
+        .toMatch(/QUOTATION|کوٹیشن/u);
       await expect
         .poll(() =>
           page.evaluate(
@@ -151,15 +146,18 @@ test.describe('Quotations (v1.2)', () => {
           ),
         )
         .toBe(1);
-
-      const [pdfFile] = await Promise.all([
-        page.waitForEvent('download'),
-        detailAction(page, 'pdf-quote', /PDF/u),
-      ]);
-      const pdfBytes = await readFile((await pdfFile.path()) ?? '');
-      expect(pdfBytes.subarray(0, 5).toString()).toBe('%PDF-');
+      const pdfHead = await page.evaluate(async () => {
+        const file = (window as unknown as { __shared?: ShareData }).__shared
+          ?.files?.[0];
+        if (!file) return '';
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        return new TextDecoder().decode(bytes.subarray(0, 5));
+      });
+      expect(pdfHead).toBe('%PDF-');
 
       await detailAction(page, 'print-quote', /Print|پرنٹ/u);
+      await expect(page.getByTestId('thermal-preview')).toBeVisible();
+      await page.getByTestId('thermal-preview-print').click();
       await expect
         .poll(async () => {
           const jobs = await idbAll<Row>(page, 'print_jobs');

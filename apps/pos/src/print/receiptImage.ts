@@ -1,7 +1,8 @@
 /**
  * Receipt as a picture (06 §1 "share", screens/07 AC 2): the same laid-out lines the thermal
  * printer gets, drawn on a canvas `dots` wide in the receipt fonts, with the shop logo on top.
- * PNG for WhatsApp / Web Share; a one-page PDF (the JPEG of the same canvas) for Download PDF.
+ * PNG for the receipt image / Web Share; a one-page PDF (the JPEG of the same canvas)
+ * for the A4 document, statement and report exports.
  */
 
 import {
@@ -273,35 +274,45 @@ export function canvasBlob(
   });
 }
 
-/** Wrap a canvas as a one-page JPEG-backed PDF at `widthMm`. */
+/** Wrap canvases as a JPEG-backed multi-page PDF at `widthMm`. */
+export async function canvasesToPdfBlob(
+  canvases: readonly HTMLCanvasElement[],
+  widthMm: number,
+): Promise<Blob> {
+  const pages = await Promise.all(
+    canvases.map(async (canvas) => ({
+      jpeg: new Uint8Array(
+        await (await canvasBlob(canvas, 'image/jpeg', 0.92)).arrayBuffer(),
+      ),
+      width: canvas.width,
+      height: canvas.height,
+    })),
+  );
+  return new Blob([jpegsToPdf(pages, widthMm) as BlobPart], {
+    type: 'application/pdf',
+  });
+}
+
+/** Wrap one canvas as a one-page JPEG-backed PDF at `widthMm`. */
 export async function canvasToPdfBlob(
   canvas: HTMLCanvasElement,
   widthMm: number,
 ): Promise<Blob> {
-  const jpeg = new Uint8Array(
-    await (await canvasBlob(canvas, 'image/jpeg', 0.92)).arrayBuffer(),
-  );
-  return new Blob(
-    [jpegToPdf(jpeg, canvas.width, canvas.height, widthMm) as BlobPart],
-    { type: 'application/pdf' },
-  );
+  return canvasesToPdfBlob([canvas], widthMm);
 }
 
 /**
- * Minimal one-page PDF that shows a JPEG at the receipt's paper width
- * (no PDF library: catalog, pages, page, content stream, DCT image).
+ * Minimal multi-page PDF that shows JPEGs at the document width (no PDF library:
+ * catalog, page tree, one content stream and one DCT image per page).
  */
-export function jpegToPdf(
-  jpeg: Uint8Array,
-  width: number,
-  height: number,
+export function jpegsToPdf(
+  pages: readonly { jpeg: Uint8Array; width: number; height: number }[],
   widthMm: number,
 ): Uint8Array {
+  if (pages.length === 0) throw new Error('a PDF needs at least one page');
   const enc = new TextEncoder();
   const wPt = (widthMm / 25.4) * 72;
-  const hPt = (wPt * height) / width;
   const f = (n: number) => n.toFixed(2);
-  const content = `q ${f(wPt)} 0 0 ${f(hPt)} 0 0 cm /Im0 Do Q`;
   const parts: Uint8Array[] = [];
   const offsets: number[] = [];
   let length = 0;
@@ -314,34 +325,61 @@ export function jpegToPdf(
     offsets[n] = length;
     push(`${n} 0 obj\n${body}\nendobj\n`);
   };
+  const pageIds = pages.map((_, index) => 3 + index * 3);
   push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
   obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
-  obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
   obj(
-    3,
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(wPt)} ${f(hPt)}] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>`,
+    2,
+    `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>`,
   );
-  obj(4, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
-  offsets[5] = length;
-  push(
-    `5 0 obj\n<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`,
-  );
-  push(jpeg);
-  push('\nendstream\nendobj\n');
+  pages.forEach((page, index) => {
+    const pageId = 3 + index * 3;
+    const contentId = pageId + 1;
+    const imageId = pageId + 2;
+    const hPt = (wPt * page.height) / page.width;
+    const content = `q ${f(wPt)} 0 0 ${f(hPt)} 0 0 cm /Im0 Do Q`;
+    obj(
+      pageId,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(wPt)} ${f(hPt)}] /Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`,
+    );
+    obj(
+      contentId,
+      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    );
+    offsets[imageId] = length;
+    push(
+      `${imageId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.jpeg.length} >>\nstream\n`,
+    );
+    push(page.jpeg);
+    push('\nendstream\nendobj\n');
+  });
+  const maxObject = 2 + pages.length * 3;
   const xref = length;
-  const rows = [1, 2, 3, 4, 5].map(
-    (n) => `${String(offsets[n]).padStart(10, '0')} 00000 n \n`,
+  const rows = Array.from(
+    { length: maxObject },
+    (_, index) =>
+      `${String(offsets[index + 1] ?? 0).padStart(10, '0')} 00000 n \n`,
   );
   push(
-    `xref\n0 6\n0000000000 65535 f \n${rows.join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`,
+    `xref\n0 ${maxObject + 1}\n0000000000 65535 f \n${rows.join('')}trailer\n<< /Size ${maxObject + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`,
   );
   const out = new Uint8Array(length);
   let at = 0;
-  for (const p of parts) {
-    out.set(p, at);
-    at += p.length;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
   }
   return out;
+}
+
+/** Backwards-compatible one-page helper used by tests and simple exports. */
+export function jpegToPdf(
+  jpeg: Uint8Array,
+  width: number,
+  height: number,
+  widthMm: number,
+): Uint8Array {
+  return jpegsToPdf([{ jpeg, width, height }], widthMm);
 }
 
 /** Saves a blob through a temporary link (the browser's download). */

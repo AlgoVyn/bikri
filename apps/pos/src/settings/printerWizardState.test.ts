@@ -81,6 +81,33 @@ describe('printer wizard state', () => {
     ).toBe(false);
   });
 
+  it('requires an A4-capable, driver-mode agent for an A4 till', () => {
+    const a4: PrinterKv = {
+      kind: 'a4',
+      transport: 'agent',
+      agent: { ...agent, mode: 'driver' },
+    };
+    expect(
+      printerConnected(
+        a4,
+        { ...healthy, version: '0.1.11', papers: [58, 80, 210] },
+        true,
+      ),
+    ).toBe(true);
+    // 0.1.10 is a valid thermal agent but rejects paperMm 210.
+    expect(printerConnected(a4, { ...healthy, version: '0.1.10' }, true)).toBe(
+      false,
+    );
+    // A4 always needs the driver path, not raw ESC/POS.
+    expect(
+      printerConnected(
+        { ...a4, agent: { ...a4.agent!, mode: 'raw' } },
+        { ...healthy, version: '0.1.11', papers: [58, 80, 210] },
+        true,
+      ),
+    ).toBe(false);
+  });
+
   it('keeps USB and system gating', () => {
     expect(printerConnected({ transport: 'system' }, null)).toBe(true);
     expect(printerConnected({ transport: 'usb' }, null)).toBe(false);

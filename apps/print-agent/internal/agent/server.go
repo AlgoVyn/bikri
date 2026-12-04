@@ -186,12 +186,14 @@ func requestToken(r *http.Request) string {
 }
 
 type healthResponse struct {
-	App         string `json:"app"`
-	Version     string `json:"version"`
-	Protocol    int    `json:"protocol"`
-	Platform    string `json:"platform"`
-	Paired      bool   `json:"paired"`
-	Printers    int    `json:"printers"`
+	App      string `json:"app"`
+	Version  string `json:"version"`
+	Protocol int    `json:"protocol"`
+	Platform string `json:"platform"`
+	Paired   bool   `json:"paired"`
+	Printers int    `json:"printers"`
+	// Papers is the media widths this build accepts. Older agents omit it.
+	Papers      []int  `json:"papers"`
 	PairingCode string `json:"pairingCode,omitempty"`
 }
 
@@ -211,6 +213,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		Platform:    platformName(),
 		Paired:      s.auth.Paired(),
 		Printers:    printers,
+		Papers:      []int{58, 80, 210},
 		PairingCode: s.auth.PairingCode(),
 	})
 }

@@ -45,4 +45,18 @@ export function supplierEntryDescription(
   return row.note || t('office.suppliers.entry_adjustment');
 }
 
+export function supplierEntryDescriptionShort(
+  t: TFunction,
+  row: SupplierStatementEntry,
+): string {
+  if (row.kind === 'purchase')
+    return t('office.suppliers.entry_delivery_short', {
+      invoice: row.invoiceNo || '—',
+    });
+  if (row.kind === 'return')
+    return t('office.suppliers.entry_return_short', { count: row.lineCount });
+  return supplierEntryDescription(t, row);
+}
+
 export { formatBusinessDate as dateText } from '../lib/date.ts';
+export { shortDateText } from '../lib/udhaarFormat.ts';

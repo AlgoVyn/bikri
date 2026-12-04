@@ -21,7 +21,16 @@ import { auditLog, writeAction, writeScope } from './write.ts';
 
 /** `kv.printer` (06 §8, screens/17 Printer). Missing fields take the defaults noted. */
 export type PrinterKv = {
+  /** One printer per till: a thermal receipt printer or an A4 office printer. */
+  kind?: 'thermal' | 'a4';
   transport?: 'usb' | 'serial' | 'system' | 'agent';
+  /** Saved thermal transport while the till is in A4 mode. */
+  thermal_transport?: 'usb' | 'serial' | 'system' | 'agent';
+  /** Saved thermal agent queue/mode while the till is in A4 mode. */
+  thermal_agent?: {
+    printerName: string;
+    mode: 'raw' | 'driver';
+  };
   /** Physical paper/head width. Default 80. */
   paper_mm?: 58 | 80;
   /** Printer's current printable line width. 32 = a 58 mm printer setting. */
@@ -65,7 +74,19 @@ export type PrinterKv = {
   print_day_close?: boolean;
   /** Open the drawer for sales with cash. Default on. */
   drawer?: boolean;
+  /** A4 document switches (used only when `kind === 'a4'`). */
+  a4?: {
+    /** Default on. */
+    amount_words?: boolean;
+  };
 };
+
+/** Defaults to thermal for every existing saved profile. */
+export function printerKind(
+  printer: PrinterKv | null | undefined,
+): 'thermal' | 'a4' {
+  return printer?.kind === 'a4' ? 'a4' : 'thermal';
+}
 
 export type ReceiptPaper = {
   /** Physical paper/head width. */

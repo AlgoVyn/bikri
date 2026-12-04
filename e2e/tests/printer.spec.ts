@@ -107,6 +107,8 @@ test.describe('Printer (T-020)', () => {
       (window as unknown as { __printed: unknown[] }).__printed.length = 0;
     });
     await page.keyboard.press('p');
+    await expect(page.getByTestId('thermal-preview')).toBeVisible();
+    await page.getByTestId('thermal-preview-print').click();
     await expect.poll(() => printedText(page, 'usb')).toContain('REPRINT');
     expect(await printedText(page, 'usb')).not.toContain(DRAWER_PIN2);
   });
@@ -328,7 +330,11 @@ test.describe('Printer (T-020)', () => {
 test.describe('Print service agent (docs/14)', () => {
   test('pairs with the loopback agent, picks the queue and sends a raw ESC/POS test job', async ({
     page,
-  }) => {
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop',
+      'agent setup is desktop-only',
+    );
     let paired = false;
     let lastJob: Record<string, unknown> | null = null;
     const cors = {
@@ -417,7 +423,11 @@ test.describe('Print service agent (docs/14)', () => {
 });
 
 test.describe('Print service agent compatibility mode (docs/14)', () => {
-  test('sends a rendered PNG through the agent', async ({ page }) => {
+  test('sends a rendered PNG through the agent', async ({ page }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop',
+      'agent setup is desktop-only',
+    );
     let paired = false;
     let lastJob: Record<string, unknown> | null = null;
     const cors = {
@@ -496,7 +506,11 @@ test.describe('Print service agent compatibility mode (docs/14)', () => {
 test.describe('Print service agent install links (docs/14)', () => {
   test('shows platform downloads inside the wizard when the agent is not installed', async ({
     page,
-  }) => {
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop',
+      'agent setup is desktop-only',
+    );
     await page.route('**/v1/**', (route) => route.abort());
     await openReadyShop(page, '/bikri/settings/printer');
     await page.getByRole('button', { name: 'Set up printer' }).click();
@@ -511,11 +525,97 @@ test.describe('Print service agent install links (docs/14)', () => {
       page.getByRole('link', { name: 'Windows 10/11 (installer)' }),
     ).toHaveAttribute(
       'href',
-      'https://github.com/AlgoVyn/bikri/releases/download/print-agent-v0.1.10/bikri-print-agent-setup.exe',
+      'https://github.com/AlgoVyn/bikri/releases/download/print-agent-v0.1.11/bikri-print-agent-setup.exe',
     );
     await expect(
       page.getByRole('link', { name: 'SHA-256 checksums' }),
     ).toBeVisible();
     await expectNoHorizontalScroll(page);
+  });
+});
+
+test.describe('A4 print agent (D-331)', () => {
+  test('pairs from the A4 card and prints pages at 210 mm in driver mode', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop',
+      'agent setup is desktop-only',
+    );
+    let paired = false;
+    const jobs: Record<string, unknown>[] = [];
+    const cors = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-private-network': 'true',
+      'access-control-allow-headers': 'authorization, content-type',
+      'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
+    };
+    await page.route('**/v1/**', async (route) => {
+      if (route.request().method() === 'OPTIONS')
+        return route.fulfill({ status: 204, headers: cors });
+      const url = new URL(route.request().url());
+      const json = (value: unknown, status = 200) =>
+        route.fulfill({
+          status,
+          headers: { 'content-type': 'application/json', ...cors },
+          body: JSON.stringify(value),
+        });
+      if (url.pathname === '/v1/health')
+        return json({
+          app: 'bikri-print-agent',
+          version: '0.1.11-test',
+          protocol: 1,
+          platform: 'linux/amd64',
+          paired,
+          printers: 1,
+          papers: [58, 80, 210],
+          pairingCode: paired ? undefined : '123456',
+        });
+      if (url.pathname === '/v1/pair') {
+        paired = true;
+        return json({ token: 'test-token', agentId: 'agent-1' });
+      }
+      if (url.pathname === '/v1/printers')
+        return json([{ name: 'Office A4', isDefault: true }]);
+      if (url.pathname === '/v1/jobs' && route.request().method() === 'POST') {
+        const job = JSON.parse(route.request().postData() ?? '{}') as Record<
+          string,
+          unknown
+        >;
+        jobs.push(job);
+        return json({
+          jobId: String(job.jobId),
+          status: 'done',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+      }
+      return json({ error: 'NOT_FOUND' }, 404);
+    });
+
+    await openReadyShop(page, '/bikri/settings/printer');
+    await page.getByRole('button', { name: 'A4 office printer' }).click();
+    await page.getByRole('button', { name: 'Set up print agent' }).click();
+    await expect(page.getByLabel('Pairing code')).toHaveValue('123456');
+    await page.getByRole('button', { name: 'Pair', exact: true }).click();
+    await expect(page.getByTestId('agent-printer')).toHaveValue('Office A4');
+    await page.getByRole('button', { name: 'Save printer' }).click();
+    await expect(page.getByTestId('printer-summary')).toHaveText(
+      'A4 invoice · Office A4',
+    );
+    await page.getByRole('button', { name: 'Test A4 invoice' }).click();
+    const preview = page.getByRole('dialog', { name: 'A4 invoice' });
+    await expect(
+      preview.getByRole('img', { name: 'A4 invoice' }),
+    ).toBeVisible();
+    await preview.getByRole('button', { name: 'Print', exact: true }).click();
+    await expect.poll(() => jobs.length).toBeGreaterThan(0);
+    expect(jobs[0]).toMatchObject({
+      printer: 'Office A4',
+      mode: 'driver',
+      encoding: 'png',
+      paperMm: 210,
+      widthDots: 1240,
+    });
   });
 });

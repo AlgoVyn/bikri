@@ -222,6 +222,25 @@ function syncDotClass(state: string | undefined): string {
   return 'bg-success';
 }
 
+/** Avatar dot: sync health leads; a missing printer is not a warning by itself. */
+export function staffStatusDotClass(
+  sync: { state?: string; stale?: boolean } | null,
+  printerState: string,
+  variant: 'topbar' | 'rail' = 'topbar',
+): string {
+  const warning = variant === 'rail' ? 'bg-warning-rail' : 'bg-warning';
+  const success = variant === 'rail' ? 'bg-success-rail' : 'bg-success';
+  if (sync?.state === 'error' || printerState === 'failed') return 'bg-danger';
+  if (
+    sync?.state === 'offline' ||
+    sync?.state === 'paused' ||
+    sync?.state === 'quota' ||
+    (sync?.state === 'pending' && sync.stale)
+  )
+    return warning;
+  return success;
+}
+
 /**
  * The compact offline/stale state in the phone top bar. The desktop rail uses the
  * staff avatar dot instead; the staff menu still spells the state out in words.
@@ -301,18 +320,7 @@ export function StaffMenu({
   }, [open]);
   const name = support ? t('lock.support_profile') : String(staff?.name ?? '');
   const initial = name.slice(0, 1).toUpperCase() || '?';
-  const warningDot = variant === 'rail' ? 'bg-warning-rail' : 'bg-warning';
-  const dot =
-    sync?.state === 'error' || printer.state === 'failed'
-      ? 'bg-danger'
-      : sync?.state === 'offline' ||
-          sync?.state === 'paused' ||
-          sync?.state === 'quota' ||
-          (sync?.state === 'pending' && sync.stale)
-        ? warningDot
-        : printer.state === 'none'
-          ? 'bg-border-strong'
-          : 'bg-success';
+  const dot = staffStatusDotClass(sync, printer.state, variant);
   const statusLabel = `${initial} ${name}. ${t('shell.staff_menu')}. ${sync?.label ?? ''}. ${printer.visible}`;
   const menuPosition =
     variant === 'rail'

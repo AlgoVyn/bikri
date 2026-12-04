@@ -1,0 +1,419 @@
+import { newId } from '@bikri/core';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { buttonPrimary, buttonQuiet } from '../components/classes.ts';
+import { DialogFooter } from '../components/DialogFooter.tsx';
+import { Modal } from '../components/Modal.tsx';
+import { useToast } from '../components/Toast.tsx';
+import { getDb } from '../data/db.ts';
+import { a4PrintHtml } from './a4Document.ts';
+import { agentCompatible, agentSupportsA4, httpAgentClient } from './agent.ts';
+import { browserPrintDeps } from './printDeps.ts';
+import {
+  errorCode,
+  type PrintDeps,
+  printA4PagesWithAgent,
+  readPrinter,
+} from './printService.ts';
+import { SendDialog } from './SendDialog.tsx';
+import {
+  deliverFile,
+  type SendDelivery,
+  sendResultMessage,
+} from './sendFile.ts';
+import { closeShareWindow, openShareWindow } from './shareWindow.ts';
+import { printHtmlViaSystem } from './systemPrint.ts';
+import { PrintError } from './transports.ts';
+
+export type A4PrintLabels = {
+  title: string;
+  description: string;
+  print: string;
+  close: string;
+  preparing: string;
+  error: string;
+  retry: string;
+  pages: (count: number) => string;
+  share: string;
+};
+
+export type A4ShareSpec = {
+  build: () => Promise<Blob>;
+  filename: string;
+  title: string;
+  text: string;
+  phone: string | null;
+  optionLabel: string;
+  optionHint?: string;
+};
+
+/** Keeps one object URL per A4 page and revokes them when replaced/closed. */
+export function useA4Preview() {
+  const [items, setItems] = useState<{ blob: Blob; url: string }[]>([]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  useEffect(
+    () => () => {
+      for (const item of itemsRef.current) URL.revokeObjectURL(item.url);
+    },
+    [],
+  );
+  const set = (blobs: readonly Blob[] | null) => {
+    for (const item of itemsRef.current) URL.revokeObjectURL(item.url);
+    setItems(
+      (blobs ?? []).map((blob) => ({
+        blob,
+        url: URL.createObjectURL(blob),
+      })),
+    );
+  };
+  return {
+    urls: items.map((item) => item.url),
+    blobs: items.map((item) => item.blob),
+    set,
+  };
+}
+
+export type A4PreviewPrintOptions = {
+  /** Stable preview id: page N keeps the same agent job id across retries. */
+  jobId?: string;
+  /** First page to send; earlier pages already printed in this preview. */
+  startPage?: number;
+  signal?: AbortSignal;
+  /** Called after each page is spooled, with its zero-based page index. */
+  onPage?: (index: number) => void;
+  deps?: PrintDeps;
+};
+
+export async function printA4Preview(
+  blobs: readonly Blob[],
+  urls: readonly string[],
+  options: A4PreviewPrintOptions = {},
+): Promise<void> {
+  const printer = await readPrinter(getDb());
+  const deps = options.deps ?? browserPrintDeps();
+  const start = Math.max(0, options.startPage ?? 0);
+  if (printer?.kind === 'a4' && printer.transport === 'agent') {
+    const config = printer.agent;
+    // An older thermal-only or unpaired agent would reject the 210 mm job.
+    // Probe it, but only fall back to the OS dialog before any page has been
+    // spooled: a mid-job failure must surface so Retry resumes at printed.current
+    // instead of reprinting page 1 on a possibly different printer.
+    if (config?.mode === 'driver') {
+      let agentReady = false;
+      let probeError: unknown = null;
+      try {
+        const health = await (deps.agent ?? httpAgentClient).health(config.url);
+        agentReady =
+          health.paired === true &&
+          agentCompatible(health) &&
+          agentSupportsA4(health);
+      } catch (err) {
+        probeError = err;
+      }
+      if (agentReady) {
+        await printA4PagesWithAgent(printer, blobs, deps, options);
+        return;
+      }
+      if (start > 0) {
+        throw new PrintError(probeError ? 'DISCONNECTED' : 'UNSUPPORTED');
+      }
+    }
+  }
+  if (options.signal?.aborted)
+    throw new DOMException('print cancelled', 'AbortError');
+  if (start >= urls.length) return;
+  const result = await printHtmlViaSystem(a4PrintHtml(urls.slice(start)), 210);
+  if (!result.ok)
+    throw new PrintError(result.code === 'TIMEOUT' ? 'TIMEOUT' : 'UNSUPPORTED');
+}
+
+/** Preview/confirm before the browser's A4 print dialog. */
+export function A4PrintDialog({
+  open,
+  onClose,
+  labels,
+  subtitle,
+  previewUrls,
+  loading,
+  error,
+  printing,
+  sharing,
+  onPrint,
+  onRetry,
+  onShare,
+}: {
+  open: boolean;
+  onClose: () => void;
+  labels: A4PrintLabels;
+  subtitle?: string;
+  previewUrls: readonly string[];
+  loading: boolean;
+  error: string | null;
+  printing: boolean;
+  sharing?: boolean;
+  onPrint: () => void;
+  onRetry?: () => void;
+  onShare?: () => void;
+}) {
+  return (
+    <Modal
+      open={open}
+      onOpenChange={(next) => {
+        // A share in flight cannot be cancelled; its send sheet owns the close.
+        if (!next && !sharing) onClose();
+      }}
+      title={labels.title}
+      description={labels.description}
+      wide
+    >
+      {subtitle ? (
+        <p className="text-small text-text-muted">{subtitle}</p>
+      ) : null}
+      {previewUrls.length > 1 ? (
+        <p className="text-small text-text-muted">
+          {labels.pages(previewUrls.length)}
+        </p>
+      ) : null}
+      <div className="flex max-h-[68vh] min-h-48 flex-col items-center gap-3 overflow-y-auto rounded-card border border-divider bg-surface-2 p-3">
+        {loading ? (
+          <p className="py-10 text-small text-text-muted">{labels.preparing}</p>
+        ) : error ? (
+          <p role="alert" className="py-10 text-small text-danger">
+            {error}
+          </p>
+        ) : previewUrls.length > 0 ? (
+          previewUrls.map((url, index) => (
+            <img
+              key={url}
+              src={url}
+              alt={
+                index === 0 ? labels.title : `${labels.title} · ${index + 1}`
+              }
+              className="w-auto max-w-full border border-divider bg-surface shadow-card sm:max-w-[440px]"
+            />
+          ))
+        ) : null}
+      </div>
+      <DialogFooter>
+        {error && onRetry ? (
+          <button type="button" className={buttonQuiet} onClick={onRetry}>
+            {labels.retry}
+          </button>
+        ) : null}
+        {onShare ? (
+          <button
+            type="button"
+            className={buttonQuiet}
+            disabled={loading || printing || sharing}
+            aria-busy={sharing}
+            onClick={onShare}
+          >
+            {labels.share}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className={buttonQuiet}
+          disabled={sharing}
+          onClick={onClose}
+        >
+          {labels.close}
+        </button>
+        <button
+          type="button"
+          className={buttonPrimary}
+          disabled={previewUrls.length === 0 || loading || printing || sharing}
+          aria-busy={printing}
+          onClick={onPrint}
+        >
+          {labels.print}
+        </button>
+      </DialogFooter>
+    </Modal>
+  );
+}
+
+/** One A4 preview/print flow shared by bills, quotations, refunds and statements. */
+export function useA4PrintAction({
+  build,
+  onError,
+  title,
+  share,
+  onClose: afterClose,
+}: {
+  build: () => Promise<Blob | readonly Blob[] | null>;
+  onError: (message: string) => void;
+  /** Document-specific dialog title; defaults to the A4 invoice title. */
+  title?: string;
+  /** Optional PDF share sheet shown beside the print preview. */
+  share?: A4ShareSpec;
+  /** Runs after the preview closes (e.g. a return page navigates away). */
+  onClose?: () => void;
+}) {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const preview = useA4Preview();
+  const request = useRef(0);
+  const controller = useRef<AbortController | null>(null);
+  const printed = useRef(0);
+  const jobId = useRef('');
+  const labels: A4PrintLabels = {
+    title: title ?? t('ui.a4_title'),
+    description: t('ui.a4_description'),
+    print: t('ui.a4_print'),
+    close: t('common.close'),
+    preparing: t('ui.a4_preparing'),
+    error: t('ui.a4_error'),
+    retry: t('common.retry'),
+    pages: (count) => t('ui.preview_pages', { count }),
+    share: t('ui.send'),
+  };
+  const close = () => {
+    request.current += 1;
+    controller.current?.abort();
+    controller.current = null;
+    printed.current = 0;
+    jobId.current = '';
+    setOpen(false);
+    setLoading(false);
+    setPrinting(false);
+    setSharing(false);
+    setSendOpen(false);
+    setError(null);
+    preview.set(null);
+    afterClose?.();
+  };
+  useEffect(
+    () => () => {
+      // A build that resolves after unmount must not create untracked URLs.
+      request.current += 1;
+      controller.current?.abort();
+    },
+    [],
+  );
+  const start = async () => {
+    const token = request.current + 1;
+    request.current = token;
+    controller.current?.abort();
+    controller.current = null;
+    printed.current = 0;
+    jobId.current = newId();
+    setOpen(true);
+    setLoading(true);
+    setError(null);
+    setPrinting(false);
+    preview.set(null);
+    try {
+      const blob = await build();
+      if (request.current !== token) return;
+      if (!blob) {
+        setError(labels.error);
+        return;
+      }
+      preview.set(blob instanceof Blob ? [blob] : [...blob]);
+    } catch {
+      if (request.current === token) setError(labels.error);
+    } finally {
+      if (request.current === token) setLoading(false);
+    }
+  };
+  const send = async (delivery: SendDelivery) => {
+    if (!share || sharing) return;
+    const win = delivery === 'whatsapp' ? openShareWindow() : null;
+    setSharing(true);
+    try {
+      const blob = await share.build();
+      const result = await deliverFile({
+        blob,
+        filename: share.filename,
+        text: share.text,
+        title: share.title,
+        phone: share.phone,
+        delivery,
+        win,
+      });
+      setSendOpen(false);
+      setSharing(false);
+      const message = sendResultMessage(result);
+      if (message) toast.push(t(message), 'info');
+    } catch {
+      closeShareWindow(win);
+      setSharing(false);
+      toast.push(t('ui.send_failed'), 'error');
+    }
+  };
+  const print = async () => {
+    if (preview.urls.length === 0 || printing) return;
+    const current = new AbortController();
+    controller.current = current;
+    setPrinting(true);
+    try {
+      await printA4Preview(preview.blobs, preview.urls, {
+        jobId: jobId.current,
+        startPage: printed.current,
+        signal: current.signal,
+        onPage: (index) => {
+          // Ignore a late page from a preview that was closed or restarted.
+          if (controller.current !== current) return;
+          printed.current = Math.max(printed.current, index + 1);
+        },
+      });
+      // The preview may have been closed while the system dialog was open.
+      if (current.signal.aborted) return;
+      close();
+    } catch (err) {
+      // Closing the preview aborts the remaining agent pages; it is not a
+      // print failure and needs no toast.
+      if (current.signal.aborted) return;
+      onError(t(`print.err_${errorCode(err)}`));
+      setPrinting(false);
+    } finally {
+      if (controller.current === current) controller.current = null;
+    }
+  };
+  const dialog = (
+    <>
+      <A4PrintDialog
+        open={open}
+        onClose={close}
+        labels={labels}
+        previewUrls={preview.urls}
+        loading={loading}
+        error={error}
+        printing={printing}
+        sharing={sharing}
+        onPrint={() => void print()}
+        onRetry={() => void start()}
+        onShare={share ? () => setSendOpen(true) : undefined}
+      />
+      {share ? (
+        <SendDialog
+          open={sendOpen}
+          onClose={() => setSendOpen(false)}
+          title={t('ui.send')}
+          subtitle={share.title}
+          options={[
+            {
+              id: 'document',
+              label: share.optionLabel,
+              hint: share.optionHint,
+            },
+          ]}
+          selected="document"
+          onSelect={() => undefined}
+          phone={share.phone}
+          busy={sharing}
+          onSend={(delivery) => void send(delivery)}
+        />
+      ) : null}
+    </>
+  );
+  return { start, dialog, open, printing };
+}

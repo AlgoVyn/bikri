@@ -50,6 +50,8 @@ test.describe('Day close (T-047)', () => {
       jobs.find((j) => j.kind === 'day_close')?.day_close_id,
     ).toBeDefined();
     await page.getByRole('button', { name: 'Print Z-report' }).click();
+    await expect(page.getByTestId('thermal-preview')).toBeVisible();
+    await page.getByTestId('thermal-preview-print').click();
     await expect(page.getByText('Z-report queued.')).toBeVisible();
 
     const [csv] = await Promise.all([

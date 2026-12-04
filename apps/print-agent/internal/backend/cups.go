@@ -290,6 +290,20 @@ func driverGeometry(widthDots, heightDots, paperMm int) (ppi int, media string, 
 	if widthDots < 1 || heightDots < 1 {
 		return 0, "", false
 	}
+	if paperMm == 210 {
+		ppi = int(math.Round(float64(widthDots) * 25.4 / 210))
+		if ppi < 50 || ppi > 600 {
+			ppi = 150
+		}
+		// 1754 px at 150 ppi is 297.01 mm, which can spill one row onto a
+		// second sheet. Raise the ppi just enough to keep the page height at
+		// or below the exact A4 media height.
+		heightPPI := int(math.Ceil(float64(heightDots) * 25.4 / 297))
+		if heightPPI > ppi {
+			ppi = heightPPI
+		}
+		return ppi, "iso_a4_210x297mm", true
+	}
 	if paperMm != 58 && paperMm != 80 {
 		paperMm = 80
 	}

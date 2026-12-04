@@ -16,6 +16,7 @@ The shop has **not chosen a printer model yet**, so Bikri must work with any ESC
 
   Both values are editable per device (`kv.printer.chars_per_line`, `kv.printer.dots`) because some 80 mm printers print 42 chars / 512 dots; the test print ruler shows the right value. 44/76/112 mm stay as "advanced" presets (§2).
 - **Fallback without any driver work:** browser print (`window.print()` from a hidden iframe) with 58 mm / 80 mm page CSS (§5.3). Works on every browser and every printer that has an OS driver, but cannot kick the drawer and is slower.
+- **One printer per till, two document formats (D-330, D-331):** `kv.printer.kind` is `thermal` or `a4`. A thermal till uses the ESC/POS receipt/quote/refund/void/day-close slips; an A4 till uses one Option B A4 document family (sale invoice, quotation, refund, cancellation notice, supplier return, statements and Z-report). A4 pages go through the system/OS print dialog or the paired print agent's driver mode; the agent protocol accepts `paperMm: 210` for this. Long documents paginate onto real A4 sheets instead of growing one canvas. An A4 till does not auto-print and its prints are not stored in `print_jobs`.
 - **Only standard ESC/POS commands** (§3). No vendor SDKs, no vendor-specific commands. Optional features that some printers lack (cut, QR, status) are switchable in settings and fail soft.
 - **Urdu and any non-ASCII text are printed as raster images** (§6), so the printer needs no Urdu font or code page.
 - Requirements: Chrome or Edge (WebUSB and Web Serial are Chromium-only) on a **secure context** — `https://algovyn.com/bikri/` is HTTPS, and `http://localhost` works for development.
@@ -43,7 +44,7 @@ flowchart LR
   P -->|thermal, English| T[encodeEscPosText + logo raster]
   P -->|thermal, Urdu or 'always image'| R[renderReceiptBitmap → GS v 0]
   P -->|system / A4| H[renderReceiptHtml → window.print]
-  P -->|share| I[renderReceiptBitmap → PNG → Web Share / download]
+  P -->|send| I[renderReceiptBitmap → PNG → Web Share / download]
   T --> X[transport: WebUSB or Web Serial]
   R --> X
 ```
@@ -286,7 +287,7 @@ Baud choices: 9600 (default), 19200, 38400, 115200; flow control none (default) 
   /* 58 mm */ @page { size: 58mm 297mm; margin: 0 } body { width: 48mm; margin: 0 5mm; font: 2.5mm/1.35 'JetBrains Mono', monospace }  /* 48mm ÷ (32 × 0.6) */
   img.logo { max-width: 60%; } .urdu { font-family: 'Noto Naskh Arabic UI'; direction: rtl; line-height: 1.7 }
   ```
-  Urdu prints as real text here (the OS driver rasterises it), so no bitmap step is needed. A4: `@page { size: A4; margin: 15mm }` with a proper invoice layout (shop block, table of lines, totals block).
+  Urdu prints as real text here (the OS driver rasterises it), so no bitmap step is needed. A4: the till's `kind = 'a4'` profile renders the Option B canvas (`apps/pos/src/print/a4Document.ts`) at A4 width, shows every page in a preview, and prints through the system/OS dialog with `@page { size: A4; margin: 0 }`; when a driver-mode agent is paired it sends each page as a 210 mm PNG instead.
 - For silent printing on the counter PC: launch Chrome with `--kiosk-printing` and set the thermal printer as the Windows default with paper size "80 × 297 mm" or "Receipt". Settings → Printer → System tab shows these steps.
 - Drawer kick is impossible via system printing unless the Windows driver has "open drawer after print" — the help text says so.
 
@@ -314,14 +315,14 @@ v1 does not implement a Bluetooth transport. Android users use System printing w
 
 ## 8. Printer setup and test print (per device)
 
-Settings → Printer (layout and copy in [screens/17](screens/17-settings.md#printer-settingsdevice-this-device-only)) offers **Print service**, **USB**, **Serial**, **System** and **A4** connection choices, plus a **Set up printer** wizard that is also offered from the setup wizard's last step and from the first failed print.
+Settings → Printer (layout and copy in [screens/17](screens/17-settings.md#printer-settingsdevice-this-device-only)) starts with the **printer type** (`Thermal receipt printer` / `A4 office printer`, D-330). A thermal till offers **Print service**, **USB**, **Serial** and **System** connections plus the **Set up printer** wizard; an A4 till offers `Test A4 invoice`, the A4 document switches (amount in words, logo, print via agent when paired), and `Set up print agent` on desktop/laptop browsers (a phone/tablet A4 till uses the system dialog).
 
 Wizard steps:
 
 1. **Paper width:** 80 mm (recommended) or 58 mm, with a picture of each roll; sets chars/line 48/32 and dots 576/384.
 2. **Connection:** `Print service (recommended)` → local agent, OS print queue (raw ESC/POS or driver image); `USB (direct)` → WebUSB `requestDevice({ filters: [{ classCode: 7 }] })`, with "Show all USB devices" if nothing appears; `Serial / COM port` → `navigator.serial.requestPort()` + baud; `No direct connection` → System printing. Browsers without WebUSB/Web Serial (Firefox, Safari) see only System printing, with a note to use Chrome or Edge.
 3. **Test print:** sends the test page (§4.3): ruler `1234567890…` exactly `chars_per_line` wide, bold/double sample, logo, Urdu raster line, QR, cut, then drawer kick if enabled. The screen asks three yes/no questions: *Did the ruler fit on one line?* (no → offer 42 chars / 512 dots for 80 mm, or the 58 mm preset), *Is the Urdu line readable?* (no → raster unsupported: switch receipt language to English and note it), *Did the paper cut / drawer open?* (no → set cut to none / check drawer pin 2↔5).
-4. **Save:** stores `kv.printer = { transport: 'usb'|'serial'|'system'|'agent', paper_mm, chars_per_line, dots, usb?: {vendorId, productId, serialNumber}, serial?: {usbVendorId, usbProductId, baudRate, flowControl}, agent?: {url, token, agentId, printerName, mode: 'raw'|'driver'}, cut: 'partial'|'full'|'none', qr: boolean, drawer_pin: 2|5, status_query: boolean, auto_print: boolean, copies: 1|2|3, print_logo: boolean, print_day_close: boolean }`.
+4. **Save:** stores `kv.printer = { kind: 'thermal'|'a4', transport: 'usb'|'serial'|'system'|'agent', thermal_transport?: 'usb'|'serial'|'system'|'agent', thermal_agent?: { printerName, mode: 'raw'|'driver' }, paper_mm, chars_per_line, dots, usb?: {vendorId, productId, serialNumber}, serial?: {usbVendorId, usbProductId, baudRate, flowControl}, agent?: {url, token, agentId, printerName, mode: 'raw'|'driver'}, cut: 'partial'|'full'|'none', qr: boolean, drawer_pin: 2|5, status_query: boolean, auto_print: boolean, copies: 1|2|3, print_logo: boolean, print_day_close: boolean }`.
 
 A successful agent pairing stores its token in `kv.printer_agent_pending` immediately (before Save): the agent has already consumed the one-time pairing code, so the wizard recovers this token after a cancel or reload instead of leaving the shop locked out with `agent_already_paired`. Save clears the pending copy.
 
@@ -329,9 +330,13 @@ If a USB `claimInterface` fails on Windows, the wizard explains the driver issue
 
 Other fields: auto-print after sale (default on), copies (1–3), print logo on this device (on; the shop-level receipt switch can also hide it), print Z-report after day close (on), QR on receipt (off), drawer pin, cut type, preview at the chosen width.
 
+### 8.1 A4 document family (D-330)
+
+`packages/core/amountWords.ts` is the shared amount-in-words helper. The Option B canvas renders a sale invoice, quotation, refund receipt, cancellation notice, supplier return and Z-report with the same header/table/totals language; the customer/supplier A4 statement is restyled to the same white-paper, thin-navy-rule look. The sale/quote/refund/void/return use the same shop header, NTN/STRN, bundle block (one priced header, component quantities, no component prices) and payment/khata rows as the thermal documents. Urdu A4 documents and statements mirror the block layout (header, party/details, table columns, totals, payment box, words/terms/footer); numeric cells stay left-to-right inside their mirrored columns. Every manual `Print` opens a preview first: the thermal receipt image then the queue/agent, or the A4 page then the system/OS dialog or paired agent; `Share` offers the A4 PDF. Long documents split onto real A4 pages with `Page X of Y`: the renderer chooses page breaks between table/ledger rows and repeats the document header, never slicing a tall pre-rendered canvas. Each page is one PNG for the agent and one page in the PDF. A4 documents honour the per-device `print_logo` and `a4.amount_words` switches. Supplier statements use `Share` for the statement PDF (Download / WhatsApp, or OS share when the supplier has no usable number), the A4 supplier-return preview and return ledger rows can share the return-slip PDF, and delivery details share the delivery-slip PDF; suppliers have no reminder flow. An A4 till accepts only an agent that advertises 210 mm support; an older thermal-only agent falls back to the system dialog rather than failing the job. Agent setup itself is desktop-OS-only; a phone/tablet A4 till uses the system dialog.
+
 ## 9. Print job lifecycle and errors
 
-REQ-B15: the sale is committed to IndexedDB **before** any print attempt.
+REQ-B15: the sale is committed to IndexedDB **before** any print attempt. Only thermal jobs enter `print_jobs`; an A4 print is an on-demand system/OS dialog and is not retried from the queue.
 
 1. After the sale transaction commits, create `print_jobs { id, sale_id, kind: 'sale', status: 'queued' }` in a **separate** Dexie transaction (best effort: if it fails, the sale is still saved and can be reprinted from Sales). A quotation is never auto-printed: when the user taps `Print`, create `print_jobs { id, quotation_id, kind: 'quotation', status: 'queued' }`; a failed quote print is retried from the quotation detail or Settings → Printer → Recent prints.
 2. Print service picks jobs FIFO; status `printing`; timeout 8 s per job (a serial job's write timeout scales to the payload at the configured baud rate plus 1 s).

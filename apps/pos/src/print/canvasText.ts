@@ -13,3 +13,33 @@ export function fitText(
   }
   return '…';
 }
+
+/** Greedy word wrap for a short footer note; the last line is ellipsized. */
+export function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines = 3,
+): string[] {
+  const words = text.trim().split(/\s+/u).filter(Boolean);
+  if (words.length === 0 || maxLines < 1) return [];
+  const lines: string[] = [];
+  let line = '';
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index] ?? '';
+    const candidate = line ? `${line} ${word}` : word;
+    if (ctx.measureText(candidate).width <= maxWidth || line === '') {
+      line = candidate;
+      continue;
+    }
+    lines.push(fitText(ctx, line, maxWidth));
+    line = word;
+    if (lines.length === maxLines - 1) {
+      const rest = [line, ...words.slice(index + 1)].join(' ');
+      lines.push(fitText(ctx, rest, maxWidth));
+      return lines;
+    }
+  }
+  if (line) lines.push(fitText(ctx, line, maxWidth));
+  return lines;
+}

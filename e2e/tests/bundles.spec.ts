@@ -135,6 +135,8 @@ async function takePayment(page: Page): Promise<void> {
 
 async function printReceipt(page: Page): Promise<string> {
   await page.getByRole('button', { name: /Print again|دوبارہ پرنٹ/u }).click();
+  await expect(page.getByTestId('thermal-preview')).toBeVisible();
+  await page.getByTestId('thermal-preview-print').click();
   await expect
     .poll(async () => (await idbAll<Row>(page, 'print_jobs')).length)
     .toBeGreaterThan(0);
@@ -158,6 +160,8 @@ async function reprintBill(page: Page, saleId: string): Promise<string> {
   const button = page.getByRole('button', { name: /^(Print|پرنٹ)$/u }).first();
   await expect(button).toBeVisible();
   await button.click();
+  await expect(page.getByTestId('thermal-preview')).toBeVisible();
+  await page.getByTestId('thermal-preview-print').click();
   await expect
     .poll(async () => (await idbAll<Row>(page, 'print_jobs')).length)
     .toBeGreaterThan(before);

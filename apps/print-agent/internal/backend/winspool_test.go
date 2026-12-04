@@ -1,6 +1,9 @@
 package backend
 
-import "testing"
+import (
+	"testing"
+	"unsafe"
+)
 
 // gdiBands must partition the source bitmap into contiguous, non-empty bands in
 // top-to-bottom order. GDI measures ySrc from the bottom of a DIB, so passing a
@@ -182,5 +185,61 @@ func TestGDITargetSize(t *testing.T) {
 	}
 	if width, height := gdiTargetSize(0, 0, 80, 203, 203, 4800); width != 0 || height != 0 {
 		t.Fatalf("empty image = %dx%d", width, height)
+	}
+}
+
+// An A4 page is fitted into the printable area, not split at VERTRES. The fit
+// must preserve the aspect ratio and stay inside the driver's rectangle.
+func TestGDIFitRect(t *testing.T) {
+	cases := []struct {
+		name                  string
+		width, height         int
+		areaWidth, areaHeight int
+		wantX, wantY          int
+		wantWidth, wantHeight int
+	}{
+		{
+			// 1240×1754 fits a 600 dpi A4 printable area by height.
+			name: "a4 by height", width: 1240, height: 1754,
+			areaWidth: 4800, areaHeight: 6800,
+			wantX: 0, wantY: 5, wantWidth: 4800, wantHeight: 6790,
+		},
+		{
+			// A Letter-wide but short area fits by width and centres vertically.
+			name: "wide area", width: 100, height: 200,
+			areaWidth: 1000, areaHeight: 1000,
+			wantX: 250, wantY: 0, wantWidth: 500, wantHeight: 1000,
+		},
+		{
+			// A page taller than the area is shrunk, never split.
+			name: "tall page", width: 100, height: 400,
+			areaWidth: 1000, areaHeight: 1000,
+			wantX: 375, wantY: 0, wantWidth: 250, wantHeight: 1000,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := gdiFitRect(tc.width, tc.height, tc.areaWidth, tc.areaHeight)
+			if got != (gdiRect{X: tc.wantX, Y: tc.wantY, Width: tc.wantWidth, Height: tc.wantHeight}) {
+				t.Fatalf("gdiFitRect() = %+v, want %+v", got, gdiRect{X: tc.wantX, Y: tc.wantY, Width: tc.wantWidth, Height: tc.wantHeight})
+			}
+		})
+	}
+	if got := gdiFitRect(0, 100, 100, 100); got != (gdiRect{}) {
+		t.Fatalf("empty image = %+v", got)
+	}
+}
+
+// DEVMODEW's dmPaperSize sits at byte 78 and the fixed structure is 220 bytes;
+// the driver reads these offsets directly, so a layout mistake selects garbage.
+func TestDevModeWLayout(t *testing.T) {
+	if got := unsafe.Offsetof(devModeW{}.PaperSize); got != 78 {
+		t.Fatalf("dmPaperSize offset = %d, want 78", got)
+	}
+	if got := unsafe.Offsetof(devModeW{}.Orientation); got != 76 {
+		t.Fatalf("dmOrientation offset = %d, want 76", got)
+	}
+	if got := unsafe.Sizeof(devModeW{}); got != 220 {
+		t.Fatalf("DEVMODEW size = %d, want 220", got)
 	}
 }

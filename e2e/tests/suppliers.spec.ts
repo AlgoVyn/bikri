@@ -35,19 +35,29 @@ async function exportStatement(
   container: string,
   kind: 'CSV' | 'PDF',
 ) {
-  const direct = page
-    .getByTestId(container)
-    .getByRole('button', { name: 'Export', exact: true });
-  if (await direct.isVisible()) {
-    await direct.click();
-    await page.getByRole('menuitem', { name: kind }).click();
+  const detail = page.getByTestId(container);
+  if (kind === 'PDF') {
+    if ((page.viewportSize()?.width ?? 0) < 768) {
+      await detail.getByTestId('page-actions-more').click();
+      await page
+        .getByRole('toolbar', { name: 'More' })
+        .getByRole('button', { name: 'Share', exact: true })
+        .click();
+    } else {
+      await detail.getByTestId('supplier-share-statement').click();
+    }
+    await page
+      .getByRole('dialog', { name: 'Share' })
+      .getByRole('button', { name: 'Download', exact: true })
+      .click();
     return;
   }
-  await page.getByTestId('page-actions-more').click();
-  await page
-    .getByRole('button', { name: kind, exact: true })
-    .filter({ visible: true })
-    .click();
+  const action = detail.getByRole('button', {
+    name: 'Export CSV',
+    exact: true,
+  });
+  await detail.getByTestId('page-actions-more').click();
+  await action.filter({ visible: true }).click();
 }
 
 test.describe('Suppliers and deliveries (T-045)', () => {
@@ -143,6 +153,22 @@ test.describe('Suppliers and deliveries (T-045)', () => {
     const delivery = page.getByRole('dialog', { name: 'Delivery #SUP-552' });
     await expect(delivery).toBeVisible();
     await expect(delivery).toContainText('Phone X');
+    await delivery.getByRole('button', { name: 'Share', exact: true }).click();
+    const send = page.getByRole('dialog', { name: 'Share' });
+    await expect(
+      send.getByRole('button', { name: 'Delivery slip PDF' }),
+    ).toBeVisible();
+    const [deliverySharePdf] = await Promise.all([
+      page.waitForEvent('download'),
+      send.getByRole('button', { name: 'Download', exact: true }).click(),
+    ]);
+    const deliveryShareBytes = await readFile(
+      (await deliverySharePdf.path()) ?? '',
+    );
+    expect(deliveryShareBytes.subarray(0, 8).toString('latin1')).toBe(
+      '%PDF-1.4',
+    );
+    await expect(send).toHaveCount(0);
     await delivery.getByRole('button', { name: 'Export', exact: true }).click();
     const [deliveryCsv] = await Promise.all([
       page.waitForEvent('download'),
@@ -286,6 +312,27 @@ test.describe('Suppliers and deliveries (T-045)', () => {
     expect(
       levelsAfter.find((l) => l.product_id === productId)?.on_hand_milli,
     ).toBe(23000);
+
+    if ((page.viewportSize()?.width ?? 0) >= 640) {
+      const returnRow = page.getByRole('row', {
+        name: /Returned .* items/,
+      });
+      await returnRow
+        .getByRole('button', { name: 'Share', exact: true })
+        .click();
+      const returnSend = page.getByRole('dialog', { name: 'Share' });
+      await expect(
+        returnSend.getByRole('button', { name: 'Supplier return PDF' }),
+      ).toBeVisible();
+      const [returnPdf] = await Promise.all([
+        page.waitForEvent('download'),
+        returnSend
+          .getByRole('button', { name: 'Download', exact: true })
+          .click(),
+      ]);
+      const returnBytes = await readFile((await returnPdf.path()) ?? '');
+      expect(returnBytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4');
+    }
 
     const [statementPdf] = await Promise.all([
       page.waitForEvent('download'),

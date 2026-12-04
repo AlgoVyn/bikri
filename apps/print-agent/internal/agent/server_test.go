@@ -54,6 +54,9 @@ func TestHealthAndUI(t *testing.T) {
 	if health.Paired || health.Printers != 2 || health.Protocol != Protocol {
 		t.Fatalf("health = %+v", health)
 	}
+	if len(health.Papers) != 3 || health.Papers[2] != 210 {
+		t.Fatalf("health papers = %v, want 58/80/210", health.Papers)
+	}
 	if health.PairingCode == "" {
 		t.Fatal("unpaired health did not expose the pairing code")
 	}
