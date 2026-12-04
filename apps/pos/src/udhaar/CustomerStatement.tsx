@@ -347,10 +347,13 @@ export function CustomerStatement({
     await thermal.start();
   };
   const canExportStatement = can('export.data');
-  const sendKinds = statementSendKinds(Boolean(reminder), canExportStatement);
+  // A reminder is useful whenever the customer owes money; the phone check only
+  // decides whether the WhatsApp action is enabled inside the sheet.
+  const hasBalance = balance > 0;
+  const sendKinds = statementSendKinds(hasBalance, canExportStatement);
   const activeSendKind = activeStatementSendKind(
     sendKind,
-    Boolean(reminder),
+    hasBalance,
     canExportStatement,
   );
   const canSend = sendKinds.length > 0;

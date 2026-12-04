@@ -10,7 +10,7 @@ describe('customer statement send actions', () => {
     expect(activeStatementSendKind('reminder', false, true)).toBe('statement');
   });
 
-  it('offers a reminder only while the customer owes money', () => {
+  it('offers a reminder whenever the customer owes money', () => {
     expect(statementSendKinds(true, true)).toEqual(['reminder', 'statement']);
     expect(statementSendKinds(true, false)).toEqual(['reminder']);
     expect(activeStatementSendKind('statement', true, false)).toBe('reminder');
