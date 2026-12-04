@@ -13,6 +13,7 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 - **Print agent 0.1.11:** A4 `papers: [58, 80, 210]`, Windows `DEVMODE`/fit-to-page and the CUPS A4 height fix. Older thermal-only agents fall back to the system dialog; the release tag must be published for the wizard download links.
 - **Print queue:** thermal jobs stay queued while the till is on an A4 profile instead of failing with `UNSUPPORTED`, sales-list reprint opens the A4 bill preview on an A4 till, and a manual refund reprint keeps the REPRINT marker and does not kick the drawer again.
 - **Settings:** agent setup is offered on desktop operating systems including touch all-in-ones, and a newer pending pairing token is preferred over a stale saved token after a re-pair.
+- **Print review remediation:** a mid-job agent failure is shown and retried from the first unspooled page instead of silently reprinting page 1 through the system dialog; Windows A4 driver mode merges the queue's real DEVMODE; a 20-component final row gets its own page before the settlement; page numbers stay inside the printable margin; supplier titles/totals and statement descriptions reserve their columns; and a thermal agent queue/mode is restored after switching back from A4.
 
 ## [1.2.17] — 2026-12-03
 

@@ -95,17 +95,28 @@ export async function printA4Preview(
   const start = Math.max(0, options.startPage ?? 0);
   if (printer?.kind === 'a4' && printer.transport === 'agent') {
     const config = printer.agent;
-    // An older thermal-only agent would reject `paperMm: 210`; probe its
-    // capabilities and fall back to the OS dialog instead of failing the print.
+    // An older thermal-only or unpaired agent would reject the 210 mm job.
+    // Probe it, but only fall back to the OS dialog before any page has been
+    // spooled: a mid-job failure must surface so Retry resumes at printed.current
+    // instead of reprinting page 1 on a possibly different printer.
     if (config?.mode === 'driver') {
+      let agentReady = false;
+      let probeError: unknown = null;
       try {
         const health = await (deps.agent ?? httpAgentClient).health(config.url);
-        if (agentCompatible(health) && agentSupportsA4(health)) {
-          await printA4PagesWithAgent(printer, blobs, deps, options);
-          return;
-        }
-      } catch {
-        // Agent stopped or unpaired: the system dialog still works.
+        agentReady =
+          health.paired === true &&
+          agentCompatible(health) &&
+          agentSupportsA4(health);
+      } catch (err) {
+        probeError = err;
+      }
+      if (agentReady) {
+        await printA4PagesWithAgent(printer, blobs, deps, options);
+        return;
+      }
+      if (start > 0) {
+        throw new PrintError(probeError ? 'DISCONNECTED' : 'UNSUPPORTED');
       }
     }
   }

@@ -26,6 +26,11 @@ export type PrinterKv = {
   transport?: 'usb' | 'serial' | 'system' | 'agent';
   /** Saved thermal transport while the till is in A4 mode. */
   thermal_transport?: 'usb' | 'serial' | 'system' | 'agent';
+  /** Saved thermal agent queue/mode while the till is in A4 mode. */
+  thermal_agent?: {
+    printerName: string;
+    mode: 'raw' | 'driver';
+  };
   /** Physical paper/head width. Default 80. */
   paper_mm?: 58 | 80;
   /** Printer's current printable line width. 32 = a 58 mm printer setting. */

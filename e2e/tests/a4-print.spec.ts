@@ -41,6 +41,39 @@ test.describe('A4 printing (D-330)', () => {
     });
   });
 
+  test('switching to A4 and back restores the thermal agent queue and mode', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/settings/printer');
+    await page.evaluate(() =>
+      window.__bikriTest?.setKv('printer', {
+        kind: 'thermal',
+        transport: 'agent',
+        paper_mm: 80,
+        agent: {
+          url: 'http://127.0.0.1:17890',
+          token: 'test-token',
+          agentId: 'agent-1',
+          printerName: 'Bixolon',
+          mode: 'raw',
+        },
+      }),
+    );
+    await expect(page.getByTestId('printer-summary')).toContainText('Bixolon');
+    await page.getByRole('button', { name: 'A4 office printer' }).click();
+    await expect(page.getByTestId('printer-summary')).toContainText(
+      'A4 invoice',
+    );
+    await page.getByRole('button', { name: 'Thermal receipt printer' }).click();
+    const kv = await idbAll<{ key: string; value: unknown }>(page, 'kv');
+    expect(kv.find((row) => row.key === 'printer')?.value).toMatchObject({
+      kind: 'thermal',
+      transport: 'agent',
+      agent: { printerName: 'Bixolon', mode: 'raw' },
+      thermal_agent: { printerName: 'Bixolon', mode: 'raw' },
+    });
+  });
+
   test('Urdu A4 invoice preview renders the RTL document', async ({
     page,
   }, testInfo) => {

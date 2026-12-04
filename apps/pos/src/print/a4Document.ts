@@ -320,7 +320,7 @@ export async function renderA4Document(
     font: font(700, 34),
     fill: NAVY,
     align: startSide,
-    maxWidth: 600,
+    maxWidth: 480,
     rtl,
   });
   text(ctx, doc.shop.address, shopX, headerY + 58, {
@@ -351,7 +351,7 @@ export async function renderA4Document(
     font: font(700, 40),
     fill: NAVY,
     align: endSide,
-    maxWidth: 420,
+    maxWidth: 450,
     rtl,
   });
   text(ctx, doc.number, titleX, headerY + 62, {
@@ -618,7 +618,7 @@ export async function renderA4Document(
   // Totals (end side) and the payment/details box (start side).
   const settleTop = layout.settleTop;
   if (!doc.notice && (doc.total || doc.totals.length > 0)) {
-    const totalsW = 420;
+    const totalsW = 460;
     const totalsX = rtl ? MARGIN : WIDTH - MARGIN - totalsW;
     const totalsLabelX = rtl ? totalsX + totalsW : totalsX;
     const totalsValueX = rtl ? totalsX : WIDTH - MARGIN;
@@ -628,7 +628,7 @@ export async function renderA4Document(
         font: font(400, 16),
         fill: MUTED,
         align: startSide,
-        maxWidth: 190,
+        maxWidth: 180,
         rtl,
       });
       text(ctx, row.value, totalsValueX, totalY, {
@@ -646,14 +646,14 @@ export async function renderA4Document(
       font: font(700, 18),
       fill: NAVY,
       align: startSide,
-      maxWidth: 180,
+      maxWidth: 160,
       rtl,
     });
     text(ctx, doc.total, totalsValueX, totalY + 22, {
       font: font(700, 34),
       fill: NAVY,
       align: endSide,
-      maxWidth: 230,
+      maxWidth: 270,
     });
   }
 
@@ -784,7 +784,7 @@ export async function renderA4Document(
         ctx,
         value,
         edge(MARGIN),
-        layout.footerTop - 18 - (lines.length - 1 - index) * 20,
+        layout.footerTop - 30 - (lines.length - 1 - index) * 20,
         {
           font: font(400, 15),
           fill: MUTED,
@@ -886,6 +886,14 @@ export function pageLineGroups(doc: A4Document): A4Line[][] | null {
     groups.push(lines.slice(index, end));
     index = end;
   }
+  // A single tall final row (the 20-component bundle worst case) cannot share
+  // the settlement page. Keep it as an intermediate page and add a final page
+  // for the totals/box/words, so every rendered canvas stays 297 mm tall.
+  const last = groups.at(-1);
+  if (last && last.length > 0) {
+    const lastStart = lines.length - last.length;
+    if ((suffix[lastStart] ?? 0) > finalCapacity) groups.push([]);
+  }
   return groups.length > 1 ? groups : null;
 }
 
@@ -903,7 +911,7 @@ function paintPageNumber(
       .replace('{page}', String(page))
       .replace('{pages}', String(pages)),
     WIDTH / 2,
-    A4_HEIGHT - 16,
+    A4_HEIGHT - 88,
     {
       font: canvasFont(doc.lang, 400, 13),
       fill: MUTED,

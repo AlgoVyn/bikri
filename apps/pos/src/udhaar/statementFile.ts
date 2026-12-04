@@ -213,8 +213,8 @@ async function draw(
   }
   const shopTextX = rtl ? WIDTH - MARGIN - 116 : MARGIN + 116;
   const shopMax = rtl
-    ? shopTextX - MARGIN - 330
-    : WIDTH - MARGIN - shopTextX - 330;
+    ? shopTextX - MARGIN - 420
+    : WIDTH - MARGIN - shopTextX - 420;
   ctx.textAlign = startSide;
   ctx.fillStyle = NAVY;
   ctx.font = canvasFont(meta.lang, 700, 34);
@@ -237,7 +237,7 @@ async function draw(
   ctx.fillStyle = NAVY;
   ctx.font = canvasFont(meta.lang, 700, 40);
   ctx.fillText(
-    fitText(ctx, meta.labels.title, 330),
+    fitText(ctx, meta.labels.title, 400),
     rtl ? MARGIN : WIDTH - MARGIN,
     102,
   );
@@ -331,8 +331,10 @@ async function draw(
   const debitX = edge(cols.debit);
   const creditX = edge(cols.credit);
   const balanceX = edge(cols.balance);
-  const descriptionWidth = Math.abs(cols.debit - cols.description) - 36;
-  const itemWidth = Math.abs(cols.debit - cols.description) - 54;
+  // Leave the full debit column free: long descriptions used to paint under
+  // the right-aligned amount (and mirrored in Urdu).
+  const descriptionWidth = Math.abs(cols.debit - cols.description) - 150;
+  const itemWidth = Math.abs(cols.debit - cols.description) - 160;
   ctx.fillStyle = CANVAS.paper;
   ctx.fillRect(MARGIN, tableY, WIDTH - MARGIN * 2, 48);
   ctx.fillStyle = CANVAS.muted;
@@ -570,7 +572,7 @@ function paintStatementPageNumber(
       .replace('{page}', String(page))
       .replace('{pages}', String(pages)),
     WIDTH / 2,
-    A4_HEIGHT - 16,
+    A4_HEIGHT - 88,
   );
   ctx.restore();
 }

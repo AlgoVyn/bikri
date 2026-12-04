@@ -1,0 +1,128 @@
+import { deleteTenantDb } from '@bikri/db';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { closeDb, getDb } from '../data/db.ts';
+import { printA4Preview } from './A4PrintDialog.tsx';
+import {
+  type AgentClient,
+  type AgentHealth,
+  type AgentJob,
+  type AgentPrintRequest,
+  AgentRequestError,
+} from './agent.ts';
+import { printHtmlViaSystem } from './systemPrint.ts';
+
+vi.mock('./systemPrint.ts', () => ({
+  printHtmlViaSystem: vi.fn(async () => ({ ok: true })),
+}));
+
+const health: AgentHealth = {
+  app: 'bikri-print-agent',
+  version: '0.1.11',
+  protocol: 1,
+  platform: 'linux/amd64',
+  paired: true,
+  printers: 1,
+  papers: [58, 80, 210],
+};
+
+const done: AgentJob = {
+  jobId: 'job',
+  status: 'done',
+  createdAt: 0,
+  updatedAt: 0,
+};
+
+function fakeAgent(overrides: Partial<AgentClient> = {}): AgentClient {
+  return {
+    health: async () => health,
+    pair: async () => ({ token: 't', agentId: 'a' }),
+    printers: async () => [{ name: 'Office', isDefault: true }],
+    print: async (_url: string, _token: string, _request: AgentPrintRequest) =>
+      done,
+    job: async () => done,
+    cancel: async () => done,
+    unpair: async () => undefined,
+    diagnostics: async () => ({}),
+    ...overrides,
+  };
+}
+
+async function a4Agent() {
+  await getDb().kv.put({
+    key: 'printer',
+    value: {
+      kind: 'a4',
+      transport: 'agent',
+      agent: {
+        url: 'http://127.0.0.1:17890',
+        token: 'token',
+        agentId: 'agent-1',
+        printerName: 'Office',
+        mode: 'driver',
+      },
+    },
+  });
+}
+
+const page = () => new Blob([new Uint8Array([1])], { type: 'image/png' });
+
+beforeEach(async () => {
+  closeDb();
+  await deleteTenantDb('dev');
+});
+
+afterEach(async () => {
+  closeDb();
+  await deleteTenantDb('dev');
+  vi.mocked(printHtmlViaSystem).mockClear();
+});
+
+describe('A4 print fallback', () => {
+  it('propagates an agent page failure instead of reprinting the first page', async () => {
+    await a4Agent();
+    let calls = 0;
+    const agent = fakeAgent({
+      print: async () => {
+        calls += 1;
+        if (calls === 2) throw new AgentRequestError('PAPER_OUT', 'paper out');
+        return done;
+      },
+    });
+    await expect(
+      printA4Preview([page(), page()], ['blob:1', 'blob:2'], {
+        deps: { usb: null, serial: null, agent },
+      }),
+    ).rejects.toMatchObject({ code: 'PAPER_OUT' });
+    expect(calls).toBe(2);
+    expect(printHtmlViaSystem).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the system dialog when the agent is stopped before page one', async () => {
+    await a4Agent();
+    const agent = fakeAgent({
+      health: async () => {
+        throw new AgentRequestError('UNAVAILABLE', 'down', 503);
+      },
+    });
+    await printA4Preview([page()], ['blob:1'], {
+      deps: { usb: null, serial: null, agent },
+    });
+    expect(printHtmlViaSystem).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not switch printers when the agent disappears after a printed page', async () => {
+    await a4Agent();
+    const agent = fakeAgent({
+      health: async () => {
+        throw new AgentRequestError('UNAVAILABLE', 'down', 503);
+      },
+    });
+    await expect(
+      printA4Preview([page(), page()], ['blob:1', 'blob:2'], {
+        startPage: 1,
+        deps: { usb: null, serial: null, agent },
+      }),
+    ).rejects.toMatchObject({ code: 'DISCONNECTED' });
+    expect(printHtmlViaSystem).not.toHaveBeenCalled();
+  });
+});

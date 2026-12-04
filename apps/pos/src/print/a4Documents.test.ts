@@ -98,4 +98,54 @@ describe('A4 page packing', () => {
     expect(groups?.flat()).toEqual(lines);
     expect(groups?.[0]?.length ?? 0).toBeGreaterThan(25);
   });
+
+  it('gives a tall 20-component final row its own page before the settlement', () => {
+    const components = Array.from({ length: 20 }, (_, index) => ({
+      name: `Component ${index + 1}`,
+      qty: '1',
+    }));
+    const doc = {
+      lang: 'en',
+      labels: englishA4Labels,
+      shop: {},
+      logo: null,
+      title: 'INVOICE',
+      number: 'A-1',
+      date: '01 Jan 2026',
+      details: Array.from({ length: 10 }, (_, index) => ({
+        label: `Detail ${index + 1}`,
+        value: `Value ${index + 1}`,
+      })),
+      showRate: true,
+      showDiscount: false,
+      lines: [
+        {
+          name: 'Bundle',
+          qty: '1',
+          amount: 'Rs 10,000',
+          components,
+          detail: 'Bundle of 20 items',
+        },
+      ],
+      totals: [{ label: 'Subtotal', value: 'Rs 10,000' }],
+      totalLabel: 'TOTAL',
+      total: 'Rs 10,000',
+      box: {
+        heading: 'Payment',
+        rows: Array.from({ length: 6 }, (_, index) => ({
+          label: `Row ${index + 1}`,
+          value: 'Rs 1,000',
+        })),
+        note: 'Paid in full.',
+      },
+      words: 'Rupees ten thousand only',
+      terms: 'Terms and conditions apply to this sale.',
+      note: 'A long note that also needs room on the final page.',
+      poweredBy: 'Powered by AlgoVyn',
+    };
+    const groups = pageLineGroups(doc as unknown as A4Document);
+    expect(groups).not.toBeNull();
+    expect(groups?.at(-1)).toEqual([]);
+    expect(groups?.slice(0, -1).flat()).toHaveLength(1);
+  });
 });

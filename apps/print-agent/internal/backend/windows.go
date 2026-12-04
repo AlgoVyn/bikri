@@ -658,7 +658,7 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 	}
 	var devMode *devModeW
 	if job.PaperMM == 210 {
-		devMode = a4DevMode(printerName)
+		devMode = a4DevMode(ctx, job.Printer)
 	}
 	initData := uintptr(0)
 	if devMode != nil {
@@ -839,10 +839,23 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 
 // a4DevMode asks the driver for its DEVMODE and merges A4 portrait into it.
 // CreateDCW then opens the queue on A4 even when its default is Letter.
-func a4DevMode(printer *uint16) *devModeW {
+// DocumentPropertiesW needs the printer name (or an OpenPrinter handle), the
+// output/input buffers and fMode; passing the name pointer as hPrinter made
+// every call fail and silently kept the queue's Letter default.
+func a4DevMode(ctx context.Context, printerName string) *devModeW {
+	handle, err := openPrinter(ctx, printerName)
+	if err != nil {
+		return nil
+	}
+	defer procClosePrinter.Call(uintptr(handle))
+	name, err := syscall.UTF16PtrFromString(printerName)
+	if err != nil {
+		return nil
+	}
 	size, _, _ := procDocumentPropertiesW.Call(
 		0,
-		uintptr(unsafe.Pointer(printer)),
+		uintptr(handle),
+		uintptr(unsafe.Pointer(name)),
 		0,
 		0,
 		0,
@@ -858,7 +871,8 @@ func a4DevMode(printer *uint16) *devModeW {
 	// drivers reject the merge before they ever see the A4 fields.
 	r1, _, _ := procDocumentPropertiesW.Call(
 		0,
-		uintptr(unsafe.Pointer(printer)),
+		uintptr(handle),
+		uintptr(unsafe.Pointer(name)),
 		uintptr(unsafe.Pointer(dm)),
 		0,
 		uintptr(dmOutBuffer),
@@ -871,11 +885,13 @@ func a4DevMode(printer *uint16) *devModeW {
 	dm.Orientation = dmOrientPortrait
 	r1, _, _ = procDocumentPropertiesW.Call(
 		0,
-		uintptr(unsafe.Pointer(printer)),
+		uintptr(handle),
+		uintptr(unsafe.Pointer(name)),
 		uintptr(unsafe.Pointer(dm)),
 		uintptr(unsafe.Pointer(dm)),
 		uintptr(dmInBuffer|dmOutBuffer),
 	)
+	runtime.KeepAlive(name)
 	runtime.KeepAlive(buf)
 	if int32(r1) < 0 {
 		return nil

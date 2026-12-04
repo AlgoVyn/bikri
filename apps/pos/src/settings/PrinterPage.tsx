@@ -201,6 +201,15 @@ function PrinterPageContent() {
     if (next === 'a4') {
       const thermalTransport =
         kind === 'thermal' ? printer?.transport : printer?.thermal_transport;
+      const thermalAgent =
+        kind === 'thermal' &&
+        printer?.transport === 'agent' &&
+        printer.agent !== undefined
+          ? {
+              printerName: printer.agent.printerName,
+              mode: printer.agent.mode,
+            }
+          : printer?.thermal_agent;
       update({
         kind: 'a4',
         transport:
@@ -208,6 +217,7 @@ function PrinterPageContent() {
             ? 'agent'
             : 'system',
         ...(thermalTransport ? { thermal_transport: thermalTransport } : {}),
+        thermal_agent: thermalAgent,
       });
       return;
     }
@@ -216,6 +226,14 @@ function PrinterPageContent() {
       transport:
         printer?.thermal_transport ??
         (printer?.transport === 'system' ? 'system' : printer?.transport),
+      ...(printer?.thermal_agent && printer.agent
+        ? {
+            agent: {
+              ...printer.agent,
+              ...printer.thermal_agent,
+            },
+          }
+        : {}),
     });
   };
   const lastFailed = latestUnresolvedFailed(jobs.map((entry) => entry.job));
