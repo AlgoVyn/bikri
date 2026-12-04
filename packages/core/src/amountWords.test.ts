@@ -28,6 +28,10 @@ describe('amountInWords', () => {
       'ایک لاکھ ترپن ہزار چار سو روپے اور پچاس پیسے صرف',
     );
     expect(amountInWords(2_100, 'ur')).toBe('اکیس روپے صرف');
+    expect(amountInWords(10_000, 'ur')).toBe('ایک سو روپے صرف');
+    expect(amountInWords(110_000, 'ur')).toBe('ایک ہزار ایک سو روپے صرف');
+    expect(amountInWords(115_000, 'ur')).toBe('ایک ہزار ایک سو پچاس روپے صرف');
+    expect(amountInWords(10_010_000, 'ur')).toBe('ایک لاکھ ایک سو روپے صرف');
   });
 
   it('rejects unsafe integers', () => {

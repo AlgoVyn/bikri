@@ -729,7 +729,14 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 		if areaHeight <= 0 {
 			areaHeight = deviceCaps(hdc, gdiPhysicalHeight)
 		}
-		if fit := gdiFitRect(width, height, areaWidth, areaHeight); fit.Height > 0 {
+		if fit := gdiFitRect(
+			width,
+			height,
+			areaWidth,
+			areaHeight,
+			dpiX,
+			dpiY,
+		); fit.Height > 0 {
 			destWidth, destHeight = fit.Width, fit.Height
 			// GDI printer origins start at the printable area, so centring
 			// inside HORZRES/VERTRES already accounts for the hardware margins.
@@ -861,8 +868,8 @@ func a4DevMode(ctx context.Context, printerName string) *devModeW {
 		0,
 	)
 	length := int(int32(size))
-	if length < int(unsafe.Sizeof(devModeW{})) {
-		length = int(unsafe.Sizeof(devModeW{}))
+	if length < int(unsafe.Sizeof(devModeW{})) || length > 1<<20 {
+		return nil
 	}
 	buf := make([]byte, length)
 	dm := (*devModeW)(unsafe.Pointer(&buf[0]))
@@ -877,7 +884,7 @@ func a4DevMode(ctx context.Context, printerName string) *devModeW {
 		0,
 		uintptr(dmOutBuffer),
 	)
-	if int32(r1) < 0 {
+	if int32(r1) != 1 {
 		return nil
 	}
 	dm.Fields = dmPaperSizeField | dmOrientationField
@@ -893,7 +900,7 @@ func a4DevMode(ctx context.Context, printerName string) *devModeW {
 	)
 	runtime.KeepAlive(name)
 	runtime.KeepAlive(buf)
-	if int32(r1) < 0 {
+	if int32(r1) != 1 {
 		return nil
 	}
 	return dm

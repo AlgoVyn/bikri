@@ -360,6 +360,7 @@ export function checkOp(
             entryAt,
             costs,
             Number(ctx.deviceSeenAt ?? ctx.device.last_seen_at ?? 0),
+            Number(ctx.device.enrolled_at ?? 0),
           );
           checkBackdatedSale(look, group, row, entryAt, ctx.now);
         } catch (error) {

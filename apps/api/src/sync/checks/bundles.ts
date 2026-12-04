@@ -14,6 +14,7 @@ import {
   Reject,
 } from '../applyOpsShared.ts';
 import type { PushOp } from '../opSchema.ts';
+import { deviceKnewAt } from './freshness.ts';
 
 /**
  * The product state a same-group `products` op leaves (API-H2). `planOp` writes only
@@ -219,6 +220,7 @@ export function checkBundleSaleGroups(
   lines: Record<string, unknown>[],
   entryAt: number,
   deviceSeenAt: number,
+  deviceEnrolledAt: number,
   allowed: (permission: Permission) => boolean,
 ): void {
   const n = (value: unknown) => Number(value ?? 0);
@@ -317,18 +319,24 @@ export function checkBundleSaleGroups(
     // Otherwise the snapshot the till sold is authoritative, exactly like the product row.
     const recipeSeen = (look.bundleRecipeHistory.get(bundleId) ?? []).every(
       (item) =>
-        item.updated_at <= deviceSeenAt &&
-        (item.deleted_at === null
-          ? entryAt >= item.updated_at
-          : entryAt >= item.deleted_at),
+        deviceKnewAt(
+          Math.max(item.updated_at, item.deleted_at ?? 0),
+          entryAt,
+          deviceSeenAt,
+          deviceEnrolledAt,
+        ),
     );
     const pushedInPush =
       pushed !== undefined || (product as { pushed?: boolean }).pushed === true;
     const fresh =
       recipeSeen &&
       (pushedInPush ||
-        (entryAt >= Number(product.updated_at) &&
-          Number(product.updated_at) <= deviceSeenAt));
+        deviceKnewAt(
+          Number(product.updated_at),
+          entryAt,
+          deviceSeenAt,
+          deviceEnrolledAt,
+        ));
     // A non-matched reissue (changed price/recipe, or a bundle added to a non-bundle
     // bill) must pass the current checks even when the device's recipe copy is stale;
     // otherwise a cashier could bypass the price floor by changing the snapshot.

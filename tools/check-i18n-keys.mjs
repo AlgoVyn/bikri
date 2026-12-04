@@ -74,18 +74,132 @@ const OFFICE_DIRS = new Set([
   'stock',
 ]);
 
-/**
- * Routes that mount a component directly (not under an AreaStrings parent), so the
- * component itself must load its area catalog. Keep this list in sync with new direct
- * office routes; the stock-count cold-load regression was exactly this gap.
- */
-const DIRECT_AREA_ROUTES = [
-  {
-    route: 'routes/stock/count.tsx',
-    component: 'products/StockCount.tsx',
-    area: 'office',
-  },
-];
+const ROUTES = join(SOURCE, 'routes');
+const AREA_WRAPPER =
+  /<(?:AreaStrings)\s+area=["'](office|admin|public)["']|useAreaStrings(?:EverReady|Status)?\(["'](office|admin|public)["']\)/gu;
+
+/** The area a route belongs to, or null for the base/root routes. */
+function routeArea(rel) {
+  // Top-level route files are `setup.tsx` / `labels.tsx`, not directories. Strip
+  // the route suffix so the office-directory list also covers those files.
+  const first = (rel.split('/')[0] ?? '').replace(/\.(?:lazy\.)?tsx$/u, '');
+  if (first === 'admin') return 'admin';
+  if (first.startsWith('request')) return 'public';
+  return OFFICE_DIRS.has(first) ? 'office' : null;
+}
+
+/** Resolve the relative TSX imports a route/component uses to mount its page. */
+function tsxImports(file) {
+  const source = readFileSync(file, 'utf8');
+  const out = [];
+  for (const match of source.matchAll(
+    /(?:from\s+|import\(\s*)['"](\.[^'"]+\.tsx?)['"]/gu,
+  )) {
+    const target = resolve(dirname(file), match[1] ?? '');
+    if (existsSync(target)) out.push(target);
+  }
+  return out;
+}
+
+/** True when a file (or a component it mounts) loads the requested area catalog. */
+function wrapsArea(file, area, seen = new Set(), depth = 0) {
+  if (seen.has(file) || depth > 4) return false;
+  seen.add(file);
+  const source = readFileSync(file, 'utf8');
+  for (const match of source.matchAll(AREA_WRAPPER))
+    if ((match[1] ?? match[2]) === area) return true;
+  // `i18n/areas.tsx` declares the helpers for every area; following it would make
+  // every import look like a wrapper.
+  if (file.endsWith('/i18n/areas.tsx') || file.endsWith('\\i18n\\areas.tsx'))
+    return false;
+  return tsxImports(file).some((target) =>
+    wrapsArea(target, area, seen, depth + 1),
+  );
+}
+
+function routeSources() {
+  const out = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir)) {
+      const file = join(dir, entry);
+      if (statSync(file).isDirectory()) walk(file);
+      else if (entry.endsWith('.tsx')) out.push(file);
+    }
+  };
+  walk(ROUTES);
+  return out;
+}
+
+const routeFiles = routeSources();
+/** A top-level route that wraps an area also covers its child routes. */
+const layoutAreas = new Map();
+for (const file of routeFiles) {
+  const rel = relative(ROUTES, file).replaceAll('\\', '/');
+  if (rel.includes('/')) continue;
+  const area = routeArea(rel);
+  if (area !== null && wrapsArea(file, area))
+    layoutAreas.set(rel.split('.')[0], area);
+}
+
+function routePath(file) {
+  return (
+    /create(?:Lazy)?FileRoute\(['"]([^'"]+)['"]\)/u.exec(
+      readFileSync(file, 'utf8'),
+    )?.[1] ?? null
+  );
+}
+
+function hasOutlet(file, seen = new Set(), depth = 0) {
+  if (seen.has(file) || depth > 4) return false;
+  seen.add(file);
+  const source = readFileSync(file, 'utf8');
+  if (/<Outlet\b/u.test(source)) return true;
+  return tsxImports(file).some((target) => hasOutlet(target, seen, depth + 1));
+}
+
+/** Wrapped parent routes that render an `<Outlet />` cover their child routes. */
+const wrappedLayouts = [];
+for (const file of routeFiles) {
+  const rel = relative(ROUTES, file).replaceAll('\\', '/');
+  const area = routeArea(rel);
+  const path = routePath(file);
+  if (area !== null && path !== null && hasOutlet(file)) {
+    if (wrapsArea(file, area)) wrappedLayouts.push({ path, area });
+  }
+}
+
+function coveredByWrappedLayout(path, area) {
+  return wrappedLayouts.some(
+    (layout) =>
+      layout.area === area &&
+      path.startsWith(`${layout.path.replace(/\/$/u, '')}/`),
+  );
+}
+
+/** Direct area routes must load their own catalog instead of relying on a parent. */
+function findDirectAreaGaps() {
+  const missing = [];
+  for (const file of routeFiles) {
+    const rel = relative(ROUTES, file).replaceAll('\\', '/');
+    if (rel === '__root.tsx' || rel.startsWith('$') || rel.startsWith('dev.'))
+      continue;
+    const area = routeArea(rel);
+    if (area === null) continue;
+    const path = routePath(file);
+    if (path !== null && coveredByWrappedLayout(path, area)) continue;
+    const layout = rel.split('/')[0]?.split('.')[0] ?? '';
+    if (rel.includes('/') && layoutAreas.get(layout) === area) continue;
+    const source = readFileSync(file, 'utf8');
+    // Path-only routes and layout wrappers do not mount a page of their own.
+    if (!/(?:lazyRouteComponent|component:|element:)/u.test(source)) continue;
+    if (/<Outlet\b/u.test(source)) continue;
+    if (wrapsArea(file, area)) continue;
+    missing.push(
+      `${relative(ROOT, file)}: ${area} route must load its area strings`,
+    );
+  }
+  return missing;
+}
 
 /** Which catalogs a source file may use: base + its feature area. */
 function allowedKeys(file) {
@@ -136,22 +250,7 @@ const literal = /\bt\(\s*(['"`])((?:\\.|(?!\1).)+)\1/gu;
 /** Any quoted string that exactly names a catalog key (i18nKey props, constants). */
 const quoted = /(['"`])([A-Za-z0-9_.-]+)\1/gu;
 
-for (const { route, component, area } of DIRECT_AREA_ROUTES) {
-  const routePath = join(SOURCE, route);
-  const componentPath = join(SOURCE, component);
-  if (!existsSync(routePath) || !existsSync(componentPath)) {
-    missing.push(`${route}: direct area route or component is missing`);
-    continue;
-  }
-  const source = readFileSync(componentPath, 'utf8');
-  const wraps =
-    new RegExp(`<AreaStrings\\s+area=["']${area}["']`, 'u').test(source) ||
-    new RegExp(`useAreaStrings\\(["']${area}["']\\)`, 'u').test(source);
-  if (!wraps)
-    missing.push(
-      `${component}: direct ${area} route component must load its area strings`,
-    );
-}
+missing.push(...findDirectAreaGaps());
 for (const file of files) {
   const source = readFileSync(file, 'utf8');
   const keys = allowedKeys(file);

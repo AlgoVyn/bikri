@@ -98,6 +98,7 @@ describe('Dexie schema (02 §3)', () => {
     await old.table('stock_movements').bulkPut([
       { id: 'm1', product_id: 'p1', qty_delta_milli: 1000 },
       { id: 'm2', product_id: 'p2', qty_delta_milli: 500 },
+      { id: 'm4', product_id: 'p4', qty_delta_milli: 700 },
     ]);
     old.close();
 
@@ -114,6 +115,11 @@ describe('Dexie schema (02 §3)', () => {
     expect(await db.stock_levels.get('p3')).toEqual({
       product_id: 'p3',
       on_hand_milli: 0,
+    });
+    // A movement with no derived level must not be silently skipped by the repair.
+    expect(await db.stock_levels.get('p4')).toEqual({
+      product_id: 'p4',
+      on_hand_milli: 700,
     });
   });
 

@@ -525,7 +525,7 @@ test.describe('Print service agent install links (docs/14)', () => {
       page.getByRole('link', { name: 'Windows 10/11 (installer)' }),
     ).toHaveAttribute(
       'href',
-      'https://github.com/AlgoVyn/bikri/releases/download/print-agent-v0.1.11/bikri-print-agent-setup.exe',
+      'https://github.com/AlgoVyn/bikri/releases/download/print-agent-v0.1.12/bikri-print-agent-setup.exe',
     );
     await expect(
       page.getByRole('link', { name: 'SHA-256 checksums' }),
@@ -563,7 +563,7 @@ test.describe('A4 print agent (D-331)', () => {
       if (url.pathname === '/v1/health')
         return json({
           app: 'bikri-print-agent',
-          version: '0.1.11-test',
+          version: '0.1.12-test',
           protocol: 1,
           platform: 'linux/amd64',
           paired,

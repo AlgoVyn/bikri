@@ -49,7 +49,7 @@ import {
 import { useRecordBack } from '../peek/recordBack.ts';
 import { useOpenPeek } from '../peek/usePeekNavigation.ts';
 import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
-import { SendDialog } from '../print/SendDialog.tsx';
+import { SendDialog, type SendOption } from '../print/SendDialog.tsx';
 import {
   deliverFile,
   type SendDelivery,
@@ -66,6 +66,10 @@ import { CustomerDialog } from './CustomerDialog.tsx';
 import { printCustomerStatement, statementPreviewPng } from './creditPrint.ts';
 import { PromiseDialog } from './PromiseDialog.tsx';
 import { ReceivePaymentDialog } from './ReceivePaymentDialog.tsx';
+import {
+  activeStatementSendKind,
+  statementSendKinds,
+} from './statementSend.ts';
 
 const STATEMENT_PAGE = 200;
 
@@ -237,7 +241,7 @@ export function CustomerStatement({
       date: dateText(today, i18n.language, tz),
     },
   );
-  const reminder = reminderLink(phone, reminderText);
+  const reminder = balance > 0 ? reminderLink(phone, reminderText) : null;
   // The data layer returns the newest page; the printed statement and CSV load every
   // row separately, so paging the screen does not truncate an export.
   const shownRows = statement.rows;
@@ -342,15 +346,50 @@ export function CustomerStatement({
     }
     await thermal.start();
   };
-  const canSend = Boolean(reminder) || can('export.data');
+  const canExportStatement = can('export.data');
+  // A reminder is useful whenever the customer owes money; the phone check only
+  // decides whether the WhatsApp action is enabled inside the sheet.
+  const hasBalance = balance > 0;
+  const sendKinds = statementSendKinds(hasBalance, canExportStatement);
+  const activeSendKind = activeStatementSendKind(
+    sendKind,
+    hasBalance,
+    canExportStatement,
+  );
+  const canSend = sendKinds.length > 0;
   const openSend = () => {
-    setSendKind(reminder ? 'reminder' : 'statement');
+    setSendKind(sendKinds[0] ?? 'statement');
     setSendOpen(true);
   };
+  const sendOptions: SendOption[] = [
+    ...(sendKinds.includes('reminder')
+      ? [
+          {
+            id: 'reminder',
+            label: t('ui.send_reminder'),
+            hint: t('ui.send_reminder_hint'),
+            textOnly: true,
+          },
+        ]
+      : []),
+    ...(sendKinds.includes('statement')
+      ? [
+          {
+            id: 'statement',
+            label: t('ui.send_statement'),
+            hint: t('ui.send_statement_hint'),
+          },
+        ]
+      : []),
+  ];
   const send = async (delivery: SendDelivery) => {
     if (sending) return;
-    if (sendKind === 'reminder') {
+    if (activeSendKind === 'reminder') {
       if (reminder) window.open(reminder, '_blank', 'noopener');
+      setSendOpen(false);
+      return;
+    }
+    if (activeSendKind === null) {
       setSendOpen(false);
       return;
     }
@@ -359,7 +398,10 @@ export function CustomerStatement({
     try {
       const { statementPdf } = await import('./statementFile.ts');
       const blob = await statementPdf(await fullMeta());
-      const text = reminderText || `${t('office.udhaar.statement')} · ${name}`;
+      const text =
+        balance > 0
+          ? reminderText
+          : `${t('office.udhaar.statement')} · ${name}`;
       const result = await deliverFile({
         blob,
         filename: `statement-${name}.pdf`,
@@ -801,24 +843,8 @@ export function CustomerStatement({
         onClose={() => setSendOpen(false)}
         title={t('ui.send')}
         subtitle={name}
-        options={[
-          {
-            id: 'reminder',
-            label: t('ui.send_reminder'),
-            hint: t('ui.send_reminder_hint'),
-            textOnly: true,
-          },
-          ...(can('export.data')
-            ? [
-                {
-                  id: 'statement',
-                  label: t('ui.send_statement'),
-                  hint: t('ui.send_statement_hint'),
-                },
-              ]
-            : []),
-        ]}
-        selected={sendKind}
+        options={sendOptions}
+        selected={activeSendKind ?? 'reminder'}
         onSelect={(id) =>
           setSendKind(id === 'statement' ? 'statement' : 'reminder')
         }

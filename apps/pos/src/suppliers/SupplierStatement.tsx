@@ -602,7 +602,8 @@ export function SupplierStatement({
                     {returnIdFor(row) ? (
                       <button
                         type="button"
-                        className="text-caption underline underline-offset-2"
+                        className="inline-flex min-h-11 items-center text-caption underline underline-offset-2"
+                        aria-label={`${t('ui.send')} · ${rows[index]?.description ?? ''}`}
                         onClick={() =>
                           setReturnShareId(returnIdFor(row) ?? null)
                         }
@@ -669,7 +670,8 @@ export function SupplierStatement({
                     {returnId ? (
                       <button
                         type="button"
-                        className="text-caption underline underline-offset-2"
+                        className="inline-flex min-h-11 items-center text-caption underline underline-offset-2"
+                        aria-label={`${t('ui.send')} · ${rows[index]?.description ?? ''}`}
                         onClick={() => setReturnShareId(returnId)}
                       >
                         {t('ui.send')}

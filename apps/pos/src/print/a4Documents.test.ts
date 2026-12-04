@@ -65,6 +65,14 @@ describe('Option B A4 documents', () => {
     expect(html).toContain('width: 210mm');
     expect(html).toContain('data:image/png;base64,abc');
   });
+
+  it('rejects unsafe image URLs and escapes attribute characters', () => {
+    expect(() => a4PrintHtml(['javascript:alert(1)'])).toThrow(
+      'unsafe A4 image URL',
+    );
+    const html = a4PrintHtml(['blob:https://shop/one?x=1&y=2']);
+    expect(html).toContain('src="blob:https://shop/one?x=1&amp;y=2"');
+  });
 });
 
 describe('A4 page packing', () => {

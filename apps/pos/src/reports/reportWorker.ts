@@ -159,8 +159,7 @@ async function pump(): Promise<void> {
       // current one. Never settle a slow-mover listener with a bundle (or vice versa).
       if (slow) {
         if (pendingSlow === null) {
-          for (const id of supersededSlow)
-            postResponse?.({ id, slowMovers: response.slowMovers });
+          for (const id of supersededSlow) postResponse?.({ ...response, id });
           supersededSlow.clear();
         }
       } else if (pendingBundle === null) {

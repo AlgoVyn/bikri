@@ -67,6 +67,34 @@ describe('quotations (D-305)', () => {
     ).toEqual({ last_quote_seq: 1 });
   });
 
+  it('rejects attaching a soft-deleted customer on edit', async () => {
+    const shop = await seedShop('Quote edit customer');
+    const quote = quoteOps(shop, shop.till, 1);
+    await pushOk(shop.till, quote.ops);
+    const now = Date.now();
+    await env.DB.prepare(
+      'INSERT INTO customers (tenant_id, id, name, created_at, updated_at, deleted_at) VALUES (?1, ?2, ?3, ?4, ?4, ?4)',
+    )
+      .bind(shop.tenantId, 'deleted-customer', 'Deleted', now)
+      .run();
+    const edit = op(
+      'quotations',
+      'upsert',
+      {
+        ...quote.row,
+        customer_id: 'deleted-customer',
+        updated_at: now + 1,
+        updated_by: IDS.owner,
+      },
+      {
+        base_rev: 1,
+        changed_fields: ['customer_id', 'updated_at', 'updated_by'],
+      },
+    );
+    const res = await pushOk(shop.till, [edit]);
+    expect(res.results[0]?.error_code).toBe('CONSTRAINT_FAILED');
+  });
+
   it('rejects two header writes for one quote in one transaction', async () => {
     const shop = await seedShop('Quote duplicate header');
     const quote = quoteOps(shop, shop.till, 1);
@@ -105,7 +133,7 @@ describe('quotations (D-305)', () => {
     await env.DB.prepare(
       'UPDATE customers SET deleted_at = ?3 WHERE tenant_id = ?1 AND id = ?2',
     )
-      .bind(shop.tenantId, IDS.customer, Date.now())
+      .bind(shop.tenantId, IDS.customer, Date.now() - 1_000)
       .run();
     const quote = quoteOps(shop, shop.till, 1);
     const res = await pushOk(shop.till, quote.ops);

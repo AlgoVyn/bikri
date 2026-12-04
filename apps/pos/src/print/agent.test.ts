@@ -207,7 +207,13 @@ describe('agent version gating (PRT-M2)', () => {
       printers: 1,
     };
     expect(agentSupportsA4(health)).toBe(false);
-    expect(agentSupportsA4({ ...health, version: '0.1.11' })).toBe(true);
+    expect(agentSupportsA4({ ...health, version: '0.1.12' })).toBe(true);
+    expect(
+      agentSupportsA4({ ...health, version: '0.1.11', papers: [58, 80, 210] }),
+    ).toBe(false);
+    expect(
+      agentSupportsA4({ ...health, version: '0.1.12', papers: [58, 80, 210] }),
+    ).toBe(true);
     expect(
       agentSupportsA4({ ...health, version: '0.1.9', papers: [58, 80] }),
     ).toBe(false);
@@ -217,7 +223,7 @@ describe('agent version gating (PRT-M2)', () => {
         version: '0.1.9',
         papers: [58, 80, 210],
       }),
-    ).toBe(true);
+    ).toBe(false);
     expect(agentSupportsA4(null)).toBe(false);
   });
 });

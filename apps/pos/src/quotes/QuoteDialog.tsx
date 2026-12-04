@@ -6,7 +6,7 @@ import { DateField } from '../components/DateField.tsx';
 import { DialogFooter } from '../components/DialogFooter.tsx';
 import { Modal } from '../components/Modal.tsx';
 import { MoneyText } from '../components/MoneyText.tsx';
-import { useAreaStrings } from '../i18n/areas.tsx';
+import { useAreaStringsEverReady } from '../i18n/areas.tsx';
 import { useHotkey } from '../lib/hotkeys.ts';
 
 export function QuoteDialog({
@@ -44,7 +44,12 @@ export function QuoteDialog({
   onCustomer: () => void;
 }) {
   const { t } = useTranslation();
-  const officeReady = useAreaStrings('office');
+  const {
+    ready: officeReady,
+    failed: officeFailed,
+    retry: retryOffice,
+    everReady: officeEverReady,
+  } = useAreaStringsEverReady('office');
   const [validUntil, setValidUntil] = useState(defaultValidUntil);
   const [terms, setTerms] = useState(defaultTerms);
 
@@ -66,7 +71,34 @@ export function QuoteDialog({
     { enabled: open, inFields: true, inDialog: true },
   );
 
-  if (!officeReady) return null;
+  if (!officeReady && !officeEverReady) {
+    return (
+      <Modal
+        open={open}
+        onOpenChange={onOpenChange}
+        title={t('common.loading')}
+        description={t('common.loading')}
+        sheet
+      >
+        <div role="alert" className="p-4 text-small text-text-muted">
+          {officeFailed ? (
+            <>
+              <p>{t('errors.generic')}</p>
+              <button
+                type="button"
+                className={buttonPrimary}
+                onClick={retryOffice}
+              >
+                {t('common.retry')}
+              </button>
+            </>
+          ) : (
+            <p>{t('common.loading')}</p>
+          )}
+        </div>
+      </Modal>
+    );
+  }
 
   return (
     <Modal
@@ -88,6 +120,17 @@ export function QuoteDialog({
             onSave({ validUntil, terms });
         }}
       >
+        {officeFailed ? (
+          <div
+            role="alert"
+            className="flex items-center gap-2 text-small text-text-muted"
+          >
+            <span>{t('errors.generic')}</span>
+            <button type="button" className={buttonQuiet} onClick={retryOffice}>
+              {t('common.retry')}
+            </button>
+          </div>
+        ) : null}
         <div className="rounded-control border border-divider bg-surface-2/60 px-3 py-2 text-small">
           <div className="flex items-center justify-between gap-2">
             <span>

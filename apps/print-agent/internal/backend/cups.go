@@ -271,6 +271,13 @@ func (b *cupsBackend) Print(ctx context.Context, job *Job) (string, error) {
 // pixel at the requested ppi, and a custom media height lets the driver feed the
 // whole receipt instead of fitting it to a shorter page.
 func cupsDriverArgs(job Job, heightDots int) []string {
+	// A4 pages are already one rendered sheet. Let CUPS fit that sheet to the
+	// PPD's imageable area; `natural-scaling=100` at a ppi that keeps the exact
+	// 297 mm height overflows the smaller printable width/height and tiles the
+	// invoice across 2–4 physical sheets on ordinary office printers.
+	if job.PaperMM == 210 {
+		return []string{"-o", "fit-to-page", "-o", "media=iso_a4_210x297mm"}
+	}
 	ppi, media, ok := driverGeometry(job.WidthDots, heightDots, job.PaperMM)
 	if !ok {
 		return []string{"-o", "natural-scaling=100"}

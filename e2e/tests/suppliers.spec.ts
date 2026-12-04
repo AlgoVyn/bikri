@@ -317,9 +317,7 @@ test.describe('Suppliers and deliveries (T-045)', () => {
       const returnRow = page.getByRole('row', {
         name: /Returned .* items/,
       });
-      await returnRow
-        .getByRole('button', { name: 'Share', exact: true })
-        .click();
+      await returnRow.getByRole('button', { name: /^Share · / }).click();
       const returnSend = page.getByRole('dialog', { name: 'Share' });
       await expect(
         returnSend.getByRole('button', { name: 'Supplier return PDF' }),

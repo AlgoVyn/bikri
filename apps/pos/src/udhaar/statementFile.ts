@@ -68,6 +68,8 @@ const WIDTH = 1240;
 const MARGIN = 80;
 const ROW = 40;
 const ITEM_ROW = 27;
+/** First item baseline below a continuation row's divider. */
+const CONTINUATION_TOP = 14;
 /** Breathing room between a bill's item block and the next ledger entry. */
 const ITEM_GAP = 24;
 /** A4 at 150 dpi; longer statements grow this one page instead of clipping. */
@@ -194,9 +196,9 @@ async function draw(
   // White header: shop mark, name and contact at the start; statement title at the end.
   const cardX = boxLeft(MARGIN, 92);
   const cardY = 64;
-  if (meta.logo) {
+  if (meta.logo && meta.showLogo !== false) {
     drawBitmap(ctx, meta.logo, cardX, cardY, 92, 92);
-  } else {
+  } else if (meta.showLogo !== false) {
     const markX = boxLeft(MARGIN, 84);
     ctx.fillStyle = NAVY;
     rounded(ctx, markX, cardY, 84, 84, 14);
@@ -218,7 +220,8 @@ async function draw(
   ctx.textAlign = startSide;
   ctx.fillStyle = NAVY;
   ctx.font = canvasFont(meta.lang, 700, 34);
-  ctx.fillText(fitText(ctx, meta.shopName, shopMax), shopTextX, 102);
+  if (meta.showShopName !== false)
+    ctx.fillText(fitText(ctx, meta.shopName, shopMax), shopTextX, 102);
   ctx.fillStyle = CANVAS.muted;
   ctx.font = canvasFont(meta.lang, 400, 17);
   if (meta.shopAddress.trim())
@@ -359,73 +362,77 @@ async function draw(
   ctx.stroke();
   ctx.lineWidth = 1;
 
-  let y = tableY + 48 + 28;
+  let rowTop = tableY + 48;
   const drawRow = (values: StatementFileRow | null, index: number): void => {
+    const continuation = values?.continuation === true;
+    const rowHeight = values ? statementRowHeight(values) : ROW;
     if (index % 2 === 1) {
-      const top = values?.continuation ? y : y - ROW;
-      const height = values ? statementRowHeight(values) : ROW;
       ctx.fillStyle = CANVAS.stripe;
-      ctx.fillRect(MARGIN, top, WIDTH - MARGIN * 2, height);
+      ctx.fillRect(MARGIN, rowTop, WIDTH - MARGIN * 2, rowHeight);
     }
     ctx.font = canvasFont(meta.lang, 400, 18);
     ctx.fillStyle = CANVAS.ink;
     if (!values) {
+      const baseline = rowTop + 28;
       ctx.textAlign = startSide;
-      ctx.fillText(meta.labels.opening, descriptionX, y);
+      ctx.fillText(meta.labels.opening, descriptionX, baseline);
       ctx.textAlign = endSide;
-      ctx.fillText(formatShopMoney(meta.openingBalance), balanceX, y);
+      ctx.fillText(formatShopMoney(meta.openingBalance), balanceX, baseline);
       ctx.textAlign = startSide;
-      y += ROW;
-    } else if (values.continuation) {
+      rowTop += ROW;
+    } else if (continuation) {
       // No date, amount or balance on a continuation; only the item lines.
     } else {
+      const baseline = rowTop + 28;
       ctx.fillStyle = CANVAS.muted;
       ctx.font = canvasFont(meta.lang, 400, 16);
       ctx.textAlign = startSide;
-      ctx.fillText(values.date, dateX, y);
+      ctx.fillText(values.date, dateX, baseline);
       ctx.fillStyle = CANVAS.ink;
       ctx.font = canvasFont(meta.lang, 400, 18);
       ctx.fillText(
         fitText(ctx, values.description, descriptionWidth),
         descriptionX,
-        y,
+        baseline,
       );
       ctx.textAlign = endSide;
       ctx.fillText(
         values.debit ? formatShopMoney(values.debit) : '',
         debitX,
-        y,
+        baseline,
       );
       ctx.fillText(
         values.credit ? formatShopMoney(values.credit) : '',
         creditX,
-        y,
+        baseline,
       );
-      ctx.fillText(formatShopMoney(values.balance), balanceX, y);
+      ctx.fillText(formatShopMoney(values.balance), balanceX, baseline);
       ctx.textAlign = startSide;
-      y += ROW;
+      rowTop += ROW;
     }
     const items = values?.items ?? [];
     if (items.length > 0) {
       ctx.font = canvasFont(meta.lang, 400, 15);
       ctx.fillStyle = CANVAS.muted;
       ctx.textAlign = startSide;
+      let itemY = continuation ? rowTop + CONTINUATION_TOP : rowTop;
       for (const item of items) {
         const detail = statementItemLabel(item);
         ctx.fillText(
           fitText(ctx, detail, itemWidth),
           rtl ? descriptionX - 18 : cols.description + 18,
-          y,
+          itemY,
         );
-        y += ITEM_ROW;
+        itemY += ITEM_ROW;
       }
-      y += ITEM_GAP;
+      rowTop = itemY + ITEM_GAP;
       ctx.fillStyle = CANVAS.ink;
     }
+    // The divider is the bottom edge of this row, never a line through its text.
     ctx.strokeStyle = CANVAS.line;
     ctx.beginPath();
-    ctx.moveTo(MARGIN, y - 6);
-    ctx.lineTo(WIDTH - MARGIN, y - 6);
+    ctx.moveTo(MARGIN, rowTop);
+    ctx.lineTo(WIDTH - MARGIN, rowTop);
     ctx.stroke();
   };
   if (extras) drawRow(null, 0);
@@ -435,7 +442,7 @@ async function draw(
 
   if (options.final !== false) {
     // Closing balance band and footer.
-    const closingY = y + 34;
+    const closingY = rowTop + 34;
     ctx.fillStyle = CANVAS.ink;
     ctx.font = canvasFont(meta.lang, 700, 18);
     ctx.textAlign = startSide;
@@ -484,7 +491,8 @@ function statementHeight(
 function statementRowHeight(row: StatementFileRow): number {
   const items = row.items?.length ?? 0;
   return (
-    (row.continuation ? 0 : ROW) + (items > 0 ? items * ITEM_ROW + ITEM_GAP : 0)
+    (row.continuation ? CONTINUATION_TOP : ROW) +
+    (items > 0 ? items * ITEM_ROW + ITEM_GAP : 0)
   );
 }
 
@@ -506,7 +514,10 @@ function statementPageGroups(
     1,
     Math.floor((capacity - ROW - ITEM_GAP) / ITEM_ROW),
   );
-  const moreItems = Math.max(1, Math.floor((capacity - ITEM_GAP) / ITEM_ROW));
+  const moreItems = Math.max(
+    1,
+    Math.floor((capacity - ITEM_GAP - CONTINUATION_TOP) / ITEM_ROW),
+  );
   // A single delivery can have more item lines than fit on one sheet. Split
   // only its item block: the ledger amount stays on the first chunk and later
   // pages continue the lines under an ellipsis.

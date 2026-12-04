@@ -70,6 +70,7 @@ describe('operator export', () => {
     expect(csv).toContain('Phone');
     expect(csv).toContain('1.00');
     expect(csv).not.toContain('bundle_since');
+    expect(csv).not.toContain('has_stock_movements');
     expect(csv).not.toContain('on_hand_milli');
     const productJson = new TextDecoder().decode(
       files.find((file) => file.name === 'json/products.json')?.data,

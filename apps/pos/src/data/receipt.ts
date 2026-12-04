@@ -31,6 +31,11 @@ export type PrinterKv = {
     printerName: string;
     mode: 'raw' | 'driver';
   };
+  /** Saved A4 agent queue/mode while the till is in thermal mode. */
+  a4_agent?: {
+    printerName: string;
+    mode: 'raw' | 'driver';
+  };
   /** Physical paper/head width. Default 80. */
   paper_mm?: 58 | 80;
   /** Printer's current printable line width. 32 = a 58 mm printer setting. */

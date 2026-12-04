@@ -90,10 +90,18 @@ describe('printer wizard state', () => {
     expect(
       printerConnected(
         a4,
-        { ...healthy, version: '0.1.11', papers: [58, 80, 210] },
+        { ...healthy, version: '0.1.12', papers: [58, 80, 210] },
         true,
       ),
     ).toBe(true);
+    // 0.1.11 advertised 210 mm but still tiled CUPS A4 pages.
+    expect(
+      printerConnected(
+        a4,
+        { ...healthy, version: '0.1.11', papers: [58, 80, 210] },
+        true,
+      ),
+    ).toBe(false);
     // 0.1.10 is a valid thermal agent but rejects paperMm 210.
     expect(printerConnected(a4, { ...healthy, version: '0.1.10' }, true)).toBe(
       false,
@@ -102,7 +110,7 @@ describe('printer wizard state', () => {
     expect(
       printerConnected(
         { ...a4, agent: { ...a4.agent!, mode: 'raw' } },
-        { ...healthy, version: '0.1.11', papers: [58, 80, 210] },
+        { ...healthy, version: '0.1.12', papers: [58, 80, 210] },
         true,
       ),
     ).toBe(false);

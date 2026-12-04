@@ -86,6 +86,26 @@ async function createQuote(page: Page, locale: Locale): Promise<string> {
 }
 
 test.describe('Quotations (v1.2)', () => {
+  test('A4 quotation preview renders from the saved quote', async ({
+    page,
+  }) => {
+    await createQuote(page, 'en');
+    await page.evaluate(() =>
+      window.__bikriTest?.setKv('printer', {
+        kind: 'a4',
+        transport: 'system',
+        auto_print: false,
+        a4: { amount_words: true },
+      }),
+    );
+    await detailAction(page, 'print-quote', /Print|پرنٹ/u);
+    const dialog = page.getByRole('dialog', { name: 'A4 quotation' });
+    await expect(
+      dialog.getByRole('img', { name: 'A4 quotation' }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+
   test('AC 1–3, 6, 13, 14: create, share, print and convert in English and Urdu', async ({
     page,
   }) => {

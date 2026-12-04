@@ -1,4 +1,6 @@
 import {
+  isPinVerifierValid,
+  isTimeZone,
   LOCAL_ONLY_COLUMNS,
   SYNC_EXPORT_ORDER,
   SYNC_IMPORT_ORDER,
@@ -540,11 +542,19 @@ function importableInto(
     if (!Object.hasOwn(row, key)) continue;
     if (key === 'tenant_id' || localOnly.has(key)) continue;
     const value = row[key];
-    if (
-      value === null ||
-      typeof value === 'string' ||
-      typeof value === 'number'
-    ) {
+    if (value === null) {
+      if (out !== null) out[key] = value;
+      continue;
+    }
+    if (typeof value === 'number') {
+      if (!Number.isSafeInteger(value)) return false;
+      if (out !== null) out[key] = value;
+      continue;
+    }
+    if (typeof value === 'string') {
+      if (value.length > 4_000) return false;
+      if (key === 'id' && (value.length === 0 || value.length > 64))
+        return false;
       if (out !== null) out[key] = value;
       continue;
     }
@@ -554,8 +564,42 @@ function importableInto(
     }
     return false;
   }
-  if (out === null) return typeof row.id === 'string';
-  return typeof out.id === 'string';
+  const values = out ?? row;
+  if (
+    typeof values.id !== 'string' ||
+    values.id.length === 0 ||
+    values.id.length > 64
+  )
+    return false;
+  // Mirror the table-specific checks in `POST /admin/tenants/:id/import` so a
+  // corrupted archive is rejected before the operator purges the live shop. The
+  // pre-purge pass passes `out = null`, so read the raw scalar values there.
+  if (tbl === 'staff') {
+    if (values.pin_hash !== undefined || values.pin_salt !== undefined) {
+      if (
+        !isPinVerifierValid({
+          pin_hash: values.pin_hash as string | undefined,
+          pin_salt: values.pin_salt as string | undefined,
+          pin_iterations: values.pin_iterations as number | undefined,
+        })
+      )
+        return false;
+    } else if (values.pin_iterations !== undefined) {
+      if (
+        !Number.isSafeInteger(values.pin_iterations) ||
+        Number(values.pin_iterations) < 100_000 ||
+        Number(values.pin_iterations) > 1_000_000
+      )
+        return false;
+    }
+  }
+  if (
+    tbl === 'shop' &&
+    values.timezone !== undefined &&
+    !isTimeZone(values.timezone)
+  )
+    return false;
+  return true;
 }
 
 /** Coerce an export row into the scalars `POST …/import` accepts. */

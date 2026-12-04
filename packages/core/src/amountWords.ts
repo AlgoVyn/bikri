@@ -188,8 +188,7 @@ function urBelow1000(value: number): string {
   const hundreds = Math.floor(value / 100);
   const rest = value % 100;
   const parts: string[] = [];
-  if (hundreds > 0)
-    parts.push(hundreds === 1 ? 'سو' : `${urBelow100(hundreds)} سو`);
+  if (hundreds > 0) parts.push(`${urBelow100(hundreds)} سو`);
   if (rest > 0) parts.push(urBelow100(rest));
   return parts.join(' ');
 }

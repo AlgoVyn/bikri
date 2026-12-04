@@ -9,10 +9,10 @@ export const AGENT_URL = 'http://127.0.0.1:17890';
 export const AGENT_PROTOCOL = 1;
 /** Older agents are reported in the wizard and cannot be saved (docs/14 §6). */
 export const AGENT_MIN_VERSION = '0.1.9';
-/** A4 driver jobs need `paperMm: 210` support, added in this agent release. */
-export const AGENT_A4_MIN_VERSION = '0.1.11';
+/** A4 driver jobs need `paperMm: 210` and the CUPS fit-to-page fix. */
+export const AGENT_A4_MIN_VERSION = '0.1.12';
 /** Update this tag when publishing a new print-agent release. */
-export const AGENT_RELEASE_TAG = 'print-agent-v0.1.11';
+export const AGENT_RELEASE_TAG = 'print-agent-v0.1.12';
 export const AGENT_RELEASE_URL = `https://github.com/AlgoVyn/bikri/releases/tag/${AGENT_RELEASE_TAG}`;
 const releaseAsset = (name: string) =>
   `https://github.com/AlgoVyn/bikri/releases/download/${AGENT_RELEASE_TAG}/${name}`;
@@ -216,13 +216,13 @@ export function agentCompatible(health: AgentHealth | null): boolean {
   );
 }
 
-/** A4 driver jobs need an agent that advertises 210 mm support. */
+/** A4 driver jobs need an agent that advertises 210 mm support and has the CUPS fit fix. */
 export function agentSupportsA4(health: AgentHealth | null): boolean {
   if (health === null || health.protocol !== AGENT_PROTOCOL) return false;
-  if (Array.isArray(health.papers)) return health.papers.includes(210);
-  // Agents before 0.1.11 do not advertise `papers`; accept only the release
-  // that introduced A4, never an older thermal-only build.
-  return agentVersionAtLeast(health.version, AGENT_A4_MIN_VERSION);
+  // 0.1.11 advertised 210 mm but still passed natural-scaling/ppi, which tiled
+  // A4 pages. Require the fixed release even when `papers` is present.
+  if (!agentVersionAtLeast(health.version, AGENT_A4_MIN_VERSION)) return false;
+  return !Array.isArray(health.papers) || health.papers.includes(210);
 }
 
 /** Whether an agent can drive the selected printer kind. */

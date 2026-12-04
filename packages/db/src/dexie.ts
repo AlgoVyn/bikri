@@ -631,12 +631,24 @@ async function repairStockCache(tx: Transaction): Promise<void> {
     if (typeof id !== 'string' || id === '') return;
     stock.set(id, (stock.get(id) ?? 0) + Number(movement.qty_delta_milli ?? 0));
   });
-  await (tx.table('stock_levels') as Table<StockLevel, string>)
-    .toCollection()
-    .modify((level) => {
-      level.on_hand_milli = stock.get(level.product_id) ?? 0;
-      delete level.last_sold_date;
-    });
+  const levels = tx.table('stock_levels') as Table<StockLevel, string>;
+  const seen = new Set<string>();
+  await levels.toCollection().modify((level) => {
+    seen.add(level.product_id);
+    level.on_hand_milli = stock.get(level.product_id) ?? 0;
+    delete level.last_sold_date;
+  });
+  // A movement can exist without its derived level after an interrupted cache write.
+  // Insert the missing rows so the one-time repair is complete; `last_sold_date` stays
+  // absent so `slowMoversReport` backfills it from non-voided sale lines.
+  const missing = [...stock].filter(([productId]) => !seen.has(productId));
+  if (missing.length > 0)
+    await levels.bulkPut(
+      missing.map(([product_id, on_hand_milli]) => ({
+        product_id,
+        on_hand_milli,
+      })),
+    );
 }
 
 export class BikriDb extends Dexie {

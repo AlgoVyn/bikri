@@ -599,7 +599,16 @@ function applyProductChanges(
     // later transactions of this push read for `cost_method = 'last'` sales (API-M5).
     if (changedField(op, 'last_cost') && op.row.last_cost !== undefined) {
       const cost = costs.get(id);
-      if (cost) costs.set(id, { ...cost, last_cost: Number(op.row.last_cost) });
+      if (cost)
+        costs.set(id, {
+          ...cost,
+          last_cost: Number(op.row.last_cost),
+          cost_changed_at: Math.max(
+            cost.cost_changed_at,
+            Number(op.row.updated_at ?? op.row.created_at ?? 0),
+          ),
+          pushed: true,
+        });
     }
   }
 }

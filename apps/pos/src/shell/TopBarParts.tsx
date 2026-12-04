@@ -18,6 +18,7 @@ import { LanguageMenu } from '../components/LanguageSelect.tsx';
 import { getDb } from '../data/db.ts';
 import { tenantInfo } from '../data/localTenant.ts';
 import { unresolvedFailedCount } from '../data/printJobs.ts';
+import type { PrinterKv } from '../data/receipt.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useSession } from '../state/session.ts';
@@ -194,15 +195,16 @@ export function usePrinterStatus() {
     [],
   );
   const printer = data?.printer ?? null;
+  const hasPrinter = Boolean((printer as PrinterKv | null)?.transport);
   const failed = data?.failed ?? 0;
   const loading = data === undefined;
   const detail = failed
     ? t('shell.printer_failed')
-    : printer
+    : hasPrinter
       ? t('shell.printer_ready')
       : t('shell.printer_none');
-  const visible = failed ? detail : printer ? detail : t('shell.printer_no');
-  const state = failed ? 'failed' : printer ? 'ready' : 'none';
+  const visible = failed ? detail : hasPrinter ? detail : t('shell.printer_no');
+  const state = failed ? 'failed' : hasPrinter ? 'ready' : 'none';
   return { loading, printer, failed, detail, visible, state };
 }
 
