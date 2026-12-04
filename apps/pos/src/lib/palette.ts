@@ -8,6 +8,8 @@ export const CANVAS = {
   ink: '#0f172a',
   muted: '#475569',
   rule: '#cbd5e1',
+  navy: '#182e55',
+  line: '#e2e8f0',
   surface2: '#f1f5f9',
   stripe: '#f8fafc',
   primary: '#006bb3',

@@ -1,4 +1,4 @@
-/** Receipt blocks, pictures, PNG and PDF for sale/refund screens and print jobs (screens/07, 11). */
+/** Receipt blocks, pictures and PNG for sale/refund screens and print jobs (screens/07, 11). */
 import { newId } from '@bikri/core';
 import type { BikriDb, PrintJob } from '@bikri/db';
 import {
@@ -30,11 +30,7 @@ import {
 } from '../data/receipt.ts';
 import { loadRefundReceipt } from '../data/refundReceipt.ts';
 import { loadSupplierReturnReceipt } from '../data/supplierReturnReceipt.ts';
-import {
-  canvasBlob,
-  canvasToPdfBlob,
-  renderReceiptCanvas,
-} from './receiptImage.ts';
+import { canvasBlob, renderReceiptCanvas } from './receiptImage.ts';
 
 export { downloadBlob } from './receiptImage.ts';
 
@@ -238,21 +234,44 @@ export function jobReceipt(
   return Promise.resolve(null);
 }
 
+export async function salePreviewPng(
+  db: BikriDb,
+  saleId: string,
+  options: { reprint?: boolean } = {},
+): Promise<Blob | null> {
+  const r = await saleReceipt(db, saleId, options);
+  return r ? receiptPng(r) : null;
+}
+
+export async function refundPreviewPng(
+  db: BikriDb,
+  refundId: string,
+  options: { reprint?: boolean } = {},
+): Promise<Blob | null> {
+  const r = await refundReceipt(db, refundId, options);
+  return r ? receiptPng(r) : null;
+}
+
+export async function quotationPreviewPng(
+  db: BikriDb,
+  quoteId: string,
+): Promise<Blob | null> {
+  const r = await quotationReceipt(db, quoteId);
+  return r ? receiptPng(r) : null;
+}
+
+export async function dayClosePreviewPng(
+  db: BikriDb,
+  dayCloseId: string,
+): Promise<Blob | null> {
+  const r = await dayCloseReceipt(db, dayCloseId);
+  return r ? receiptPng(r) : null;
+}
+
 export async function receiptPng(r: ReceiptLayout): Promise<Blob> {
   const canvas = await renderReceiptCanvas(r.blocks, {
     ...r.paper,
     logo: r.logo,
   });
   return canvasBlob(canvas, 'image/png');
-}
-
-export async function receiptPdf(r: ReceiptLayout): Promise<Blob> {
-  const canvas = await renderReceiptCanvas(r.blocks, {
-    ...r.paper,
-    logo: r.logo,
-  });
-  // Use the full rendered canvas width, not the narrowed print area: a 32-column
-  // profile on 80 mm paper is centred in a 576-dot canvas, and mapping that to
-  // `printWidthMm` (48 mm) shrank the PDF text by half.
-  return canvasToPdfBlob(canvas, canvas.width / 8);
 }

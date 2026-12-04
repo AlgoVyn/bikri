@@ -422,6 +422,10 @@ func TestDriverGeometryKeepsTheDotGrid(t *testing.T) {
 	if !ok || ppi != 168 || media != "Custom.58x242mm" {
 		t.Fatalf("58 mm geometry = %d, %q, %v", ppi, media, ok)
 	}
+	ppi, media, ok = driverGeometry(1240, 1754, 210)
+	if !ok || ppi != 151 || media != "iso_a4_210x297mm" {
+		t.Fatalf("A4 geometry = %d, %q, %v", ppi, media, ok)
+	}
 	// Unknown paper falls back to the 80 mm default, missing dots disable it.
 	if _, media, ok := driverGeometry(576, 2030, 0); !ok || media != "Custom.80x282mm" {
 		t.Fatalf("default paper media = %q, %v", media, ok)

@@ -22,6 +22,7 @@ import {
   blocksNeedRaster,
   kickDrawer,
   type PrintDeps,
+  printA4PagesWithAgent,
   printBlocks,
   printTestPage,
   processQueue,
@@ -420,7 +421,7 @@ describe('transports (06 §10)', () => {
     usb.device.fail = 'NotFoundError';
     usb.device.closeHang = true;
     await expect(
-      sendUsb(usb.device, new Uint8Array([1]), 50, 10),
+      sendUsb(usb.device, new Uint8Array([1]), 250, 10),
     ).rejects.toMatchObject({ code: 'DISCONNECTED' });
   });
 
@@ -654,7 +655,106 @@ describe('print queue (06 §9)', () => {
   });
 });
 
+it('leaves thermal jobs queued while an A4 profile is active', async () => {
+  const { db } = await soldShop('psA4Queue');
+  await db.kv.put({
+    key: 'printer',
+    value: { kind: 'a4', transport: 'system' },
+  });
+  await processQueue(db, { usb: null, serial: null });
+  expect(await db.print_jobs.where('status').equals('queued').count()).toBe(1);
+});
+
 describe('print agent transport (docs/14)', () => {
+  it('sends each A4 page as a 210 mm driver job', async () => {
+    const requests: AgentPrintRequest[] = [];
+    const agent = fakeAgent({}, requests);
+    await printA4PagesWithAgent(
+      agentPrinter({
+        kind: 'a4',
+        agent: {
+          url: 'http://127.0.0.1:17890',
+          token: 'test-token',
+          agentId: 'agent-1',
+          printerName: 'Office',
+          mode: 'driver',
+        },
+      }),
+      [
+        new Blob([new Uint8Array([1])], { type: 'image/png' }),
+        new Blob([new Uint8Array([2])], { type: 'image/png' }),
+      ],
+      { usb: null, serial: null, agent },
+    );
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toMatchObject({
+      mode: 'driver',
+      encoding: 'png',
+      paperMm: 210,
+      widthDots: 1240,
+    });
+    expect(requests[0]?.jobId).not.toBe(requests[1]?.jobId);
+  });
+
+  it('resumes A4 pages with stable ids after a failed page', async () => {
+    const requests: AgentPrintRequest[] = [];
+    const agent = fakeAgent({}, requests);
+    const seen: number[] = [];
+    await printA4PagesWithAgent(
+      agentPrinter({
+        kind: 'a4',
+        agent: {
+          url: 'http://127.0.0.1:17890',
+          token: 'test-token',
+          agentId: 'agent-1',
+          printerName: 'Office',
+          mode: 'driver',
+        },
+      }),
+      [
+        new Blob([new Uint8Array([1])], { type: 'image/png' }),
+        new Blob([new Uint8Array([2])], { type: 'image/png' }),
+        new Blob([new Uint8Array([3])], { type: 'image/png' }),
+      ],
+      { usb: null, serial: null, agent },
+      {
+        jobId: 'preview-1',
+        startPage: 1,
+        onPage: (index) => seen.push(index),
+      },
+    );
+    expect(requests.map((request) => request.jobId)).toEqual([
+      'preview-1-p2',
+      'preview-1-p3',
+    ]);
+    expect(seen).toEqual([1, 2]);
+  });
+
+  it('stops A4 pages when the preview is cancelled', async () => {
+    const requests: AgentPrintRequest[] = [];
+    const agent = fakeAgent({}, requests);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      printA4PagesWithAgent(
+        agentPrinter({
+          kind: 'a4',
+          agent: {
+            url: 'http://127.0.0.1:17890',
+            token: 'test-token',
+            agentId: 'agent-1',
+            printerName: 'Office',
+            mode: 'driver',
+          },
+        }),
+        [new Blob([new Uint8Array([1])], { type: 'image/png' })],
+        { usb: null, serial: null, agent },
+        { signal: controller.signal },
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(requests).toHaveLength(0);
+  });
+
   it('sends one raw ESC/POS job through the agent, with the drawer once', async () => {
     const { db } = await soldShop('psAgentRaw');
     await db.kv.put({ key: 'printer', value: agentPrinter() });

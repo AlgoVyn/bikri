@@ -69,10 +69,19 @@ export {
   scaleToFit,
 } from './raster.ts';
 export {
+  type A4Labels,
+  a4LabelsFor,
+  englishA4Labels,
+  urduA4Labels,
+} from './templates/a4Labels.ts';
+export {
   POWERED_BY,
   type TemplateSettings,
 } from './templates/common.ts';
-export { buildDayClose } from './templates/dayClose.ts';
+export {
+  buildDayClose,
+  englishDayCloseLabels,
+} from './templates/dayClose.ts';
 export {
   englishReceiptLabels,
   receiptLabelsFor,

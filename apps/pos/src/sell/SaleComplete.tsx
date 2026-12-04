@@ -10,21 +10,28 @@ import { getDb } from '../data/db.ts';
 import { retryPrintJob } from '../data/printJobs.ts';
 import {
   latestSaleJob,
+  type PrinterKv,
+  printerKind,
   queueSalePrint,
   receiptShareText,
-  waLink,
 } from '../data/receipt.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { saleChime } from '../lib/beep.ts';
 import { formatBusinessDate } from '../lib/date.ts';
 import { ignoresHotkey } from '../lib/hotkeys.ts';
 import { formatShopMoney } from '../lib/money';
-import { shareImage } from '../print/shareImage.ts';
+import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
+import { a4DocumentPdf, a4DocumentPngPages } from '../print/a4Document.ts';
+import { saleA4Document } from '../print/a4Documents.ts';
+import { salePreviewPng } from '../print/receiptFiles.ts';
+import { SendDialog } from '../print/SendDialog.tsx';
 import {
-  closeShareWindow,
-  navigateShareWindow,
-  openShareWindow,
-} from '../print/shareWindow.ts';
+  deliverFile,
+  type SendDelivery,
+  sendResultMessage,
+} from '../print/sendFile.ts';
+import { closeShareWindow, openShareWindow } from '../print/shareWindow.ts';
+import { useThermalPrintAction } from '../print/ThermalPrintDialog.tsx';
 import { loadDevicePrefs } from '../shell/devicePrefs.ts';
 import { useShopName } from '../shell/TopBarParts.tsx';
 import type { Done } from './PayDialog.tsx';
@@ -40,14 +47,16 @@ const AUTO_CLOSE_MS = 8000;
 function useScanKeys(
   onScan: (code: string) => void,
   shortcuts: Record<string, () => void>,
+  enabled = true,
 ) {
-  const ref = useRef({ onScan, shortcuts });
-  ref.current = { onScan, shortcuts };
+  const ref = useRef({ onScan, shortcuts, enabled });
+  ref.current = { onScan, shortcuts, enabled };
   useEffect(() => {
     let buffer = '';
     let last = 0;
     let pending: ReturnType<typeof setTimeout> | undefined;
     const onKey = (e: KeyboardEvent) => {
+      if (!ref.current.enabled) return;
       if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
       if (ignoresHotkey(e.target)) return;
       const now = performance.now();
@@ -73,7 +82,7 @@ function useScanKeys(
       const action = ref.current.shortcuts[e.key.toLowerCase()];
       if (action && buffer.length === 1)
         pending = setTimeout(() => {
-          if (buffer.length === 1) action();
+          if (buffer.length === 1 && ref.current.enabled) action();
         }, SCAN_GAP_MS + 10);
     };
     window.addEventListener('keydown', onKey, true);
@@ -144,7 +153,9 @@ export function SaleComplete({
     businessDate(Number(sale.created_at), timeZone) !==
     String(sale.business_date);
   const newSale = useRef<HTMLButtonElement>(null);
-  const [busy, setBusy] = useState<'share' | 'pdf' | null>(null);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [sendKind, setSendKind] = useState<'receipt' | 'a4'>('receipt');
+  const [sending, setSending] = useState(false);
   useEffect(() => newSale.current?.focus(), []);
   const job = useLiveQuery(() => latestSaleJob(getDb(), saleId), [saleId]);
   const prefs = useLiveQuery(() => loadDevicePrefs(getDb()), []);
@@ -161,80 +172,103 @@ export function SaleComplete({
     }),
     [],
   );
+  const printer =
+    useLiveQuery(
+      async () =>
+        ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
+      [],
+    ) ?? null;
+  const a4 = useA4PrintAction({
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => {
+      const doc = await saleA4Document(getDb(), saleId, {
+        words: printer?.a4?.amount_words !== false,
+      });
+      return doc ? a4DocumentPngPages(doc) : null;
+    },
+  });
+  const thermal = useThermalPrintAction({
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => salePreviewPng(getDb(), saleId, { reprint: true }),
+    onPrint: async () => {
+      await queueSalePrint(getDb(), saleId, { reprint: true });
+    },
+  });
   // Keep the callback in a ref so a parent re-render does not restart the countdown,
   // and pause it while a share/PDF is in flight.
   const autoCloseRef = useRef(onNewSale);
   autoCloseRef.current = onNewSale;
   useEffect(() => {
-    if (!prefs?.autoClose || busy) return;
+    if (!prefs?.autoClose || sendOpen || sending || a4.open || thermal.open)
+      return;
     const timer = setTimeout(() => autoCloseRef.current(), AUTO_CLOSE_MS);
     return () => clearTimeout(timer);
-  }, [prefs?.autoClose, busy]);
+  }, [prefs?.autoClose, sendOpen, sending, a4.open, thermal.open]);
 
   const printAgain = async () => {
-    await queueSalePrint(getDb(), saleId, { reprint: true });
+    if (printerKind(printer) === 'a4') {
+      await a4.start();
+      return;
+    }
+    await thermal.start();
   };
 
-  const share = async () => {
-    if (busy) return;
-    setBusy('share');
-    const shareWindow = openShareWindow();
+  const send = async (delivery: SendDelivery) => {
+    if (sending) return;
+    const win = delivery === 'whatsapp' ? openShareWindow() : null;
+    setSending(true);
     try {
-      const { saleReceipt, receiptPng, downloadBlob } = await import(
+      const phone = done.customerPhone ? String(done.customerPhone) : null;
+      const { saleReceipt, receiptPng } = await import(
         '../print/receiptFiles.ts'
       );
       const r = await saleReceipt(getDb(), saleId);
-      if (!r) return;
-      const png = await receiptPng(r);
+      if (!r) throw new Error('missing sale');
       const text = receiptShareText(r.input);
-      const link =
-        done.whatsapp && done.customerPhone
-          ? waLink(done.customerPhone, text)
-          : null;
-      const file = new File([png], `${invoice}.png`, { type: 'image/png' });
-      if (link) {
-        downloadBlob(png, file.name);
-        if (navigateShareWindow(shareWindow, link))
-          toast.push(t('done.image_saved'), 'info');
-        else toast.push(t('done.share_blocked'), 'error');
+      let blob: Blob;
+      let filename: string;
+      if (sendKind === 'a4') {
+        const doc = await saleA4Document(getDb(), saleId, {
+          words: printer?.a4?.amount_words !== false,
+        });
+        if (!doc) throw new Error('missing invoice');
+        blob = await a4DocumentPdf(doc);
+        filename = `${invoice}-A4.pdf`;
       } else {
-        closeShareWindow(shareWindow);
-        if ((await shareImage(file, { text, title: invoice })) === 'downloaded')
-          toast.push(t('done.image_saved'), 'info');
+        blob = await receiptPng(r);
+        filename = `${invoice}.png`;
       }
-    } catch (err) {
-      closeShareWindow(shareWindow);
-      if ((err as Error).name !== 'AbortError')
-        toast.push(t('done.share_failed'), 'error');
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const pdf = async () => {
-    if (busy) return;
-    setBusy('pdf');
-    try {
-      const { saleReceipt, receiptPdf, downloadBlob } = await import(
-        '../print/receiptFiles.ts'
-      );
-      const r = await saleReceipt(getDb(), saleId);
-      if (r) downloadBlob(await receiptPdf(r), `${invoice}.pdf`);
+      const result = await deliverFile({
+        blob,
+        filename,
+        text,
+        title: invoice,
+        phone,
+        delivery,
+        win,
+      });
+      setSendOpen(false);
+      const message = sendResultMessage(result);
+      if (message) toast.push(t(message), 'info');
     } catch {
-      toast.push(t('done.share_failed'), 'error');
+      closeShareWindow(win);
+      toast.push(t('ui.send_failed'), 'error');
     } finally {
-      setBusy(null);
+      setSending(false);
     }
   };
 
-  useScanKeys(onScan, {
-    n: onNewSale,
-    p: () => void printAgain(),
-  });
+  useScanKeys(
+    onScan,
+    {
+      n: onNewSale,
+      p: () => void printAgain(),
+    },
+    !sendOpen && !sending && !a4.open && !thermal.open,
+  );
 
   const change = Number(sale.change_given ?? 0);
   const udhaar = Number(sale.udhaar_amount ?? 0);
-  const whatsapp = Boolean(done.whatsapp && done.customerPhone);
   return (
     <div
       className="mx-auto flex w-full max-w-md flex-col items-center gap-3 py-4 text-center"
@@ -353,7 +387,7 @@ export function SaleComplete({
       >
         {t('pay.new_sale')}
       </button>
-      <div className="grid w-full grid-cols-2 gap-2">
+      <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-3">
         <button
           type="button"
           className={`${buttonQuiet} gap-2`}
@@ -364,23 +398,39 @@ export function SaleComplete({
         <button
           type="button"
           className={buttonQuiet}
-          aria-busy={busy === 'share'}
-          onClick={() => void share()}
+          onClick={() => setSendOpen(true)}
         >
-          {whatsapp ? t('done.share_whatsapp') : t('done.share')}
+          {t('ui.send')}
         </button>
         <button
           type="button"
-          className={buttonQuiet}
-          aria-busy={busy === 'pdf'}
-          onClick={() => void pdf()}
+          className={`${buttonQuiet} col-span-2 sm:col-span-1`}
+          onClick={onOpenBill}
         >
-          {t('done.download_pdf')}
-        </button>
-        <button type="button" className={buttonQuiet} onClick={onOpenBill}>
           {t('done.open_bill')}
         </button>
       </div>
+      {a4.dialog}
+      {thermal.dialog}
+      <SendDialog
+        open={sendOpen}
+        onClose={() => setSendOpen(false)}
+        title={t('ui.send')}
+        subtitle={`${invoice}${done.customerName ? ` · ${done.customerName}` : ''}`}
+        options={[
+          {
+            id: 'receipt',
+            label: t('ui.send_receipt'),
+            hint: t('ui.send_receipt_hint'),
+          },
+          { id: 'a4', label: t('ui.send_a4'), hint: t('ui.send_a4_hint') },
+        ]}
+        selected={sendKind}
+        onSelect={(id) => setSendKind(id === 'a4' ? 'a4' : 'receipt')}
+        phone={done.customerPhone ? String(done.customerPhone) : null}
+        busy={sending}
+        onSend={(delivery) => void send(delivery)}
+      />
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buttonPrimary, buttonQuiet } from '../components/classes.ts';
 import { EmptyState } from '../components/EmptyState.tsx';
-import { PrinterIcon } from '../components/icons.tsx';
+import { CheckIcon, PrinterIcon } from '../components/icons.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { setKv } from '../data/kv.ts';
@@ -14,19 +14,23 @@ import {
   latestUnresolvedFailed,
   retryPrintJob,
 } from '../data/printJobs.ts';
-import type { PrinterKv } from '../data/receipt.ts';
-import { receiptPaper } from '../data/receipt.ts';
+import { type PrinterKv, printerKind, receiptPaper } from '../data/receipt.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { formatTimestamp } from '../lib/date.ts';
+import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
+import { a4DocumentPngPages } from '../print/a4Document.ts';
+import { testA4Document } from '../print/a4Documents.ts';
 import {
   AGENT_URL,
   type AgentHealth,
-  agentCompatible,
+  agentCompatibleFor,
+  agentSetupSupported,
   httpAgentClient,
 } from '../print/agent.ts';
 import { browserPrintDeps } from '../print/printDeps.ts';
 import { errorCode, openDrawer, printTestPage } from '../print/printService.ts';
+import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { SettingsPageLayout } from './Layout.tsx';
@@ -39,10 +43,12 @@ function Toggle({
   label,
   checked,
   onChange,
+  disabled,
 }: {
   label: string;
   checked: boolean;
   onChange: (v: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <label className="flex min-h-11 items-center justify-between gap-3">
@@ -53,6 +59,7 @@ function Toggle({
         aria-checked={checked}
         className="size-5"
         checked={checked}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
       />
     </label>
@@ -70,6 +77,7 @@ function PrinterPageContent() {
   const toast = useToast();
   const { staff, role, can, support } = useCurrentStaff();
   const readOnly = useReadOnly();
+  const desktop = useMediaQuery('(min-width: 768px)') && agentSetupSupported();
   const printer = useLiveQuery(
     async () =>
       ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
@@ -127,7 +135,9 @@ function PrinterPageContent() {
   const [agentHealth, setAgentHealth] = useState<AgentHealth | null>(null);
 
   useEffect(() => {
-    if (printer?.transport !== 'agent') {
+    // Keep the agent health even while the A4 transport is switched to system:
+    // the "print via agent" toggle must be able to switch it back on.
+    if (!printer?.agent) {
       setAgentHealth(null);
       return;
     }
@@ -145,8 +155,15 @@ function PrinterPageContent() {
     return () => {
       cancelled = true;
     };
-  }, [deps.agent, printer?.agent?.url, printer?.transport]);
+  }, [deps.agent, printer?.agent?.url, printer?.agent]);
 
+  const a4 = useA4PrintAction({
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => {
+      const doc = await testA4Document(getDb());
+      return a4DocumentPngPages(doc);
+    },
+  });
   const update = (p: Partial<PrinterKv>) =>
     void setKv(getDb(), 'printer', { ...printer, ...p }).catch(() =>
       toast.push(t('errors.generic'), 'error'),
@@ -178,6 +195,29 @@ function PrinterPageContent() {
   };
 
   if (printer === undefined) return null;
+  const kind = printerKind(printer);
+  const switchKind = (next: 'thermal' | 'a4') => {
+    if (next === kind) return;
+    if (next === 'a4') {
+      const thermalTransport =
+        kind === 'thermal' ? printer?.transport : printer?.thermal_transport;
+      update({
+        kind: 'a4',
+        transport:
+          printer?.transport === 'agent' && printer.agent?.mode === 'driver'
+            ? 'agent'
+            : 'system',
+        ...(thermalTransport ? { thermal_transport: thermalTransport } : {}),
+      });
+      return;
+    }
+    update({
+      kind: 'thermal',
+      transport:
+        printer?.thermal_transport ??
+        (printer?.transport === 'system' ? 'system' : printer?.transport),
+    });
+  };
   const lastFailed = latestUnresolvedFailed(jobs.map((entry) => entry.job));
   const where =
     printer?.transport === 'usb'
@@ -191,6 +231,73 @@ function PrinterPageContent() {
   const paper = receiptPaper(printer);
   return (
     <SettingsPageLayout title={t('printer.title')} icon={<PrinterIcon />}>
+      {editable ? (
+        <section
+          className="flex flex-col gap-2 rounded-card border border-divider bg-surface p-4"
+          aria-labelledby="printer-kind"
+        >
+          <h2 id="printer-kind" className="text-title font-semibold">
+            {t('printer.kind')}
+          </h2>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              aria-pressed={kind === 'thermal'}
+              disabled={Boolean(wizard)}
+              className={`flex min-h-14 flex-col items-start gap-1 rounded-card border p-3 text-start transition-colors disabled:opacity-60 ${
+                kind === 'thermal'
+                  ? 'border-primary bg-primary-subtle text-primary-subtle-ink'
+                  : 'border-border bg-surface hover:bg-surface-2'
+              }`}
+              onClick={() => switchKind('thermal')}
+            >
+              <span className="flex w-full items-center justify-between gap-2 font-medium">
+                {t('printer.kind_thermal')}
+                {kind === 'thermal' ? (
+                  <CheckIcon aria-hidden="true" className="size-4 shrink-0" />
+                ) : null}
+              </span>
+              <span
+                className={`text-small ${
+                  kind === 'thermal'
+                    ? 'text-primary-subtle-ink'
+                    : 'text-text-muted'
+                }`}
+              >
+                {t('printer.kind_thermal_hint')}
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={kind === 'a4'}
+              disabled={Boolean(wizard)}
+              className={`flex min-h-14 flex-col items-start gap-1 rounded-card border p-3 text-start transition-colors disabled:opacity-60 ${
+                kind === 'a4'
+                  ? 'border-primary bg-primary-subtle text-primary-subtle-ink'
+                  : 'border-border bg-surface hover:bg-surface-2'
+              }`}
+              onClick={() => switchKind('a4')}
+            >
+              <span className="flex w-full items-center justify-between gap-2 font-medium">
+                {t('printer.kind_a4')}
+                {kind === 'a4' ? (
+                  <CheckIcon aria-hidden="true" className="size-4 shrink-0" />
+                ) : null}
+              </span>
+              <span
+                className={`text-small ${
+                  kind === 'a4' ? 'text-primary-subtle-ink' : 'text-text-muted'
+                }`}
+              >
+                {t('printer.kind_a4_hint')}
+              </span>
+            </button>
+          </div>
+          <p className="text-small text-text-muted">
+            {t('printer.a4_switch_hint')}
+          </p>
+        </section>
+      ) : null}
       <section
         className="flex flex-col gap-2 rounded-card border border-divider bg-surface p-4"
         aria-labelledby="printer-status"
@@ -199,22 +306,28 @@ function PrinterPageContent() {
           {t('printer.status')}
         </h2>
         <p data-testid="printer-summary">
-          {printer?.transport
-            ? paper.paperMm !== paper.printMm
-              ? t('printer.summary_narrow', {
-                  where,
-                  paper: paper.paperMm,
-                  print: paper.printWidthMm,
-                  chars: paper.charsPerLine,
+          {kind === 'a4'
+            ? printer?.transport === 'agent' && printer.agent
+              ? t('printer.a4_summary_agent', {
+                  where: printer.agent.printerName,
                 })
-              : t('printer.summary', {
-                  where,
-                  mm: paper.paperMm,
-                  chars: paper.charsPerLine,
-                })
-            : t('printer.none')}
+              : t('printer.a4_summary')
+            : printer?.transport
+              ? paper.paperMm !== paper.printMm
+                ? t('printer.summary_narrow', {
+                    where,
+                    paper: paper.paperMm,
+                    print: paper.printWidthMm,
+                    chars: paper.charsPerLine,
+                  })
+                : t('printer.summary', {
+                    where,
+                    mm: paper.paperMm,
+                    chars: paper.charsPerLine,
+                  })
+              : t('printer.none')}
         </p>
-        {lastFailed ? (
+        {kind !== 'a4' && lastFailed ? (
           <p className="text-small text-danger">
             {t('printer.last_error', {
               reason: t(`print.err_${lastFailed.error ?? 'FAILED'}`),
@@ -224,7 +337,10 @@ function PrinterPageContent() {
         {printer?.transport === 'agent' ? (
           <p className="text-small text-text-muted" data-testid="agent-status">
             {agentHealth
-              ? agentCompatible(agentHealth)
+              ? agentCompatibleFor(
+                  kind === 'a4' ? 'a4' : 'thermal',
+                  agentHealth,
+                )
                 ? `${t('printer.agent_running')} · ${t(
                     'printer.agent_version',
                     { version: agentHealth.version },
@@ -236,23 +352,33 @@ function PrinterPageContent() {
         <p className="text-small text-text-muted">{t('printer.never_loses')}</p>
         {wizard ? null : editable ? (
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={buttonPrimary}
-              onClick={() => setWizard(true)}
-            >
-              {t('printer.setup')}
-            </button>
-            {printer?.transport ? (
+            {kind === 'a4' ? (
+              <button
+                type="button"
+                className={buttonPrimary}
+                onClick={() => void a4.start()}
+              >
+                {t('printer.a4_test')}
+              </button>
+            ) : (
               <>
                 <button
                   type="button"
-                  className={buttonQuiet}
-                  onClick={() => void run('test')}
+                  className={buttonPrimary}
+                  onClick={() => setWizard(true)}
                 >
-                  {t('printer.test_print')}
+                  {t('printer.setup')}
                 </button>
-                {editable &&
+                {printer?.transport ? (
+                  <button
+                    type="button"
+                    className={buttonQuiet}
+                    onClick={() => void run('test')}
+                  >
+                    {t('printer.test_print')}
+                  </button>
+                ) : null}
+                {printer?.transport &&
                 can('drawer.open') &&
                 !readOnly &&
                 printer.transport !== 'system' &&
@@ -268,7 +394,7 @@ function PrinterPageContent() {
                   </button>
                 ) : null}
               </>
-            ) : null}
+            )}
           </div>
         ) : (
           <p className="text-small text-text-muted">{t('printer.ask_owner')}</p>
@@ -276,10 +402,10 @@ function PrinterPageContent() {
         {!editable && canUse && printer?.transport ? (
           <button
             type="button"
-            className={buttonQuiet}
-            onClick={() => void run('test')}
+            className={`${buttonQuiet} self-start`}
+            onClick={() => void (kind === 'a4' ? a4.start() : run('test'))}
           >
-            {t('printer.test_print')}
+            {kind === 'a4' ? t('printer.a4_test') : t('printer.test_print')}
           </button>
         ) : null}
         <details className="text-small">
@@ -291,179 +417,245 @@ function PrinterPageContent() {
       </section>
 
       {wizard ? (
-        <PrinterWizard current={printer} onDone={() => setWizard(false)} />
+        <PrinterWizard
+          current={printer}
+          a4={kind === 'a4'}
+          onDone={() => setWizard(false)}
+        />
       ) : null}
 
       {printer?.transport && editable && !wizard ? (
-        <section
-          className="flex flex-col gap-1 rounded-card border border-divider bg-surface p-4"
-          aria-labelledby="printer-options"
-        >
-          <h2 id="printer-options" className="text-title font-semibold">
-            {t('printer.options')}
-          </h2>
-          <Toggle
-            label={t('printer.auto_print')}
-            checked={printer.auto_print !== false}
-            onChange={(v) => update({ auto_print: v })}
-          />
-          <Toggle
-            label={t('printer.print_logo')}
-            checked={printer.print_logo !== false}
-            onChange={(v) => update({ print_logo: v })}
-          />
-          <Toggle
-            label={t('printer.print_day_close')}
-            checked={printer.print_day_close !== false}
-            onChange={(v) => update({ print_day_close: v })}
-          />
-          <Toggle
-            label={t('printer.print_qr')}
-            checked={printer.qr === true}
-            onChange={(v) => update({ qr: v })}
-          />
-          <Toggle
-            label={t('printer.drawer_cash')}
-            checked={printer.drawer !== false}
-            onChange={(v) => update({ drawer: v })}
-          />
-          <label className="flex min-h-11 items-center justify-between gap-3">
-            <span>{t('printer.copies')}</span>
-            <select
-              className={selectClass}
-              value={printer.copies ?? 1}
-              onChange={(e) => update({ copies: Number(e.target.value) })}
-            >
-              {[1, 2, 3].map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex min-h-11 items-center justify-between gap-3">
-            <span>{t('printer.drawer_pin')}</span>
-            <select
-              className={selectClass}
-              value={printer.drawer_pin ?? 2}
-              onChange={(e) =>
-                update({ drawer_pin: Number(e.target.value) as 2 | 5 })
+        kind === 'a4' ? (
+          <section
+            className="flex flex-col gap-1 rounded-card border border-divider bg-surface p-4"
+            aria-labelledby="printer-options"
+          >
+            <h2 id="printer-options" className="text-title font-semibold">
+              {t('printer.a4_options')}
+            </h2>
+            <Toggle
+              label={t('printer.a4_amount_words')}
+              checked={printer.a4?.amount_words !== false}
+              onChange={(v) =>
+                update({ a4: { ...printer.a4, amount_words: v } })
               }
-            >
-              <option value={2}>2</option>
-              <option value={5}>5</option>
-            </select>
-          </label>
-          <label className="flex min-h-11 items-center justify-between gap-3">
-            <span>{t('printer.cut')}</span>
-            <select
-              className={selectClass}
-              value={printer.cut ?? 'partial'}
-              onChange={(e) =>
-                update({ cut: e.target.value as PrinterKv['cut'] })
-              }
-            >
-              {(['partial', 'full', 'none'] as const).map((c) => (
-                <option key={c} value={c}>
-                  {t(`printer.cut_${c}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </section>
+            />
+            <Toggle
+              label={t('printer.print_logo')}
+              checked={printer.print_logo !== false}
+              onChange={(v) => update({ print_logo: v })}
+            />
+            {printer.agent?.mode === 'driver' ? (
+              <Toggle
+                label={t('printer.a4_via_agent')}
+                checked={printer.transport === 'agent'}
+                disabled={
+                  printer.transport !== 'agent' &&
+                  !agentCompatibleFor('a4', agentHealth)
+                }
+                onChange={(v) => update({ transport: v ? 'agent' : 'system' })}
+              />
+            ) : null}
+            {desktop ? (
+              <button
+                type="button"
+                className={`${buttonQuiet} mt-2 self-start`}
+                onClick={() => setWizard(true)}
+              >
+                {t('printer.a4_agent_setup')}
+              </button>
+            ) : (
+              <p className="text-small text-text-muted">
+                {t('printer.a4_agent_desktop_only')}
+              </p>
+            )}
+            <p className="text-small text-text-muted">{t('printer.a4_note')}</p>
+          </section>
+        ) : (
+          <section
+            className="flex flex-col gap-1 rounded-card border border-divider bg-surface p-4"
+            aria-labelledby="printer-options"
+          >
+            <h2 id="printer-options" className="text-title font-semibold">
+              {t('printer.options')}
+            </h2>
+            <Toggle
+              label={t('printer.auto_print')}
+              checked={printer.auto_print !== false}
+              onChange={(v) => update({ auto_print: v })}
+            />
+            <Toggle
+              label={t('printer.print_logo')}
+              checked={printer.print_logo !== false}
+              onChange={(v) => update({ print_logo: v })}
+            />
+            <Toggle
+              label={t('printer.print_day_close')}
+              checked={printer.print_day_close !== false}
+              onChange={(v) => update({ print_day_close: v })}
+            />
+            <Toggle
+              label={t('printer.print_qr')}
+              checked={printer.qr === true}
+              onChange={(v) => update({ qr: v })}
+            />
+            <Toggle
+              label={t('printer.drawer_cash')}
+              checked={printer.drawer !== false}
+              onChange={(v) => update({ drawer: v })}
+            />
+            <label className="flex min-h-11 items-center justify-between gap-3">
+              <span>{t('printer.copies')}</span>
+              <select
+                className={selectClass}
+                value={printer.copies ?? 1}
+                onChange={(e) => update({ copies: Number(e.target.value) })}
+              >
+                {[1, 2, 3].map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex min-h-11 items-center justify-between gap-3">
+              <span>{t('printer.drawer_pin')}</span>
+              <select
+                className={selectClass}
+                value={printer.drawer_pin ?? 2}
+                onChange={(e) =>
+                  update({ drawer_pin: Number(e.target.value) as 2 | 5 })
+                }
+              >
+                <option value={2}>2</option>
+                <option value={5}>5</option>
+              </select>
+            </label>
+            <label className="flex min-h-11 items-center justify-between gap-3">
+              <span>{t('printer.cut')}</span>
+              <select
+                className={selectClass}
+                value={printer.cut ?? 'partial'}
+                onChange={(e) =>
+                  update({ cut: e.target.value as PrinterKv['cut'] })
+                }
+              >
+                {(['partial', 'full', 'none'] as const).map((c) => (
+                  <option key={c} value={c}>
+                    {t(`printer.cut_${c}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </section>
+        )
       ) : null}
 
-      <section
-        className="overflow-hidden rounded-card border border-divider bg-surface"
-        aria-labelledby="recent-prints"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider px-4 py-3">
-          <h2 id="recent-prints" className="text-title font-semibold">
-            {t('printer.recent')}
-          </h2>
-          {queued > 0 ? (
-            <button
-              type="button"
-              className={buttonQuiet}
-              onClick={() => {
-                void cancelQueuedPrintJobs(getDb())
-                  .then((count) =>
-                    toast.push(t('printer.cancelled_many', { count }), 'info'),
-                  )
-                  .catch(() => toast.push(t('errors.generic'), 'error'));
-              }}
-            >
-              {t('printer.cancel_waiting', { count: queued })}
-            </button>
-          ) : null}
-        </div>
-        {jobs.length === 0 ? (
-          <EmptyState
-            variant="plain"
-            icon={<PrinterIcon />}
-            message={t('printer.recent_empty')}
-          />
-        ) : null}
-        {jobs.length > 0 ? (
-          <ul className="flex flex-col divide-y divide-divider">
-            {jobs.map(({ job, invoice }) => (
-              <li
-                key={job.id}
-                data-testid="print-job"
-                className="flex flex-wrap items-center gap-2 p-3"
+      {kind === 'thermal' ? (
+        <section
+          className="overflow-hidden rounded-card border border-divider bg-surface"
+          aria-labelledby="recent-prints"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-divider px-4 py-3">
+            <h2 id="recent-prints" className="text-title font-semibold">
+              {t('printer.recent')}
+            </h2>
+            {queued > 0 ? (
+              <button
+                type="button"
+                className={buttonQuiet}
+                onClick={() => {
+                  void cancelQueuedPrintJobs(getDb())
+                    .then((count) =>
+                      toast.push(
+                        t('printer.cancelled_many', { count }),
+                        'info',
+                      ),
+                    )
+                    .catch(() => toast.push(t('errors.generic'), 'error'));
+                }}
               >
-                <span className="flex-1">
-                  {invoice
-                    ? t('printer.job_bill', { invoice })
-                    : t(`printer.kind_${job.kind}`)}
-                  {job.reprint ? ` · ${t('printer.reprint')}` : ''}
-                  <span className="block text-small text-text-muted">
-                    {timeOf(job.created_at, i18n.language, timeZone)}
-                  </span>
-                </span>
-                <span
-                  className={
-                    job.status === 'failed' ? 'text-danger' : 'text-text-muted'
-                  }
+                {t('printer.cancel_waiting', { count: queued })}
+              </button>
+            ) : null}
+          </div>
+          {jobs.length === 0 ? (
+            <EmptyState
+              variant="plain"
+              icon={<PrinterIcon />}
+              message={t('printer.recent_empty')}
+            />
+          ) : null}
+          {jobs.length > 0 ? (
+            <ul className="flex flex-col divide-y divide-divider">
+              {jobs.map(({ job, invoice }) => (
+                <li
+                  key={job.id}
+                  data-testid="print-job"
+                  className="flex flex-wrap items-center gap-2 p-3"
                 >
-                  {job.status === 'failed'
-                    ? t(`print.err_${job.error ?? 'FAILED'}`)
-                    : t(`printer.status_${job.status}`)}
-                </span>
-                {job.status === 'failed' ? (
-                  <button
-                    type="button"
-                    className={buttonQuiet}
-                    onClick={() =>
-                      void retryPrintJob(getDb(), job.id).catch(() =>
-                        toast.push(t('errors.generic'), 'error'),
-                      )
+                  <span className="flex-1">
+                    {invoice
+                      ? t('printer.job_bill', { invoice })
+                      : t(`printer.kind_${job.kind}`)}
+                    {job.reprint ? ` · ${t('printer.reprint')}` : ''}
+                    <span className="block text-small text-text-muted">
+                      {timeOf(job.created_at, i18n.language, timeZone)}
+                    </span>
+                  </span>
+                  <span
+                    className={
+                      job.status === 'failed'
+                        ? 'text-danger'
+                        : 'text-text-muted'
                     }
                   >
-                    {t('done.retry')}
-                  </button>
-                ) : null}
-                {job.status === 'queued' ? (
-                  <button
-                    type="button"
-                    className={buttonQuiet}
-                    onClick={() => {
-                      void cancelPrintJob(getDb(), job.id)
-                        .then((cancelled) => {
-                          if (cancelled)
-                            toast.push(t('printer.cancelled'), 'info');
-                        })
-                        .catch(() => toast.push(t('errors.generic'), 'error'));
-                    }}
-                  >
-                    {t('printer.cancel')}
-                  </button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </section>
+                    {job.status === 'failed'
+                      ? t(`print.err_${job.error ?? 'FAILED'}`)
+                      : t(`printer.status_${job.status}`)}
+                  </span>
+                  {job.status === 'failed' ? (
+                    <button
+                      type="button"
+                      className={buttonQuiet}
+                      onClick={() =>
+                        void retryPrintJob(getDb(), job.id).catch(() =>
+                          toast.push(t('errors.generic'), 'error'),
+                        )
+                      }
+                    >
+                      {t('done.retry')}
+                    </button>
+                  ) : null}
+                  {job.status === 'queued' ? (
+                    <button
+                      type="button"
+                      className={buttonQuiet}
+                      onClick={() => {
+                        void cancelPrintJob(getDb(), job.id)
+                          .then((cancelled) => {
+                            if (cancelled)
+                              toast.push(t('printer.cancelled'), 'info');
+                          })
+                          .catch(() =>
+                            toast.push(t('errors.generic'), 'error'),
+                          );
+                      }}
+                    >
+                      {t('printer.cancel')}
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : (
+        <p className="text-small text-text-muted">
+          {t('printer.a4_recent_note')}
+        </p>
+      )}
+      {a4.dialog}
     </SettingsPageLayout>
   );
 }

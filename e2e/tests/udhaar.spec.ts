@@ -16,19 +16,29 @@ async function exportStatement(
   container: string,
   kind: 'CSV' | 'PDF',
 ) {
-  const direct = page
-    .getByTestId(container)
-    .getByRole('button', { name: 'Export', exact: true });
-  if (await direct.isVisible()) {
-    await direct.click();
-    await page.getByRole('menuitem', { name: kind }).click();
+  if (kind === 'PDF') {
+    await sendStatementPdf(page);
     return;
   }
-  await page.getByTestId('page-actions-more').click();
-  await page
-    .getByRole('button', { name: kind, exact: true })
-    .filter({ visible: true })
+  const detail = page.getByTestId(container);
+  await detail.getByTestId('page-actions-more').click();
+  await detail.getByRole('button', { name: 'Export CSV', exact: true }).click();
+}
+
+async function sendStatementPdf(page: Page): Promise<void> {
+  await clickPageAction(page, 'Share');
+  const d = page.getByRole('dialog', { name: 'Share' });
+  await d.getByRole('button', { name: 'Statement PDF' }).click();
+  await d.getByRole('button', { name: 'Download', exact: true }).click();
+}
+
+async function sendReminder(page: Page): Promise<void> {
+  await clickPageAction(page, 'Share');
+  const d = page.getByRole('dialog', { name: 'Share' });
+  await d
+    .getByRole('button', { name: 'Payment reminder', exact: true })
     .click();
+  await d.getByRole('button', { name: 'WhatsApp' }).click();
 }
 
 async function seedAli(page: Page, phone = '03001234567') {
@@ -187,11 +197,24 @@ test.describe('Credit (T-043, T-044)', () => {
     });
 
     await captureOpen(page);
-    await clickPageAction(page, 'Send reminder');
+    await sendReminder(page);
     const url = await opened(page);
     expect(url).toContain('https://wa.me/923001234567?text=');
     expect(url).toContain('Assalam-o-Alaikum%20Ali%2C');
     expect(url).toContain('Rs%20890');
+
+    const detail = page.getByTestId('udhaar-detail');
+    if ((page.viewportSize()?.width ?? 0) < 768)
+      await detail.getByTestId('page-actions-more').click();
+    await detail
+      .getByRole('button', { name: 'Print', exact: true })
+      .filter({ visible: true })
+      .click();
+    const printPreview = page.getByRole('dialog', { name: 'Print preview' });
+    await expect(printPreview.getByTestId('thermal-preview')).toBeVisible();
+    await printPreview
+      .getByRole('button', { name: 'Close', exact: true })
+      .click();
 
     // Statement PDF works offline (AC 7).
     await context.setOffline(true);
@@ -297,14 +320,17 @@ test.describe('Credit (T-043, T-044)', () => {
 
     await page.getByRole('link', { name: /Sana Traders/ }).click();
     await expect(page.getByText('Raza', { exact: true }).first()).toBeVisible();
-    if ((page.viewportSize()?.width ?? 0) < 768) {
-      await page.getByTestId('page-actions-more').click();
-    }
+    await clickPageAction(page, 'Share');
+    const share = page.getByRole('dialog', { name: 'Share' });
+    await share
+      .getByRole('button', { name: 'Payment reminder', exact: true })
+      .click();
     await expect(
-      page
-        .getByRole('button', { name: 'Send reminder' })
-        .filter({ visible: true }),
+      share.getByRole('button', { name: 'WhatsApp' }),
     ).toBeDisabled();
+    await expect(
+      share.getByText('Add a phone number to share on WhatsApp.'),
+    ).toBeVisible();
   });
 
   test('contact person is shown and used in the reminder greeting', async ({
@@ -326,7 +352,7 @@ test.describe('Credit (T-043, T-044)', () => {
     await expect(page.getByTestId('statement-balance')).toBeVisible();
     await expect(page.getByText('Sana', { exact: true }).first()).toBeVisible();
     await captureOpen(page);
-    await clickPageAction(page, 'Send reminder');
+    await sendReminder(page);
     expect(decodeURIComponent(await opened(page))).toContain('Sana');
   });
 
@@ -341,7 +367,12 @@ test.describe('Credit (T-043, T-044)', () => {
         page.getByRole('columnheader', { name: 'تفصیل' }),
       ).toBeVisible();
     await captureOpen(page);
-    await clickPageAction(page, 'یاد دہانی بھیجیں');
+    await clickPageAction(page, 'شیئر کریں');
+    const send = page.getByRole('dialog', { name: 'شیئر کریں' });
+    await send
+      .getByRole('button', { name: 'ادائیگی کی یاد دہانی', exact: true })
+      .click();
+    await send.getByRole('button', { name: 'واٹس ایپ' }).click();
     const url = await opened(page);
     expect(url.startsWith('https://wa.me/923001234567?text=%D8%A7')).toBe(true);
   });

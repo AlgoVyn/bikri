@@ -9,7 +9,6 @@ import {
   buttonQuiet,
   pageClass,
 } from '../components/classes.ts';
-import { ExportMenu } from '../components/ExportMenu.tsx';
 import { UsersIcon } from '../components/icons.tsx';
 import { MoneyText } from '../components/MoneyText.tsx';
 import { PageActions } from '../components/PageActions.tsx';
@@ -25,6 +24,7 @@ import { useToast } from '../components/Toast.tsx';
 import { emptyCart } from '../data/cart.ts';
 import { customerContactName } from '../data/customers.ts';
 import { getDb } from '../data/db.ts';
+import { type PrinterKv, printerKind } from '../data/receipt.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import {
   customerStatement,
@@ -48,21 +48,22 @@ import {
 } from '../lib/udhaarFormat.ts';
 import { useRecordBack } from '../peek/recordBack.ts';
 import { useOpenPeek } from '../peek/usePeekNavigation.ts';
-import { errorCode } from '../print/printService.ts';
-import { downloadBlob } from '../print/receiptImage.ts';
-import { shareImage } from '../print/shareImage.ts';
+import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
+import { SendDialog } from '../print/SendDialog.tsx';
 import {
-  closeShareWindow,
-  navigateShareWindow,
-  openShareWindow,
-} from '../print/shareWindow.ts';
+  deliverFile,
+  type SendDelivery,
+  sendResultMessage,
+} from '../print/sendFile.ts';
+import { closeShareWindow, openShareWindow } from '../print/shareWindow.ts';
+import { useThermalPrintAction } from '../print/ThermalPrintDialog.tsx';
 import { useSellStore } from '../sell/sellStore.ts';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { billVisible } from '../state/reportScope.ts';
 import { CustomerDialog } from './CustomerDialog.tsx';
-import { printCustomerStatement } from './creditPrint.ts';
+import { printCustomerStatement, statementPreviewPng } from './creditPrint.ts';
 import { PromiseDialog } from './PromiseDialog.tsx';
 import { ReceivePaymentDialog } from './ReceivePaymentDialog.tsx';
 
@@ -91,7 +92,30 @@ export function CustomerStatement({
   const [to, setTo] = useState('');
   const [visibleRows, setVisibleRows] = useState(STATEMENT_PAGE);
   const tableRef = useRef<HTMLElement>(null);
-  const busyRef = useRef(false);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [sendKind, setSendKind] = useState<'reminder' | 'statement'>(
+    'reminder',
+  );
+  const [sending, setSending] = useState(false);
+  const a4Builder = useRef<null | (() => Promise<Blob[] | null>)>(null);
+  const printer =
+    useLiveQuery(
+      async () =>
+        ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
+      [],
+    ) ?? null;
+  const a4 = useA4PrintAction({
+    title: t('ui.a4_statement_title'),
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => (a4Builder.current ? a4Builder.current() : null),
+  });
+  const thermal = useThermalPrintAction({
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => statementPreviewPng(getDb(), await fullMeta()),
+    onPrint: async () => {
+      await printCustomerStatement(getDb(), await fullMeta());
+    },
+  });
   // Render one layout: the card list and the table both mapped every entry and
   // formatted two dates per row, even when CSS hid one of them (D-231).
   const wide = useMediaQuery('(min-width: 640px)');
@@ -204,15 +228,16 @@ export function CustomerStatement({
   const address = String(customer.address ?? '');
   const name = String(customer.name);
   const contact = customerContactName(customer);
-  const reminder = reminderLink(
-    phone,
-    reminderMessage(i18n.language as 'en' | 'ur' | 'roman-ur', {
+  const reminderText = reminderMessage(
+    i18n.language as 'en' | 'ur' | 'roman-ur',
+    {
       name: contact || name,
       shop: shopName,
       balance,
       date: dateText(today, i18n.language, tz),
-    }),
+    },
   );
+  const reminder = reminderLink(phone, reminderText);
   // The data layer returns the newest page; the printed statement and CSV load every
   // row separately, so paging the screen does not truncate an export.
   const shownRows = statement.rows;
@@ -237,7 +262,7 @@ export function CustomerStatement({
     shopName,
     shopAddress,
     shopPhone,
-    logo,
+    logo: printer?.print_logo === false ? null : logo,
     showLogo,
     showShopName,
     customerName: name,
@@ -266,6 +291,7 @@ export function CustomerStatement({
       totalCredit: t('office.udhaar.total_credit'),
       closing: t('office.udhaar.closing_balance'),
       generatedBy: t('office.udhaar.generated_by'),
+      pageOf: t('ui.a4_page_of', { page: '{page}', pages: '{pages}' }),
       asOf: t('office.udhaar.as_of', {
         date: dateText(today, i18n.language, tz),
       }),
@@ -291,7 +317,11 @@ export function CustomerStatement({
     };
   };
 
-  const { exportCsv, exportPdf } = createStatementExports({
+  a4Builder.current = async () => {
+    const { statementPngPages } = await import('./statementFile.ts');
+    return statementPngPages(await fullMeta());
+  };
+  const { exportCsv } = createStatementExports({
     t,
     toast,
     loadFull: fullStatement,
@@ -306,48 +336,49 @@ export function CustomerStatement({
     name,
   });
   const printStatement = async () => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    try {
-      await printCustomerStatement(getDb(), await fullMeta());
-    } catch (err) {
-      toast.push(t(`print.err_${errorCode(err)}`), 'error');
-    } finally {
-      busyRef.current = false;
+    if (printerKind(printer) === 'a4') {
+      await a4.start();
+      return;
     }
+    await thermal.start();
   };
-  const share = async () => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    // Pre-open the WhatsApp tab during the click; opening it after the PNG awaits
-    // is blocked as a popup.
-    const shareWindow = reminder ? openShareWindow() : null;
+  const canSend = Boolean(reminder) || can('export.data');
+  const openSend = () => {
+    setSendKind(reminder ? 'reminder' : 'statement');
+    setSendOpen(true);
+  };
+  const send = async (delivery: SendDelivery) => {
+    if (sending) return;
+    if (sendKind === 'reminder') {
+      if (reminder) window.open(reminder, '_blank', 'noopener');
+      setSendOpen(false);
+      return;
+    }
+    const win = delivery === 'whatsapp' ? openShareWindow() : null;
+    setSending(true);
     try {
-      const { statementPng } = await import('./statementFile.ts');
-      const png = await statementPng(await fullMeta());
-      const file = new File([png], `statement-${name}.png`, {
-        type: 'image/png',
+      const { statementPdf } = await import('./statementFile.ts');
+      const blob = await statementPdf(await fullMeta());
+      const text = reminderText || `${t('office.udhaar.statement')} · ${name}`;
+      const result = await deliverFile({
+        blob,
+        filename: `statement-${name}.pdf`,
+        text,
+        title: name,
+        phone: phone || null,
+        delivery,
+        win,
       });
-      // With a phone, hand the picture to WhatsApp the same way the reminder does.
-      if (reminder) {
-        downloadBlob(png, file.name);
-        if (navigateShareWindow(shareWindow, reminder))
-          toast.push(t('done.image_saved'));
-        else {
-          closeShareWindow(shareWindow);
-          toast.push(t('done.share_blocked'), 'error');
-        }
-      } else if ((await shareImage(file, { title: name })) === 'downloaded')
-        toast.push(t('done.image_saved'));
-    } catch (err) {
-      closeShareWindow(shareWindow);
-      if ((err as Error).name !== 'AbortError')
-        toast.push(t('done.share_failed'), 'error');
+      setSendOpen(false);
+      const message = sendResultMessage(result);
+      if (message) toast.push(t(message), 'info');
+    } catch {
+      closeShareWindow(win);
+      toast.push(t('ui.send_failed'), 'error');
     } finally {
-      busyRef.current = false;
+      setSending(false);
     }
   };
-
   const sellTo = async () => {
     const db = getDb();
     const active = useSellStore.getState().active;
@@ -418,35 +449,29 @@ export function CustomerStatement({
                 <button
                   type="button"
                   className={buttonQuiet}
-                  disabled={!reminder}
-                  title={
-                    reminder ? undefined : t('office.udhaar.reminder_no_phone')
-                  }
-                  onClick={() => {
-                    if (reminder) window.open(reminder, '_blank', 'noopener');
-                  }}
+                  disabled={!canSend}
+                  onClick={openSend}
                 >
-                  {t('office.udhaar.send_reminder')}
+                  {t('ui.send')}
                 </button>
                 {can('export.data') ? (
-                  <>
-                    <button
-                      type="button"
-                      className={buttonQuiet}
-                      onClick={() => void printStatement()}
-                    >
-                      {t('office.udhaar.print_statement')}
-                    </button>
-                    <ExportMenu
-                      onCsv={exportCsv}
-                      onPdf={() => void exportPdf()}
-                      onShare={() => void share()}
-                    />
-                  </>
+                  <button
+                    type="button"
+                    className={buttonQuiet}
+                    onClick={() => void printStatement()}
+                  >
+                    {t('office.udhaar.print_statement')}
+                  </button>
                 ) : null}
               </>
             }
             more={[
+              {
+                label: t('ui.send'),
+                mobileOnly: true,
+                disabled: !canSend,
+                onSelect: openSend,
+              },
               ...(can('party.edit')
                 ? [
                     {
@@ -473,14 +498,6 @@ export function CustomerStatement({
                     },
                   ]
                 : []),
-              {
-                label: t('office.udhaar.send_reminder'),
-                mobileOnly: true,
-                disabled: !reminder,
-                onSelect: () => {
-                  if (reminder) window.open(reminder, '_blank', 'noopener');
-                },
-              },
               ...(can('export.data')
                 ? [
                     {
@@ -489,19 +506,8 @@ export function CustomerStatement({
                       onSelect: () => void printStatement(),
                     },
                     {
-                      label: t('ui.export_csv'),
-                      mobileOnly: true,
+                      label: t('office.udhaar.export_csv'),
                       onSelect: () => void exportCsv(),
-                    },
-                    {
-                      label: t('ui.export_pdf'),
-                      mobileOnly: true,
-                      onSelect: () => void exportPdf(),
-                    },
-                    {
-                      label: t('ui.export_share'),
-                      mobileOnly: true,
-                      onSelect: () => void share(),
                     },
                   ]
                 : []),
@@ -787,6 +793,38 @@ export function CustomerStatement({
         open={editOpen}
         onOpenChange={setEditOpen}
         customer={customer}
+      />
+      {a4.dialog}
+      {thermal.dialog}
+      <SendDialog
+        open={sendOpen}
+        onClose={() => setSendOpen(false)}
+        title={t('ui.send')}
+        subtitle={name}
+        options={[
+          {
+            id: 'reminder',
+            label: t('ui.send_reminder'),
+            hint: t('ui.send_reminder_hint'),
+            textOnly: true,
+          },
+          ...(can('export.data')
+            ? [
+                {
+                  id: 'statement',
+                  label: t('ui.send_statement'),
+                  hint: t('ui.send_statement_hint'),
+                },
+              ]
+            : []),
+        ]}
+        selected={sendKind}
+        onSelect={(id) =>
+          setSendKind(id === 'statement' ? 'statement' : 'reminder')
+        }
+        phone={phone || null}
+        busy={sending}
+        onSend={(delivery) => void send(delivery)}
       />
     </div>
   );

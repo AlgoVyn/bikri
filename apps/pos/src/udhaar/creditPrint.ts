@@ -3,6 +3,8 @@ import {
   type Block,
   formatReceiptMoney,
   hasNonAscii,
+  type RasterSource,
+  scaleToFit,
   textColumns,
 } from '@bikri/printer';
 import { receiptPaper } from '../data/receipt.ts';
@@ -130,6 +132,29 @@ export function statementBlocks(
     bold: true,
   });
   return finish(blocks);
+}
+
+/** PNG preview of the same thermal statement blocks the printer receives. */
+export async function statementPreviewPng(
+  db: BikriDb,
+  meta: StatementFileMeta,
+): Promise<Blob> {
+  // A preview works before a printer is configured; receiptPaper defaults to 80 mm.
+  const current = await readPrinter(db);
+  const paper = receiptPaper(current);
+  const storedLogo = ((await db.kv.get('logo_bitmap'))?.value ??
+    null) as RasterSource | null;
+  const logo =
+    current?.print_logo === false || !storedLogo
+      ? null
+      : scaleToFit(storedLogo, Math.max(1, Math.round(paper.dots * 0.3)), 96);
+  const { receiptPng } = await import('../print/receiptFiles.ts');
+  return receiptPng({
+    blocks: statementBlocks(meta, paper.charsPerLine),
+    paper,
+    logo,
+    printer: current,
+  });
 }
 
 export async function printCustomerStatement(

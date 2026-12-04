@@ -26,7 +26,7 @@ import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
 import { getKv } from '../data/kv.ts';
-import type { PrinterKv } from '../data/receipt.ts';
+import { type PrinterKv, printerKind, waNumber } from '../data/receipt.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { queueSupplierReturnPrint } from '../data/supplierReturnReceipt.ts';
 import {
@@ -37,6 +37,9 @@ import {
 import { supplierBalance } from '../data/suppliers.ts';
 import { ReadOnlyError } from '../data/write.ts';
 import { isLatinName } from '../lib/productFormat.ts';
+import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
+import { a4DocumentPdf, a4DocumentPngPages } from '../print/a4Document.ts';
+import { supplierReturnA4Document } from '../print/a4Documents.ts';
 import { kickDrawerForCash } from '../print/drawer.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 
@@ -97,7 +100,53 @@ export function SupplierReturnPage({
     return { ...result, today, tz, barcodes, printer };
   }, [supplierId]);
 
+  const a4 = useA4PrintAction({
+    title: t('ui.a4_return_title'),
+    onError: (message) => toast.push(message, 'error'),
+    onClose: () =>
+      void navigate({
+        to: '/suppliers/$supplierId',
+        params: { supplierId },
+      }),
+    build: async () => {
+      const doc = await supplierReturnA4Document(getDb(), returnId);
+      return doc ? a4DocumentPngPages(doc) : null;
+    },
+    share: can('export.data')
+      ? {
+          build: async () => {
+            const doc = await supplierReturnA4Document(getDb(), returnId);
+            if (!doc) throw new Error('missing supplier return');
+            return a4DocumentPdf(doc);
+          },
+          filename: `supplier-return-${returnId.slice(-8)}.pdf`,
+          title: t('ui.a4_return_title'),
+          text: `${t('office.suppliers.return_title')} · ${
+            data ? String(data.supplier.name) : ''
+          }`,
+          phone:
+            data?.supplier.phone && waNumber(String(data.supplier.phone))
+              ? String(data.supplier.phone)
+              : null,
+          optionLabel: t('ui.send_return'),
+          optionHint: t('ui.send_return_hint'),
+        }
+      : undefined,
+  });
+
   const initializedPurchase = useRef<string | null>(null);
+  useEffect(() => {
+    if (!purchaseId || !data) return;
+    if (data.purchases.some((row) => String(row.purchase.id) === purchaseId))
+      return;
+    // The delivery is outside the 180-day return window (or belongs to another
+    // supplier): never keep an invisible stale link on save.
+    setPurchaseId('');
+    initializedPurchase.current = null;
+    setLinkedQty({});
+    setLinkedCredit({});
+    setUnlinked([]);
+  }, [purchaseId, data]);
   useEffect(() => {
     if (!purchaseId) {
       initializedPurchase.current = null;
@@ -254,7 +303,11 @@ export function SupplierReturnPage({
         ctx,
         { today: data.today },
       );
-      if (data.printer && data.printer.auto_print !== false)
+      if (
+        data.printer &&
+        printerKind(data.printer) !== 'a4' &&
+        data.printer.auto_print !== false
+      )
         await queueSupplierReturnPrint(db, returnId).catch(() => undefined);
       if ((refundReceived ?? 0) > 0 && refundMethod === 'cash')
         void kickDrawerForCash(db);
@@ -266,6 +319,10 @@ export function SupplierReturnPage({
           balance: money(after),
         }),
       );
+      if (printerKind(data.printer) === 'a4') {
+        await a4.start();
+        return;
+      }
       void navigate({
         to: '/suppliers/$supplierId',
         params: { supplierId },
@@ -575,6 +632,7 @@ export function SupplierReturnPage({
         </p>
       ) : null}
 
+      {a4.dialog}
       <div className="fixed inset-x-0 bottom-tabbar z-20 border-t border-divider bg-surface px-4 py-2 shadow-topbar lg:bottom-0 lg:start-rail">
         <div className="mx-auto flex w-full max-w-[1152px] flex-wrap justify-end gap-2">
           <Link

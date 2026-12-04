@@ -237,7 +237,7 @@ test.describe('Settings (T-050)', () => {
     // Scope to the page: the top-bar printer pill is also a link to Printer.
     const settings = page.getByRole('main');
     await expect(
-      settings.getByRole('link', { name: /Receipt printer/ }),
+      settings.getByRole('link', { name: /Receipt or A4 printer/ }),
     ).toBeVisible();
     await expect(
       settings.getByRole('link', { name: /Scanner & display/ }),
@@ -313,7 +313,7 @@ test.describe('Settings (T-050)', () => {
     const search = main.getByLabel('Search settings');
     await search.fill('printer');
     await expect(
-      main.getByRole('link', { name: /Receipt printer/ }),
+      main.getByRole('link', { name: /Receipt or A4 printer/ }),
     ).toBeVisible();
     await expect(main.getByRole('link', { name: /Cashiers/ })).toHaveCount(0);
     await search.fill('zzzz');
@@ -437,7 +437,9 @@ test.describe('Settings (T-050)', () => {
   }) => {
     await openReadyShop(page, '/bikri/settings#printer');
     await expect(page).toHaveURL(/\/settings\/printer$/u);
-    await expect(page.getByRole('heading', { name: 'Printer' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Printer', exact: true }),
+    ).toBeVisible();
   });
 
   test('About shows version and terms without external source links', async ({

@@ -4,6 +4,16 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+## [1.2.18] — 2026-12-04
+
+### A4 documents and supplier sharing
+- **A4 printing:** a till chooses one printer type, thermal receipt printer or A4 office printer. A4 invoices, refunds, void receipts, quotations, Z-reports, supplier statements, supplier returns and delivery slips open a paginated A4 preview and print through the local agent or the system dialog; the Z-report keeps the counted-denomination breakdown. Switching back to thermal restores the saved USB/Serial transport.
+- **Urdu A4:** invoice and ledger layouts mirror fully for Urdu (not only the text), with wrapped labels, page numbers and an RTL supplier statement.
+- **Sharing:** invoices, receipts, quotations, statements, returns and delivery slips share through one sheet with WhatsApp, download and OS share. A landline or malformed customer/supplier phone no longer offers WhatsApp, a successful OS share reports that it was shared, and closing the sheet cannot imply a cancelled send that still downloads or opens WhatsApp.
+- **Print agent 0.1.11:** A4 `papers: [58, 80, 210]`, Windows `DEVMODE`/fit-to-page and the CUPS A4 height fix. Older thermal-only agents fall back to the system dialog; the release tag must be published for the wizard download links.
+- **Print queue:** thermal jobs stay queued while the till is on an A4 profile instead of failing with `UNSUPPORTED`, sales-list reprint opens the A4 bill preview on an A4 till, and a manual refund reprint keeps the REPRINT marker and does not kick the drawer again.
+- **Settings:** agent setup is offered on desktop operating systems including touch all-in-ones, and a newer pending pairing token is preferred over a stale saved token after a re-pair.
+
 ## [1.2.17] — 2026-12-03
 
 ### Whole-codebase review recheck remediation

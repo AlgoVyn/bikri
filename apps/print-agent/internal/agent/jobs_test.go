@@ -498,6 +498,22 @@ func TestManagerRejectsBadRequest(t *testing.T) {
 	}
 }
 
+func TestValidateAcceptsA4DriverJobsOnly(t *testing.T) {
+	req := validRequest()
+	req.Mode = "driver"
+	req.Encoding = "png"
+	req.PaperMM = 210
+	req.Data = "iVBORw0KGgo="
+	if err := validateRequest(req); err != nil {
+		t.Fatalf("A4 driver job rejected: %v", err)
+	}
+	req.Mode = "raw"
+	req.Encoding = "escpos"
+	if err := validateRequest(req); err == nil {
+		t.Fatal("A4 raw job was accepted")
+	}
+}
+
 func TestManagerCancel(t *testing.T) {
 	fake := &fakeBackend{spoolID: "7", status: backend.Status{State: "printing"}}
 	manager := NewManager(fake)

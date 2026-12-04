@@ -1,3 +1,5 @@
+export type { AmountWordsLanguage } from './amountWords.ts';
+export { amountInWords } from './amountWords.ts';
 export { contrastRatio } from './contrast.ts';
 export {
   addDays,

@@ -15,7 +15,12 @@ export async function kickDrawerForCash(db: BikriDb): Promise<void> {
         import('./printDeps.ts'),
       ]);
     const printer = await readPrinter(db);
-    if (!printer?.transport || printer.drawer === false) return;
+    if (
+      !printer?.transport ||
+      printer.kind === 'a4' ||
+      printer.drawer === false
+    )
+      return;
     await kickDrawer(db, printer, browserPrintDeps());
   } catch {
     // No printer / browser print cannot kick the drawer; the cashier can use F9.

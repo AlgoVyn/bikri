@@ -268,6 +268,8 @@ declare global {
       finishSetupHere: () => Promise<void>;
       syncNow: () => Promise<void>;
       reset: () => Promise<void>;
+      /** Reset the local dev shop and seed a demo catalogue, parties and a sample day. */
+      seedDemo: () => Promise<void>;
       unlockAs: (
         role: 'owner' | 'manager' | 'cashier',
         name?: string,

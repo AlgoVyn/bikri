@@ -4,7 +4,8 @@ import { canvasFont, prepareCanvasFonts } from '../lib/canvasFont.ts';
 import { formatShopMoney } from '../lib/money';
 import { CANVAS } from '../lib/palette.ts';
 import { fitText } from '../print/canvasText.ts';
-import { canvasBlob, canvasToPdfBlob } from '../print/receiptImage.ts';
+import { A4_HEIGHT } from '../print/paginate.ts';
+import { canvasBlob, canvasesToPdfBlob } from '../print/receiptImage.ts';
 
 export type StatementFileRow = {
   date: string;
@@ -18,6 +19,8 @@ export type StatementFileRow = {
   balance: number;
   /** Sale-line details for the always-detailed statement exports. */
   items?: readonly StatementItem[];
+  /** Internal pagination marker: this row only continues the previous bill's items. */
+  continuation?: boolean;
 };
 
 export type StatementFileMeta = {
@@ -57,11 +60,12 @@ export type StatementFileMeta = {
     closing: string;
     generatedBy: string;
     asOf: string;
+    pageOf?: string;
   };
 };
 
 const WIDTH = 1240;
-const MARGIN = 64;
+const MARGIN = 80;
 const ROW = 40;
 const ITEM_ROW = 27;
 /** Breathing room between a bill's item block and the next ledger entry. */
@@ -69,6 +73,7 @@ const ITEM_GAP = 24;
 /** A4 at 150 dpi; longer statements grow this one page instead of clipping. */
 const MIN_HEIGHT = 1754;
 const CARD_GAP = 16;
+const NAVY = CANVAS.navy;
 
 function rounded(
   ctx: CanvasRenderingContext2D,
@@ -104,63 +109,72 @@ function drawBitmap(
   const scale = Math.min(maxWidth / source.width, maxHeight / source.height, 1);
   const width = Math.max(1, Math.round(source.width * scale));
   const height = Math.max(1, Math.round(source.height * scale));
-  const image = ctx.createImageData(width, height);
+  const off = document.createElement('canvas');
+  off.width = source.width;
+  off.height = source.height;
+  const offCtx = off.getContext('2d');
+  if (!offCtx) return { width: 0, height: 0 };
+  const image = offCtx.createImageData(source.width, source.height);
   const gray = source.format === 'gray';
-  for (let py = 0; py < height; py += 1) {
-    const sy = Math.min(
-      source.height - 1,
-      Math.floor((py * source.height) / height),
-    );
-    for (let px = 0; px < width; px += 1) {
-      const sx = Math.min(
-        source.width - 1,
-        Math.floor((px * source.width) / width),
-      );
-      const out = (py * width + px) * 4;
+  for (let py = 0; py < source.height; py += 1) {
+    for (let px = 0; px < source.width; px += 1) {
+      const out = (py * source.width + px) * 4;
       if (gray) {
-        const value = source.data[sy * source.width + sx] ?? 255;
+        const value = source.data[py * source.width + px] ?? 255;
         image.data[out] = value;
         image.data[out + 1] = value;
         image.data[out + 2] = value;
+        image.data[out + 3] = 255;
       } else {
-        const at = (sy * source.width + sx) * 4;
+        const at = (py * source.width + px) * 4;
         image.data[out] = source.data[at] ?? 255;
         image.data[out + 1] = source.data[at + 1] ?? 255;
         image.data[out + 2] = source.data[at + 2] ?? 255;
+        image.data[out + 3] = source.data[at + 3] ?? 255;
       }
-      image.data[out + 3] = 255;
     }
   }
-  ctx.putImageData(
-    image,
+  offCtx.putImageData(image, 0, 0);
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(
+    off,
     Math.round(x + (maxWidth - width) / 2),
     Math.round(y + (maxHeight - height) / 2),
+    width,
+    height,
   );
+  ctx.restore();
   return { width, height };
 }
 
-/** A4 bank-style statement: branded header, account strip, summary cards, ruled ledger. */
-async function draw(meta: StatementFileMeta): Promise<HTMLCanvasElement> {
+type DrawOptions = {
+  rows?: readonly StatementFileRow[];
+  showOpening?: boolean;
+  final?: boolean;
+};
+
+/** Option B A4 statement: white paper, thin navy rules, no full-bleed band. */
+async function draw(
+  meta: StatementFileMeta,
+  options: DrawOptions = {},
+): Promise<HTMLCanvasElement> {
   await prepareCanvasFonts(meta.lang);
-  const extras = meta.openingBalance !== 0 ? 1 : 0;
-  const itemRows = meta.rows.reduce(
-    (count, row) => count + (row.items?.length ?? 0),
-    0,
-  );
-  const itemGroups = meta.rows.filter(
-    (row) => (row.items?.length ?? 0) > 0,
-  ).length;
-  const totalDebit = meta.rows.reduce((sum, row) => sum + row.debit, 0);
-  const totalCredit = meta.rows.reduce((sum, row) => sum + row.credit, 0);
-  const closingBalance = meta.rows.at(-1)?.balance ?? meta.openingBalance;
+  const allRows = meta.rows;
+  const rows = options.rows ?? allRows;
+  const extras =
+    options.showOpening !== false && meta.openingBalance !== 0 ? 1 : 0;
+  const totalDebit = allRows.reduce((sum, row) => sum + row.debit, 0);
+  const totalCredit = allRows.reduce((sum, row) => sum + row.credit, 0);
+  const closingBalance = allRows.at(-1)?.balance ?? meta.openingBalance;
   const tableY = 470;
   const contentBottom =
     tableY +
     48 +
     30 +
-    (meta.rows.length + extras) * ROW +
-    itemRows * ITEM_ROW +
-    itemGroups * ITEM_GAP +
+    extras * ROW +
+    rows.reduce((sum, row) => sum + statementRowHeight(row), 0) +
     150;
   const height = Math.max(MIN_HEIGHT, contentBottom + 30);
   const canvas = document.createElement('canvas');
@@ -168,75 +182,85 @@ async function draw(meta: StatementFileMeta): Promise<HTMLCanvasElement> {
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('canvas not available');
+  const rtl = meta.lang === 'ur';
+  const startSide: CanvasTextAlign = rtl ? 'right' : 'left';
+  const endSide: CanvasTextAlign = rtl ? 'left' : 'right';
+  const edge = (x: number) => (rtl ? WIDTH - x : x);
+  const boxLeft = (x: number, width: number) => (rtl ? WIDTH - x - width : x);
+  ctx.direction = rtl ? 'rtl' : 'ltr';
   ctx.fillStyle = CANVAS.paper;
   ctx.fillRect(0, 0, WIDTH, height);
 
-  // Branded header band with a white logo card.
-  ctx.fillStyle = CANVAS.primary;
-  ctx.fillRect(0, 0, WIDTH, 180);
-  const cardX = MARGIN;
-  const cardY = 40;
-  const cardW = 196;
-  const cardH = 100;
-  ctx.fillStyle = CANVAS.paper;
-  rounded(ctx, cardX, cardY, cardW, cardH, 12);
-  ctx.fill();
-  const logo = meta.logo
-    ? drawBitmap(ctx, meta.logo, cardX + 12, cardY + 12, cardW - 24, cardH - 24)
-    : null;
-  if (!logo) {
-    ctx.fillStyle = CANVAS.primary;
-    rounded(ctx, cardX + 14, cardY + 14, 72, 72, 12);
+  // White header: shop mark, name and contact at the start; statement title at the end.
+  const cardX = boxLeft(MARGIN, 92);
+  const cardY = 64;
+  if (meta.logo) {
+    drawBitmap(ctx, meta.logo, cardX, cardY, 92, 92);
+  } else {
+    const markX = boxLeft(MARGIN, 84);
+    ctx.fillStyle = NAVY;
+    rounded(ctx, markX, cardY, 84, 84, 14);
     ctx.fill();
     ctx.fillStyle = CANVAS.paper;
-    ctx.font = canvasFont(meta.lang, 700, 34);
+    ctx.font = canvasFont(meta.lang, 700, 38);
     ctx.textAlign = 'center';
     ctx.fillText(
       (meta.shopName.trim()[0] ?? 'B').toUpperCase(),
-      cardX + 50,
-      cardY + 62,
+      markX + 42,
+      cardY + 53,
     );
-    ctx.textAlign = 'left';
+    ctx.textAlign = startSide;
   }
-  const shopTextX = cardX + cardW + 28;
-  ctx.fillStyle = CANVAS.paper;
+  const shopTextX = rtl ? WIDTH - MARGIN - 116 : MARGIN + 116;
+  const shopMax = rtl
+    ? shopTextX - MARGIN - 330
+    : WIDTH - MARGIN - shopTextX - 330;
+  ctx.textAlign = startSide;
+  ctx.fillStyle = NAVY;
   ctx.font = canvasFont(meta.lang, 700, 34);
-  ctx.fillText(
-    fitText(ctx, meta.shopName, WIDTH - MARGIN - shopTextX - 330),
-    shopTextX,
-    82,
-  );
-  ctx.globalAlpha = 0.84;
-  ctx.font = canvasFont(meta.lang, 400, 18);
+  ctx.fillText(fitText(ctx, meta.shopName, shopMax), shopTextX, 102);
+  ctx.fillStyle = CANVAS.muted;
+  ctx.font = canvasFont(meta.lang, 400, 17);
   if (meta.shopAddress.trim())
     ctx.fillText(
-      fitText(ctx, meta.shopAddress.trim(), WIDTH - MARGIN - shopTextX - 330),
+      fitText(ctx, meta.shopAddress.trim(), shopMax),
       shopTextX,
-      114,
+      132,
     );
   if (meta.shopPhone.trim())
     ctx.fillText(
       `${meta.labels.phone}: ${meta.shopPhone.trim()}`,
       shopTextX,
-      142,
+      160,
     );
-  ctx.globalAlpha = 1;
-  ctx.textAlign = 'right';
-  ctx.font = canvasFont(meta.lang, 700, 26);
-  ctx.fillText(meta.labels.title, WIDTH - MARGIN, 82);
-  ctx.globalAlpha = 0.84;
+  ctx.textAlign = endSide;
+  ctx.fillStyle = NAVY;
+  ctx.font = canvasFont(meta.lang, 700, 40);
+  ctx.fillText(
+    fitText(ctx, meta.labels.title, 330),
+    rtl ? MARGIN : WIDTH - MARGIN,
+    102,
+  );
+  ctx.fillStyle = CANVAS.muted;
   ctx.font = canvasFont(meta.lang, 400, 16);
-  ctx.fillText(meta.labels.asOf, WIDTH - MARGIN, 112);
-  ctx.globalAlpha = 1;
-  ctx.textAlign = 'left';
+  ctx.fillText(meta.labels.asOf, rtl ? MARGIN : WIDTH - MARGIN, 132);
+  ctx.textAlign = startSide;
+  ctx.fillStyle = NAVY;
+  ctx.fillRect(MARGIN, 190, WIDTH - MARGIN * 2, 4);
 
-  // Customer + period strip.
-  ctx.fillStyle = CANVAS.surface2;
+  // Customer + period strip: a thin outlined strip, not a filled card.
+  ctx.save();
+  ctx.strokeStyle = CANVAS.rule;
+  ctx.lineWidth = 1;
   rounded(ctx, MARGIN, 204, WIDTH - MARGIN * 2, 104, 10);
-  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+  const customerX = rtl ? WIDTH - MARGIN - 24 : MARGIN + 24;
+  const periodX = rtl ? MARGIN + 24 : WIDTH - MARGIN - 24;
+  ctx.textAlign = startSide;
   ctx.fillStyle = CANVAS.muted;
   ctx.font = canvasFont(meta.lang, 400, 15);
-  ctx.fillText(meta.labels.customer, MARGIN + 24, 234);
+  ctx.fillText(meta.labels.customer, customerX, 234);
   ctx.fillStyle = CANVAS.ink;
   ctx.font = canvasFont(meta.lang, 700, 24);
   ctx.fillText(
@@ -245,26 +269,22 @@ async function draw(meta: StatementFileMeta): Promise<HTMLCanvasElement> {
       [meta.customerName, meta.contactName].filter(Boolean).join(' · '),
       560,
     ),
-    MARGIN + 24,
+    customerX,
     268,
   );
   if (meta.phone.trim()) {
     ctx.fillStyle = CANVAS.muted;
     ctx.font = canvasFont(meta.lang, 400, 17);
-    ctx.fillText(
-      `${meta.labels.phone}: ${meta.phone.trim()}`,
-      MARGIN + 24,
-      292,
-    );
+    ctx.fillText(`${meta.labels.phone}: ${meta.phone.trim()}`, customerX, 292);
   }
+  ctx.textAlign = endSide;
   ctx.fillStyle = CANVAS.muted;
   ctx.font = canvasFont(meta.lang, 400, 15);
-  ctx.textAlign = 'right';
-  ctx.fillText(meta.labels.period, WIDTH - MARGIN - 24, 234);
+  ctx.fillText(meta.labels.period, periodX, 234);
   ctx.fillStyle = CANVAS.ink;
   ctx.font = canvasFont(meta.lang, 700, 19);
-  ctx.fillText(meta.labels.periodValue, WIDTH - MARGIN - 24, 268);
-  ctx.textAlign = 'left';
+  ctx.fillText(meta.labels.periodValue, periodX, 268);
+  ctx.textAlign = startSide;
 
   // Summary cards.
   const cardWidth = (WIDTH - MARGIN * 2 - CARD_GAP * 3) / 4;
@@ -275,18 +295,25 @@ async function draw(meta: StatementFileMeta): Promise<HTMLCanvasElement> {
     { label: meta.labels.closing, value: closingBalance },
   ];
   cards.forEach((card, index) => {
-    const x = MARGIN + index * (cardWidth + CARD_GAP);
-    ctx.fillStyle = CANVAS.surface2;
+    const x = rtl
+      ? WIDTH - MARGIN - cardWidth - index * (cardWidth + CARD_GAP)
+      : MARGIN + index * (cardWidth + CARD_GAP);
+    const textX = rtl ? x + cardWidth - 16 : x + 16;
+    ctx.save();
+    ctx.strokeStyle = CANVAS.rule;
+    ctx.lineWidth = 1;
     rounded(ctx, x, 336, cardWidth, 92, 10);
-    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    ctx.textAlign = startSide;
     ctx.fillStyle = CANVAS.muted;
     ctx.font = canvasFont(meta.lang, 400, 15);
-    ctx.fillText(fitText(ctx, card.label, cardWidth - 32), x + 16, 366);
-    ctx.fillStyle = index === 3 ? CANVAS.primary : CANVAS.ink;
+    ctx.fillText(fitText(ctx, card.label, cardWidth - 32), textX, 366);
+    ctx.fillStyle = index === 3 ? NAVY : CANVAS.ink;
     ctx.font = canvasFont(meta.lang, 700, 23);
     ctx.fillText(
       fitText(ctx, formatShopMoney(card.value), cardWidth - 32),
-      x + 16,
+      textX,
       402,
     );
   });
@@ -299,71 +326,93 @@ async function draw(meta: StatementFileMeta): Promise<HTMLCanvasElement> {
     credit: 1000,
     balance: WIDTH - MARGIN - 20,
   };
-  ctx.fillStyle = CANVAS.surface2;
+  const dateX = edge(cols.date);
+  const descriptionX = edge(cols.description);
+  const debitX = edge(cols.debit);
+  const creditX = edge(cols.credit);
+  const balanceX = edge(cols.balance);
+  const descriptionWidth = Math.abs(cols.debit - cols.description) - 36;
+  const itemWidth = Math.abs(cols.debit - cols.description) - 54;
+  ctx.fillStyle = CANVAS.paper;
   ctx.fillRect(MARGIN, tableY, WIDTH - MARGIN * 2, 48);
   ctx.fillStyle = CANVAS.muted;
-  ctx.font = canvasFont(meta.lang, 700, 15);
-  ctx.fillText(meta.labels.date, cols.date, tableY + 30);
-  ctx.fillText(meta.labels.description, cols.description, tableY + 30);
-  ctx.textAlign = 'right';
-  ctx.fillText(meta.labels.debit, cols.debit, tableY + 30);
-  ctx.fillText(meta.labels.credit, cols.credit, tableY + 30);
-  ctx.fillText(meta.labels.balance, cols.balance, tableY + 30);
-  ctx.textAlign = 'left';
-  ctx.strokeStyle = CANVAS.rule;
+  ctx.font = canvasFont(meta.lang, 700, 13);
+  ctx.textAlign = startSide;
+  ctx.fillText(meta.labels.date.toUpperCase(), dateX, tableY + 30);
+  ctx.fillText(
+    meta.labels.description.toUpperCase(),
+    descriptionX,
+    tableY + 30,
+  );
+  ctx.textAlign = endSide;
+  ctx.fillText(meta.labels.debit.toUpperCase(), debitX, tableY + 30);
+  ctx.fillText(meta.labels.credit.toUpperCase(), creditX, tableY + 30);
+  ctx.fillText(meta.labels.balance.toUpperCase(), balanceX, tableY + 30);
+  ctx.textAlign = startSide;
+  ctx.strokeStyle = NAVY;
+  ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(MARGIN, tableY + 48);
   ctx.lineTo(WIDTH - MARGIN, tableY + 48);
   ctx.stroke();
+  ctx.lineWidth = 1;
 
   let y = tableY + 48 + 28;
   const drawRow = (values: StatementFileRow | null, index: number): void => {
-    if (values && index % 2 === 1) {
+    if (index % 2 === 1) {
+      const top = values?.continuation ? y : y - ROW;
+      const height = values ? statementRowHeight(values) : ROW;
       ctx.fillStyle = CANVAS.stripe;
-      ctx.fillRect(MARGIN, y - 24, WIDTH - MARGIN * 2, ROW);
+      ctx.fillRect(MARGIN, top, WIDTH - MARGIN * 2, height);
     }
     ctx.font = canvasFont(meta.lang, 400, 18);
     ctx.fillStyle = CANVAS.ink;
     if (!values) {
-      ctx.fillText(meta.labels.opening, cols.description, y);
-      ctx.textAlign = 'right';
-      ctx.fillText(formatShopMoney(meta.openingBalance), cols.balance, y);
-      ctx.textAlign = 'left';
+      ctx.textAlign = startSide;
+      ctx.fillText(meta.labels.opening, descriptionX, y);
+      ctx.textAlign = endSide;
+      ctx.fillText(formatShopMoney(meta.openingBalance), balanceX, y);
+      ctx.textAlign = startSide;
+      y += ROW;
+    } else if (values.continuation) {
+      // No date, amount or balance on a continuation; only the item lines.
     } else {
       ctx.fillStyle = CANVAS.muted;
       ctx.font = canvasFont(meta.lang, 400, 16);
-      ctx.fillText(values.date, cols.date, y);
+      ctx.textAlign = startSide;
+      ctx.fillText(values.date, dateX, y);
       ctx.fillStyle = CANVAS.ink;
       ctx.font = canvasFont(meta.lang, 400, 18);
       ctx.fillText(
-        fitText(ctx, values.description, cols.debit - cols.description - 36),
-        cols.description,
+        fitText(ctx, values.description, descriptionWidth),
+        descriptionX,
         y,
       );
-      ctx.textAlign = 'right';
+      ctx.textAlign = endSide;
       ctx.fillText(
         values.debit ? formatShopMoney(values.debit) : '',
-        cols.debit,
+        debitX,
         y,
       );
       ctx.fillText(
         values.credit ? formatShopMoney(values.credit) : '',
-        cols.credit,
+        creditX,
         y,
       );
-      ctx.fillText(formatShopMoney(values.balance), cols.balance, y);
-      ctx.textAlign = 'left';
+      ctx.fillText(formatShopMoney(values.balance), balanceX, y);
+      ctx.textAlign = startSide;
+      y += ROW;
     }
-    y += ROW;
     const items = values?.items ?? [];
     if (items.length > 0) {
       ctx.font = canvasFont(meta.lang, 400, 15);
       ctx.fillStyle = CANVAS.muted;
+      ctx.textAlign = startSide;
       for (const item of items) {
         const detail = statementItemLabel(item);
         ctx.fillText(
-          fitText(ctx, detail, cols.debit - cols.description - 54),
-          cols.description + 18,
+          fitText(ctx, detail, itemWidth),
+          rtl ? descriptionX - 18 : cols.description + 18,
           y,
         );
         y += ITEM_ROW;
@@ -371,48 +420,196 @@ async function draw(meta: StatementFileMeta): Promise<HTMLCanvasElement> {
       y += ITEM_GAP;
       ctx.fillStyle = CANVAS.ink;
     }
+    ctx.strokeStyle = CANVAS.line;
+    ctx.beginPath();
+    ctx.moveTo(MARGIN, y - 6);
+    ctx.lineTo(WIDTH - MARGIN, y - 6);
+    ctx.stroke();
   };
   if (extras) drawRow(null, 0);
-  meta.rows.forEach((values, index) => {
+  rows.forEach((values, index) => {
     drawRow(values, index + extras);
   });
-  ctx.strokeStyle = CANVAS.rule;
-  ctx.beginPath();
-  ctx.moveTo(MARGIN, y - 14);
-  ctx.lineTo(WIDTH - MARGIN, y - 14);
-  ctx.stroke();
 
-  // Closing balance band and footer.
-  const closingY = y + 34;
-  ctx.fillStyle = CANVAS.ink;
-  ctx.font = canvasFont(meta.lang, 700, 18);
-  ctx.fillText(meta.labels.closing, cols.description, closingY);
-  ctx.fillStyle = CANVAS.primary;
-  ctx.font = canvasFont(meta.lang, 700, 26);
-  ctx.textAlign = 'right';
-  ctx.fillText(formatShopMoney(closingBalance), cols.balance, closingY + 2);
-  ctx.textAlign = 'left';
+  if (options.final !== false) {
+    // Closing balance band and footer.
+    const closingY = y + 34;
+    ctx.fillStyle = CANVAS.ink;
+    ctx.font = canvasFont(meta.lang, 700, 18);
+    ctx.textAlign = startSide;
+    ctx.fillText(meta.labels.closing, descriptionX, closingY);
+    ctx.fillStyle = NAVY;
+    ctx.font = canvasFont(meta.lang, 700, 26);
+    ctx.textAlign = endSide;
+    ctx.fillText(formatShopMoney(closingBalance), balanceX, closingY + 2);
+    ctx.textAlign = startSide;
 
-  const footerY = Math.max(closingY + 100, height - 52);
-  ctx.strokeStyle = CANVAS.rule;
-  ctx.beginPath();
-  ctx.moveTo(MARGIN, footerY - 24);
-  ctx.lineTo(WIDTH - MARGIN, footerY - 24);
-  ctx.stroke();
-  ctx.fillStyle = CANVAS.muted;
-  ctx.font = canvasFont(meta.lang, 400, 14);
-  ctx.fillText(meta.labels.generatedBy, MARGIN, footerY);
-  ctx.textAlign = 'right';
-  ctx.fillText(meta.labels.asOf, WIDTH - MARGIN, footerY);
-  ctx.textAlign = 'left';
+    const footerY = Math.max(closingY + 100, height - 52);
+    ctx.strokeStyle = CANVAS.rule;
+    ctx.beginPath();
+    ctx.moveTo(MARGIN, footerY - 24);
+    ctx.lineTo(WIDTH - MARGIN, footerY - 24);
+    ctx.stroke();
+    ctx.fillStyle = CANVAS.muted;
+    ctx.font = canvasFont(meta.lang, 400, 14);
+    ctx.textAlign = startSide;
+    ctx.fillText(meta.labels.generatedBy, edge(MARGIN), footerY);
+    ctx.textAlign = endSide;
+    ctx.fillText(meta.labels.asOf, edge(WIDTH - MARGIN), footerY);
+    ctx.textAlign = startSide;
+  }
   return canvas;
 }
 
-export async function statementPng(meta: StatementFileMeta): Promise<Blob> {
-  return canvasBlob(await draw(meta), 'image/png');
+function statementHeight(
+  meta: StatementFileMeta,
+  rows: readonly StatementFileRow[],
+  showOpening: boolean,
+): number {
+  const extras = showOpening && meta.openingBalance !== 0 ? 1 : 0;
+  const tableY = 470;
+  const contentBottom =
+    tableY +
+    48 +
+    30 +
+    extras * ROW +
+    rows.reduce((sum, row) => sum + statementRowHeight(row), 0) +
+    150;
+  return Math.max(MIN_HEIGHT, contentBottom + 30);
+}
+
+/** Height of one ledger row, including its item block. */
+function statementRowHeight(row: StatementFileRow): number {
+  const items = row.items?.length ?? 0;
+  return (
+    (row.continuation ? 0 : ROW) + (items > 0 ? items * ITEM_ROW + ITEM_GAP : 0)
+  );
+}
+
+function statementPageGroups(
+  meta: StatementFileMeta,
+): StatementFileRow[][] | null {
+  if (statementHeight(meta, meta.rows, true) <= A4_HEIGHT) return null;
+  // The opening row only exists on page 1, but reserving it everywhere keeps
+  // the first page from overflowing by one row.
+  const capacity =
+    A4_HEIGHT -
+    470 -
+    48 -
+    30 -
+    150 -
+    30 -
+    (meta.openingBalance !== 0 ? ROW : 0);
+  const firstItems = Math.max(
+    1,
+    Math.floor((capacity - ROW - ITEM_GAP) / ITEM_ROW),
+  );
+  const moreItems = Math.max(1, Math.floor((capacity - ITEM_GAP) / ITEM_ROW));
+  // A single delivery can have more item lines than fit on one sheet. Split
+  // only its item block: the ledger amount stays on the first chunk and later
+  // pages continue the lines under an ellipsis.
+  const rows: StatementFileRow[] = [];
+  for (const row of meta.rows) {
+    const items = row.items ?? [];
+    if (items.length <= firstItems) {
+      rows.push(row);
+      continue;
+    }
+    let at = 0;
+    let first = true;
+    while (at < items.length) {
+      const take = first ? firstItems : moreItems;
+      const chunk = items.slice(at, at + take);
+      rows.push(
+        first
+          ? { ...row, items: chunk }
+          : {
+              ...row,
+              continuation: true,
+              items: chunk,
+              debit: 0,
+              credit: 0,
+              balance: 0,
+            },
+      );
+      at += take;
+      first = false;
+    }
+  }
+  const groups: StatementFileRow[][] = [];
+  let group: StatementFileRow[] = [];
+  let used = 0;
+  for (const row of rows) {
+    const rowHeight = statementRowHeight(row);
+    if (group.length > 0 && used + rowHeight > capacity) {
+      groups.push(group);
+      group = [];
+      used = 0;
+    }
+    group.push(row);
+    used += rowHeight;
+  }
+  if (group.length > 0) groups.push(group);
+  return groups.length > 1 ? groups : null;
+}
+
+function paintStatementPageNumber(
+  ctx: CanvasRenderingContext2D,
+  meta: StatementFileMeta,
+  page: number,
+  pages: number,
+): void {
+  if (!meta.labels.pageOf || pages <= 1) return;
+  ctx.save();
+  ctx.fillStyle = CANVAS.muted;
+  ctx.font = canvasFont(meta.lang, 400, 13);
+  ctx.direction = meta.lang === 'ur' ? 'rtl' : 'ltr';
+  ctx.textAlign = 'center';
+  ctx.fillText(
+    meta.labels.pageOf
+      .replace('{page}', String(page))
+      .replace('{pages}', String(pages)),
+    WIDTH / 2,
+    A4_HEIGHT - 16,
+  );
+  ctx.restore();
+}
+
+/** True multi-page render for long statements, without cutting ledger rows. */
+export async function renderStatementPages(
+  meta: StatementFileMeta,
+): Promise<HTMLCanvasElement[]> {
+  const groups = statementPageGroups(meta);
+  if (!groups) {
+    const page = await draw(meta);
+    const ctx = page.getContext('2d');
+    if (ctx) paintStatementPageNumber(ctx, meta, 1, 1);
+    return [page];
+  }
+  const pages: HTMLCanvasElement[] = [];
+  for (let index = 0; index < groups.length; index += 1) {
+    const page = await draw(meta, {
+      rows: groups[index] ?? [],
+      showOpening: index === 0,
+      final: index === groups.length - 1,
+    });
+    const ctx = page.getContext('2d');
+    if (ctx) paintStatementPageNumber(ctx, meta, index + 1, groups.length);
+    pages.push(page);
+  }
+  return pages;
+}
+
+export async function statementPngPages(
+  meta: StatementFileMeta,
+): Promise<Blob[]> {
+  return Promise.all(
+    (await renderStatementPages(meta)).map((canvas) =>
+      canvasBlob(canvas, 'image/png'),
+    ),
+  );
 }
 
 export async function statementPdf(meta: StatementFileMeta): Promise<Blob> {
-  const canvas = await draw(meta);
-  return canvasToPdfBlob(canvas, 210);
+  return canvasesToPdfBlob(await renderStatementPages(meta), 210);
 }

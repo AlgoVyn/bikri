@@ -16,8 +16,9 @@ import {
   type AgentMode,
   type AgentPrinter,
   AgentRequestError,
-  agentCompatible,
+  agentCompatibleFor,
   agentPlatform,
+  agentSetupSupported,
   httpAgentClient,
 } from '../print/agent.ts';
 import { browserPrintDeps } from '../print/printDeps.ts';
@@ -28,6 +29,7 @@ import {
   type SerialPortLike,
   type UsbDeviceLike,
 } from '../print/transports.ts';
+import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import {
@@ -97,9 +99,12 @@ function YesNo({
 export function PrinterWizard({
   current,
   onDone,
+  a4 = false,
 }: {
   current: PrinterKv | null;
   onDone: () => void;
+  /** A4 tills only need the print-agent connection, not the thermal wizard. */
+  a4?: boolean;
 }) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -123,10 +128,8 @@ export function PrinterWizard({
     'macos',
     'macosArm',
   ] as const;
-  const desktop =
-    typeof navigator === 'undefined' ||
-    !/Mobi|Android/iu.test(navigator.userAgent);
-  const [step, setStep] = useState<Step>('paper');
+  const desktop = useMediaQuery('(min-width: 768px)') && agentSetupSupported();
+  const [step, setStep] = useState<Step>(a4 ? 'connection' : 'paper');
   const [draft, setDraft] = useState<PrinterKv>(() => {
     const paperMm = current?.paper_mm ?? 80;
     return {
@@ -139,11 +142,14 @@ export function PrinterWizard({
       drawer_pin: 2,
       cut: 'partial',
       ...current,
+      ...(a4 && current?.agent
+        ? { agent: { ...current.agent, mode: 'driver' as const } }
+        : {}),
       paper_mm: paperMm,
       chars_per_line: current?.chars_per_line ?? (paperMm === 58 ? 32 : 48),
       dots: current?.dots ?? (paperMm === 58 ? 384 : 576),
       transport:
-        current?.transport ??
+        (a4 ? 'agent' : current?.transport) ??
         (deps.usb ? 'usb' : deps.serial ? 'serial' : 'system'),
     };
   });
@@ -162,6 +168,20 @@ export function PrinterWizard({
   const [serialChoice, setSerialChoice] = useState<SerialChoice>(() =>
     serialChoiceOf(current ?? {}),
   );
+  // The type cards are disabled while the wizard is open, but a profile change
+  // from another tab must still never leave the A4 wizard on the paper step or
+  // save a thermal transport as an A4 printer.
+  useEffect(() => {
+    if (!a4) return;
+    setStep('connection');
+    setDraft((value) => ({
+      ...value,
+      transport: 'agent',
+      ...(value.agent
+        ? { agent: { ...value.agent, mode: 'driver' as const } }
+        : {}),
+    }));
+  }, [a4]);
   const patch = (p: Partial<PrinterKv>) => setDraft((d) => ({ ...d, ...p }));
   const changeSerialChoice = (next: SerialChoice) => {
     setSerialChoice(next);
@@ -176,27 +196,32 @@ export function PrinterWizard({
   };
 
   useEffect(() => {
-    if (!desktop) return;
+    if (!desktop) {
+      setAgentChecking(false);
+      return;
+    }
     let cancelled = false;
     void (async () => {
       // A pairing that completed before Save lives here: the agent already
       // dropped its one-time code and would answer ALREADY_PAIRED after a
-      // reload, so recover the token instead of locking the shop out.
-      const pending = current?.agent?.token
-        ? null
-        : await getKv<NonNullable<PrinterKv['agent']> | null>(
-            getDb(),
-            AGENT_PENDING_KEY,
-            null,
-          );
-      const url = current?.agent?.url ?? pending?.url ?? AGENT_URL;
-      if (pending && !current?.agent?.token) {
+      // reload, so recover the token instead of locking the shop out. Read it
+      // even when an older saved token exists; the pending one is newer and a
+      // stale saved token would otherwise cause the pending token to be deleted.
+      const pending = await getKv<NonNullable<PrinterKv['agent']> | null>(
+        getDb(),
+        AGENT_PENDING_KEY,
+        null,
+      );
+      const pendingToken = pending?.token ? pending : null;
+      const url = pendingToken?.url ?? current?.agent?.url ?? AGENT_URL;
+      if (pendingToken) {
         setDraft((value) => ({
           ...value,
           transport: 'agent',
           agent: {
-            ...pending,
-            printerName: value.agent?.printerName || pending.printerName,
+            ...pendingToken,
+            mode: a4 ? 'driver' : pendingToken.mode,
+            printerName: value.agent?.printerName || pendingToken.printerName,
           },
         }));
       }
@@ -214,13 +239,13 @@ export function PrinterWizard({
       if (cancelled) return;
       setAgentHealth(health);
       setAgentChecking(false);
-      if (!agentCompatible(health)) {
+      if (!agentCompatibleFor(a4 ? 'a4' : 'thermal', health)) {
         setAgentError('agent_outdated');
         return;
       }
       if (!health.paired && health.pairingCode)
         setAgentCode(health.pairingCode);
-      const token = current?.agent?.token ?? pending?.token;
+      const token = pendingToken?.token ?? current?.agent?.token;
       if (health.paired && token) {
         try {
           const list = await agent.printers(url, token);
@@ -247,7 +272,7 @@ export function PrinterWizard({
     return () => {
       cancelled = true;
     };
-  }, [agent, current, desktop]);
+  }, [agent, current, desktop, a4]);
 
   const checkAgent = async () => {
     setAgentBusy(true);
@@ -265,7 +290,7 @@ export function PrinterWizard({
       const health = await agent.health(url);
       setAgentHealth(health);
       setAgentChecking(false);
-      if (!agentCompatible(health)) {
+      if (!agentCompatibleFor(a4 ? 'a4' : 'thermal', health)) {
         setAgentError('agent_outdated');
         return;
       }
@@ -308,7 +333,7 @@ export function PrinterWizard({
     setAgentBusy(true);
     setAgentError(null);
     try {
-      if (!agentCompatible(agentHealth)) {
+      if (!agentCompatibleFor(a4 ? 'a4' : 'thermal', agentHealth)) {
         setAgentError('agent_outdated');
         return;
       }
@@ -324,7 +349,7 @@ export function PrinterWizard({
         token: paired.token,
         agentId: paired.agentId,
         printerName: '',
-        mode: 'raw' as AgentMode,
+        mode: (a4 ? 'driver' : 'raw') as AgentMode,
       };
       // The agent forgets its pairing code and answers ALREADY_PAIRED from now
       // on. Persist the token before anything else can fail or be cancelled.
@@ -333,7 +358,7 @@ export function PrinterWizard({
       try {
         const health = await agent.health(url);
         setAgentHealth(health);
-        if (!agentCompatible(health)) {
+        if (!agentCompatibleFor(a4 ? 'a4' : 'thermal', health)) {
           setAgentError('agent_outdated');
           return;
         }
@@ -467,7 +492,7 @@ export function PrinterWizard({
     }
   };
 
-  const connected = printerConnected(draft, agentHealth);
+  const connected = printerConnected(draft, agentHealth, a4);
 
   const test = async () => {
     setBusy(true);
@@ -491,7 +516,17 @@ export function PrinterWizard({
     if (!connected) return;
     try {
       const db = getDb();
-      await setKv(db, 'printer', draft);
+      const saved: PrinterKv = a4
+        ? {
+            ...draft,
+            kind: 'a4',
+            transport: 'agent',
+            agent: draft.agent
+              ? { ...draft.agent, mode: 'driver' }
+              : draft.agent,
+          }
+        : draft;
+      await setKv(db, 'printer', saved);
       // The token now lives in `kv.printer`; the recovery copy is no longer needed.
       await db.kv.delete(AGENT_PENDING_KEY);
       onDone();
@@ -507,12 +542,14 @@ export function PrinterWizard({
     >
       <h2 id="wizard-title" className="text-title font-semibold">
         {t('printer.wizard_title')}{' '}
-        <span className="text-small text-text-muted">
-          {t('printer.step', {
-            n: step === 'paper' ? 1 : step === 'connection' ? 2 : 3,
-            total: 3,
-          })}
-        </span>
+        {a4 ? null : (
+          <span className="text-small text-text-muted">
+            {t('printer.step', {
+              n: step === 'paper' ? 1 : step === 'connection' ? 2 : 3,
+              total: 3,
+            })}
+          </span>
+        )}
       </h2>
 
       {step === 'paper' ? (
@@ -588,237 +625,384 @@ export function PrinterWizard({
 
       {step === 'connection' ? (
         <div className="flex flex-col gap-3">
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 font-medium">
-              {t('printer.connection')}
-            </legend>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {(['agent', 'usb', 'serial', 'system'] as const)
-                .filter((tr) => tr !== 'agent' || desktop)
-                .map((tr) => {
-                  const supported =
-                    tr === 'agent'
-                      ? desktop
-                      : tr === 'system' ||
-                        (tr === 'usb' ? deps.usb : deps.serial) !== null;
-                  return (
-                    <label
-                      key={tr}
-                      className={`${choice(draft.transport === tr)} ${
+          {a4 && !desktop ? (
+            <p
+              role="status"
+              className="rounded-card bg-surface-2 p-3 text-small text-text-muted"
+            >
+              {t('printer.a4_agent_desktop_only')}
+            </p>
+          ) : (
+            <>
+              <fieldset className="flex flex-col gap-2">
+                <legend className="mb-2 font-medium">
+                  {t('printer.connection')}
+                </legend>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {(a4
+                    ? (['agent'] as const)
+                    : (['agent', 'usb', 'serial', 'system'] as const)
+                  )
+                    .filter((tr) => tr !== 'agent' || desktop)
+                    .map((tr) => {
+                      const supported =
                         tr === 'agent'
-                          ? 'sm:col-span-2 lg:col-span-3'
-                          : tr === 'system'
-                            ? 'sm:col-span-2 lg:col-span-1'
-                            : ''
-                      } ${supported ? '' : 'opacity-60'}`}
-                    >
-                      <span className="flex items-center gap-2 font-medium">
-                        <input
-                          type="radio"
-                          name="transport"
-                          disabled={!supported}
-                          checked={draft.transport === tr}
-                          onChange={() => {
-                            patch({ transport: tr });
-                            if (tr === 'agent') void checkAgent();
-                          }}
-                        />
-                        {t(`printer.transport_${tr}`)}
-                      </span>
-                      <span className="text-small text-text-muted">
-                        {supported
-                          ? t(`printer.transport_${tr}_hint`)
-                          : t('printer.needs_chrome')}
-                      </span>
-                    </label>
-                  );
-                })}
-            </div>
-          </fieldset>
-          {draft.transport === 'usb' && deps.usb ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                className={buttonPrimary}
-                onClick={() => void connectUsb(false)}
-              >
-                {t('printer.connect_usb')}
-              </button>
-              <button
-                type="button"
-                className={buttonQuiet}
-                onClick={() => void connectUsb(true)}
-              >
-                {t('printer.show_all_usb')}
-              </button>
-              {draft.usb ? (
-                <span data-testid="printer-device">
-                  {t('printer.connected_to', {
-                    name:
-                      draft.usb.name ??
-                      `USB ${draft.usb.vendorId.toString(16)}:${draft.usb.productId.toString(16)}`,
-                  })}
-                </span>
+                          ? desktop
+                          : tr === 'system' ||
+                            (tr === 'usb' ? deps.usb : deps.serial) !== null;
+                      return (
+                        <label
+                          key={tr}
+                          className={`${choice(draft.transport === tr)} ${
+                            tr === 'agent'
+                              ? 'sm:col-span-2 lg:col-span-3'
+                              : tr === 'system'
+                                ? 'sm:col-span-2 lg:col-span-1'
+                                : ''
+                          } ${supported ? '' : 'opacity-60'}`}
+                        >
+                          <span className="flex items-center gap-2 font-medium">
+                            <input
+                              type="radio"
+                              name="transport"
+                              disabled={!supported}
+                              checked={draft.transport === tr}
+                              onChange={() => {
+                                patch({ transport: tr });
+                                if (tr === 'agent') void checkAgent();
+                              }}
+                            />
+                            {t(`printer.transport_${tr}`)}
+                          </span>
+                          <span className="text-small text-text-muted">
+                            {supported
+                              ? t(`printer.transport_${tr}_hint`)
+                              : t('printer.needs_chrome')}
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
+              </fieldset>
+              {draft.transport === 'usb' && deps.usb ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className={buttonPrimary}
+                    onClick={() => void connectUsb(false)}
+                  >
+                    {t('printer.connect_usb')}
+                  </button>
+                  <button
+                    type="button"
+                    className={buttonQuiet}
+                    onClick={() => void connectUsb(true)}
+                  >
+                    {t('printer.show_all_usb')}
+                  </button>
+                  {draft.usb ? (
+                    <span data-testid="printer-device">
+                      {t('printer.connected_to', {
+                        name:
+                          draft.usb.name ??
+                          `USB ${draft.usb.vendorId.toString(16)}:${draft.usb.productId.toString(16)}`,
+                      })}
+                    </span>
+                  ) : null}
+                </div>
               ) : null}
-            </div>
-          ) : null}
-          {draft.transport === 'serial' && deps.serial ? (
-            <div className="flex flex-wrap items-end gap-2">
-              <button
-                type="button"
-                className={buttonPrimary}
-                onClick={() => void choosePort()}
-              >
-                {t('printer.choose_port')}
-              </button>
-              <label className="flex flex-col gap-1">
-                <span className="text-small">{t('printer.baud')}</span>
-                <select
-                  className="h-11 rounded-control border border-border-strong bg-surface px-2"
-                  value={serialChoice.baudRate}
-                  onChange={(e) =>
-                    changeSerialChoice({
-                      ...serialChoice,
-                      baudRate: Number(e.target.value),
-                    })
-                  }
-                >
-                  {BAUDS.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="text-small">{t('printer.flow_control')}</span>
-                <select
-                  className="h-11 rounded-control border border-border-strong bg-surface px-2"
-                  value={serialChoice.flowControl}
-                  onChange={(e) =>
-                    changeSerialChoice({
-                      ...serialChoice,
-                      flowControl: e.target.value as 'none' | 'hardware',
-                    })
-                  }
-                >
-                  <option value="none">{t('printer.flow_none')}</option>
-                  <option value="hardware">{t('printer.flow_hardware')}</option>
-                </select>
-              </label>
-              {draft.serial ? (
-                <span data-testid="printer-device">
-                  {t('printer.port_chosen')}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-          {draft.transport === 'agent' ? (
-            <div className="flex flex-col gap-3 rounded-card border border-divider bg-surface-2 p-3">
-              {agentChecking ? (
-                <p className="text-small text-text-muted">
-                  {t('printer.agent_checking')}
-                </p>
-              ) : agentHealth === null || !agentCompatible(agentHealth) ? (
-                <>
-                  <p className="text-small">
-                    {t(
-                      agentHealth === null
-                        ? 'printer.agent_not_found'
-                        : 'printer.agent_outdated',
-                    )}
-                  </p>
-                  <p className="text-small font-medium">
-                    {t('printer.agent_download')}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {downloadKeys.map((key) => (
-                      <a
-                        key={key}
-                        href={AGENT_DOWNLOADS[key]}
-                        target="_blank"
-                        rel="noreferrer"
-                        className={
-                          key === primaryDownload ? buttonPrimary : buttonQuiet
-                        }
-                      >
-                        {t(`printer.agent_download_${key}`)}
-                      </a>
-                    ))}
-                  </div>
-                  <p className="text-small text-text-muted">
-                    <a
-                      href={AGENT_RELEASE_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline"
-                    >
-                      {t('printer.agent_download_all')}
-                    </a>
-                    {' · '}
-                    <a
-                      href={AGENT_SHA256_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline"
-                    >
-                      {t('printer.agent_download_sha')}
-                    </a>
-                  </p>
-                  <p className="text-small text-text-muted">
-                    {t('printer.agent_download_hint')}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className={buttonQuiet}
-                      disabled={agentBusy}
-                      onClick={() => void checkAgent()}
-                    >
-                      {t('printer.agent_check')}
-                    </button>
-                  </div>
-                  <p className="text-small text-text-muted">
-                    {t('printer.agent_help')}
-                  </p>
-                </>
-              ) : agentHealth.paired === false ? (
-                <>
-                  <p className="text-small">{t('printer.agent_pair_hint')}</p>
-                  <div className="flex flex-wrap items-end gap-2">
-                    <label className="flex flex-col gap-1">
-                      <span className="text-small">
-                        {t('printer.agent_code')}
-                      </span>
-                      <input
-                        className="h-11 w-32 rounded-control border border-border-strong bg-surface px-2 text-center font-mono text-title tracking-[0.2em]"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        maxLength={6}
-                        value={agentCode}
-                        onChange={(e) =>
-                          setAgentCode(
-                            normaliseNumericText(e.target.value).replace(
-                              /\D/gu,
-                              '',
-                            ),
-                          )
-                        }
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className={buttonPrimary}
-                      disabled={
-                        agentBusy ||
-                        agentCode.trim().length !== 6 ||
-                        !agentCompatible(agentHealth)
+              {draft.transport === 'serial' && deps.serial ? (
+                <div className="flex flex-wrap items-end gap-2">
+                  <button
+                    type="button"
+                    className={buttonPrimary}
+                    onClick={() => void choosePort()}
+                  >
+                    {t('printer.choose_port')}
+                  </button>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-small">{t('printer.baud')}</span>
+                    <select
+                      className="h-11 rounded-control border border-border-strong bg-surface px-2"
+                      value={serialChoice.baudRate}
+                      onChange={(e) =>
+                        changeSerialChoice({
+                          ...serialChoice,
+                          baudRate: Number(e.target.value),
+                        })
                       }
-                      onClick={() => void pairAgent()}
                     >
-                      {t('printer.agent_pair')}
-                    </button>
-                    {agentHealth.pairingCode ? null : (
+                      {BAUDS.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-small">
+                      {t('printer.flow_control')}
+                    </span>
+                    <select
+                      className="h-11 rounded-control border border-border-strong bg-surface px-2"
+                      value={serialChoice.flowControl}
+                      onChange={(e) =>
+                        changeSerialChoice({
+                          ...serialChoice,
+                          flowControl: e.target.value as 'none' | 'hardware',
+                        })
+                      }
+                    >
+                      <option value="none">{t('printer.flow_none')}</option>
+                      <option value="hardware">
+                        {t('printer.flow_hardware')}
+                      </option>
+                    </select>
+                  </label>
+                  {draft.serial ? (
+                    <span data-testid="printer-device">
+                      {t('printer.port_chosen')}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+              {draft.transport === 'agent' ? (
+                <div className="flex flex-col gap-3 rounded-card border border-divider bg-surface-2 p-3">
+                  {agentChecking ? (
+                    <p className="text-small text-text-muted">
+                      {t('printer.agent_checking')}
+                    </p>
+                  ) : agentHealth === null ||
+                    !agentCompatibleFor(a4 ? 'a4' : 'thermal', agentHealth) ? (
+                    <>
+                      <p className="text-small">
+                        {t(
+                          agentHealth === null
+                            ? 'printer.agent_not_found'
+                            : 'printer.agent_outdated',
+                        )}
+                      </p>
+                      <p className="text-small font-medium">
+                        {t('printer.agent_download')}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {downloadKeys.map((key) => (
+                          <a
+                            key={key}
+                            href={AGENT_DOWNLOADS[key]}
+                            target="_blank"
+                            rel="noreferrer"
+                            className={
+                              key === primaryDownload
+                                ? buttonPrimary
+                                : buttonQuiet
+                            }
+                          >
+                            {t(`printer.agent_download_${key}`)}
+                          </a>
+                        ))}
+                      </div>
+                      <p className="text-small text-text-muted">
+                        <a
+                          href={AGENT_RELEASE_URL}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline"
+                        >
+                          {t('printer.agent_download_all')}
+                        </a>
+                        {' · '}
+                        <a
+                          href={AGENT_SHA256_URL}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline"
+                        >
+                          {t('printer.agent_download_sha')}
+                        </a>
+                      </p>
+                      <p className="text-small text-text-muted">
+                        {t('printer.agent_download_hint')}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className={buttonQuiet}
+                          disabled={agentBusy}
+                          onClick={() => void checkAgent()}
+                        >
+                          {t('printer.agent_check')}
+                        </button>
+                      </div>
+                      <p className="text-small text-text-muted">
+                        {t('printer.agent_help')}
+                      </p>
+                    </>
+                  ) : agentHealth.paired === false ? (
+                    <>
+                      <p className="text-small">
+                        {t('printer.agent_pair_hint')}
+                      </p>
+                      <div className="flex flex-wrap items-end gap-2">
+                        <label className="flex flex-col gap-1">
+                          <span className="text-small">
+                            {t('printer.agent_code')}
+                          </span>
+                          <input
+                            className="h-11 w-32 rounded-control border border-border-strong bg-surface px-2 text-center font-mono text-title tracking-[0.2em]"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            maxLength={6}
+                            value={agentCode}
+                            onChange={(e) =>
+                              setAgentCode(
+                                normaliseNumericText(e.target.value).replace(
+                                  /\D/gu,
+                                  '',
+                                ),
+                              )
+                            }
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className={buttonPrimary}
+                          disabled={
+                            agentBusy ||
+                            agentCode.trim().length !== 6 ||
+                            !agentCompatibleFor(
+                              a4 ? 'a4' : 'thermal',
+                              agentHealth,
+                            )
+                          }
+                          onClick={() => void pairAgent()}
+                        >
+                          {t('printer.agent_pair')}
+                        </button>
+                        {agentHealth.pairingCode ? null : (
+                          <button
+                            type="button"
+                            className={buttonQuiet}
+                            onClick={() =>
+                              window.open(AGENT_URL, '_blank', 'noopener')
+                            }
+                          >
+                            {t('printer.agent_open')}
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className={buttonQuiet}
+                          disabled={agentBusy}
+                          onClick={() => void checkAgent()}
+                        >
+                          {t('printer.agent_recheck')}
+                        </button>
+                      </div>
+                      <p className="text-small text-text-muted">
+                        {t('printer.agent_code_hint')}
+                      </p>
+                      <p className="text-small text-text-muted">
+                        {t('printer.agent_version', {
+                          version: agentHealth.version,
+                        })}
+                      </p>
+                    </>
+                  ) : draft.agent?.token ? (
+                    <>
+                      <p className="text-small">
+                        {t('printer.agent_paired')} ·{' '}
+                        {t('printer.agent_version', {
+                          version: agentHealth.version,
+                        })}
+                      </p>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-small">
+                          {t('printer.agent_printers')}
+                        </span>
+                        <select
+                          data-testid="agent-printer"
+                          className="h-11 rounded-control border border-border-strong bg-surface px-2"
+                          value={draft.agent.printerName}
+                          onChange={(e) =>
+                            patchAgent({ printerName: e.target.value })
+                          }
+                        >
+                          <option value="">
+                            {t('printer.agent_select_printer')}
+                          </option>
+                          {agentPrinters.map((p) => (
+                            <option key={p.name} value={p.name}>
+                              {p.name}
+                              {p.isDefault
+                                ? ` · ${t('printer.agent_default')}`
+                                : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {agentPrinters.length === 0 ? (
+                        <p className="text-small text-text-muted">
+                          {t('printer.agent_no_printers')}
+                        </p>
+                      ) : null}
+                      {a4 ? null : (
+                        <fieldset className="flex flex-col gap-2 sm:flex-row">
+                          <legend className="mb-1 w-full font-medium">
+                            {t('printer.agent_mode')}
+                          </legend>
+                          {(['raw', 'driver'] as const).map((mode) => (
+                            <label
+                              key={mode}
+                              className={choice(draft.agent?.mode === mode)}
+                            >
+                              <span className="flex items-center gap-2 font-medium">
+                                <input
+                                  type="radio"
+                                  name="agent-mode"
+                                  checked={draft.agent?.mode === mode}
+                                  onChange={() => patchAgent({ mode })}
+                                />
+                                {t(`printer.agent_mode_${mode}`)}
+                              </span>
+                              <span className="text-small text-text-muted">
+                                {t(`printer.agent_mode_${mode}_hint`)}
+                              </span>
+                            </label>
+                          ))}
+                        </fieldset>
+                      )}
+                      {!a4 && draft.agent.mode === 'driver' ? (
+                        <p className="text-small text-text-muted">
+                          {t('printer.agent_driver_warning')}
+                        </p>
+                      ) : null}
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className={buttonQuiet}
+                          disabled={agentBusy}
+                          onClick={() => void checkAgent()}
+                        >
+                          {t('printer.agent_recheck')}
+                        </button>
+                        <button
+                          type="button"
+                          className={buttonQuiet}
+                          disabled={agentBusy}
+                          onClick={() => void unpairAgent()}
+                        >
+                          {t('printer.agent_unpair')}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-small">
+                        {t('printer.agent_already_paired')}
+                      </p>
                       <button
                         type="button"
                         className={buttonQuiet}
@@ -828,147 +1012,30 @@ export function PrinterWizard({
                       >
                         {t('printer.agent_open')}
                       </button>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className={buttonQuiet}
-                      disabled={agentBusy}
-                      onClick={() => void checkAgent()}
-                    >
-                      {t('printer.agent_recheck')}
-                    </button>
-                  </div>
-                  <p className="text-small text-text-muted">
-                    {t('printer.agent_code_hint')}
-                  </p>
-                  <p className="text-small text-text-muted">
-                    {t('printer.agent_version', {
-                      version: agentHealth.version,
-                    })}
-                  </p>
-                </>
-              ) : draft.agent?.token ? (
-                <>
-                  <p className="text-small">
-                    {t('printer.agent_paired')} ·{' '}
-                    {t('printer.agent_version', {
-                      version: agentHealth.version,
-                    })}
-                  </p>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-small">
-                      {t('printer.agent_printers')}
-                    </span>
-                    <select
-                      data-testid="agent-printer"
-                      className="h-11 rounded-control border border-border-strong bg-surface px-2"
-                      value={draft.agent.printerName}
-                      onChange={(e) =>
-                        patchAgent({ printerName: e.target.value })
-                      }
-                    >
-                      <option value="">
-                        {t('printer.agent_select_printer')}
-                      </option>
-                      {agentPrinters.map((p) => (
-                        <option key={p.name} value={p.name}>
-                          {p.name}
-                          {p.isDefault
-                            ? ` · ${t('printer.agent_default')}`
-                            : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {agentPrinters.length === 0 ? (
-                    <p className="text-small text-text-muted">
-                      {t('printer.agent_no_printers')}
-                    </p>
-                  ) : null}
-                  <fieldset className="flex flex-col gap-2 sm:flex-row">
-                    <legend className="mb-1 w-full font-medium">
-                      {t('printer.agent_mode')}
-                    </legend>
-                    {(['raw', 'driver'] as const).map((mode) => (
-                      <label
-                        key={mode}
-                        className={choice(draft.agent?.mode === mode)}
+                      <button
+                        type="button"
+                        className={buttonQuiet}
+                        disabled={agentBusy}
+                        onClick={() => void checkAgent()}
                       >
-                        <span className="flex items-center gap-2 font-medium">
-                          <input
-                            type="radio"
-                            name="agent-mode"
-                            checked={draft.agent?.mode === mode}
-                            onChange={() => patchAgent({ mode })}
-                          />
-                          {t(`printer.agent_mode_${mode}`)}
-                        </span>
-                        <span className="text-small text-text-muted">
-                          {t(`printer.agent_mode_${mode}_hint`)}
-                        </span>
-                      </label>
-                    ))}
-                  </fieldset>
-                  {draft.agent.mode === 'driver' ? (
-                    <p className="text-small text-text-muted">
-                      {t('printer.agent_driver_warning')}
+                        {t('printer.agent_recheck')}
+                      </button>
+                    </>
+                  )}
+                  {agentError ? (
+                    <p className="text-small text-danger">
+                      {t(`printer.${agentError}`)}
                     </p>
                   ) : null}
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      className={buttonQuiet}
-                      disabled={agentBusy}
-                      onClick={() => void checkAgent()}
-                    >
-                      {t('printer.agent_recheck')}
-                    </button>
-                    <button
-                      type="button"
-                      className={buttonQuiet}
-                      disabled={agentBusy}
-                      onClick={() => void unpairAgent()}
-                    >
-                      {t('printer.agent_unpair')}
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <p className="text-small">
-                    {t('printer.agent_already_paired')}
-                  </p>
-                  <button
-                    type="button"
-                    className={buttonQuiet}
-                    onClick={() => window.open(AGENT_URL, '_blank', 'noopener')}
-                  >
-                    {t('printer.agent_open')}
-                  </button>
-                  <button
-                    type="button"
-                    className={buttonQuiet}
-                    disabled={agentBusy}
-                    onClick={() => void checkAgent()}
-                  >
-                    {t('printer.agent_recheck')}
-                  </button>
-                </>
-              )}
-              {agentError ? (
-                <p className="text-small text-danger">
-                  {t(`printer.${agentError}`)}
+                </div>
+              ) : null}
+              {draft.transport === 'system' ? (
+                <p className="text-small text-text-muted">
+                  {t('printer.system_help')}
                 </p>
               ) : null}
-            </div>
-          ) : null}
-          {draft.transport === 'system' ? (
-            <p className="text-small text-text-muted">
-              {t('printer.system_help')}
-            </p>
-          ) : null}
+            </>
+          )}
         </div>
       ) : null}
 
@@ -1102,14 +1169,14 @@ export function PrinterWizard({
           type="button"
           className={buttonQuiet}
           onClick={() =>
-            step === 'paper'
+            step === 'paper' || a4
               ? onDone()
               : setStep(step === 'test' ? 'connection' : 'paper')
           }
         >
-          {step === 'paper' ? t('common.cancel') : t('printer.back')}
+          {step === 'paper' || a4 ? t('common.cancel') : t('printer.back')}
         </button>
-        {step === 'test' ? (
+        {step === 'test' || a4 ? (
           <button
             type="button"
             className={buttonPrimary}

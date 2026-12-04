@@ -118,7 +118,7 @@ test.describe('Sale complete (T-018)', () => {
     expect(saved?.note).toBe('Customer pickup after 6 pm');
   });
 
-  test('AC 2: Share makes a PNG of the receipt and opens wa.me for a customer with a phone; Download PDF', async ({
+  test('AC 2: Share makes a receipt PNG or A4 invoice and opens wa.me for a customer with a phone', async ({
     page,
   }) => {
     await page
@@ -154,10 +154,17 @@ test.describe('Sale complete (T-018)', () => {
     await modal(page).getByTestId('pay-done').click();
     await expect(page.getByTestId('done-udhaar')).toBeVisible();
 
+    await page
+      .getByTestId('sale-complete')
+      .getByRole('button', { name: 'Share', exact: true })
+      .click();
+    // The next-sale shortcut must not close an open share sheet.
+    await page.keyboard.press('n');
+    await expect(page.getByRole('dialog', { name: 'Share' })).toBeVisible();
     const [download, popup] = await Promise.all([
       page.waitForEvent('download'),
       page.waitForEvent('popup'),
-      page.getByRole('button', { name: 'Send on WhatsApp' }).click(),
+      page.getByRole('button', { name: 'WhatsApp', exact: true }).click(),
     ]);
     await popup.waitForURL(/https:\/\/wa\.me\/923001234567/u);
     const url = new URL(popup.url());
@@ -172,13 +179,22 @@ test.describe('Sale complete (T-018)', () => {
     // 80 mm: 576 dots + 16 px white margin each side.
     expect(png.readUInt32BE(16)).toBe(608);
     expect(png.readUInt32BE(20)).toBeGreaterThan(600);
-    await expect(page.getByText('Receipt picture saved.')).toBeVisible();
+    await expect(
+      page.getByText('File saved. Attach it in WhatsApp.'),
+    ).toBeVisible();
 
+    await page
+      .getByTestId('sale-complete')
+      .getByRole('button', { name: 'Share', exact: true })
+      .click();
+    await page
+      .getByRole('button', { name: 'A4 invoice PDF', exact: true })
+      .click();
     const [pdf] = await Promise.all([
       page.waitForEvent('download'),
-      page.getByRole('button', { name: 'Download PDF' }).click(),
+      page.getByRole('button', { name: 'Download', exact: true }).click(),
     ]);
-    expect(pdf.suggestedFilename()).toBe('A-A-1.pdf');
+    expect(pdf.suggestedFilename()).toBe('A-A-1-A4.pdf');
     const bytes = await readFile((await pdf.path()) as string);
     expect(bytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4');
   });
@@ -189,6 +205,8 @@ test.describe('Sale complete (T-018)', () => {
     await shop(page);
     await sellGalaxy(page);
     await page.keyboard.press('p');
+    await expect(page.getByTestId('thermal-preview')).toBeVisible();
+    await page.getByTestId('thermal-preview-print').click();
     await expect(page.getByTestId('print-status')).toHaveText(
       'Receipt waiting for a printer — set one up in Settings',
     );
@@ -236,6 +254,8 @@ test.describe('Sale complete (T-018)', () => {
     // The failed → Retry path is covered in apps/pos/src/data/receipt.test.ts (raw IDB writes
     // do not wake Dexie live queries); here a second Print again must add a second job.
     await page.getByRole('button', { name: /Print again/ }).click();
+    await expect(page.getByTestId('thermal-preview')).toBeVisible();
+    await page.getByTestId('thermal-preview-print').click();
     const jobs = await idbAll<Row>(page, 'print_jobs');
     expect(jobs).toHaveLength(2);
     expect(jobs.filter((j) => j.reprint === true)).toHaveLength(2);

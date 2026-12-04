@@ -4,7 +4,7 @@ export type ShareImageResult = 'shared' | 'downloaded';
 
 /**
  * Hands a PNG to the platform share sheet when it accepts files, and downloads
- * it otherwise. Callers keep their own toast/abort handling around this.
+ * it otherwise. `deliverFile` treats a dismissed share sheet (`AbortError`) as a cancel.
  */
 export async function shareImage(
   file: File,

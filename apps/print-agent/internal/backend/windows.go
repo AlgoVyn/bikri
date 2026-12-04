@@ -49,18 +49,19 @@ var (
 	winspool = syscall.NewLazyDLL("winspool.drv")
 	gdi32    = syscall.NewLazyDLL("gdi32.dll")
 
-	procOpenPrinterW      = winspool.NewProc("OpenPrinterW")
-	procClosePrinter      = winspool.NewProc("ClosePrinter")
-	procStartDocPrinterW  = winspool.NewProc("StartDocPrinterW")
-	procStartPagePrinter  = winspool.NewProc("StartPagePrinter")
-	procWritePrinter      = winspool.NewProc("WritePrinter")
-	procEndPagePrinter    = winspool.NewProc("EndPagePrinter")
-	procEndDocPrinter     = winspool.NewProc("EndDocPrinter")
-	procAbortPrinter      = winspool.NewProc("AbortPrinter")
-	procGetJobW           = winspool.NewProc("GetJobW")
-	procSetJobW           = winspool.NewProc("SetJobW")
-	procEnumPrintersW     = winspool.NewProc("EnumPrintersW")
-	procGetDefaultPrinter = winspool.NewProc("GetDefaultPrinterW")
+	procOpenPrinterW        = winspool.NewProc("OpenPrinterW")
+	procClosePrinter        = winspool.NewProc("ClosePrinter")
+	procStartDocPrinterW    = winspool.NewProc("StartDocPrinterW")
+	procStartPagePrinter    = winspool.NewProc("StartPagePrinter")
+	procWritePrinter        = winspool.NewProc("WritePrinter")
+	procEndPagePrinter      = winspool.NewProc("EndPagePrinter")
+	procEndDocPrinter       = winspool.NewProc("EndDocPrinter")
+	procAbortPrinter        = winspool.NewProc("AbortPrinter")
+	procGetJobW             = winspool.NewProc("GetJobW")
+	procSetJobW             = winspool.NewProc("SetJobW")
+	procEnumPrintersW       = winspool.NewProc("EnumPrintersW")
+	procGetDefaultPrinter   = winspool.NewProc("GetDefaultPrinterW")
+	procDocumentPropertiesW = winspool.NewProc("DocumentPropertiesW")
 
 	procCreateDCW         = gdi32.NewProc("CreateDCW")
 	procDeleteDC          = gdi32.NewProc("DeleteDC")
@@ -655,14 +656,23 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	var devMode *devModeW
+	if job.PaperMM == 210 {
+		devMode = a4DevMode(printerName)
+	}
+	initData := uintptr(0)
+	if devMode != nil {
+		initData = uintptr(unsafe.Pointer(devMode))
+	}
 	hdc, _, callErr := procCreateDCW.Call(
 		uintptr(unsafe.Pointer(driverName)),
 		uintptr(unsafe.Pointer(printerName)),
 		0,
-		0,
+		initData,
 	)
 	runtime.KeepAlive(driverName)
 	runtime.KeepAlive(printerName)
+	runtime.KeepAlive(devMode)
 	if hdc == 0 {
 		return &Error{Code: "SPOOL_ERROR", Message: lastError(callErr)}
 	}
@@ -706,13 +716,36 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 	horzRes := deviceCaps(hdc, gdiHorzRes)
 	vertRes := deviceCaps(hdc, gdiVertRes)
 	destWidth, destHeight := gdiTargetSize(width, height, job.PaperMM, dpiX, dpiY, horzRes)
-	// A fixed-length page queue clips anything taller than VERTRES. Split the bitmap
-	// into page-high source bands instead of sending one oversized StretchDIBits.
-	pageHeight := destHeight
-	if vertRes > 0 && vertRes < pageHeight {
-		pageHeight = vertRes
+	var bands []gdiBand
+	destX, destY := 0, 0
+	if job.PaperMM == 210 {
+		// The A4 builders already render exactly one sheet. Fit that sheet into
+		// the printable area (centred, aspect preserved) instead of splitting it
+		// at VERTRES, which produced a full page plus a thin strip.
+		areaWidth, areaHeight := horzRes, vertRes
+		if areaWidth <= 0 {
+			areaWidth = deviceCaps(hdc, gdiPhysicalWidth)
+		}
+		if areaHeight <= 0 {
+			areaHeight = deviceCaps(hdc, gdiPhysicalHeight)
+		}
+		if fit := gdiFitRect(width, height, areaWidth, areaHeight); fit.Height > 0 {
+			destWidth, destHeight = fit.Width, fit.Height
+			// GDI printer origins start at the printable area, so centring
+			// inside HORZRES/VERTRES already accounts for the hardware margins.
+			destX, destY = fit.X, fit.Y
+			bands = []gdiBand{{SrcTop: 0, SrcHeight: height, DestHeight: destHeight}}
+		}
 	}
-	bands := gdiBands(height, destHeight, pageHeight)
+	if len(bands) == 0 {
+		// A fixed-length page queue clips anything taller than VERTRES. Split the
+		// bitmap into page-high source bands instead of one oversized blit.
+		pageHeight := destHeight
+		if vertRes > 0 && vertRes < pageHeight {
+			pageHeight = vertRes
+		}
+		bands = gdiBands(height, destHeight, pageHeight)
+	}
 	if len(bands) == 0 {
 		abort()
 		return &Error{Code: "SPOOL_ERROR", Message: "the image has no printable rows"}
@@ -754,7 +787,7 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 			}
 			r1, _, callErr = procStretchDIBits.Call(
 				hdc,
-				0, 0, uintptr(destWidth), uintptr(band.DestHeight),
+				uintptr(destX), uintptr(destY), uintptr(destWidth), uintptr(band.DestHeight),
 				0, 0, uintptr(width), uintptr(band.SrcHeight),
 				uintptr(unsafe.Pointer(&bandBits[0])),
 				uintptr(unsafe.Pointer(&bmi)),
@@ -802,6 +835,52 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 	}
 	runtime.KeepAlive(bits)
 	return nil
+}
+
+// a4DevMode asks the driver for its DEVMODE and merges A4 portrait into it.
+// CreateDCW then opens the queue on A4 even when its default is Letter.
+func a4DevMode(printer *uint16) *devModeW {
+	size, _, _ := procDocumentPropertiesW.Call(
+		0,
+		uintptr(unsafe.Pointer(printer)),
+		0,
+		0,
+		0,
+	)
+	length := int(int32(size))
+	if length < int(unsafe.Sizeof(devModeW{})) {
+		length = int(unsafe.Sizeof(devModeW{}))
+	}
+	buf := make([]byte, length)
+	dm := (*devModeW)(unsafe.Pointer(&buf[0]))
+	dm.Size = uint16(unsafe.Sizeof(devModeW{}))
+	// Fetch the queue's current DEVMODE first: a zeroed input can make some
+	// drivers reject the merge before they ever see the A4 fields.
+	r1, _, _ := procDocumentPropertiesW.Call(
+		0,
+		uintptr(unsafe.Pointer(printer)),
+		uintptr(unsafe.Pointer(dm)),
+		0,
+		uintptr(dmOutBuffer),
+	)
+	if int32(r1) < 0 {
+		return nil
+	}
+	dm.Fields = dmPaperSizeField | dmOrientationField
+	dm.PaperSize = dmPaperA4
+	dm.Orientation = dmOrientPortrait
+	r1, _, _ = procDocumentPropertiesW.Call(
+		0,
+		uintptr(unsafe.Pointer(printer)),
+		uintptr(unsafe.Pointer(dm)),
+		uintptr(unsafe.Pointer(dm)),
+		uintptr(dmInBuffer|dmOutBuffer),
+	)
+	runtime.KeepAlive(buf)
+	if int32(r1) < 0 {
+		return nil
+	}
+	return dm
 }
 
 // deviceCaps returns one GetDeviceCaps value; 0 means the driver did not report

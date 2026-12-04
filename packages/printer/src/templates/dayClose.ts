@@ -12,7 +12,7 @@ import {
 } from './common.ts';
 import type { DayCloseLabels, DayCloseReceipt } from './types.ts';
 
-const DEFAULTS: DayCloseLabels = {
+export const englishDayCloseLabels: DayCloseLabels = {
   title: 'DAY CLOSE',
   device: 'Device',
   from: 'From',
@@ -49,7 +49,7 @@ export function buildDayClose(
 ): Block[] {
   const paper = resolvePaper(settings);
   const shop = input.shop;
-  const labels = { ...DEFAULTS, ...(input.labels ?? {}) };
+  const labels = { ...englishDayCloseLabels, ...(input.labels ?? {}) };
   const money = (paisa: number): string =>
     formatReceiptMoney(paisa, shop.numberGrouping);
   const blocks: Block[] = [];

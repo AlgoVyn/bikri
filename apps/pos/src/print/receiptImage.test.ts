@@ -7,6 +7,7 @@ import { saleBasicInput } from '@bikri/printer/testing';
 import { describe, expect, it } from 'vitest';
 import { fakeCanvasDocument } from './fakeCanvas.ts';
 import {
+  jpegsToPdf,
   jpegToPdf,
   receiptRows,
   renderReceiptCanvas,
@@ -14,6 +15,28 @@ import {
 } from './receiptImage.ts';
 
 describe('receipt picture (screens/07 AC 2)', () => {
+  it('writes every A4 page into one PDF', () => {
+    const pdf = jpegsToPdf(
+      [
+        {
+          jpeg: new Uint8Array([0xff, 0xd8, 1, 0xff, 0xd9]),
+          width: 1240,
+          height: 1754,
+        },
+        {
+          jpeg: new Uint8Array([0xff, 0xd8, 2, 0xff, 0xd9]),
+          width: 1240,
+          height: 1754,
+        },
+      ],
+      210,
+    );
+    const text = new TextDecoder('latin1').decode(pdf);
+    expect(text.startsWith('%PDF-1.4')).toBe(true);
+    expect(text).toContain('/Count 2');
+    expect(text.match(/\/MediaBox/g)).toHaveLength(2);
+  });
+
   it('uses the thermal line layout: title, REPRINT, Powered by line', () => {
     const base = saleBasicInput();
     const blocks = buildSaleReceipt({

@@ -1,6 +1,6 @@
 import { formatQtyFromMilli } from '@bikri/core';
 import type { SyncedRow } from '@bikri/db';
-import { fill } from '@bikri/printer';
+
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Fragment, useState } from 'react';
@@ -33,11 +33,10 @@ import {
   cancelQuote,
   QuoteError,
   queueQuotePrint,
-  quoteShareText,
   quoteStatus,
   startQuoteCart,
 } from '../data/quotes.ts';
-import { waLink } from '../data/receipt.ts';
+import { type PrinterKv, printerKind } from '../data/receipt.ts';
 import { useBusinessDates } from '../data/useBusinessDates.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { ReadOnlyError } from '../data/write.ts';
@@ -45,12 +44,18 @@ import { formatBusinessDate } from '../lib/date.ts';
 import { plainKey, useHotkey } from '../lib/hotkeys.ts';
 import { useRecordBack } from '../peek/recordBack.ts';
 import { useOpenPeek } from '../peek/usePeekNavigation.ts';
-import { shareImage } from '../print/shareImage.ts';
+import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
+import { a4DocumentPdf, a4DocumentPngPages } from '../print/a4Document.ts';
+import { quotationA4Document } from '../print/a4Documents.ts';
+import { quotationPreviewPng } from '../print/receiptFiles.ts';
+import { SendDialog } from '../print/SendDialog.tsx';
 import {
-  closeShareWindow,
-  navigateShareWindow,
-  openShareWindow,
-} from '../print/shareWindow.ts';
+  deliverFile,
+  type SendDelivery,
+  sendResultMessage,
+} from '../print/sendFile.ts';
+import { closeShareWindow, openShareWindow } from '../print/shareWindow.ts';
+import { useThermalPrintAction } from '../print/ThermalPrintDialog.tsx';
 import { useSellStore } from '../sell/sellStore.ts';
 import { useIsDesktop } from '../shell/useIsDesktop.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
@@ -158,6 +163,8 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
   const [overrideOpen, setOverrideOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [sending, setSending] = useState(false);
   const submitGuard = useSubmitGuard();
 
   const { quote, lines } = data;
@@ -230,100 +237,65 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
     }
   };
 
-  const doPrint = async () => {
-    try {
+  const printer =
+    useLiveQuery(
+      async () =>
+        ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
+      [],
+    ) ?? null;
+  const a4 = useA4PrintAction({
+    title: t('ui.a4_quote_title'),
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => {
+      const doc = await quotationA4Document(getDb(), quoteId, {
+        words: printer?.a4?.amount_words !== false,
+      });
+      return doc ? a4DocumentPngPages(doc) : null;
+    },
+  });
+  const thermal = useThermalPrintAction({
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => quotationPreviewPng(getDb(), quoteId),
+    onPrint: async () => {
       await queueQuotePrint(getDb(), quoteId);
       toast.push(t('office.quotations.print_queued'));
-    } catch {
-      toast.push(t('errors.generic'), 'error');
+    },
+  });
+  const doPrint = async () => {
+    if (printerKind(printer) === 'a4') {
+      await a4.start();
+      return;
     }
+    await thermal.start();
   };
-
-  const doShare = async () => {
-    if (busy) return;
-    setBusy(true);
-    const shareWindow = openShareWindow();
+  const doSend = async (delivery: SendDelivery) => {
+    if (sending) return;
+    const win = delivery === 'whatsapp' ? openShareWindow() : null;
+    setSending(true);
     try {
-      const { quotationReceipt, receiptPng, downloadBlob } = await import(
-        '../print/receiptFiles.ts'
-      );
-      const receipt = await quotationReceipt(getDb(), quoteId);
-      if (!receipt) {
-        closeShareWindow(shareWindow);
-        return;
-      }
-      const png = await receiptPng(receipt);
-      const receiptLabels = receipt.input.labels;
-      const subtotalLabel = receiptLabels?.subtotalCount
-        ? fill(receiptLabels.subtotalCount, {
-            n: String(Number(quote.line_count ?? 0)),
-          })
-        : undefined;
-      const taxLabel = receiptLabels?.salesTax
-        ? fill(receiptLabels.salesTax, {
-            label: receipt.input.shop.taxLabel,
-            rate: String(Number(quote.tax_rate_bp ?? 0) / 100),
-          })
-        : undefined;
-      const text = quoteShareText(
-        quote,
-        lines,
-        data.shopName,
-        data.numberGrouping,
-        {
-          language: i18n.language,
-          timeZone: receipt.input.shop.timeZone,
-          showShopName: receipt.input.shop.showShopName !== false,
-          labels: {
-            ...receiptLabels,
-            ...(subtotalLabel ? { subtotal: subtotalLabel } : {}),
-            ...(taxLabel ? { tax: taxLabel } : {}),
-          },
-        },
-      );
-      const phone = quote.customer_phone ? String(quote.customer_phone) : null;
-      const link = phone ? waLink(phone, text) : null;
-      const file = new File([png], `${String(quote.quote_no)}.png`, {
-        type: 'image/png',
+      const doc = await quotationA4Document(getDb(), quoteId, {
+        words: printer?.a4?.amount_words !== false,
       });
-      if (link) {
-        downloadBlob(png, file.name);
-        if (navigateShareWindow(shareWindow, link))
-          toast.push(t('done.image_saved'));
-        else toast.push(t('done.share_blocked'), 'error');
-      } else {
-        closeShareWindow(shareWindow);
-        if (
-          (await shareImage(file, {
-            text,
-            title: String(quote.quote_no),
-          })) === 'downloaded'
-        )
-          toast.push(t('done.image_saved'));
-      }
-    } catch (err) {
-      closeShareWindow(shareWindow);
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      toast.push(t('office.quotations.share_failed'), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const doPdf = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const { quotationReceipt, receiptPdf, downloadBlob } = await import(
-        '../print/receiptFiles.ts'
-      );
-      const receipt = await quotationReceipt(getDb(), quoteId);
-      if (!receipt) return;
-      downloadBlob(await receiptPdf(receipt), `${String(quote.quote_no)}.pdf`);
+      if (!doc) throw new Error('missing quote');
+      const blob = await a4DocumentPdf(doc);
+      const phone = quote.customer_phone ? String(quote.customer_phone) : null;
+      const text = `${doc.shop.name}\n${doc.title} ${doc.number}\n${doc.totalLabel} ${doc.total}`;
+      const result = await deliverFile({
+        blob,
+        filename: `${String(quote.quote_no)}.pdf`,
+        text,
+        title: String(quote.quote_no),
+        phone,
+        delivery,
+        win,
+      });
+      const message = sendResultMessage(result);
+      if (message) toast.push(t(message), 'info');
     } catch {
-      toast.push(t('office.quotations.pdf_failed'), 'error');
+      closeShareWindow(win);
+      toast.push(t('ui.send_failed'), 'error');
     } finally {
-      setBusy(false);
+      setSending(false);
     }
   };
 
@@ -371,19 +343,14 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
   const canConvert = !terminal && !readOnly && canQuote;
   const moreActions: PageActionItem[] = [];
   moreActions.push({
-    label: t('office.quotations.share'),
+    label: t('ui.send'),
     mobileOnly: true,
-    onSelect: () => void doShare(),
+    onSelect: () => setSendOpen(true),
   });
   if (!desktop && canConvert)
     moreActions.push({
       label: t('office.quotations.print'),
       onSelect: () => void doPrint(),
-    });
-  if (!desktop)
-    moreActions.push({
-      label: t('office.quotations.pdf'),
-      onSelect: () => void doPdf(),
     });
   if (canConvert)
     moreActions.push({
@@ -481,22 +448,14 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
             ) : null}
             <button
               type="button"
-              data-testid="share-quote"
+              data-testid="send-quote"
               className={buttonQuiet}
-              onClick={() => void doShare()}
+              disabled={sending}
+              aria-busy={sending}
+              onClick={() => setSendOpen(true)}
             >
-              {t('office.quotations.share')}
+              {t('ui.send')}
             </button>
-            {desktop ? (
-              <button
-                type="button"
-                data-testid="pdf-quote"
-                className={buttonQuiet}
-                onClick={() => void doPdf()}
-              >
-                {t('office.quotations.pdf')}
-              </button>
-            ) : null}
           </>
         }
         more={moreActions}
@@ -890,6 +849,29 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
         }))}
         verify={verifyQuotePrice}
       />
+      <SendDialog
+        open={sendOpen}
+        onClose={() => setSendOpen(false)}
+        title={t('ui.send')}
+        subtitle={String(quote.quote_no)}
+        options={[
+          {
+            id: 'quote',
+            label: t('ui.send_quote'),
+            hint: t('ui.send_quote_hint'),
+          },
+        ]}
+        selected="quote"
+        onSelect={() => undefined}
+        phone={quote.customer_phone ? String(quote.customer_phone) : null}
+        busy={sending}
+        onSend={(delivery) => {
+          setSendOpen(false);
+          void doSend(delivery);
+        }}
+      />
+      {a4.dialog}
+      {thermal.dialog}
     </div>
   );
 }

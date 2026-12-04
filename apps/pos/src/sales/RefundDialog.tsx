@@ -25,6 +25,7 @@ import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { CART_IDS, emptyCart, isEmptyCart, loadCarts } from '../data/cart.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
+import { type PrinterKv, printerKind } from '../data/receipt.ts';
 import { queueRefundPrint } from '../data/refundReceipt.ts';
 import {
   computeRefund,
@@ -39,7 +40,12 @@ import {
   type ReasonKey,
   reasonLabel,
 } from '../lib/salesFormat.ts';
+import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
+import { a4DocumentPngPages } from '../print/a4Document.ts';
+import { refundA4Document } from '../print/a4Documents.ts';
 import { kickDrawerForCash } from '../print/drawer.ts';
+import { refundPreviewPng } from '../print/receiptFiles.ts';
+import { useThermalPrintAction } from '../print/ThermalPrintDialog.tsx';
 import { useSellStore } from '../sell/sellStore.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -184,12 +190,34 @@ export function RefundDialog({
   );
   const printer = useLiveQuery(
     async () =>
-      ((await getDb().kv.get('printer'))?.value ?? null) as {
-        auto_print?: boolean;
-      } | null,
+      ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
     [],
   );
-  const printOn = printer ? printer.auto_print !== false : false;
+  const printOn =
+    printerKind(printer) === 'a4'
+      ? false
+      : printer
+        ? printer.auto_print !== false
+        : false;
+  const a4 = useA4PrintAction({
+    title: t('ui.a4_refund_title'),
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => {
+      if (!done) return null;
+      const doc = await refundA4Document(getDb(), done);
+      return doc ? a4DocumentPngPages(doc) : null;
+    },
+  });
+  const thermal = useThermalPrintAction({
+    onError: (message) => toast.push(message, 'error'),
+    build: async () =>
+      done ? refundPreviewPng(getDb(), done, { reprint: true }) : null,
+    onPrint: async () => {
+      if (!done) return;
+      await queueRefundPrint(getDb(), done, { reprint: true });
+      toast.push(t('office.bill.print_queued'));
+    },
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -414,36 +442,50 @@ export function RefundDialog({
 
   if (done) {
     return (
-      <Modal open={open} onOpenChange={(o) => !o && onClose()} title={title}>
-        <p className="text-title font-semibold" data-testid="refund-saved">
-          {t('office.refund.done')}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={buttonQuiet}
-            onClick={() => {
-              void queueRefundPrint(getDb(), done)
-                .then(() => toast.push(t('office.bill.print_queued')))
-                .catch(() => toast.push(t('errors.generic'), 'error'));
-            }}
-          >
-            {t('office.bill.print_refund')}
-          </button>
-          {reasonKey === 'exchange' && !readOnly && can('sale.create') ? (
+      <>
+        <Modal open={open} onOpenChange={(o) => !o && onClose()} title={title}>
+          <p className="text-title font-semibold" data-testid="refund-saved">
+            {t('office.refund.done')}
+          </p>
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              className={buttonPrimary}
-              onClick={() => void startExchange()}
+              className={buttonQuiet}
+              onClick={() => {
+                if (printerKind(printer) === 'a4') {
+                  void a4.start();
+                  return;
+                }
+                void thermal.start();
+              }}
             >
-              {t('office.refund.start_new_sale')}
+              {t('office.bill.print_refund')}
             </button>
-          ) : null}
-          <button type="button" className={buttonPrimary} onClick={onClose}>
-            {t('common.close')}
-          </button>
-        </div>
-      </Modal>
+            {reasonKey === 'exchange' && !readOnly && can('sale.create') ? (
+              <button
+                type="button"
+                className={buttonPrimary}
+                onClick={() => void startExchange()}
+              >
+                {t('office.refund.start_new_sale')}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={
+                reasonKey === 'exchange' && !readOnly && can('sale.create')
+                  ? buttonQuiet
+                  : buttonPrimary
+              }
+              onClick={onClose}
+            >
+              {t('common.close')}
+            </button>
+          </div>
+        </Modal>
+        {a4.dialog}
+        {thermal.dialog}
+      </>
     );
   }
 

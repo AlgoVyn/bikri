@@ -43,6 +43,7 @@ import {
 } from '../data/cart.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
+import { type PrinterKv, printerKind } from '../data/receipt.ts';
 import {
   completeSale,
   mergeRows,
@@ -97,7 +98,6 @@ export type Done = {
   customerPhone: string | null;
   balance: number;
   print: boolean;
-  whatsapp: boolean;
 };
 
 /** Take payment (screens/06) → Sale complete (screens/07), two steps of one modal. */
@@ -215,15 +215,14 @@ function PayStep({
   const [picker, setPicker] = useState(false);
   const printer = useLiveQuery(
     async () =>
-      ((await getDb().kv.get('printer'))?.value ?? null) as {
-        auto_print?: boolean;
-      } | null,
+      ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
     [],
   );
   const [print, setPrint] = useState<boolean | null>(null);
-  // Default on when the customer has a phone; the checkbox lets the cashier opt out.
-  const [whatsapp, setWhatsapp] = useState(true);
-  const printOn = print ?? (printer ? printer.auto_print !== false : false);
+  const printOn =
+    printerKind(printer) === 'a4'
+      ? false
+      : (print ?? (printer ? printer.auto_print !== false : false));
   const customer = useCustomer(cart.customer_id);
   const merged = mergeRows(rows);
   const s = settle(total, merged);
@@ -311,7 +310,6 @@ function PayStep({
           : null,
         balance: after,
         print: printOn,
-        whatsapp,
       });
     } catch (err) {
       submitted.current = false;
@@ -588,30 +586,18 @@ function PayStep({
         </aside>
       </div>
 
-      <div className="flex flex-col gap-2 max-md:pb-8">
-        {customer?.customer.phone ? (
-          <label className="flex min-h-11 items-center gap-2">
+      <DialogFooter className="max-md:flex-col max-md:items-stretch">
+        {printer?.kind !== 'a4' ? (
+          <label className="me-auto flex min-h-11 items-center gap-2">
             <input
               type="checkbox"
               className="size-5"
-              checked={whatsapp}
-              onChange={(e) => setWhatsapp(e.target.checked)}
+              checked={printOn}
+              onChange={(e) => setPrint(e.target.checked)}
             />
-            {t('pay.whatsapp')}
+            {t('pay.print')}
           </label>
         ) : null}
-      </div>
-
-      <DialogFooter className="max-md:flex-col max-md:items-stretch">
-        <label className="me-auto flex min-h-11 items-center gap-2">
-          <input
-            type="checkbox"
-            className="size-5"
-            checked={printOn}
-            onChange={(e) => setPrint(e.target.checked)}
-          />
-          {t('pay.print')}
-        </label>
         <button
           type="submit"
           className={`${buttonPrimary} min-h-14 whitespace-nowrap text-title max-md:w-full`}

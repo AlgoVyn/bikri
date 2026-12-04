@@ -37,7 +37,7 @@ A bundle is returned in **whole bundle units only**. The refund dialog keeps its
 
 ## Writes
 
-Recipe "Refund" ([02 §5](../02-data-model.md#5-record-recipes-which-rows-each-action-writes)); prints a refund receipt ("REFUND RECEIPT", original invoice no, lines, paid part with method, khata part and new khata balance, reason) if auto-print is on; opens the drawer only when cash is paid back.
+Recipe "Refund" ([02 §5](../02-data-model.md#5-record-recipes-which-rows-each-action-writes)); on a thermal till it prints a refund receipt ("REFUND RECEIPT", original invoice no, lines, paid part with method, khata part and new khata balance, reason) if auto-print is on, while an A4 till writes no print job and the saved refund offers a manual Option B A4 preview; opens the drawer only when cash is paid back.
 
 ## Acceptance criteria
 

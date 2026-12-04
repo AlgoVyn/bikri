@@ -6,7 +6,7 @@ import {
 } from '@bikri/core';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   buttonDanger,
@@ -36,7 +36,12 @@ import {
 } from '../data/cart.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
-import { queueSalePrint, receiptShareText, waLink } from '../data/receipt.ts';
+import {
+  type PrinterKv,
+  printerKind,
+  queueSalePrint,
+  receiptShareText,
+} from '../data/receipt.ts';
 import { queueRefundPrint } from '../data/refundReceipt.ts';
 import { ReissueNotAllowedError, startReissue } from '../data/sale.ts';
 import { type BillDetail as Bill, billDetail } from '../data/salesHistory.ts';
@@ -55,13 +60,23 @@ import {
 } from '../lib/salesFormat.ts';
 import { useRecordBack } from '../peek/recordBack.ts';
 import { useOpenPeek } from '../peek/usePeekNavigation.ts';
-import { kickDrawerForCash } from '../print/drawer.ts';
-import { shareImage } from '../print/shareImage.ts';
+import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
+import { a4DocumentPdf, a4DocumentPngPages } from '../print/a4Document.ts';
 import {
-  closeShareWindow,
-  navigateShareWindow,
-  openShareWindow,
-} from '../print/shareWindow.ts';
+  refundA4Document,
+  saleA4Document,
+  voidA4Document,
+} from '../print/a4Documents.ts';
+import { kickDrawerForCash } from '../print/drawer.ts';
+import { refundPreviewPng, salePreviewPng } from '../print/receiptFiles.ts';
+import { SendDialog } from '../print/SendDialog.tsx';
+import {
+  deliverFile,
+  type SendDelivery,
+  sendResultMessage,
+} from '../print/sendFile.ts';
+import { closeShareWindow, openShareWindow } from '../print/shareWindow.ts';
+import { useThermalPrintAction } from '../print/ThermalPrintDialog.tsx';
 import { useSellStore } from '../sell/sellStore.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -110,7 +125,10 @@ export function BillDetail({
   const [voidOpen, setVoidOpen] = useState(false);
   const [reissueOpen, setReissueOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [sendKind, setSendKind] = useState<'receipt' | 'a4'>('receipt');
+  const [sending, setSending] = useState(false);
+  const refundPrintRef = useRef<string | null>(null);
   const [approving, setApproving] = useState<'void' | 'reissue' | null>(null);
   const [pendingApproval, setPendingApproval] = useState<{
     mode: 'void' | 'reissue';
@@ -138,77 +156,117 @@ export function BillDetail({
     };
   }, [saleId, i18n.language]);
 
-  const print = async () => {
-    if (!data) return;
-    try {
+  const printer =
+    useLiveQuery(
+      async () =>
+        ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
+      [],
+    ) ?? null;
+  const a4 = useA4PrintAction({
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => {
+      const doc = await saleA4Document(getDb(), saleId, {
+        words: printer?.a4?.amount_words !== false,
+      });
+      return doc ? a4DocumentPngPages(doc) : null;
+    },
+  });
+  const refundA4 = useA4PrintAction({
+    title: t('ui.a4_refund_title'),
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => {
+      const id = refundPrintRef.current;
+      if (!id) return null;
+      const doc = await refundA4Document(getDb(), id);
+      return doc ? a4DocumentPngPages(doc) : null;
+    },
+  });
+  const voidA4 = useA4PrintAction({
+    title: t('ui.a4_void_title'),
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => {
+      const doc = await voidA4Document(getDb(), saleId);
+      return doc ? a4DocumentPngPages(doc) : null;
+    },
+  });
+  const thermal = useThermalPrintAction({
+    onError: (message) => toast.push(message, 'error'),
+    build: async () =>
+      salePreviewPng(getDb(), saleId, {
+        reprint: data?.detail.latestJob?.status === 'done',
+      }),
+    onPrint: async () => {
       await queueSalePrint(getDb(), saleId, {
-        reprint: data.detail.latestJob?.status === 'done',
+        reprint: data?.detail.latestJob?.status === 'done',
       });
       toast.push(t('office.bill.print_queued'));
-    } catch {
-      toast.push(t('errors.generic'), 'error');
+    },
+  });
+  const refundThermal = useThermalPrintAction({
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => {
+      const id = refundPrintRef.current;
+      return id ? refundPreviewPng(getDb(), id, { reprint: true }) : null;
+    },
+    onPrint: async () => {
+      const id = refundPrintRef.current;
+      if (!id) return;
+      await queueRefundPrint(getDb(), id, { reprint: true });
+      toast.push(t('office.bill.print_queued'));
+    },
+  });
+  const print = async () => {
+    if (!data) return;
+    if (printerKind(printer) === 'a4') {
+      await a4.start();
+      return;
     }
+    await thermal.start();
   };
-
-  const share = async () => {
-    if (!data || busy) return;
-    setBusy(true);
-    const shareWindow = openShareWindow();
+  const send = async (delivery: SendDelivery) => {
+    if (!data || sending) return;
+    const win = delivery === 'whatsapp' ? openShareWindow() : null;
+    setSending(true);
     try {
-      const { saleReceipt, receiptPng, downloadBlob } = await import(
-        '../print/receiptFiles.ts'
-      );
-      const r = await saleReceipt(getDb(), saleId);
-      if (!r) {
-        closeShareWindow(shareWindow);
-        return;
-      }
-      const png = await receiptPng(r);
       const phone = data.detail.customer?.phone
         ? String(data.detail.customer.phone)
         : null;
-      const text = receiptShareText(r.input);
-      const link = phone ? waLink(phone, text) : null;
-      const file = new File([png], `${r.input.sale.invoiceNo}.png`, {
-        type: 'image/png',
-      });
-      if (link) {
-        downloadBlob(png, file.name);
-        if (navigateShareWindow(shareWindow, link))
-          toast.push(t('done.image_saved'));
-        else toast.push(t('done.share_blocked'), 'error');
-      } else {
-        closeShareWindow(shareWindow);
-        if (
-          (await shareImage(file, {
-            text,
-            title: r.input.sale.invoiceNo,
-          })) === 'downloaded'
-        )
-          toast.push(t('done.image_saved'));
-      }
-    } catch (err) {
-      closeShareWindow(shareWindow);
-      if ((err as Error).name !== 'AbortError')
-        toast.push(t('done.share_failed'), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const pdf = async () => {
-    if (!data || busy) return;
-    setBusy(true);
-    try {
-      const { saleReceipt, receiptPdf, downloadBlob } = await import(
+      const { saleReceipt, receiptPng } = await import(
         '../print/receiptFiles.ts'
       );
       const r = await saleReceipt(getDb(), saleId);
-      if (r) downloadBlob(await receiptPdf(r), `${r.input.sale.invoiceNo}.pdf`);
+      if (!r) throw new Error('missing sale');
+      const text = receiptShareText(r.input);
+      let blob: Blob;
+      let filename: string;
+      if (sendKind === 'a4') {
+        const doc = await saleA4Document(getDb(), saleId, {
+          words: printer?.a4?.amount_words !== false,
+        });
+        if (!doc) throw new Error('missing invoice');
+        blob = await a4DocumentPdf(doc);
+        filename = `${r.input.sale.invoiceNo}-A4.pdf`;
+      } else {
+        blob = await receiptPng(r);
+        filename = `${r.input.sale.invoiceNo}.png`;
+      }
+      const result = await deliverFile({
+        blob,
+        filename,
+        text,
+        title: r.input.sale.invoiceNo,
+        phone,
+        delivery,
+        win,
+      });
+      setSendOpen(false);
+      const message = sendResultMessage(result);
+      if (message) toast.push(t(message), 'info');
     } catch {
-      toast.push(t('done.share_failed'), 'error');
+      closeShareWindow(win);
+      toast.push(t('ui.send_failed'), 'error');
     } finally {
-      setBusy(false);
+      setSending(false);
     }
   };
 
@@ -305,8 +363,10 @@ export function BillDetail({
         },
         ctx,
       );
-      const { queueVoidPrint } = await import('../print/receiptFiles.ts');
-      await queueVoidPrint(db, saleId).catch(() => undefined);
+      if (printerKind(printer) !== 'a4') {
+        const { queueVoidPrint } = await import('../print/receiptFiles.ts');
+        await queueVoidPrint(db, saleId).catch(() => undefined);
+      }
       if (
         detail.payments.some(
           (payment) =>
@@ -408,6 +468,11 @@ export function BillDetail({
   };
 
   const moreActions = [
+    {
+      label: t('ui.send'),
+      mobileOnly: true,
+      onSelect: () => setSendOpen(true),
+    },
     ...billActions({
       canRefund,
       canVoid,
@@ -437,16 +502,6 @@ export function BillDetail({
         onSelect: () => askVoid('reissue'),
       };
     }),
-    {
-      label: t('office.bill.share'),
-      mobileOnly: true,
-      onSelect: () => void share(),
-    },
-    {
-      label: t('office.bill.pdf'),
-      mobileOnly: true,
-      onSelect: () => void pdf(),
-    },
   ];
   return (
     <div
@@ -515,22 +570,13 @@ export function BillDetail({
           </button>
         }
         secondary={
-          <>
-            <button
-              type="button"
-              className={buttonQuiet}
-              onClick={() => void share()}
-            >
-              {t('office.bill.share')}
-            </button>
-            <button
-              type="button"
-              className={buttonQuiet}
-              onClick={() => void pdf()}
-            >
-              {t('office.bill.pdf')}
-            </button>
-          </>
+          <button
+            type="button"
+            className={buttonQuiet}
+            onClick={() => setSendOpen(true)}
+          >
+            {t('ui.send')}
+          </button>
         }
         more={moreActions}
         primaryLast={!(embedded && masterDetailWide)}
@@ -619,6 +665,15 @@ export function BillDetail({
                 invoice: detail.replacementInvoiceNo ?? '',
               })}
             </Link>
+          ) : null}
+          {printerKind(printer) === 'a4' ? (
+            <button
+              type="button"
+              className={`${buttonQuiet} mt-2`}
+              onClick={() => void voidA4.start()}
+            >
+              {t('office.bill.print_void_notice')}
+            </button>
           ) : null}
         </div>
       ) : null}
@@ -1119,11 +1174,13 @@ export function BillDetail({
                   type="button"
                   className="mt-1 inline-flex min-h-11 items-center underline"
                   onClick={() => {
-                    void queueRefundPrint(getDb(), String(refund.id), {
-                      reprint: true,
-                    })
-                      .then(() => toast.push(t('office.bill.print_queued')))
-                      .catch(() => toast.push(t('errors.generic'), 'error'));
+                    if (printerKind(printer) === 'a4') {
+                      refundPrintRef.current = String(refund.id);
+                      void refundA4.start();
+                      return;
+                    }
+                    refundPrintRef.current = String(refund.id);
+                    void refundThermal.start();
                   }}
                 >
                   {t('office.bill.print_refund')}
@@ -1190,6 +1247,30 @@ export function BillDetail({
         onOpenChange={setAuditOpen}
         audit={detail.audit}
         timeZone={timeZone}
+      />
+      {a4.dialog}
+      {refundA4.dialog}
+      {voidA4.dialog}
+      {thermal.dialog}
+      {refundThermal.dialog}
+      <SendDialog
+        open={sendOpen}
+        onClose={() => setSendOpen(false)}
+        title={t('ui.send')}
+        subtitle={`${String(sale.invoice_no)} · ${String(detail.customer?.name ?? t('office.sales.walk_in'))}`}
+        options={[
+          {
+            id: 'receipt',
+            label: t('ui.send_receipt'),
+            hint: t('ui.send_receipt_hint'),
+          },
+          { id: 'a4', label: t('ui.send_a4'), hint: t('ui.send_a4_hint') },
+        ]}
+        selected={sendKind}
+        onSelect={(id) => setSendKind(id === 'a4' ? 'a4' : 'receipt')}
+        phone={detail.customer?.phone ? String(detail.customer.phone) : null}
+        busy={sending}
+        onSend={(delivery) => void send(delivery)}
       />
     </div>
   );

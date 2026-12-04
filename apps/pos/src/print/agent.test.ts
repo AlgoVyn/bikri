@@ -3,6 +3,8 @@ import {
   AGENT_MIN_VERSION,
   AgentUrlError,
   agentCompatible,
+  agentSetupSupported,
+  agentSupportsA4,
   agentVersionAtLeast,
   httpAgentClient,
   loopbackBase,
@@ -193,5 +195,67 @@ describe('agent version gating (PRT-M2)', () => {
       false,
     );
     expect(agentCompatible(null)).toBe(false);
+  });
+
+  it('requires an A4 capability, not just the thermal protocol', () => {
+    const health = {
+      app: 'bikri-print-agent',
+      version: '0.1.10',
+      protocol: 1,
+      platform: 'linux/amd64',
+      paired: true,
+      printers: 1,
+    };
+    expect(agentSupportsA4(health)).toBe(false);
+    expect(agentSupportsA4({ ...health, version: '0.1.11' })).toBe(true);
+    expect(
+      agentSupportsA4({ ...health, version: '0.1.9', papers: [58, 80] }),
+    ).toBe(false);
+    expect(
+      agentSupportsA4({
+        ...health,
+        version: '0.1.9',
+        papers: [58, 80, 210],
+      }),
+    ).toBe(true);
+    expect(agentSupportsA4(null)).toBe(false);
+  });
+});
+
+describe('agent setup availability', () => {
+  it('allows desktop platforms, including touch all-in-ones', () => {
+    expect(
+      agentSetupSupported(
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        10,
+      ),
+    ).toBe(true);
+    expect(
+      agentSetupSupported(
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36',
+        0,
+      ),
+    ).toBe(true);
+  });
+
+  it('rejects phones, Android tablets and iPadOS', () => {
+    expect(
+      agentSetupSupported(
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile',
+        5,
+      ),
+    ).toBe(false);
+    expect(
+      agentSetupSupported(
+        'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 Tablet',
+        5,
+      ),
+    ).toBe(false);
+    expect(
+      agentSetupSupported(
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15',
+        5,
+      ),
+    ).toBe(false);
   });
 });

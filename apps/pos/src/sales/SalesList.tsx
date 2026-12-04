@@ -31,7 +31,11 @@ import { SortDirectionButton, SortHeader } from '../components/SortHeader.tsx';
 import { searchInputClass, searchWrapperClass } from '../components/search.ts';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
-import { queueSalePrint } from '../data/receipt.ts';
+import {
+  type PrinterKv,
+  printerKind,
+  queueSalePrint,
+} from '../data/receipt.ts';
 import {
   clampReportRange,
   firstBusinessDay,
@@ -225,6 +229,12 @@ function SalesListContent({
   const readOnly = useReadOnly();
   const setActive = useSellStore((s) => s.setActive);
   const [backdateOpen, setBackdateOpen] = useState(false);
+  const printer =
+    useLiveQuery(
+      async () =>
+        ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
+      [],
+    ) ?? null;
   const activeFilters =
     [method, status, staffId, deviceId].filter(Boolean).length +
     (sort === 'time' && direction === 'desc' ? 0 : 1);
@@ -585,6 +595,10 @@ function SalesListContent({
 
   const reprint = useCallback(
     async (saleId: string) => {
+      if (printerKind(printer) === 'a4') {
+        void navigate({ to: '/sales/$id', params: { id: saleId } });
+        return;
+      }
       try {
         await queueSalePrint(getDb(), saleId, { reprint: true });
         toast.push(t('office.bill.print_queued'));
@@ -592,7 +606,7 @@ function SalesListContent({
         toast.push(t('errors.generic'), 'error');
       }
     },
-    [toast, t],
+    [navigate, printer, toast, t],
   );
 
   return (

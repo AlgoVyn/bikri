@@ -95,6 +95,8 @@
   --color-warning-subtle: #fef3c7;
   --color-warning-subtle-ink: #92400e;
   --color-success: #047857;
+  /* The always-navy rail needs the brighter teal: #047857 is only 2.44:1 there. */
+  --color-success-rail: #4bc2bf;
   --color-success-subtle: #d1fae5;
   --color-success-subtle-ink: #065f46;
   --color-info: #005a96;

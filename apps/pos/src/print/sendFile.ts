@@ -1,0 +1,62 @@
+import { waLink } from '../data/receipt.ts';
+import { downloadBlob } from './receiptImage.ts';
+import { shareImage } from './shareImage.ts';
+import { closeShareWindow, navigateShareWindow } from './shareWindow.ts';
+
+export type SendDelivery = 'whatsapp' | 'download' | 'share';
+export type SendResult = 'whatsapp' | 'shared' | 'downloaded' | 'cancelled';
+
+/** Toast for a finished send; null means the user dismissed the share sheet. */
+export function sendResultMessage(
+  result: SendResult,
+): 'ui.send_attach' | 'ui.send_shared' | 'ui.send_saved' | null {
+  if (result === 'cancelled') return null;
+  if (result === 'whatsapp') return 'ui.send_attach';
+  if (result === 'shared') return 'ui.send_shared';
+  return 'ui.send_saved';
+}
+
+/**
+ * Delivers one already-built file. WhatsApp needs the blank tab opened synchronously by the
+ * caller before the document is rendered; `win` is that tab.
+ */
+export async function deliverFile({
+  blob,
+  filename,
+  text,
+  title,
+  phone,
+  delivery,
+  win,
+}: {
+  blob: Blob;
+  filename: string;
+  text: string;
+  title: string;
+  phone: string | null;
+  delivery: SendDelivery;
+  win: Window | null;
+}): Promise<SendResult> {
+  if (delivery === 'whatsapp' && phone) {
+    const link = waLink(phone, text);
+    if (link && win) {
+      downloadBlob(blob, filename);
+      if (navigateShareWindow(win, link)) return 'whatsapp';
+      throw new Error('share blocked');
+    }
+  }
+  if (delivery === 'share') {
+    const file = new File([blob], filename, { type: blob.type });
+    try {
+      const result = await shareImage(file, { text, title });
+      return result === 'shared' ? 'shared' : 'downloaded';
+    } catch (err) {
+      // The user dismissed the OS share sheet; this is not a document failure.
+      if ((err as Error).name === 'AbortError') return 'cancelled';
+      throw err;
+    }
+  }
+  closeShareWindow(win);
+  downloadBlob(blob, filename);
+  return 'downloaded';
+}

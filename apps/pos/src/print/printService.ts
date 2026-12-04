@@ -18,6 +18,7 @@ import { deviceInfo } from '../data/localTenant.ts';
 import {
   logDrawerOpen,
   type PrinterKv,
+  printerKind,
   receiptPaper,
   resolveReceiptLanguage,
 } from '../data/receipt.ts';
@@ -31,6 +32,7 @@ import {
   httpAgentClient,
 } from './agent.ts';
 import { prepareRasterFonts } from './canvasRaster.ts';
+import { A4_WIDTH } from './paginate.ts';
 import { canvasBlob, renderReceiptCanvas } from './receiptImage.ts';
 import { printHtmlViaSystem, type SystemPrintResult } from './systemPrint.ts';
 import {
@@ -50,7 +52,7 @@ export type PrintDeps = {
   /** Local print agent (docs/14-print-agent.md). */
   agent?: AgentClient;
   renderer?: RasterRenderer;
-  system?: (html: string, widthMm: 58 | 80) => Promise<SystemPrintResult>;
+  system?: (html: string, widthMm: 58 | 80 | 210) => Promise<SystemPrintResult>;
   timeoutMs?: number;
   /** Logo as a data URL for system printing. */
   logoUrl?: (logo: RasterSource) => string | null;
@@ -118,6 +120,8 @@ export async function printBlocks(
   options: PrintBlockOptions = {},
 ): Promise<void> {
   if (!printer?.transport) throw new PrintError('NO_PRINTER');
+  // A4 documents use the browser/OS print dialog, not the ESC/POS queue.
+  if (printer.kind === 'a4') throw new PrintError('UNSUPPORTED');
   const paper = receiptPaper(printer);
   // A drawer kick is 5 bytes and needs no logo, shop read or font load.
   const drawerOnly = blocks.every((block) => block.t === 'drawer');
@@ -259,6 +263,58 @@ export async function printBlocks(
     },
     timeout,
   );
+}
+
+/**
+ * A4 pages through the local print agent. Each page is one driver-mode PNG job
+ * at 210 mm; the agent maps it onto the OS queue's A4 media.
+ */
+export type A4AgentPrintOptions = {
+  /** Stable preview id: page N keeps the same agent job id across retries. */
+  jobId?: string;
+  /** First page to send; earlier pages already printed in this preview. */
+  startPage?: number;
+  signal?: AbortSignal;
+  /** Called after each page is spooled, with its zero-based page index. */
+  onPage?: (index: number) => void;
+};
+
+function printAbortError(): Error {
+  const error = new Error('print cancelled');
+  error.name = 'AbortError';
+  return error;
+}
+
+export async function printA4PagesWithAgent(
+  printer: PrinterKv,
+  pages: readonly Blob[],
+  deps: PrintDeps,
+  options: A4AgentPrintOptions = {},
+): Promise<void> {
+  if (printer.transport !== 'agent' || printer.agent?.mode !== 'driver')
+    throw new PrintError('NO_PRINTER');
+  const start = Math.max(0, options.startPage ?? 0);
+  for (let index = start; index < pages.length; index += 1) {
+    if (options.signal?.aborted) throw printAbortError();
+    const png = toBase64(
+      new Uint8Array(await (pages[index] as Blob).arrayBuffer()),
+    );
+    if (!png) throw new PrintError('FAILED', 'A4 page is empty');
+    await sendAgentJob(
+      printer,
+      {
+        mode: 'driver',
+        encoding: 'png',
+        data: png,
+        copies: 1,
+        paperMm: 210,
+        widthDots: A4_WIDTH,
+      },
+      deps,
+      options.jobId ? `${options.jobId}-p${index + 1}` : undefined,
+    );
+    options.onPage?.(index);
+  }
 }
 
 type AgentPayload = Omit<AgentPrintRequest, 'jobId' | 'printer'>;
@@ -448,7 +504,11 @@ export function processQueue(
   const run = (async () => {
     try {
       for (;;) {
-        if (!(await readPrinter(db))?.transport) return;
+        const printer = await readPrinter(db);
+        if (!printer?.transport) return;
+        // Thermal jobs stay queued while the till is on an A4 profile. Claiming
+        // them here would fail every receipt with UNSUPPORTED and lose the queue.
+        if (printerKind(printer) === 'a4') return;
         const next = await claimNextJob(db);
         if (!next) return;
         // Not `onResult?.(await runJob(…))`: optional calls skip evaluating their arguments.

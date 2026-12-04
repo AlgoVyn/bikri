@@ -15,7 +15,7 @@ import { initI18n, setLanguage } from '../i18n/i18n.ts';
 import { resetUpdateStore, setUpdateReady } from '../pwa/updateStore.ts';
 import { routeTree } from '../routeTree.gen.ts';
 import { useSession } from '../state/session.ts';
-import { PENDING_DOT_STALE_MS } from './TopBarParts.tsx';
+import { PENDING_DOT_STALE_MS, staffStatusDotClass } from './TopBarParts.tsx';
 
 async function renderAt(entry: string) {
   const history = createMemoryHistory({ initialEntries: [entry] });
@@ -251,6 +251,23 @@ describe('app shell', () => {
     expect((await screen.findByTestId('banner-support')).textContent).toContain(
       'Reason: Fix stock.',
     );
+  });
+
+  it('shows a green avatar dot when sync is healthy even without a printer', () => {
+    expect(staffStatusDotClass({ state: 'synced' }, 'none')).toBe('bg-success');
+    expect(staffStatusDotClass({ state: 'synced' }, 'none', 'rail')).toBe(
+      'bg-success-rail',
+    );
+    expect(
+      staffStatusDotClass({ state: 'pending', stale: false }, 'none'),
+    ).toBe('bg-success');
+    expect(staffStatusDotClass({ state: 'pending', stale: true }, 'none')).toBe(
+      'bg-warning',
+    );
+    expect(staffStatusDotClass({ state: 'offline' }, 'ready')).toBe(
+      'bg-warning',
+    );
+    expect(staffStatusDotClass({ state: 'error' }, 'ready')).toBe('bg-danger');
   });
 
   it('counts waiting outbox ops on the avatar status without a constant warning', async () => {

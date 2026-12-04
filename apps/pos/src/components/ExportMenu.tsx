@@ -13,7 +13,7 @@ export function ExportMenu({
 }: {
   onCsv: () => void;
   onPdf: () => void;
-  onShare: () => void;
+  onShare?: () => void;
   onPrint?: () => void;
 }) {
   const { t } = useTranslation();
@@ -39,9 +39,11 @@ export function ExportMenu({
           <Dropdown.Item className={itemClass} onSelect={onPdf}>
             {t('ui.export_pdf')}
           </Dropdown.Item>
-          <Dropdown.Item className={itemClass} onSelect={onShare}>
-            {t('ui.export_share')}
-          </Dropdown.Item>
+          {onShare ? (
+            <Dropdown.Item className={itemClass} onSelect={onShare}>
+              {t('ui.export_share')}
+            </Dropdown.Item>
+          ) : null}
         </Dropdown.Content>
       </Dropdown.Portal>
     </Dropdown.Root>

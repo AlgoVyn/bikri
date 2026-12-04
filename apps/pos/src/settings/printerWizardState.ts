@@ -1,5 +1,5 @@
 import type { PrinterKv } from '../data/receipt.ts';
-import { type AgentHealth, agentCompatible } from '../print/agent.ts';
+import { type AgentHealth, agentCompatibleFor } from '../print/agent.ts';
 
 /** A successful agent pairing is kept here until Save so cancelling or reloading cannot orphan it. */
 export const AGENT_PENDING_KEY = 'printer_agent_pending';
@@ -35,6 +35,7 @@ export function withSerialChoice(
 export function printerConnected(
   draft: PrinterKv,
   health: AgentHealth | null,
+  a4 = false,
 ): boolean {
   switch (draft.transport) {
     case 'system':
@@ -48,7 +49,8 @@ export function printerConnected(
         health?.paired === true &&
           draft.agent?.token &&
           draft.agent.printerName &&
-          agentCompatible(health),
+          (!a4 || draft.agent.mode === 'driver') &&
+          agentCompatibleFor(a4 ? 'a4' : 'thermal', health),
       );
     default:
       return false;
