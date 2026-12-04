@@ -13,6 +13,7 @@ import {
   refundA4Document,
   saleA4Document,
   supplierReturnA4Document,
+  testA4Document,
   voidA4Document,
 } from './a4Documents.ts';
 
@@ -84,11 +85,20 @@ describe('Option B A4 builders', () => {
     expect(doc?.terms).toBe('Custom shop terms');
     expect(doc?.shop.showShopName).toBe(false);
     expect(doc?.shop.showLogo).toBe(false);
-    expect(doc?.details.map((row) => row.label)).not.toContain('Cashier');
-    expect(doc?.box?.rows).toEqual([]);
+    const details = doc?.details.map((row) => row.label) ?? [];
+    expect(details).not.toContain('Cashier');
+    expect(details).not.toContain('Payment');
+    expect(doc?.box).toBeUndefined();
     expect(doc?.totals.map((row) => row.label)).toContain('Includes GST 17%:');
     expect(doc?.note).toBe('RECORDED LATE');
     expect(doc?.date).toBe('26-10-2026');
+
+    // The Settings test page must reflect the same shop toggles.
+    const testDoc = await testA4Document(fx.db);
+    const testDetails = testDoc.details.map((row) => row.label);
+    expect(testDetails).not.toContain('Cashier');
+    expect(testDetails).not.toContain('Payment');
+    expect(testDoc.box).toBeUndefined();
   });
 
   it('builds a refund receipt with its original bill link', async () => {

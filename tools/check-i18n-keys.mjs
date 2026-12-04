@@ -80,9 +80,10 @@ const AREA_WRAPPER =
 
 /** The area a route belongs to, or null for the base/root routes. */
 function routeArea(rel) {
-  const first = rel.split('/')[0] ?? '';
-  if (first === 'admin' || rel === 'admin.tsx' || rel === 'admin.lazy.tsx')
-    return 'admin';
+  // Top-level route files are `setup.tsx` / `labels.tsx`, not directories. Strip
+  // the route suffix so the office-directory list also covers those files.
+  const first = (rel.split('/')[0] ?? '').replace(/\.(?:lazy\.)?tsx$/u, '');
+  if (first === 'admin') return 'admin';
   if (first.startsWith('request')) return 'public';
   return OFFICE_DIRS.has(first) ? 'office' : null;
 }

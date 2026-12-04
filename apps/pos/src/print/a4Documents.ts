@@ -155,12 +155,16 @@ function saleBox(
       });
     }
   }
+  const note = input.sale.note?.trim()
+    ? `${labels.note}: ${input.sale.note.trim()}`
+    : undefined;
+  // Do not draw an empty bordered "Payment" box when the shop hid the payment
+  // details and the bill has no udhaar or note to show there.
+  if (rows.length === 0 && note === undefined) return undefined;
   return {
     heading: labels.payment,
     rows,
-    note: input.sale.note?.trim()
-      ? `${labels.note}: ${input.sale.note.trim()}`
-      : undefined,
+    note,
   };
 }
 
@@ -253,10 +257,18 @@ export async function saleA4Document(
         : [{ label: labels.cashier, value: input.staffName ?? '—' }]),
       { label: labels.branch, value: branch ? String(branch.name) : '—' },
       { label: labels.device, value: device ? String(device.name) : '—' },
-      {
-        label: labels.payment,
-        value: paymentSummary(input.payments, input.sale.udhaarAmount, labels),
-      },
+      ...(input.shop.showPaymentDetails === false
+        ? []
+        : [
+            {
+              label: labels.payment,
+              value: paymentSummary(
+                input.payments,
+                input.sale.udhaarAmount,
+                labels,
+              ),
+            },
+          ]),
     ],
     showRate: true,
     showDiscount: true,
@@ -653,8 +665,12 @@ export async function testA4Document(db: BikriDb): Promise<A4Document> {
         label: labels.date,
         value: formatReceiptDate(Date.now(), shop.timeZone),
       },
-      { label: labels.cashier, value: 'Test' },
-      { label: labels.payment, value: labels.cash },
+      ...(shop.showCashierOnReceipt === false
+        ? []
+        : [{ label: labels.cashier, value: 'Test' }]),
+      ...(shop.showPaymentDetails === false
+        ? []
+        : [{ label: labels.payment, value: labels.cash }]),
     ],
     showRate: true,
     showDiscount: true,
@@ -670,10 +686,14 @@ export async function testA4Document(db: BikriDb): Promise<A4Document> {
     totals: [{ label: labels.subtotal, value: amount(subtotal) }],
     totalLabel: labels.total,
     total: amount(subtotal),
-    box: {
-      heading: labels.payment,
-      rows: [{ label: labels.cash, value: amount(subtotal) }],
-    },
+    ...(shop.showPaymentDetails === false
+      ? {}
+      : {
+          box: {
+            heading: labels.payment,
+            rows: [{ label: labels.cash, value: amount(subtotal) }],
+          },
+        }),
     words: ctx.amountWords ? amountInWords(subtotal, ctx.lang) : undefined,
     terms: shop.receiptFooter.trim() || undefined,
     poweredBy: POWERED_BY,

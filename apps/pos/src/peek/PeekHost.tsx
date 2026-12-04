@@ -8,7 +8,7 @@ import {
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { buttonPrimary } from '../components/classes.ts';
+import { buttonPrimary, buttonQuiet } from '../components/classes.ts';
 import {
   ChevronLeftIcon,
   CloseIcon,
@@ -338,7 +338,24 @@ function PeekContent({ target }: { target: PeekTarget }) {
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
-            <div className="flex flex-col gap-3">{body}</div>
+            <div className="flex flex-col gap-3">
+              {officeStringsFailed && officeStringsEverReady ? (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 text-small text-text-muted"
+                >
+                  <span>{t('errors.generic')}</span>
+                  <button
+                    type="button"
+                    className={buttonQuiet}
+                    onClick={retryOfficeStrings}
+                  >
+                    {t('common.retry')}
+                  </button>
+                </div>
+              ) : null}
+              {body}
+            </div>
           </div>
 
           {footer ? (

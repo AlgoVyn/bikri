@@ -4,6 +4,12 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 
 ## [Unreleased]
 
+### Review follow-ups
+- **A4 payment privacy:** turning off `show_payment_details` now removes the payment row from the invoice details and the empty payment box from the A4 invoice and Settings test page, not only the box rows.
+- **Customer statements:** settled and in-credit customers no longer see an inert “Send reminder” option; the sheet offers the statement PDF, and an open sheet falls back safely if the balance changes.
+- **Peek retry:** a failed area-catalog load after a language switch shows the same retry action as the shell and quote dialogs instead of leaving stale strings with no recovery.
+- **i18n guard:** the checker now discovers top-level office routes such as `setup.tsx` and `labels.tsx`, not only files inside office directories.
+
 ## [1.2.19] — 2026-12-04
 
 ### 4 Dec whole-codebase review remediation
