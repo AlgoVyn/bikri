@@ -92,7 +92,7 @@ export function Banners() {
           {state?.canEnd ? (
             <button
               type="button"
-              className="ms-2 underline"
+              className="ms-2 inline-flex min-h-11 items-center underline"
               onClick={() => void endSupport()}
             >
               {t('tenant.support.end_now')}

@@ -100,11 +100,10 @@ func gdiFitRect(
 	if width < 1 || height < 1 || areaWidth < 1 || areaHeight < 1 {
 		return gdiRect{}
 	}
-	if dpiX <= 0 {
-		dpiX = 1
-	}
-	if dpiY <= 0 {
-		dpiY = 1
+	// A driver that reports only one axis would otherwise turn the image into a
+	// sliver (600×1 dpi). Fall back to square pixels when either axis is unusable.
+	if dpiX <= 0 || dpiY <= 0 {
+		dpiX, dpiY = 1, 1
 	}
 	// Device pixels are not necessarily square. Convert both dimensions into
 	// physical units before choosing the scale, then back to device pixels.

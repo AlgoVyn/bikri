@@ -103,7 +103,9 @@ function tsxImports(file) {
 
 /** True when a file (or a component it mounts) loads the requested area catalog. */
 function wrapsArea(file, area, seen = new Set(), depth = 0) {
-  if (seen.has(file) || depth > 4) return false;
+  // Only follow the route → page → mounted component chain, not arbitrary helper
+  // imports that happen to reference a catalog.
+  if (seen.has(file) || depth > 2) return false;
   seen.add(file);
   const source = readFileSync(file, 'utf8');
   for (const match of source.matchAll(AREA_WRAPPER))
@@ -204,9 +206,12 @@ function findDirectAreaGaps() {
 /** Which catalogs a source file may use: base + its feature area. */
 function allowedKeys(file) {
   const rel = relative(SOURCE, file).replaceAll('\\', '/');
-  if (rel.startsWith('admin/') || rel.startsWith('routes/admin/'))
+  const route = rel.startsWith('routes/')
+    ? routeArea(rel.slice('routes/'.length))
+    : null;
+  if (rel.startsWith('admin/') || route === 'admin')
     return new Set([...base, ...admin]);
-  if (rel.startsWith('public/') || rel.startsWith('routes/request'))
+  if (rel.startsWith('public/') || route === 'public')
     return new Set([...base, ...publicKeys]);
   const area = rel.split('/')[0];
   // A few shared components are only mounted from office screens.
@@ -219,12 +224,7 @@ function allowedKeys(file) {
     rel === 'lib/salesFormat.ts' ||
     rel === 'lib/udhaarFormat.ts' ||
     rel === 'lib/reportFormat.ts';
-  if (
-    officeComponent ||
-    OFFICE_DIRS.has(area) ||
-    (rel.startsWith('routes/') &&
-      OFFICE_DIRS.has(rel.split('/')[1]?.replace(/\.tsx?$/u, '') ?? ''))
-  )
+  if (officeComponent || OFFICE_DIRS.has(area) || route === 'office')
     return new Set([...base, ...office]);
   return base;
 }

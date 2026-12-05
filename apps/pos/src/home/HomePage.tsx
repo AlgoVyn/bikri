@@ -34,6 +34,7 @@ import {
   recentBills,
 } from '../data/home.ts';
 import { defaultBranch, deviceInfo } from '../data/localTenant.ts';
+import { hasConfiguredPrinter } from '../data/receipt.ts';
 import { expectedCash, summary } from '../data/reports.ts';
 import { useBusinessDates } from '../data/useBusinessDates.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
@@ -217,7 +218,11 @@ export function HomePage() {
       products:
         (await db.products.count()) -
         (await db.products.where('deleted_at').above(0).count()),
-      printer: Boolean((await db.kv.get('printer'))?.value),
+      printer: hasConfiguredPrinter(
+        ((await db.kv.get('printer'))?.value ?? null) as
+          | import('../data/receipt.ts').PrinterKv
+          | null,
+      ),
       // Native counts: `noneOf` on the status index falls back to one cursor request
       // per bill and is quadratic on a busy shop (D-228). The checklist only needs
       // whether a non-void bill exists, so subtract the native void count.

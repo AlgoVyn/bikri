@@ -22,6 +22,8 @@ import { PageHeader } from '../components/PageHeader.tsx';
 import { searchInputClass, searchWrapperClass } from '../components/search.ts';
 import { getDb } from '../data/db.ts';
 import { deviceInfo, tenantInfo } from '../data/localTenant.ts';
+import { hasConfiguredPrinter, type PrinterKv } from '../data/receipt.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { rememberListScroll } from '../lib/listScroll.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
@@ -74,21 +76,29 @@ function SettingsNavContent({
       alive = false;
     };
   }, []);
-  const infoRow = useLiveQuery(async () => {
-    const db = getDb();
-    const [device, tenant, enrolled, pending, lastSync, printer] =
-      await Promise.all([
-        deviceInfo(db),
-        tenantInfo(db),
-        db.kv.get('device_token').then((row) => Boolean(row?.value)),
-        db.outbox.where('status').equals('pending').count(),
-        db.kv_runtime
-          .get('last_sync_at')
-          .then((row) => Number(row?.value ?? 0)),
-        db.kv.get('printer').then((row) => Boolean(row?.value)),
-      ]);
-    return { device, tenant, enrolled, pending, lastSync, printer };
-  }, []);
+  const infoRow = useLiveQuery(
+    () =>
+      safeDbQuery(async () => {
+        const db = getDb();
+        const [device, tenant, enrolled, pending, lastSync, printer] =
+          await Promise.all([
+            deviceInfo(db),
+            tenantInfo(db),
+            db.kv.get('device_token').then((row) => Boolean(row?.value)),
+            db.outbox.where('status').equals('pending').count(),
+            db.kv_runtime
+              .get('last_sync_at')
+              .then((row) => Number(row?.value ?? 0)),
+            db.kv
+              .get('printer')
+              .then((row) =>
+                hasConfiguredPrinter(row?.value as PrinterKv | null),
+              ),
+          ]);
+        return { device, tenant, enrolled, pending, lastSync, printer };
+      }, undefined),
+    [],
+  );
   const info = infoRow === undefined ? undefined : { ...infoRow, storageBytes };
   const owner = role === 'owner';
   const [confirmLeave, setConfirmLeave] = useState(false);

@@ -50,6 +50,7 @@ export const deviceAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   // must not advance this, or an offline backlog pushed before the first pull would be
   // validated as if the till had already seen every remote price/cost change (API-M5).
   c.set('deviceSeenAt', Number(device.last_seen_at ?? 0));
+  c.set('devicePrevSeenAt', Number(device.prev_seen_at ?? 0));
   // Photos/logos are content-addressed and cached by the file route; a global
   // no-store here used to override its immutable header (D-231).
   if (!(c.req.method === 'GET' && c.req.path.startsWith(`${API_BASE}/files/`)))

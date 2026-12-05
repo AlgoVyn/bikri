@@ -275,7 +275,7 @@ describe('leave this shop', () => {
 });
 
 describe('read-only guard and write listeners (T-027)', () => {
-  it('blocks local writes in a read-only shop unless allowed', async () => {
+  it('blocks local writes in a read-only shop', async () => {
     const db = await readyDb('ro');
     const seen: number[] = [];
     const off = onLocalWrite((n) => seen.push(n));
@@ -288,13 +288,9 @@ describe('read-only guard and write listeners (T-027)', () => {
     await expect(
       writeAction(db, (w) => w.create('categories', { name_en: 'B' })),
     ).rejects.toBeInstanceOf(ReadOnlyError);
-    await writeAction(db, (w) => w.create('categories', { name_en: 'C' }), {
-      allowReadOnly: true,
-    });
-    await writeAction(db, async () => undefined, { allowReadOnly: true });
     off();
-    expect(seen).toEqual([1, 1]);
-    expect(await db.categories.count()).toBeGreaterThanOrEqual(2);
+    expect(seen).toEqual([1]);
+    expect(await db.categories.count()).toBe(1);
   });
 });
 

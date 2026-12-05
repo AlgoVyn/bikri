@@ -22,6 +22,10 @@ const architecture = read('docs/01-architecture.md');
 const readme = read('README.md');
 const changelog = read('CHANGELOG.md');
 const seed = read('tools/seed/perf-shop.mjs');
+const agentTs = read('apps/pos/src/print/agent.ts');
+const agentIss = read('apps/print-agent/install/windows/bikri-print-agent.iss');
+const agentBuild = read('apps/print-agent/scripts/build.sh');
+const agentDoc = read('docs/14-print-agent.md');
 
 const coreApp = first(core, /APP_VERSION\s*=\s*'([^']+)'/u);
 const clientSchema = first(core, /CLIENT_SCHEMA_VERSION\s*=\s*(\d+)/u);
@@ -35,6 +39,17 @@ const docApp = first(architecture, /"APP_VERSION":\s*"([^"]+)"/u);
 const docSchema = first(architecture, /"SCHEMA_VERSION":\s*"(\d+)"/u);
 const readmeApp = first(readme, /^v(\d+\.\d+\.\d+)\.\s/mu);
 const seedApp = first(seed, /app_version:\s*'([^']+)'/u);
+const agentRelease = first(
+  agentTs,
+  /AGENT_RELEASE_TAG\s*=\s*'print-agent-v([^']+)'/u,
+);
+const agentIssVersion = first(agentIss, /#define MyAppVersion "([^"]+)"/u);
+const agentBuildVersion = first(agentBuild, /echo (\d+\.\d+\.\d+)\)/u);
+const agentDocA4 = first(
+  agentDoc,
+  /(?:A4-capable build is|current A4-capable agent is) \*\*([0-9.]+)\*\*/u,
+);
+const agentDocJson = first(agentDoc, /"version":\s*"([0-9.]+)"/u);
 
 const problems = [];
 
@@ -54,6 +69,22 @@ if (!coreApp || !/^\d+\.\d+\.\d+$/u.test(coreApp)) {
   for (const [label, value] of appChecks) {
     if (value !== coreApp)
       problems.push(`${label}: ${value ?? 'missing'} (expected ${coreApp})`);
+  }
+  const agentChecks = [
+    ['apps/print-agent/install/windows/bikri-print-agent.iss', agentIssVersion],
+    ['apps/print-agent/scripts/build.sh', agentBuildVersion],
+    ['docs/14-print-agent.md A4 build', agentDocA4],
+    ['docs/14-print-agent.md JSON example', agentDocJson],
+  ];
+  if (!agentRelease) {
+    problems.push('apps/pos/src/print/agent.ts: missing AGENT_RELEASE_TAG');
+  } else {
+    for (const [label, value] of agentChecks) {
+      if (value !== agentRelease)
+        problems.push(
+          `${label}: ${value ?? 'missing'} (expected ${agentRelease})`,
+        );
+    }
   }
   const releaseHeading = new RegExp(
     `^## \\[${coreApp.replaceAll('.', '\\.')}\\]`,

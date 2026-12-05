@@ -18,7 +18,7 @@ import { LanguageMenu } from '../components/LanguageSelect.tsx';
 import { getDb } from '../data/db.ts';
 import { tenantInfo } from '../data/localTenant.ts';
 import { unresolvedFailedCount } from '../data/printJobs.ts';
-import type { PrinterKv } from '../data/receipt.ts';
+import { hasConfiguredPrinter, type PrinterKv } from '../data/receipt.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useSession } from '../state/session.ts';
@@ -195,7 +195,7 @@ export function usePrinterStatus() {
     [],
   );
   const printer = data?.printer ?? null;
-  const hasPrinter = Boolean((printer as PrinterKv | null)?.transport);
+  const hasPrinter = hasConfiguredPrinter(printer as PrinterKv | null);
   const failed = data?.failed ?? 0;
   const loading = data === undefined;
   const detail = failed

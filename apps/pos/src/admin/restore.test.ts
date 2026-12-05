@@ -253,7 +253,9 @@ describe('export zip manifest', () => {
       {
         name: 'json/shop.json',
         data: text.encode(
-          JSON.stringify([{ id: 'shop', on: true, tenant_id: 't1' }]),
+          JSON.stringify([
+            { id: 'shop', show_logo_on_receipt: true, tenant_id: 't1' },
+          ]),
         ),
       },
     ]);
@@ -261,11 +263,23 @@ describe('export zip manifest', () => {
     expect(owner.exported_at).toBe(Date.parse('2026-10-27T00:00:00.000Z'));
     expect(owner.tables.map((table) => table.tbl)).toEqual(['shop']);
     const ownerRows = await owner.tables[0]?.loadRows?.();
-    expect(ownerRows).toEqual([{ id: 'shop', on: true, tenant_id: 't1' }]);
+    expect(ownerRows).toEqual([
+      { id: 'shop', show_logo_on_receipt: true, tenant_id: 't1' },
+    ]);
     expect(importableRow(ownerRows?.[0] ?? {})).toEqual({
       id: 'shop',
-      on: 1,
+      show_logo_on_receipt: 1,
     });
+    expect(importableRow({ id: 'p1', not_a_column: 1 }, 'products')).toBeNull();
+    expect(
+      importableRow({ id: 'p1', on_hand_milli: 5000 }, 'products'),
+    ).toBeNull();
+    expect(
+      importableRow(
+        { id: 'p1', bundle_since: 1, has_stock_movements: 1 },
+        'products',
+      ),
+    ).not.toBeNull();
     expect(importableRow({ id: 1 })).toBeNull();
     expect(importableRow({ id: 'a', nest: { x: 1 } })).toBeNull();
     expect(
@@ -462,5 +476,39 @@ describe('export zip manifest', () => {
       tables: SYNC_IMPORT_ORDER.map((tbl) => ({ tbl, rows: [] })),
     };
     expect(missingRestoreTables(complete)).toEqual([]);
+  });
+});
+
+describe('restore pre-purge bounds', () => {
+  const text = new TextEncoder();
+  const manifest = (exported_at: unknown) =>
+    JSON.stringify({
+      format: 'bikri-export',
+      version: 2,
+      tenant: { id: 't1', display_name: 'Shop' },
+      exported_at,
+      tables: { shop: 1 },
+    });
+  const archive = (exported_at: unknown) =>
+    blobOf(
+      zipStore([
+        { name: 'manifest.json', data: text.encode(manifest(exported_at)) },
+        {
+          name: 'json/shop.json',
+          data: text.encode(JSON.stringify([{ id: 'shop' }])),
+        },
+      ]),
+    );
+
+  it('rejects negative and non-integer exported_at before maintenance', async () => {
+    await expect(parseExportFile(archive(-1))).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+    await expect(parseExportFile(archive(1000.5))).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+    await expect(parseExportFile(archive(0))).resolves.toMatchObject({
+      exported_at: 0,
+    });
   });
 });

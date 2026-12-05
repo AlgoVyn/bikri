@@ -68,7 +68,11 @@ export function QuoteDialog({
       if (!saving && !hotkeysBlocked && validUntil)
         onSave({ validUntil, terms });
     },
-    { enabled: open, inFields: true, inDialog: true },
+    {
+      enabled: open && (officeReady || officeEverReady),
+      inFields: true,
+      inDialog: true,
+    },
   );
 
   if (!officeReady && !officeEverReady) {
@@ -76,11 +80,14 @@ export function QuoteDialog({
       <Modal
         open={open}
         onOpenChange={onOpenChange}
-        title={t('common.loading')}
+        title={officeFailed ? t('errors.generic') : t('common.loading')}
         description={t('common.loading')}
         sheet
       >
-        <div role="alert" className="p-4 text-small text-text-muted">
+        <div
+          role={officeFailed ? 'alert' : undefined}
+          className="p-4 text-small text-text-muted"
+        >
           {officeFailed ? (
             <>
               <p>{t('errors.generic')}</p>

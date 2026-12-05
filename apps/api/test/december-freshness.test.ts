@@ -52,11 +52,12 @@ async function setDevice(
   shop: Awaited<ReturnType<typeof seedShop>>,
   seenAt: number,
   enrolledAt: number,
+  prevSeenAt: number | null = null,
 ) {
   await env.DB.prepare(
-    'UPDATE devices SET last_seen_at = ?3, enrolled_at = ?4 WHERE tenant_id = ?1 AND id = ?2',
+    'UPDATE devices SET last_seen_at = ?3, enrolled_at = ?4, prev_seen_at = ?5 WHERE tenant_id = ?1 AND id = ?2',
   )
-    .bind(shop.tenantId, shop.till.id, seenAt, enrolledAt)
+    .bind(shop.tenantId, shop.till.id, seenAt, enrolledAt, prevSeenAt)
     .run();
 }
 
@@ -73,6 +74,51 @@ describe('4 Dec freshness fixes', () => {
     expect(
       codes(await pushOk(shop.till, saleOps(shop, shop.till, 1, { now }))),
     ).toEqual([null, null, null]);
+  });
+
+  it('rejects a tampered sale time when the previous pull already had the price', async () => {
+    const shop = await seedShop('fresh prev price');
+    const now = Date.now();
+    await setDevice(shop, now + 5_000, now - 60_000, now - 30_000);
+    await env.DB.prepare(
+      'UPDATE products SET price = 200000, updated_at = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, IDS.product, now - 40_000)
+      .run();
+    expect(
+      codes(await pushOk(shop.till, saleOps(shop, shop.till, 1, { now }))),
+    ).toEqual(['FORBIDDEN', 'FORBIDDEN', 'FORBIDDEN']);
+  });
+
+  it('keeps an unknown price when it changed after the previous pull', async () => {
+    const shop = await seedShop('fresh prev price unknown');
+    const now = Date.now();
+    await setDevice(shop, now + 5_000, now - 60_000, now - 30_000);
+    await env.DB.prepare(
+      'UPDATE products SET price = 200000, updated_at = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, IDS.product, now - 20_000)
+      .run();
+    expect(
+      codes(await pushOk(shop.till, saleOps(shop, shop.till, 1, { now }))),
+    ).toEqual([null, null, null]);
+  });
+
+  it('rejects an unrelated unit cost when the cost is known but the shop method is not', async () => {
+    const shop = await seedShop('fresh cost method');
+    const now = Date.now();
+    await setDevice(shop, now + 5_000, now - 60_000, now - 30_000);
+    await env.DB.prepare('UPDATE shop SET updated_at = ?2 WHERE tenant_id = ?1')
+      .bind(shop.tenantId, now - 20_000)
+      .run();
+    await env.DB.prepare(
+      'UPDATE products SET avg_cost = 10000, last_cost = 10000, cost_changed_at = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, IDS.product, now - 40_000)
+      .run();
+    expect(
+      codes(await pushOk(shop.till, saleOps(shop, shop.till, 1, { now }))),
+    ).toEqual(['CONSTRAINT_FAILED', 'CONSTRAINT_FAILED', 'CONSTRAINT_FAILED']);
   });
 
   it('rejects the same price change when the till had already pulled it', async () => {

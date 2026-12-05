@@ -68,7 +68,10 @@ let stockPatch: {
  * of diffing all 5,000 levels on every sale; maps built by a full read have no entry and
  * take the diff path.
  */
-const LEVEL_PATCHES = new WeakMap<Map<string, number>, readonly string[]>();
+const LEVEL_PATCHES = new WeakMap<
+  Map<string, number>,
+  { base: ReadonlyMap<string, number>; keys: readonly string[] }
+>();
 
 function notifyRevisions(): void {
   for (const listener of revisionListeners) listener();
@@ -347,7 +350,7 @@ export function loadStockLevels(db: BikriDb): Promise<Map<string, number>> {
         // newer mutation may have queued another patch while bulkGet was waiting, and
         // the next load must apply it on top of this value.
         levelsCache = { tenant: db.tenantId, revision: startedAt, value };
-        LEVEL_PATCHES.set(value, ids);
+        LEVEL_PATCHES.set(value, { base: base.value, keys: ids });
         return value;
       }
       // A concurrent rebuild won; fall through to a complete read instead of
@@ -735,9 +738,9 @@ export function patchCatalogueIndex(
   costMethod: 'avg' | 'last',
 ): ProductListRow[] | null {
   if (prev.levels === levels) return prev.rows;
-  let changed: readonly string[] | undefined = LEVEL_PATCHES.get(
-    levels as Map<string, number>,
-  );
+  const patch = LEVEL_PATCHES.get(levels as Map<string, number>);
+  let changed: readonly string[] | undefined =
+    patch !== undefined && patch.base === prev.levels ? patch.keys : undefined;
   if (changed === undefined) {
     const diff: string[] = [];
     const seen = new Set<string>();

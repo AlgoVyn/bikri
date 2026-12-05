@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { PrinterKv } from '../data/receipt.ts';
 import type { AgentHealth } from '../print/agent.ts';
 import {
+  a4AgentToggle,
   printerConnected,
   type SerialChoice,
+  savedPrinterProfile,
   serialChoiceOf,
+  switchedPrinter,
   withSerialChoice,
 } from './printerWizardState.ts';
 
@@ -126,5 +129,77 @@ describe('printer wizard state', () => {
       ),
     ).toBe(true);
     expect(printerConnected({}, null)).toBe(false);
+  });
+});
+
+describe('printer profile transitions', () => {
+  it('saves a fresh A4 queue and replaces a stale one', () => {
+    const saved = savedPrinterProfile(
+      {
+        kind: 'a4',
+        transport: 'agent',
+        agent: { ...agent, printerName: 'New Laser', mode: 'raw' },
+        a4_agent: { printerName: 'Old Laser', mode: 'driver' },
+      },
+      true,
+    );
+    expect(saved.kind).toBe('a4');
+    expect(saved.agent?.mode).toBe('driver');
+    expect(saved.a4_agent).toEqual({
+      printerName: 'New Laser',
+      mode: 'driver',
+    });
+  });
+
+  it('saves the thermal snapshot when the thermal wizard changes queue', () => {
+    const saved = savedPrinterProfile(
+      {
+        kind: 'thermal',
+        transport: 'agent',
+        agent: { ...agent, mode: 'raw' },
+      },
+      false,
+    );
+    expect(saved.thermal_transport).toBe('agent');
+    expect(saved.thermal_agent).toEqual({
+      printerName: 'Bixolon',
+      mode: 'raw',
+    });
+  });
+
+  it('keeps the saved A4 queue when switching to A4 without a compatible agent', () => {
+    const patch = switchedPrinter(
+      {
+        kind: 'thermal',
+        transport: 'agent',
+        agent: { ...agent, mode: 'raw' },
+        a4_agent: { printerName: 'Laser', mode: 'driver' },
+      },
+      'a4',
+      null,
+    );
+    expect(patch.transport).toBe('system');
+    expect(patch.a4_agent).toEqual({ printerName: 'Laser', mode: 'driver' });
+    expect(patch.agent).toBeUndefined();
+  });
+
+  it('snapshots the A4 queue on toggle-off and restores it on toggle-on', () => {
+    const printer: PrinterKv = {
+      kind: 'a4',
+      transport: 'agent',
+      agent: { ...agent, mode: 'driver' },
+    };
+    const off = a4AgentToggle(printer, false);
+    expect(off.transport).toBe('system');
+    expect(off.a4_agent).toEqual({
+      printerName: 'Bixolon',
+      mode: 'driver',
+    });
+    const back = a4AgentToggle({ ...printer, ...off }, true);
+    expect(back.transport).toBe('agent');
+    expect(back.agent).toMatchObject({
+      printerName: 'Bixolon',
+      mode: 'driver',
+    });
   });
 });

@@ -9,6 +9,7 @@ import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { retryPrintJob } from '../data/printJobs.ts';
 import {
+  hasConfiguredPrinter,
   latestSaleJob,
   type PrinterKv,
   printerKind,
@@ -120,7 +121,7 @@ function PrintStatus({
       {job.status === 'failed' ? (
         <button
           type="button"
-          className="underline"
+          className="inline-flex min-h-11 items-center underline"
           onClick={() => void retryPrintJob(getDb(), job.id)}
         >
           {t('done.retry')}
@@ -168,7 +169,9 @@ export function SaleComplete({
   }, [prefs?.saleSound]);
   const settings = useLiveQuery(
     async () => ({
-      printer: (await getDb().kv.get('printer'))?.value != null,
+      printer: hasConfiguredPrinter(
+        ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
+      ),
     }),
     [],
   );

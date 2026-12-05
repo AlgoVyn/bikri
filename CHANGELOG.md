@@ -2,15 +2,26 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
-## [Unreleased]
+## [1.2.20] — 2026-12-05
 
-### Review follow-ups
+### 5 Dec review recheck remediation
+- **Quote timestamps:** header `created_at`/`updated_at` are bounded against the tenant, the op envelope and the entry time, so a tampered timestamp can no longer skip quote price, discount, customer or staff checks (`API-H1`).
+- **Sale freshness:** the previous completed-pull watermark (`0049`) proves what a till already had when a tampered entry time is just before the latest pull; the cost-method check now accepts either known average or last cost instead of skipping the snapshot check (`API-M1`).
+- **Cost sources:** a companion `products.last_cost` must match the costed movement/purchase line, and `applyProductChanges` no longer overwrites the authoritative movement cost in the same push (`API-M2`).
+- **Last-cost trigger:** migration `0048` advances `cost_changed_at` on backwards and same-millisecond edits, with a pre-0047 backfill; malformed money arithmetic is rejected per op instead of returning HTTP 500 (`CORE-M1`, `API-L1`).
+- **POS resilience:** catalogue patches verify their base map before using the incremental keys; Enrol/Settings/print live queries tolerate a closing tenant DB; the Sync discard audit is skipped in read-only shops; restore validates columns and `exported_at` before the purge (`POS-M1`, `POS-M2`, `POS-L1`, `CORE-L1`).
+- **Printer and A4:** A4 profiles save their agent queue, the toggle snapshots/restores it, and all printer consumers use `hasConfiguredPrinter`; statement item baselines, RTL A4 alignment, inclusive-tax labels/numeric cells and filenames are corrected (`UI-M1`, `UI-M2`, `UI-L1`, `UI-L2`, `PRT-M1`, `PRT-L2`, `PRT-L3`).
+- **Print agent 0.1.13:** `gdiFitRect` falls back to square pixels when either DPI axis is missing, so a driver that reports only one axis no longer crushes A4 output into a sliver (`PRT-L1`).
+- **Agent, CI, tools & coverage:** CI vets/compiles Windows agent tests; the i18n/version/docs guards cover lazy/admin routes, print-agent parity and `CHANGELOG.md`; test gaps for `has_stock_movements`, the 0047/0048 trigger, offline A4 download, SendDialog, bundle A4 lines, denominations and Urdu A4 layout are closed (`PRT-L1`, `OPS-M1`, `OPS-M2`, `OPS-L1`–`OPS-L3`).
+- **Docs:** owner, printing, print-agent and testing docs are synced with 0.1.13, A4 agent printing, the new migrations and the isolation suite.
+
+## [1.2.19] — 2026-12-04
+
+### 4 Dec follow-ups
 - **A4 payment privacy:** turning off `show_payment_details` now removes the payment row from the invoice details and the empty payment box from the A4 invoice and Settings test page, not only the box rows.
 - **Customer statements:** settled and in-credit customers no longer see an inert “Send reminder” option; the sheet offers the statement PDF, and an open sheet falls back safely if the balance changes.
 - **Peek retry:** a failed area-catalog load after a language switch shows the same retry action as the shell and quote dialogs instead of leaving stale strings with no recovery.
 - **i18n guard:** the checker now discovers top-level office routes such as `setup.tsx` and `labels.tsx`, not only files inside office directories.
-
-## [1.2.19] — 2026-12-04
 
 ### 4 Dec whole-codebase review remediation
 - **Sync correctness:** a sale/quote is checked against a shop setting, product price, discount limit or bundle recipe only when the till could have pulled it before ringing (`deviceKnewAt`), while a value that predates enrolment and a same-push costed movement are always checked. This fixes the remaining pull-before-push rejections of legitimate offline sales (`API-M1`, `API-M2`).

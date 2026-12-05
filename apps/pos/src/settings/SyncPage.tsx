@@ -129,32 +129,34 @@ function SyncPageContent() {
       setError(t('errors.generic'));
       return;
     }
-    await writeAction(
-      db,
-      (w) =>
-        auditLog(w, {
-          action: 'sync_ops_discarded',
-          entity: 'outbox',
-          entity_id: entries[0]?.op_id ?? data.device?.id ?? 'outbox',
-          before_json: JSON.stringify(
-            entries.map((e) => ({
-              op_id: e.op_id,
-              tbl: e.tbl,
-              row_id: e.row_id,
-              error: e.last_error,
-            })),
-          ),
-          after_json: null,
-          device_id: data.device?.id ?? null,
-          staff_id: staffId,
-          created_at: w.now,
-        }),
-      {
-        actor: staffId,
-        allowReadOnly: true,
-        tables: writeScope('audit_log'),
-      },
-    ).catch(() => setError(t('errors.generic')));
+    // A read-only/support till cannot push, so a synced audit row would sit in the
+    // outbox forever and block Leave Shop. The discard itself is local-only.
+    if (!readOnly)
+      await writeAction(
+        db,
+        (w) =>
+          auditLog(w, {
+            action: 'sync_ops_discarded',
+            entity: 'outbox',
+            entity_id: entries[0]?.op_id ?? data.device?.id ?? 'outbox',
+            before_json: JSON.stringify(
+              entries.map((e) => ({
+                op_id: e.op_id,
+                tbl: e.tbl,
+                row_id: e.row_id,
+                error: e.last_error,
+              })),
+            ),
+            after_json: null,
+            device_id: data.device?.id ?? null,
+            staff_id: staffId,
+            created_at: w.now,
+          }),
+        {
+          actor: staffId,
+          tables: writeScope('audit_log'),
+        },
+      ).catch(() => setError(t('errors.generic')));
   };
 
   const acknowledge = (id: string) =>

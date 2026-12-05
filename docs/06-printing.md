@@ -336,7 +336,7 @@ Other fields: auto-print after sale (default on), copies (1–3), print logo on 
 
 ## 9. Print job lifecycle and errors
 
-REQ-B15: the sale is committed to IndexedDB **before** any print attempt. Only thermal jobs enter `print_jobs`; an A4 print is an on-demand system/OS dialog and is not retried from the queue.
+REQ-B15: the sale is committed to IndexedDB **before** any print attempt. Only thermal jobs enter `print_jobs`; an A4 print is an on-demand system/OS dialog or a paired print-agent job and is not retried from the queue.
 
 1. After the sale transaction commits, create `print_jobs { id, sale_id, kind: 'sale', status: 'queued' }` in a **separate** Dexie transaction (best effort: if it fails, the sale is still saved and can be reprinted from Sales). A quotation is never auto-printed: when the user taps `Print`, create `print_jobs { id, quotation_id, kind: 'quotation', status: 'queued' }`; a failed quote print is retried from the quotation detail or Settings → Printer → Recent prints.
 2. Print service picks jobs FIFO; status `printing`; timeout 8 s per job (a serial job's write timeout scales to the payload at the configured baud rate plus 1 s).

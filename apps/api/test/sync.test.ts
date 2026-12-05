@@ -292,45 +292,46 @@ describe('push (03 §4.1, §9)', () => {
 
   it('contact_name cap and schema-10 omission preservation (D-319)', async () => {
     const shop = await seedShop('Contact cap');
-    await env.DB.prepare(
-      'UPDATE customers SET contact_name = ?3 WHERE tenant_id = ?1 AND id = ?2',
-    )
-      .bind(shop.tenantId, IDS.customer, 'Keep me')
-      .run();
+    const at = Date.now();
+    const customer = (fields: Record<string, unknown>) => ({
+      id: IDS.customer,
+      name: 'Ali',
+      phone: '',
+      address: '',
+      note: '',
+      credit_limit: null,
+      hard_limit: 0,
+      created_at: at,
+      updated_at: at,
+      deleted_at: null,
+      updated_by: IDS.owner,
+      ...fields,
+    });
+    const accepted = await pushOk(shop.till, [
+      op('customers', 'upsert', customer({ contact_name: 'a'.repeat(60) }), {
+        base_rev: 1,
+        changed_fields: ['contact_name'],
+      }),
+    ]);
+    expect(accepted.results[0]?.error_code ?? null).toBeNull();
+
     const tooLong = await pushOk(shop.till, [
-      op(
-        'customers',
-        'upsert',
-        { ...productRow(IDS.customer), contact_name: 'x'.repeat(61) },
-        { base_rev: 1, changed_fields: ['contact_name'] },
-      ),
+      op('customers', 'upsert', customer({ contact_name: 'x'.repeat(61) }), {
+        base_rev: 2,
+        changed_fields: ['contact_name'],
+      }),
     ]);
     expect(tooLong.results[0]?.error_code).toBe('CONSTRAINT_FAILED');
 
     // A schema-10 client does not know the new column. Its upsert omits
-    // contact_name from changed_fields, so the stored value must survive.
+    // contact_name, so the stored 60-character value must survive.
     const oldClient = await push(
       shop.till,
       [
-        op(
-          'customers',
-          'upsert',
-          {
-            id: IDS.customer,
-            name: 'Ali updated',
-            phone: '',
-            address: '',
-            note: '',
-            credit_limit: null,
-            hard_limit: 0,
-            created_at: Date.now(),
-            updated_at: Date.now(),
-            deleted_at: null,
-            updated_by: IDS.owner,
-            contact_name: '',
-          },
-          { base_rev: 1, changed_fields: ['name'] },
-        ),
+        op('customers', 'upsert', customer({ name: 'Ali updated' }), {
+          base_rev: 2,
+          changed_fields: ['name'],
+        }),
       ],
       10,
     );
@@ -340,7 +341,10 @@ describe('push (03 §4.1, §9)', () => {
     )
       .bind(shop.tenantId, IDS.customer)
       .first();
-    expect(stored).toEqual({ name: 'Ali updated', contact_name: 'Keep me' });
+    expect(stored).toEqual({
+      name: 'Ali updated',
+      contact_name: 'a'.repeat(60),
+    });
   });
 
   it('6 + 11: invalid ops are isolated by bisection and the rest are applied', async () => {

@@ -26,7 +26,12 @@ import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
 import { getKv } from '../data/kv.ts';
-import { type PrinterKv, printerKind, waNumber } from '../data/receipt.ts';
+import {
+  hasConfiguredPrinter,
+  type PrinterKv,
+  printerKind,
+  waNumber,
+} from '../data/receipt.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { queueSupplierReturnPrint } from '../data/supplierReturnReceipt.ts';
 import {
@@ -304,9 +309,9 @@ export function SupplierReturnPage({
         { today: data.today },
       );
       if (
-        data.printer &&
+        hasConfiguredPrinter(data.printer) &&
         printerKind(data.printer) !== 'a4' &&
-        data.printer.auto_print !== false
+        data.printer?.auto_print !== false
       )
         await queueSupplierReturnPrint(db, returnId).catch(() => undefined);
       if ((refundReceived ?? 0) > 0 && refundMethod === 'cash')

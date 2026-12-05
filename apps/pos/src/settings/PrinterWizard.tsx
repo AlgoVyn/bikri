@@ -36,6 +36,7 @@ import {
   AGENT_PENDING_KEY,
   printerConnected,
   type SerialChoice,
+  savedPrinterProfile,
   serialChoiceOf,
   withSerialChoice,
 } from './printerWizardState.ts';
@@ -522,17 +523,7 @@ export function PrinterWizard({
     if (!connected) return;
     try {
       const db = getDb();
-      const saved: PrinterKv = a4
-        ? {
-            ...draft,
-            kind: 'a4',
-            transport: 'agent',
-            agent: draft.agent
-              ? { ...draft.agent, mode: 'driver' }
-              : draft.agent,
-          }
-        : draft;
-      await setKv(db, 'printer', saved);
+      await setKv(db, 'printer', savedPrinterProfile(draft, a4));
       // The token now lives in `kv.printer`; the recovery copy is no longer needed.
       await db.kv.delete(AGENT_PENDING_KEY);
       onDone();

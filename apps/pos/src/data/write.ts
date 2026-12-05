@@ -131,8 +131,6 @@ export function auditLog(w: Writer, input: AuditLogInput): Promise<SyncedRow> {
 export type WriteOptions = {
   now?: number;
   actor?: string | null;
-  /** Local-only fixups that must still run in a read-only shop. */
-  allowReadOnly?: boolean;
   /**
    * Stores the action may touch. Narrowing this is a performance choice, not a safety
    * one: IndexedDB locks every store in the scope for the transaction, so a sale should
@@ -386,17 +384,15 @@ export async function writeAction<T>(
       },
     };
 
-    if (!options.allowReadOnly) {
-      const status = (await tx.table('kv').get('tenant_status')) as
-        | { value?: { status?: string } }
-        | undefined;
-      if (status?.value?.status === 'read_only') throw new ReadOnlyError();
-      // Support devices are always view-only (13 §7.5).
-      const kind = (await tx.table('kv').get('device_kind')) as
-        | { value?: string }
-        | undefined;
-      if (kind?.value === 'support') throw new ReadOnlyError();
-    }
+    const status = (await tx.table('kv').get('tenant_status')) as
+      | { value?: { status?: string } }
+      | undefined;
+    if (status?.value?.status === 'read_only') throw new ReadOnlyError();
+    // Support devices are always view-only (13 §7.5).
+    const kind = (await tx.table('kv').get('device_kind')) as
+      | { value?: string }
+      | undefined;
+    if (kind?.value === 'support') throw new ReadOnlyError();
     return fn(writer);
   };
 

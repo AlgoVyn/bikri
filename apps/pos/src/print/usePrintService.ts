@@ -8,6 +8,8 @@ import {
   recoverInterruptedPrintJobs,
   retryPrintJob,
 } from '../data/printJobs.ts';
+import { hasConfiguredPrinter, type PrinterKv } from '../data/receipt.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 
 /**
  * Runs the print queue while the till is open (06 §9). A failed job raises a toast with
@@ -20,20 +22,33 @@ export function usePrintService(): void {
   ref.current = { t, toast };
   useEffect(() => {
     const db = getDb();
-    void recoverInterruptedPrintJobs(db);
+    void recoverInterruptedPrintJobs(db).catch(() => undefined);
     // A job left `printing` by a tab that closed just before startup becomes stale
     // after two minutes; keep checking instead of only doing this once.
-    const id = setInterval(() => void recoverInterruptedPrintJobs(db), 60_000);
+    const id = setInterval(
+      () => void recoverInterruptedPrintJobs(db).catch(() => undefined),
+      60_000,
+    );
     return () => clearInterval(id);
   }, []);
-  const trigger = useLiveQuery(async () => {
-    const db = getDb();
-    const queued = await db.print_jobs.where('status').equals('queued').count();
-    const printer = (await db.kv.get('printer'))?.value;
-    return queued > 0 && printer
-      ? `${queued}:${JSON.stringify(printer)}`
-      : null;
-  }, []);
+  const trigger = useLiveQuery(
+    () =>
+      safeDbQuery(async () => {
+        const db = getDb();
+        const queued = await db.print_jobs
+          .where('status')
+          .equals('queued')
+          .count();
+        const printer = (await db.kv.get('printer'))?.value as
+          | PrinterKv
+          | null
+          | undefined;
+        return queued > 0 && hasConfiguredPrinter(printer)
+          ? `${queued}:${JSON.stringify(printer)}`
+          : null;
+      }, null),
+    [],
+  );
   useEffect(() => {
     if (!trigger) return;
     const db = getDb();

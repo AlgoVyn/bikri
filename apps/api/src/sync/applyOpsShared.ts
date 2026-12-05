@@ -46,11 +46,12 @@ export type ApplyContext = {
   now: number;
   budget: CallBudget;
   /**
-   * The last time the device completed a pull or snapshot, before this request. Freshness
-   * checks use it to decide whether the till could know a server-side price/cost change;
-   * `/me` and push must not advance it (API-M5).
+   * The device's latest completed pull. A sale/quote can use a value only when the
+   * value predates that pull or the prior pull proved the till already had it.
    */
   deviceSeenAt?: number;
+  /** The completed pull before `deviceSeenAt`, or 0 when unknown (API-M1). */
+  devicePrevSeenAt?: number;
 };
 
 export type ApplyOutcome = {

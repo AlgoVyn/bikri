@@ -568,6 +568,7 @@ export async function renderA4Document(
           font: font(400, 16),
           fill: INK,
           align: endSide,
+          maxWidth: qtyW - 8,
         });
       }
       if (showRate && entry.rate) {
@@ -575,6 +576,7 @@ export async function renderA4Document(
           font: font(400, 16),
           fill: INK,
           align: endSide,
+          maxWidth: rateW - 8,
         });
       }
       if (showDiscount && entry.discount) {
@@ -582,6 +584,7 @@ export async function renderA4Document(
           font: font(400, 16),
           fill: MUTED,
           align: endSide,
+          maxWidth: discountW - 8,
         });
       }
       if (entry.amount) {
@@ -589,6 +592,7 @@ export async function renderA4Document(
           font: font(entry.bold ? 700 : 600, 17),
           fill: INK,
           align: endSide,
+          maxWidth: amountW - 8,
         });
       }
       let componentY = baseline + (entry.detail ? 38 : 24);
@@ -627,7 +631,7 @@ export async function renderA4Document(
         font: font(400, 16),
         fill: MUTED,
         align: startSide,
-        maxWidth: 180,
+        maxWidth: 230,
         rtl,
       });
       text(ctx, row.value, totalsValueX, totalY, {

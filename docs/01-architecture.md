@@ -204,7 +204,7 @@ bikri/
 
 The Hono app is created with `new Hono().basePath('/bikri/api')`, so route files declare `/health`, `/sync/push` etc. The Worker's default export is `{ fetch: app.fetch, scheduled }`; `scheduled()` runs the nightly prune ([03 §4.4](03-sync.md#44-retention-pruning-and-stale-tills)).
 
-`deviceAuth`: reads `Authorization: Bearer <token>`, computes SHA-256, looks up `devices.token_hash` joined with `tenants` (one query), rejects if missing, `revoked_at` not null, or a support device past `expires_at` (`401 DEVICE_REVOKED`), sets `c.var.device` and **`c.var.tenant`** (id, status, db_shard, budget, restore_epoch). Nothing else in a till request can choose the tenant. `devices.last_seen_at` means “last completed download”: only pull advances it, and this middleware never writes it. The pending-app/version report is throttled to at most once per 15 minutes.
+`deviceAuth`: reads `Authorization: Bearer <token>`, computes SHA-256, looks up `devices.token_hash` joined with `tenants` (one query), rejects if missing, `revoked_at` not null, or a support device past `expires_at` (`401 DEVICE_REVOKED`), sets `c.var.device` and **`c.var.tenant`** (id, status, db_shard, budget, restore_epoch). Nothing else in a till request can choose the tenant. `devices.last_seen_at` means “last completed download” and `devices.prev_seen_at` keeps the one before it; only pull advances them, and this middleware never writes them. The pending-app/version report is throttled to at most once per 15 minutes.
 
 `tenantGate`: `status` `suspended`/`deleting` → `403 TENANT_SUSPENDED`; `maintenance` → `503 MAINTENANCE`; `read_only` → reads and sign-in pass, writes of business data get `403 TENANT_READ_ONLY` (push applies only ops made before the device learned it, [13 §7.2](13-multi-tenancy.md#72-shop-status-active-read-only-suspended-d-080)); support devices may not push or upload (`403 FORBIDDEN`); on `/sync/push` also the daily write budget → `503 TENANT_QUOTA` ([13 §6](13-multi-tenancy.md#6-free-tier-budget-per-shop)). Every `/me`, pull and push response carries `tenant_status` and `support`.
 
@@ -249,7 +249,7 @@ CPU budget: the free plan allows **10 ms CPU per request**. Rules: no bcrypt/scr
     { "binding": "BACKUPS", "bucket_name": "bikri-backups" }  // operator API only
   ],
   "vars": {
-    "APP_VERSION": "1.2.19",
+    "APP_VERSION": "1.2.20",
     "SCHEMA_VERSION": "11",
     "MIN_CLIENT_SCHEMA": "1",            // oldest till schema the push accepts (03 §4.1)
     "MAINTENANCE": "0",
@@ -422,6 +422,6 @@ Limits read from Cloudflare docs on 27 Oct 2026 (sources in [13 §2](13-multi-te
 Rules that keep usage low:
 - Reports and lists are computed on the device from IndexedDB, never from D1.
 - Pull every `poll_after_ms` (default 60 s, per tenant) while the tab is open, including hidden tabs (D-238), plus immediately after a push.
-- `devices.last_seen_at` advances only after a completed pull; the pending-app/version report is throttled to at most every 15 minutes.
+- `devices.last_seen_at` and `devices.prev_seen_at` advance only after a completed pull; the pending-app/version report is throttled to at most every 15 minutes.
 - Every query uses an index that starts with `tenant_id`, so one shop's queries never scan other shops' rows (D1 bills rows scanned).
 - Per-tenant daily write budget with `503 TENANT_QUOTA` ([13 §6](13-multi-tenancy.md#6-free-tier-budget-per-shop)). If the account limit itself is hit, D1 returns errors until 00:00 UTC (05:00 PKT) for every shop; tills keep selling offline and sync later. Upgrade path: Workers Paid, USD 5/month.

@@ -32,6 +32,7 @@ import {
   unsyncedExport,
 } from '../data/enrol.ts';
 import { verifyPinWithLockout } from '../data/pinLock.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { OfflineError, SyncHttpError } from '../sync/client.ts';
 import { pullAll } from '../sync/pull.ts';
@@ -136,14 +137,25 @@ function EnrolPageContent({
   const [leaveError, setLeaveError] = useState<string | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leavePinOpen, setLeavePinOpen] = useState(false);
-  const ownerProfiles = useLiveQuery(async () => {
-    if (!connected) return [];
-    return (await connected.db.staff.toArray())
-      .filter(
-        (row) => row.role === 'owner' && row.active === 1 && !row.deleted_at,
-      )
-      .map((row) => ({ id: String(row.id), label: String(row.name) }));
-  }, [connected?.db.tenantId]);
+  const ownerProfiles = useLiveQuery(
+    async () =>
+      connected
+        ? safeDbQuery(
+            async () =>
+              (await connected.db.staff.toArray())
+                .filter(
+                  (row) =>
+                    row.role === 'owner' && row.active === 1 && !row.deleted_at,
+                )
+                .map((row) => ({
+                  id: String(row.id),
+                  label: String(row.name),
+                })),
+            [],
+          )
+        : [],
+    [connected?.db.tenantId],
+  );
 
   // A "Not my shop" click during the download must win over the in-flight pull:
   // bumping the generation makes every later callback (progress, finish, onDone) a no-op.
@@ -184,7 +196,13 @@ function EnrolPageContent({
   // connected" over a half-empty database; the sync engine stays off until it finishes.
   const resumePending = useLiveQuery(
     async () =>
-      db ? (await db.kv.get(INITIAL_SYNC_PENDING_KEY))?.value === true : false,
+      db
+        ? safeDbQuery(
+            async () =>
+              (await db.kv.get(INITIAL_SYNC_PENDING_KEY))?.value === true,
+            false,
+          )
+        : false,
     [db?.tenantId],
   );
   const resuming = useRef(false);
@@ -342,7 +360,7 @@ function EnrolPageContent({
         )}
         <button
           type="button"
-          className="self-start text-primary text-small underline"
+          className="inline-flex min-h-11 items-center self-start text-primary text-small underline"
           onClick={() => {
             cancelDownload();
             void leave(stage.db, { kind: 'left', shop: stage.shop });

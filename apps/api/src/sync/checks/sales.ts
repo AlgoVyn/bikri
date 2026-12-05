@@ -175,6 +175,7 @@ export function checkSalePolicy(
   entryAt: number,
   costs: CostMap,
   deviceSeenAt: number,
+  devicePrevSeenAt: number,
   deviceEnrolledAt: number,
 ): void {
   const n = (value: unknown) => Number(value ?? 0);
@@ -194,6 +195,7 @@ export function checkSalePolicy(
     lines.map((line) => line),
     entryAt,
     deviceSeenAt,
+    devicePrevSeenAt,
     deviceEnrolledAt,
     allowed,
   );
@@ -207,7 +209,13 @@ export function checkSalePolicy(
   // caught up before pushing); that pull cannot retroactively make the sale stale.
   const fresh =
     look.shop !== null &&
-    deviceKnewAt(look.shop.updated_at, entryAt, deviceSeenAt, deviceEnrolledAt);
+    deviceKnewAt(
+      look.shop.updated_at,
+      entryAt,
+      deviceSeenAt,
+      deviceEnrolledAt,
+      devicePrevSeenAt,
+    );
   if (fresh && look.shop && taxRate !== look.shop.tax_rate_bp)
     throw new Reject('CONSTRAINT_FAILED');
   if (fresh && look.shop && inclusive !== (look.shop.tax_mode === 'inclusive'))
@@ -359,7 +367,13 @@ export function checkSalePolicy(
     // cost it only learned afterwards; the line's snapshot is the historical truth.
     const costKnown =
       costState?.pushed === true ||
-      deviceKnewAt(costChangedAt, entryAt, deviceSeenAt, deviceEnrolledAt);
+      deviceKnewAt(
+        costChangedAt,
+        entryAt,
+        deviceSeenAt,
+        deviceEnrolledAt,
+        devicePrevSeenAt,
+      );
     const shopKnown =
       !look.shop ||
       deviceKnewAt(
@@ -367,20 +381,25 @@ export function checkSalePolicy(
         entryAt,
         deviceSeenAt,
         deviceEnrolledAt,
+        devicePrevSeenAt,
       );
-    // A same-push costed movement is deterministic. When its average and last cost
-    // agree, the shop's cost method cannot change the expected value either, so it
-    // can be checked even when the shop settings pull is newer than the sale.
-    const samePushCost = costState?.pushed === true;
-    const costMethodKnown =
-      shopKnown ||
-      (samePushCost && costState?.avg_cost === costState?.last_cost);
-    if ((product || costState) && costKnown && costMethodKnown) {
-      const expectedCost =
-        (look.shop?.cost_method ?? 'avg') === 'last'
-          ? (costState?.last_cost ?? product?.last_cost ?? 0)
-          : (costState?.avg_cost ?? product?.avg_cost ?? 0);
-      if (unitCost !== expectedCost) throw new Reject('CONSTRAINT_FAILED');
+    // A same-push costed movement is deterministic. The shop's cost method decides
+    // which of avg/last applies; when the shop settings are not provably known, accept
+    // either historical value but never an unrelated one. This keeps the below-cost
+    // check closed even when a recent settings pull makes `shopKnown` false.
+    const expectedCost =
+      (look.shop?.cost_method ?? 'avg') === 'last'
+        ? (costState?.last_cost ?? product?.last_cost ?? 0)
+        : (costState?.avg_cost ?? product?.avg_cost ?? 0);
+    if ((product || costState) && costKnown) {
+      if (shopKnown) {
+        if (unitCost !== expectedCost) throw new Reject('CONSTRAINT_FAILED');
+      } else if (
+        unitCost !== (costState?.avg_cost ?? product?.avg_cost ?? 0) &&
+        unitCost !== (costState?.last_cost ?? product?.last_cost ?? 0)
+      ) {
+        throw new Reject('CONSTRAINT_FAILED');
+      }
     }
     // A bundle component price is derived by priceBundle, not a manual override;
     // the bundle group total is the guard instead. A price this device could not have
@@ -394,6 +413,7 @@ export function checkSalePolicy(
           entryAt,
           deviceSeenAt,
           deviceEnrolledAt,
+          devicePrevSeenAt,
         ));
     if (product && !line.bundle_id && priceKnown) {
       // A reissue that keeps an original line's price is not a new discount: the shop
@@ -478,7 +498,13 @@ export function checkSalePolicy(
     // this device could not have pulled yet cannot reject an offline sale (API-M1).
     const limitFresh =
       !staff ||
-      deviceKnewAt(staff.updated_at, entryAt, deviceSeenAt, deviceEnrolledAt);
+      deviceKnewAt(
+        staff.updated_at,
+        entryAt,
+        deviceSeenAt,
+        deviceEnrolledAt,
+        devicePrevSeenAt,
+      );
     if (
       limitFresh &&
       share > maxBp &&

@@ -13,7 +13,7 @@ const loaded = new Set<string>();
 /** Several components can mount the same area at once; download its catalog once. */
 const inFlight = new Map<string, Promise<Record<string, unknown>>>();
 /** Areas currently mounted by a page; a language switch preloads them before changing. */
-const activeAreas = new Set<CatalogArea>();
+const activeAreas = new Map<CatalogArea, number>();
 
 function canonicalLanguage(language: string): LocaleCode {
   if (language === 'ur') return 'ur';
@@ -50,7 +50,11 @@ export async function preloadArea(
 /** Loads every area a mounted page uses before the language changes. */
 export async function ensureLoadedAreas(locale: LocaleCode): Promise<void> {
   const lang = canonicalLanguage(locale);
-  await Promise.all([...activeAreas].map((area) => loadArea(area, lang)));
+  // One failed area must not reject before the others (including the cached office
+  // chunk) finish; each area shows its own retry state.
+  await Promise.allSettled(
+    [...activeAreas.keys()].map((area) => loadArea(area, lang)),
+  );
 }
 
 type AreaStringsStatus = {
@@ -70,13 +74,19 @@ export function useAreaStringsStatus(area: CatalogArea): AreaStringsStatus {
   useEffect(() => {
     // The retry counter only exists to re-run this effect after a failed chunk load.
     void attempt;
-    activeAreas.add(area);
+    activeAreas.set(area, (activeAreas.get(area) ?? 0) + 1);
+    let alive = true;
+    const cleanup = () => {
+      alive = false;
+      const count = (activeAreas.get(area) ?? 1) - 1;
+      if (count <= 0) activeAreas.delete(area);
+      else activeAreas.set(area, count);
+    };
     if (loaded.has(id)) {
       setStatus({ ready: true, failed: false });
-      return;
+      return cleanup;
     }
     setStatus({ ready: false, failed: false });
-    let alive = true;
     let pending = inFlight.get(id);
     if (pending === undefined) {
       pending = loadAreaCatalog(area, lang);
@@ -101,9 +111,7 @@ export function useAreaStringsStatus(area: CatalogArea): AreaStringsStatus {
       .finally(() => {
         if (inFlight.get(id) === pending) inFlight.delete(id);
       });
-    return () => {
-      alive = false;
-    };
+    return cleanup;
   }, [area, lang, id, translation, attempt]);
   return {
     ready: status.ready,

@@ -362,9 +362,11 @@ test.describe('A4 printing (D-330)', () => {
       await clickPageAction(page, /^Share$/);
       const send = page.getByRole('dialog', { name: 'Share' });
       await send.getByRole('button', { name: 'A4 invoice PDF' }).click();
-      await expect(
-        send.getByRole('button', { name: 'Download', exact: true }),
-      ).toBeVisible();
+      const downloadPromise = page.waitForEvent('download');
+      await send.getByRole('button', { name: 'Download', exact: true }).click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toMatch(/-A4\.pdf$/);
+      await expect(send).toBeHidden();
     } finally {
       await page.context().setOffline(false);
     }

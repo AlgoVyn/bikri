@@ -74,6 +74,7 @@ export async function importOps(
             now,
             budget,
             deviceSeenAt: Number(device.last_seen_at ?? 0),
+            devicePrevSeenAt: Number(device.prev_seen_at ?? 0),
           },
           eligible,
         )

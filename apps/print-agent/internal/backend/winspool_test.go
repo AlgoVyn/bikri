@@ -206,6 +206,17 @@ func TestGDIFitRect(t *testing.T) {
 			wantX: 0, wantY: 5, wantWidth: 4800, wantHeight: 6790,
 		},
 		{
+			// A single missing axis must fall back to square pixels, not 600×1.
+			name: "missing y dpi", width: 1240, height: 1754,
+			areaWidth: 4800, areaHeight: 6800, dpiX: 600, dpiY: 0,
+			wantX: 0, wantY: 5, wantWidth: 4800, wantHeight: 6790,
+		},
+		{
+			name: "missing x dpi", width: 1240, height: 1754,
+			areaWidth: 4800, areaHeight: 6800, dpiX: 0, dpiY: 600,
+			wantX: 0, wantY: 5, wantWidth: 4800, wantHeight: 6790,
+		},
+		{
 			// Anisotropic device pixels must not stretch the source.
 			name: "anisotropic dpi", width: 100, height: 100,
 			areaWidth: 600, areaHeight: 600, dpiX: 600, dpiY: 300,

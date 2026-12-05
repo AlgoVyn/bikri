@@ -35,6 +35,7 @@ import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { SettingsPageLayout } from './Layout.tsx';
 import { PrinterWizard } from './PrinterWizard.tsx';
+import { a4AgentToggle, switchedPrinter } from './printerWizardState.ts';
 
 const selectClass =
   'h-11 rounded-control border border-border-strong bg-surface px-2';
@@ -198,71 +199,7 @@ function PrinterPageContent() {
   const kind = printerKind(printer);
   const switchKind = (next: 'thermal' | 'a4') => {
     if (next === kind) return;
-    const currentAgent = printer?.agent;
-    if (next === 'a4') {
-      const thermalTransport =
-        kind === 'thermal' ? printer?.transport : printer?.thermal_transport;
-      const thermalAgent =
-        kind === 'thermal' &&
-        printer?.transport === 'agent' &&
-        printer.agent !== undefined
-          ? {
-              printerName: printer.agent.printerName,
-              mode: printer.agent.mode,
-            }
-          : printer?.thermal_agent;
-      const a4Agent =
-        kind === 'a4' &&
-        printer?.transport === 'agent' &&
-        printer.agent !== undefined
-          ? {
-              printerName: printer.agent.printerName,
-              mode: printer.agent.mode,
-            }
-          : printer?.a4_agent;
-      // Only reuse the A4 queue when the current agent build advertises A4
-      // support; otherwise fall back to the OS dialog and keep the queue saved.
-      const useAgent =
-        a4Agent !== undefined &&
-        agentHealth !== null &&
-        agentCompatibleFor('a4', agentHealth) &&
-        currentAgent !== undefined;
-      update({
-        kind: 'a4',
-        transport: useAgent ? 'agent' : 'system',
-        ...(thermalTransport ? { thermal_transport: thermalTransport } : {}),
-        thermal_agent: thermalAgent,
-        ...(a4Agent ? { a4_agent: a4Agent } : {}),
-        ...(useAgent && a4Agent && currentAgent
-          ? { agent: { ...currentAgent, ...a4Agent } }
-          : {}),
-      });
-      return;
-    }
-    const a4Agent =
-      kind === 'a4' &&
-      printer?.transport === 'agent' &&
-      printer.agent !== undefined
-        ? {
-            printerName: printer.agent.printerName,
-            mode: printer.agent.mode,
-          }
-        : printer?.a4_agent;
-    update({
-      kind: 'thermal',
-      // No saved thermal transport means there was no thermal printer before the
-      // A4 switch; leave it unset so the shell does not report a ready printer.
-      transport: printer?.thermal_transport,
-      ...(a4Agent ? { a4_agent: a4Agent } : {}),
-      ...(printer?.thermal_agent && printer.agent
-        ? {
-            agent: {
-              ...printer.agent,
-              ...printer.thermal_agent,
-            },
-          }
-        : {}),
-    });
+    update(switchedPrinter(printer ?? {}, next, agentHealth));
   };
   const lastFailed = latestUnresolvedFailed(jobs.map((entry) => entry.job));
   const where =
@@ -491,7 +428,10 @@ function PrinterPageContent() {
               checked={printer.print_logo !== false}
               onChange={(v) => update({ print_logo: v })}
             />
-            {printer.agent?.mode === 'driver' ? (
+            {printer.agent &&
+            ((printer.transport === 'agent' &&
+              printer.agent.mode === 'driver') ||
+              printer.a4_agent) ? (
               <Toggle
                 label={t('printer.a4_via_agent')}
                 checked={printer.transport === 'agent'}
@@ -499,18 +439,7 @@ function PrinterPageContent() {
                   printer.transport !== 'agent' &&
                   (!printer.a4_agent || !agentCompatibleFor('a4', agentHealth))
                 }
-                onChange={(v) => {
-                  if (!v) {
-                    update({ transport: 'system' });
-                    return;
-                  }
-                  if (printer.transport === 'agent') return;
-                  if (printer.a4_agent && printer.agent)
-                    update({
-                      transport: 'agent',
-                      agent: { ...printer.agent, ...printer.a4_agent },
-                    });
-                }}
+                onChange={(v) => update(a4AgentToggle(printer, v))}
               />
             ) : null}
             {desktop ? (

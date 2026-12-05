@@ -129,6 +129,7 @@ export async function enrol(c: Context<AppEnv>): Promise<Response> {
     enrolled_by: code.created_by,
     revoked_at: null,
     last_seen_at: now,
+    prev_seen_at: null,
     last_report_at: now,
     last_invoice_seq: 0,
     last_quote_seq: 0,

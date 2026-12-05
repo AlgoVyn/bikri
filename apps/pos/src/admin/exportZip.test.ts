@@ -28,6 +28,7 @@ describe('operator export', () => {
                 name_en: 'Phone',
                 price: 100,
                 bundle_since: 1_700_000_000_000,
+                has_stock_movements: 1,
                 on_hand_milli: 5000,
               },
             ],
@@ -76,6 +77,7 @@ describe('operator export', () => {
       files.find((file) => file.name === 'json/products.json')?.data,
     );
     expect(productJson).toContain('bundle_since');
+    expect(productJson).toContain('has_stock_movements');
     expect(calls.some((url) => url.includes('before=1700000000000'))).toBe(
       true,
     );

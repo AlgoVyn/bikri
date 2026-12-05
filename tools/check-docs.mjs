@@ -67,6 +67,7 @@ const problems = [];
 const files = [
   join(ROOT, 'AGENTS.md'),
   join(ROOT, 'README.md'),
+  join(ROOT, 'CHANGELOG.md'),
   ...mdFiles(join(ROOT, 'docs')),
   ...['apps', 'packages'].flatMap((dir) =>
     readdirSync(join(ROOT, dir))
