@@ -12,7 +12,7 @@ export const AGENT_MIN_VERSION = '0.1.9';
 /** A4 driver jobs need `paperMm: 210` and the CUPS fit-to-page fix. */
 export const AGENT_A4_MIN_VERSION = '0.1.12';
 /** Update this tag when publishing a new print-agent release. */
-export const AGENT_RELEASE_TAG = 'print-agent-v0.1.12';
+export const AGENT_RELEASE_TAG = 'print-agent-v0.1.13';
 export const AGENT_RELEASE_URL = `https://github.com/AlgoVyn/bikri/releases/tag/${AGENT_RELEASE_TAG}`;
 const releaseAsset = (name: string) =>
   `https://github.com/AlgoVyn/bikri/releases/download/${AGENT_RELEASE_TAG}/${name}`;

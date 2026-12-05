@@ -86,6 +86,7 @@ export const TIME_FIELDS: ReadonlySet<string> = new Set([
   'last_owner_export_at',
   'last_report_at',
   'last_seen_at',
+  'prev_seen_at',
   'oldest_pending_at',
   'period_end',
   'period_start',
@@ -103,7 +104,7 @@ export const TIME_FIELDS: ReadonlySet<string> = new Set([
 export const EXPORT_HIDDEN_COLUMNS: Readonly<
   Record<string, readonly string[]>
 > = {
-  devices: ['token_hash', 'enrolled_by', 'last_report_at'],
+  devices: ['token_hash', 'enrolled_by', 'last_report_at', 'prev_seen_at'],
   products: [
     'on_hand_milli',
     'cost_changed_at',

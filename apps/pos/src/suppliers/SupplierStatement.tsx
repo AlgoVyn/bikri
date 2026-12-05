@@ -420,7 +420,7 @@ export function SupplierStatement({
                 <a
                   href={`tel:${supplierPhone}`}
                   dir="ltr"
-                  className="underline"
+                  className="inline-flex min-h-11 items-center underline"
                 >
                   {supplierPhone}
                 </a>
@@ -590,7 +590,7 @@ export function SupplierStatement({
                 {purchaseId ? (
                   <button
                     type="button"
-                    className="mt-1 flex items-center gap-1 text-start underline-offset-2 hover:underline"
+                    className="mt-1 flex min-h-11 items-center gap-1 text-start underline-offset-2 hover:underline"
                     onClick={() => openDelivery(purchaseId)}
                   >
                     {rows[index]?.description}
@@ -657,7 +657,7 @@ export function SupplierStatement({
                   return (
                     <button
                       type="button"
-                      className="inline-flex items-center gap-1 text-start underline-offset-2 hover:underline"
+                      className="inline-flex min-h-11 items-center gap-1 text-start underline-offset-2 hover:underline"
                       onClick={() => openDelivery(purchaseId)}
                     >
                       {rows[index]?.description}

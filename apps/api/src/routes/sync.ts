@@ -169,6 +169,7 @@ export async function push(c: Context<AppEnv>): Promise<Response> {
       now,
       budget,
       deviceSeenAt: c.var.deviceSeenAt,
+      devicePrevSeenAt: c.var.devicePrevSeenAt,
     },
     ops,
   );
@@ -308,10 +309,12 @@ export async function pull(c: Context<AppEnv>): Promise<Response> {
   // `last_seen_at` is the freshness watermark for cost/price validation. Advance it
   // only after the till has received the final page, never before the query succeeds,
   // and at most every 15 minutes so an idle 60-second poll does not write every time.
+  // Keep the previous watermark too: a sale/quote entry time can be just before the
+  // latest pull, and the prior pull proves which values the till already had (API-M1).
   if (!hasMore && now - Number(device.last_seen_at ?? 0) >= 15 * 60_000) {
     const write = db
       .run(
-        'UPDATE devices SET last_seen_at = ?2 WHERE tenant_id = ?1 AND id = ?3 AND (last_seen_at IS NULL OR last_seen_at < ?2)',
+        'UPDATE devices SET prev_seen_at = last_seen_at, last_seen_at = ?2 WHERE tenant_id = ?1 AND id = ?3 AND (last_seen_at IS NULL OR last_seen_at < ?2)',
         now,
         device.id,
       )

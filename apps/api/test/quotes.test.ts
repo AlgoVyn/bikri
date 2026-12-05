@@ -1131,3 +1131,121 @@ describe('quotations (D-305)', () => {
     expect(res.results.every((row) => row.result === 'rejected')).toBe(true);
   });
 });
+
+describe('quotation timestamp bounds (API-H1)', () => {
+  it('rejects a header timestamp before the tenant and the op envelope', async () => {
+    const shop = await seedShop('Quote timestamp');
+    const quote = quoteOps(shop, shop.till, 1);
+    const tx = String(quote.ops[0]?.tx_id ?? '');
+    const res = await pushOk(shop.till, [
+      op(
+        'quotations',
+        'upsert',
+        { ...quote.row, created_at: 1, updated_at: 1 },
+        { tx_id: tx, base_rev: 0, created_at: Date.now() },
+      ),
+      op(
+        'quotation_lines',
+        'upsert',
+        { ...quote.line, created_at: 1, updated_at: 1 },
+        { tx_id: tx, base_rev: 0, created_at: Date.now() },
+      ),
+    ]);
+    expect(res.results[0]?.error_code).toBe('CONSTRAINT_FAILED');
+  });
+
+  it('rejects a deactivated cashier using an old header timestamp', async () => {
+    const shop = await seedShop('Quote deactivated staff');
+    const now = Date.now();
+    await env.DB.prepare(
+      'UPDATE staff SET active = 0, updated_at = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, IDS.cashier, now - 1000)
+      .run();
+    const quote = quoteOps(shop, shop.till, 1, {
+      staffId: IDS.cashier,
+      now,
+    });
+    const tx = String(quote.ops[0]?.tx_id ?? '');
+    const res = await pushOk(shop.till, [
+      op(
+        'quotations',
+        'upsert',
+        { ...quote.row, created_at: now, updated_at: now },
+        { tx_id: tx, base_rev: 0, created_at: now },
+      ),
+      op(
+        'quotation_lines',
+        'upsert',
+        { ...quote.line, created_at: now, updated_at: now },
+        { tx_id: tx, base_rev: 0, created_at: now },
+      ),
+    ]);
+    expect(res.results[0]?.error_code).toBe('FORBIDDEN');
+  });
+
+  it('rejects a zero-price cashier line with a bounded header time', async () => {
+    const shop = await seedShop('Quote zero price');
+    const now = Date.now();
+    const quote = quoteOps(shop, shop.till, 1, {
+      staffId: IDS.cashier,
+      now,
+    });
+    const row = {
+      ...quote.row,
+      created_at: now,
+      updated_at: now,
+      gross_total: 0,
+      subtotal: 0,
+      total: 0,
+    };
+    const line = {
+      ...quote.line,
+      created_at: now,
+      updated_at: now,
+      unit_price: 0,
+      gross: 0,
+      net: 0,
+    };
+    const tx = String(quote.ops[0]?.tx_id ?? '');
+    const res = await pushOk(shop.till, [
+      op('quotations', 'upsert', row, {
+        tx_id: tx,
+        base_rev: 0,
+        created_at: now,
+      }),
+      op('quotation_lines', 'upsert', line, {
+        tx_id: tx,
+        base_rev: 0,
+        created_at: now,
+      }),
+    ]);
+    expect(res.results[0]?.error_code).toBe('FORBIDDEN');
+  });
+});
+
+describe('quotation immutable identity fields', () => {
+  it('rejects a created_at rewrite on an existing quote', async () => {
+    const shop = await seedShop('Quote immutable created');
+    const quote = quoteOps(shop, shop.till, 1);
+    await pushOk(shop.till, quote.ops);
+    const now = Date.now();
+    const res = await pushOk(shop.till, [
+      op(
+        'quotations',
+        'upsert',
+        {
+          ...quote.row,
+          created_at: 1,
+          updated_at: now,
+        },
+        {
+          base_rev: 1,
+          changed_fields: ['created_at', 'updated_at'],
+          created_at: now,
+        },
+      ),
+    ]);
+    expect(res.results[0]?.error_code).toBe('CONSTRAINT_FAILED');
+  });
+});

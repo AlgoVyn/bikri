@@ -512,10 +512,33 @@ describe('sync isolation', () => {
           name_en: 'Spoofed',
           has_stock_movements: 0,
         },
-        { base_rev: 3, changed_fields: ['name_en'] },
+        {
+          base_rev: 3,
+          changed_fields: ['name_en', 'has_stock_movements'],
+        },
       ),
     ]);
     expect(spoof.results[0]?.error_code ?? null).toBeNull();
+    const insertedId = '01JB0000000000000000000099';
+    const inserted = await pushOk(a.till, [
+      op(
+        'products',
+        'upsert',
+        {
+          ...productRow(insertedId, { sku: 'SPOOF-INSERT' }),
+          has_stock_movements: 1,
+        },
+        { changed_fields: [] },
+      ),
+    ]);
+    expect(inserted.results[0]?.error_code ?? null).toBeNull();
+    expect(
+      await env.DB.prepare(
+        'SELECT has_stock_movements FROM products WHERE tenant_id = ?1 AND id = ?2',
+      )
+        .bind(a.tenantId, insertedId)
+        .first(),
+    ).toEqual({ has_stock_movements: 0 });
 
     // The D1 trigger uses the tenant-leading flag, not the colliding product id.
     await expect(
@@ -563,6 +586,33 @@ describe('sync isolation', () => {
       (row) => row.tbl === 'products' && row.row.id === IDS.product,
     );
     expect(product?.row).not.toHaveProperty('has_stock_movements');
+    const snapshot = await snapshotRows(a.till.token);
+    expect(
+      snapshot.get('products')?.find((row) => row.id === IDS.product),
+    ).not.toHaveProperty('has_stock_movements');
+
+    // 0047/0048 trigger isolation: the colliding product id in B keeps its own
+    // cost_changed_at.
+    const changedAt = Date.now() + 1_000;
+    await env.DB.prepare(
+      'UPDATE products SET last_cost = ?3, updated_at = ?4 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(a.tenantId, IDS.product, 2500, changedAt)
+      .run();
+    expect(
+      await env.DB.prepare(
+        'SELECT cost_changed_at FROM products WHERE tenant_id = ?1 AND id = ?2',
+      )
+        .bind(a.tenantId, IDS.product)
+        .first(),
+    ).toEqual({ cost_changed_at: changedAt });
+    expect(
+      await env.DB.prepare(
+        'SELECT cost_changed_at FROM products WHERE tenant_id = ?1 AND id = ?2',
+      )
+        .bind(b.tenantId, IDS.product)
+        .first(),
+    ).toEqual({ cost_changed_at: 0 });
   });
 
   it('I25: bundles and recipes stay inside their tenant', async () => {

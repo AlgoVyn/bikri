@@ -93,6 +93,13 @@ export function printerKind(
   return printer?.kind === 'a4' ? 'a4' : 'thermal';
 }
 
+/** A saved profile with no transport is the "A4 then back to thermal" empty state. */
+export function hasConfiguredPrinter(
+  printer: PrinterKv | null | undefined,
+): boolean {
+  return Boolean(printer?.transport);
+}
+
 export type ReceiptPaper = {
   /** Physical paper/head width. */
   paperMm: 58 | 80;

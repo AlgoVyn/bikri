@@ -3183,6 +3183,55 @@ BEGIN
 END;
 ```
 
+### 2.48 Last-cost trigger fix and backfill (migration `0048_last_cost_changed_at_fix.sql`)
+
+The 0047 trigger skipped backwards and same-millisecond `updated_at` values. `applyOps` writes the explicit floor for the same-millisecond case; this migration makes the trigger handle a backwards timestamp and backfills pre-0047 untracked catalogue edits. Trigger/backfill only; `SCHEMA_VERSION` and `CLIENT_SCHEMA_VERSION` stay **11**.
+
+```sql
+-- CORE-M1: a same-millisecond catalogue `last_cost` edit and a cross-till
+-- field-merge/clock-skew edit must still advance `cost_changed_at`. The earlier
+-- trigger only fired when `updated_at` moved forward, so a legitimate offline edit
+-- could leave the freshness watermark at 0 and make later offline sales fail the
+-- cost check forever. `applyOps` writes the explicit floor for same-millisecond
+-- edits; this trigger covers the normal and backwards-timestamp cases.
+DROP TRIGGER IF EXISTS products_last_cost_after_update;
+CREATE TRIGGER products_last_cost_after_update
+AFTER UPDATE OF last_cost ON products
+FOR EACH ROW
+WHEN NEW.last_cost IS NOT OLD.last_cost
+  AND NEW.updated_at IS NOT OLD.updated_at
+BEGIN
+  UPDATE products
+  SET cost_changed_at = MAX(
+    cost_changed_at,
+    COALESCE(NEW.updated_at, NEW.created_at),
+    COALESCE(OLD.updated_at, 0)
+  )
+  WHERE tenant_id = NEW.tenant_id AND id = NEW.id;
+END;
+
+-- Backfill catalogue edits made before 0047. `0031` already repaired zero-movement
+-- products whose average cost was 0 or equal to last_cost; this covers the remaining
+-- edited case where the catalogue cost no longer matches the opening average.
+UPDATE products
+SET cost_changed_at = MAX(cost_changed_at, updated_at)
+WHERE has_stock_movements = 0
+  AND last_cost <> avg_cost
+  AND cost_changed_at = 0;
+```
+
+### 2.49 Previous pull watermark (migration `0049_devices_prev_seen_at.sql`)
+
+The previous completed-pull watermark lets the push checks prove a till already had a value even when its latest pull is newer than the sale/quote entry time (`API-M1`). Server-only; hidden from pull, snapshot, CSV and JSON exports.
+
+```sql
+-- API-M1: keep the previous completed-pull watermark in addition to `last_seen_at`.
+-- A tampered client can claim a sale happened just before the latest pull; the
+-- previous pull proves which values it already had at that point. Null on existing
+-- rows falls back to the old `last_seen_at` behaviour until the next pull.
+ALTER TABLE devices ADD COLUMN prev_seen_at INTEGER;
+```
+
 ## 3. Dexie schema (till)
 
 `packages/db/src/dexie.ts`. Same table and column names as D1, **without `tenant_id`**: each tenant has its own Dexie database named **`bikri-<tenant_id>`**, so a till's local data can only ever be one shop's (D-073). `localStorage['bikri.active_tenant']` (non-secret) names the database to open; before enrolment there is none. Index strings list only indexed fields; Dexie stores every column.

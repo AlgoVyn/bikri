@@ -43,7 +43,11 @@ import {
 } from '../data/cart.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
-import { type PrinterKv, printerKind } from '../data/receipt.ts';
+import {
+  hasConfiguredPrinter,
+  type PrinterKv,
+  printerKind,
+} from '../data/receipt.ts';
 import {
   completeSale,
   mergeRows,
@@ -222,7 +226,10 @@ function PayStep({
   const printOn =
     printerKind(printer) === 'a4'
       ? false
-      : (print ?? (printer?.transport ? printer.auto_print !== false : false));
+      : (print ??
+        (hasConfiguredPrinter(printer)
+          ? printer?.auto_print !== false
+          : false));
   const customer = useCustomer(cart.customer_id);
   const merged = mergeRows(rows);
   const s = settle(total, merged);
@@ -789,7 +796,7 @@ function MethodPanel({
       {hardBlocked ? (
         <button
           type="button"
-          className="self-start text-primary underline"
+          className="inline-flex min-h-11 items-center self-start text-primary underline"
           onClick={onOverride}
         >
           {t('pay.manager_override')}

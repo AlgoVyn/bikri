@@ -5,6 +5,7 @@ import { ledgerContext, saveNewProduct } from './catalog.ts';
 import { createCustomer } from './customers.ts';
 import { retryPrintJob } from './printJobs.ts';
 import {
+  hasConfiguredPrinter,
   latestSaleJob,
   loadSaleReceipt,
   queueSalePrint,
@@ -394,5 +395,19 @@ describe('share helpers', () => {
       leftMarginDots: 48,
       sendWidth: true,
     });
+  });
+});
+
+describe('hasConfiguredPrinter', () => {
+  it('does not treat the empty A4→thermal profile as a printer', () => {
+    expect(hasConfiguredPrinter(null)).toBe(false);
+    expect(hasConfiguredPrinter({})).toBe(false);
+    expect(hasConfiguredPrinter({ kind: 'thermal' })).toBe(false);
+    expect(hasConfiguredPrinter({ kind: 'thermal', transport: 'usb' })).toBe(
+      true,
+    );
+    expect(hasConfiguredPrinter({ kind: 'a4', transport: 'system' })).toBe(
+      true,
+    );
   });
 });

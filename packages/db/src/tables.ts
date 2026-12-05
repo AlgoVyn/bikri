@@ -84,6 +84,7 @@ export const TABLE_COLUMNS = {
     'device_code_history',
     'last_report_at',
     'last_quote_seq',
+    'prev_seen_at',
   ],
   enrolment_codes: [
     'code_hash',

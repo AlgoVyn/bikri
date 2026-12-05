@@ -15,6 +15,7 @@ import type {
 import {
   DAY_MS,
   isBusinessDate,
+  MAX_ROW_OP_SKEW_MS,
   overrideFor,
   overrideForLine,
   partyUsableAt,
@@ -510,6 +511,7 @@ function assertQuotePolicy(
   editor: StaffRow | null,
   entryAt: number,
   deviceSeenAt: number,
+  devicePrevSeenAt: number,
   deviceEnrolledAt: number,
   priceLineIds?: ReadonlySet<string>,
 ): void {
@@ -548,6 +550,7 @@ function assertQuotePolicy(
         entryAt,
         deviceSeenAt,
         deviceEnrolledAt,
+        devicePrevSeenAt,
       );
     if (
       limitFresh &&
@@ -589,6 +592,7 @@ function assertQuotePolicy(
           entryAt,
           deviceSeenAt,
           deviceEnrolledAt,
+          devicePrevSeenAt,
         );
       if (!priceKnown) continue;
       const bundlePrice = n(line.bundle_price ?? 0);
@@ -617,6 +621,7 @@ function assertQuotePolicy(
         entryAt,
         deviceSeenAt,
         deviceEnrolledAt,
+        devicePrevSeenAt,
       );
     if (!priceKnown) continue;
     if (
@@ -658,13 +663,37 @@ export function checkQuoteHeader(
     throw new Reject('CONSTRAINT_FAILED');
   const current = look.quotes.get(id);
   const header = headerFrom(current, row, op.changed_fields);
+  // Quote rows are master (`upsert`) rows, so `checkOp` does not apply the insert-only
+  // row/op skew bound. Bound the client-authored header times here; otherwise a tampered
+  // `updated_at: 1` makes every policy value look newer than the quote and skips the
+  // price, discount, party and staff checks (API-H1).
+  const timestampValid = (value: unknown): boolean =>
+    Number.isSafeInteger(n(value)) &&
+    n(value) >= Number(ctx.tenant.created_at ?? 0) - DAY_MS &&
+    n(value) <= ctx.now + DAY_MS;
+  if (!timestampValid(header.updated_at)) throw new Reject('CONSTRAINT_FAILED');
+  if (!current && !timestampValid(header.created_at))
+    throw new Reject('CONSTRAINT_FAILED');
+  const opAt =
+    typeof op.created_at === 'number' && Number.isSafeInteger(op.created_at)
+      ? op.created_at
+      : null;
+  if (opAt !== null) {
+    if (Math.abs(n(header.updated_at) - opAt) > MAX_ROW_OP_SKEW_MS)
+      throw new Reject('CONSTRAINT_FAILED');
+    if (!current && Math.abs(n(header.created_at) - opAt) > MAX_ROW_OP_SKEW_MS)
+      throw new Reject('CONSTRAINT_FAILED');
+  }
+  // A missing envelope time is not a licence to use an old client header time as
+  // the policy clock; treat the push time as the entry time.
+  const entryAt = opAt ?? ctx.now;
   // A quote can be edited/converted offline and synced after the cashier's shift ended;
   // the action time, not "active now", decides authorization (API-H3).
   const editor = staffForHistory(
     look,
     group,
     row.updated_by ?? header.updated_by,
-    header.updated_at ?? op.created_at,
+    entryAt,
   );
   if (!editor || !can(editor.role, editor.permissions_json, 'sale.create'))
     throw new Reject('FORBIDDEN');
@@ -674,10 +703,6 @@ export function checkQuoteHeader(
     throw new Reject('CONSTRAINT_FAILED');
 
   const status = str(header.status);
-  const timestampValid = (value: unknown): boolean =>
-    Number.isSafeInteger(n(value)) &&
-    n(value) > 0 &&
-    n(value) <= ctx.now + DAY_MS;
   if (status !== 'open' && status !== 'converted' && status !== 'cancelled')
     throw new Reject('CONSTRAINT_FAILED');
   if (
@@ -722,25 +747,21 @@ export function checkQuoteHeader(
       throw new Reject('CONSTRAINT_FAILED');
     if (!look.branches.has(str(header.branch_id)))
       throw new Reject('CONSTRAINT_FAILED');
-    if (!staffForHistory(look, group, header.staff_id, header.created_at))
+    if (!staffForHistory(look, group, header.staff_id, entryAt))
       throw new Reject('FORBIDDEN');
     const customerId = header.customer_id;
     if (
       customerId !== null &&
       customerId !== undefined &&
-      !partyUsableAt(
-        look,
-        group,
-        'customer',
-        customerId,
-        header.created_at,
-        true,
-      )
+      !partyUsableAt(look, group, 'customer', customerId, entryAt, true)
     )
       throw new Reject('CONSTRAINT_FAILED');
   } else {
-    // These identify the document; a later edit cannot rewrite them.
+    // These identify the document; a later edit cannot rewrite them. `created_at`
+    // is not stored in `QuoteInfo`, so reject a direct change explicitly.
     const changedFields = op.changed_fields ?? [];
+    if (changedFields.includes('created_at'))
+      throw new Reject('CONSTRAINT_FAILED');
     for (const field of [
       'quote_no',
       'device_id',
@@ -764,14 +785,7 @@ export function checkQuoteHeader(
       header.customer_id !== null &&
       header.customer_id !== undefined &&
       String(header.customer_id) !== String(current.customer_id ?? '') &&
-      !partyUsableAt(
-        look,
-        group,
-        'customer',
-        header.customer_id,
-        header.updated_at ?? op.created_at,
-        true,
-      )
+      !partyUsableAt(look, group, 'customer', header.customer_id, entryAt, true)
     )
       throw new Reject('CONSTRAINT_FAILED');
     if (current.status === 'converted') {
@@ -900,8 +914,9 @@ export function checkQuoteHeader(
       lines,
       totals,
       editor,
-      n(header.updated_at ?? op.created_at),
+      entryAt,
       Number(ctx.deviceSeenAt ?? ctx.device.last_seen_at ?? 0),
+      Number(ctx.devicePrevSeenAt ?? ctx.device.prev_seen_at ?? 0),
       Number(ctx.device.enrolled_at ?? 0),
       current ? new Set<string>() : undefined,
     );
@@ -938,11 +953,12 @@ export function checkQuoteLine(
     )
   )
     throw new Reject('CONSTRAINT_FAILED');
+  const entryAt = typeof op.created_at === 'number' ? op.created_at : ctx.now;
   const editor = staffForHistory(
     look,
     group,
     row.updated_by ?? stored?.updated_by,
-    header.updated_at ?? op.created_at,
+    entryAt,
   );
   if (!editor || !can(editor.role, editor.permissions_json, 'sale.create'))
     throw new Reject('FORBIDDEN');
@@ -965,8 +981,9 @@ export function checkQuoteLine(
       lines,
       totals,
       editor,
-      n(header.updated_at ?? op.created_at),
+      entryAt,
       Number(ctx.deviceSeenAt ?? ctx.device.last_seen_at ?? 0),
+      Number(ctx.devicePrevSeenAt ?? ctx.device.prev_seen_at ?? 0),
       Number(ctx.device.enrolled_at ?? 0),
       priceLineIds,
     );
@@ -975,6 +992,7 @@ export function checkQuoteLine(
 
 /** A quotation line delete is allowed only while the quote is open and the header is updated. */
 export function checkQuoteLineDelete(
+  ctx: ApplyContext,
   look: Lookups,
   group: PushOp[],
   op: PushOp,
@@ -996,11 +1014,12 @@ export function checkQuoteLineDelete(
     )
   )
     throw new Reject('CONSTRAINT_FAILED');
+  const entryAt = typeof op.created_at === 'number' ? op.created_at : ctx.now;
   const editor = staffForHistory(
     look,
     group,
     op.updated_by ?? stored.updated_by,
-    header.updated_at ?? op.created_at,
+    entryAt,
   );
   if (!editor || !can(editor.role, editor.permissions_json, 'sale.create'))
     throw new Reject('FORBIDDEN');

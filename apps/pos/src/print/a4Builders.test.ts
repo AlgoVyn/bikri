@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { shopMoney } from '../data/cart.ts';
+import { addBundle, emptyCart, shopMoney } from '../data/cart.ts';
+import { ledgerContext, saveNewProduct } from '../data/catalog.ts';
 import { closeDay } from '../data/dayClose.ts';
 import { saveQuote } from '../data/quotes.ts';
 import { refundSale } from '../data/refunds.ts';
@@ -187,6 +188,73 @@ describe('Option B A4 builders', () => {
       total: 'Rs 2,000',
     });
     expect(doc?.lines[0]?.name).toBe('Earbuds');
+  });
+
+  it('prints bundle components without component prices', async () => {
+    const fx = await shopWithStock('a4-bundle');
+    await addShop(fx.db);
+    const ctx = await ledgerContext(fx.db, 'st-1');
+    const bundle = await saveNewProduct(
+      fx.db,
+      {
+        name_en: 'Starter Pack',
+        sku: 'A4-BND',
+        unit: 'set',
+        price: 4_000_000,
+        kind: 'bundle',
+        track_stock: false,
+        bundle_items: [
+          { component_product_id: fx.phone.id, qty_milli: 1000 },
+          { component_product_id: fx.buds.id, qty_milli: 1000 },
+        ],
+      },
+      ctx,
+      { now: NOW },
+    );
+    const cart = addBundle(
+      emptyCart('c1'),
+      bundle,
+      [
+        { product: fx.phone, qty_milli: 1000 },
+        { product: fx.buds, qty_milli: 1000 },
+      ],
+      1,
+      'avg',
+    );
+    const input = sale(cart, [{ method: 'cash', amount: 4_000_000 }], {
+      saleId: 'sale-a4-bundle',
+    });
+    await completeSale(fx.db, input, fx.ctx, NOW);
+    const doc = await saleA4Document(fx.db, input.saleId);
+    expect(doc?.lines[0]).toMatchObject({
+      name: 'Starter Pack',
+      qty: '1',
+      bold: true,
+    });
+    expect(doc?.lines[0]?.components?.map((line) => line.name)).toEqual(
+      expect.arrayContaining(['Galaxy A15', 'Earbuds']),
+    );
+    expect(doc?.lines[0]?.components?.some((line) => line.qty === '1')).toBe(
+      true,
+    );
+  });
+
+  it('prints counted denominations in the Z-report', async () => {
+    const fx = await shopWithStock('a4-z-denom');
+    await addShop(fx.db);
+    const row = await closeDay(
+      fx.db,
+      {
+        dayCloseId: 'close-a4-denom',
+        countedCash: 500_000,
+        denominations: { '5000': 2 },
+        note: 'Counted',
+      },
+      fx.ctx,
+      { now: NOW },
+    );
+    const doc = await dayCloseA4Document(fx.db, String(row.id));
+    expect(doc?.lines.some((line) => line.name.includes(' × 2'))).toBe(true);
   });
 
   it('builds a Z-report with its stored totals', async () => {

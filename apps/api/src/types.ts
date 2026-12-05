@@ -55,6 +55,8 @@ export type DeviceRow = {
   enrolled_by: string;
   revoked_at: number | null;
   last_seen_at: number | null;
+  /** Previous completed-pull watermark; null until the first 15-minute pull advance. */
+  prev_seen_at: number | null;
   last_report_at: number | null;
   last_invoice_seq: number;
   last_quote_seq: number;
@@ -74,6 +76,8 @@ export type DeviceVars = {
   usage: { pushes: number; rows_written: number; rows_read: number };
   /** `device.last_seen_at` as of this request: the last pull/snapshot (API-M5). */
   deviceSeenAt: number;
+  /** `device.prev_seen_at`: the pull before that, or 0 when unknown. */
+  devicePrevSeenAt: number;
   /** Set by shopAdmin: the owner unlocked on the admin device (X-Bikri-Staff). */
   ownerId: string;
   /** Set by shopAdmin for a valid owner-export page token. */

@@ -161,7 +161,7 @@ export function checkOp(
     if (!op.row_id) throw new Reject('CONSTRAINT_FAILED');
     if (op.tbl === 'quotations') throw new Reject('CONSTRAINT_FAILED');
     if (op.tbl === 'quotation_lines') {
-      checkQuoteLineDelete(look, group, op);
+      checkQuoteLineDelete(ctx, look, group, op);
       return;
     }
     if (['staff', 'branches', 'shop'].includes(op.tbl)) {
@@ -360,6 +360,7 @@ export function checkOp(
             entryAt,
             costs,
             Number(ctx.deviceSeenAt ?? ctx.device.last_seen_at ?? 0),
+            Number(ctx.devicePrevSeenAt ?? ctx.device.prev_seen_at ?? 0),
             Number(ctx.device.enrolled_at ?? 0),
           );
           checkBackdatedSale(look, group, row, entryAt, ctx.now);
@@ -951,6 +952,40 @@ export function checkOp(
                 'received_other',
               ].includes(String(candidate.row?.reason_code)))),
       );
+    // The companion row's `last_cost` must be one of the costed sources in the same
+    // group. Otherwise a purchase-permitted user could send `last_cost: 0` with a real
+    // delivery and make a later same-push sale look free (API-M2).
+    const costSourceMatches =
+      op.tbl === 'products' &&
+      look.current.has(key('products', row.id)) &&
+      row.last_cost !== undefined &&
+      group.some((candidate) => {
+        if (
+          candidate.kind !== 'insert' ||
+          !candidate.row ||
+          existingLedgerInsert(candidate) ||
+          candidate.row.product_id !== row.id ||
+          !Number.isFinite(Number(row.last_cost))
+        )
+          return false;
+        const cost = Number(row.last_cost);
+        if (
+          candidate.tbl === 'purchase_lines' &&
+          typeof candidate.row?.purchase_id === 'string'
+        )
+          return Number(candidate.row.landed_unit_cost) === cost;
+        if (
+          candidate.tbl === 'stock_movements' &&
+          [
+            'purchase',
+            'received_godown',
+            'received_local',
+            'received_other',
+          ].includes(String(candidate.row?.reason_code))
+        )
+          return Number(candidate.row.unit_cost) === cost;
+        return false;
+      });
     const onlyCostChange =
       changes.length > 0 && changes.every((field) => field === 'last_cost');
     // A retried `last_cost`-only upsert (its sibling movement was already committed by a
@@ -965,7 +1000,7 @@ export function checkOp(
         Number(look.products.get(String(row.id))?.last_cost);
     // A costed delivery may update `last_cost` without `catalog.edit`; a price change
     // in the same op still needs catalogue permission (POS-H1).
-    if (!catalogueEdit && !(onlyCostChange && hasCostSource) && !costNoop)
+    if (!catalogueEdit && !(onlyCostChange && costSourceMatches) && !costNoop)
       throw new Reject('FORBIDDEN');
     if (
       op.tbl === 'products' &&

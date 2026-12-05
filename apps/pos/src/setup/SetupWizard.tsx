@@ -692,7 +692,7 @@ function SetupWizardContent() {
                     {logo ? (
                       <button
                         type="button"
-                        className="text-small text-primary"
+                        className="inline-flex min-h-11 items-center text-small text-primary"
                         onClick={() => setLogo(null)}
                       >
                         {t('setup.logo_remove')}

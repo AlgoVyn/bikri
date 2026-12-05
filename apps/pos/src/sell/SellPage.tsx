@@ -1327,7 +1327,7 @@ export function SellPage() {
               </span>
               <button
                 type="button"
-                className="underline"
+                className="inline-flex min-h-11 items-center underline"
                 onClick={() => {
                   const saleId = cart.reissue?.sale_id;
                   void mutate((c) => emptyCart(c.id as CartId)).then(() => {

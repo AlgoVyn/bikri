@@ -16,7 +16,7 @@ Every task in [11-roadmap](11-roadmap.md) is done only when its tests exist and 
 
 ## 2. Money vectors (mandatory)
 
-`packages/core/money/vectors.test.ts` loads every file in `docs/fixtures/` and asserts all fields:
+`packages/core/src/money/vectors.test.ts` loads every file in `docs/fixtures/` and asserts all fields:
 
 - `money-totals.json` — T1–T10 → `computeCart()` output (every top-level field and every line allocation incl. `revenue`; T9–T10 tax-inclusive).
 - `money-refunds.json` — R1–R4 → `computeRefundLine()` + `roundCashRefund()`; R5–R10 → `splitRefund()` (udhaar part, paid part, method, amount, rounding).
@@ -26,7 +26,7 @@ Every task in [11-roadmap](11-roadmap.md) is done only when its tests exist and 
 - `money-bundles.json` — B1–B8 → `priceBundle()` (cost-weighted allocation, residual paisa, fractional quantities, all-zero fallbacks, qty scaling); the cost floor is covered by the property tests.
 - `money-bundle-refunds.json` — R-B1–R-B7 → whole-bundle refund quantities and amounts via the §6 cumulative formula.
 - The bundle fixtures live in `docs/fixtures/` and are loaded by `vectors.test.ts`.
-- `barcode-code128.json` — `packages/printer/labels/code128.test.ts` → `encodeCode128()` symbols, check and module count.
+- `barcode-code128.json` — `packages/printer/src/labels/code128.test.ts` → `encodeCode128()` symbols, check and module count.
 
 Add a property-based test (fast-check) for: Σ allocations = amount; Σ line finals = total (both tax modes); inclusive mode `Σ revenue + tax = total − rounding`; refunds of all units in any split = line final; over any sequence of refunds of one bill Σ `udhaar_part` ≤ `udhaar_amount` and Σ cash `amount` ≤ `paid_total`; `|rounding| ≤ round_total_to / 2`. Bundle properties: `Σ bundle line.net = bundle_price × bundle_qty`; every line `qty_milli = per_bundle_qty × bundle_qty`; `gross − discount = net` and `discount ≥ 0`; if the bundle price ≥ total component cost and tax is exclusive, no line is below cost; refunding all whole bundles returns exactly the sum of the component line finals; a free/zero-cost component gets a non-negative share and never makes the group exceed the bundle price.
 
@@ -126,7 +126,7 @@ Record results in `docs/releases/<version>-hardware.md`.
 
 ## 7. CI
 
-`.github/workflows/ci.yml` on every PR: a `quality` job runs `pnpm biome ci`, `pnpm typecheck`, `pnpm test` (unit + integration + the isolation suite, §8), `pnpm build`, bundle size check (08 §7), i18n key parity check, link check of `docs/` (all relative links and images resolve), release version parity (`pnpm versions:check`) and the destructive-migration guard; four `e2e` shards run `pnpm e2e` in parallel (Desktop Chrome, 1280×800 and 390×844, one worker per shard); a `print_agent` job runs `gofmt`, `go vet`, Go tests and cross-builds for Windows amd64, Linux amd64/arm64 and macOS amd64/arm64. The `ci` aggregator job is required to merge.
+`.github/workflows/ci.yml` on every PR: a `quality` job runs the backup-tooling self-check, `pnpm biome ci`, `pnpm typecheck`, `pnpm test` (unit + integration + the isolation suite, §8), the i18n key parity check, the contrast check, the docs link/schema check, release version parity (`pnpm versions:check`), the destructive-migration guard, `pnpm build` and the bundle size check (08 §7); four `e2e` shards run `pnpm e2e` in parallel (Desktop Chrome, 1280×800 and 390×844, one worker per shard); a `print_agent` job runs `gofmt`, `go vet`, Go tests, Windows vet/test compilation and cross-builds for Windows amd64, Linux amd64/arm64 and macOS amd64/arm64. The `ci` aggregator job is required to merge.
 
 `deploy.yml` and the nightly `website-guard.yml` run `node tools/check-website.mjs` ([01 §5.5](01-architecture.md#55-release-gate-a-clean-algovyncom-decision-d-049)); `tools/check-website.test.mjs` covers it with saved HTML samples (a page with `cdn.tailwindcss.com` → fail; a page with `navigator.serviceWorker.register('/sw.js')` → fail; Google Fonts stylesheet only → warn; a third-party import reached through a nested same-origin script → fail; a clean page → pass).
 
@@ -157,6 +157,7 @@ Setup (`apps/api/test/helpers/fixtures.ts`): two tenants **A** and **B** from `s
 | I17 | Operator export of A | only A rows; an `operator_export` audit row in A only |
 | I18 | Tenant restore of A (purge + import) | B unchanged throughout; B pushes during A's maintenance are applied |
 | I19 | Static check: every statement built in `apps/api/src` (outside `platform/`) that touches a tenant table contains `tenant_id = ?1`; no `env.DB` use outside `db/tenantDb.ts` and `platform/` | test fails with the offending file and SQL |
+| I20 | Schema check: every tenant table has `tenant_id`, `PRIMARY KEY (tenant_id, id)` (or `(tenant_id, tx_id)`), every FK to a tenant table is composite, every index starts with `tenant_id` (except `applied_tx_at` and the automatic indexes of the global `token_hash` / `code_hash` keys); includes `branch_device_codes`, `bundle_items`, `quotations` and `quotation_lines` and their composite FKs — read from `sqlite_master` / `pragma_foreign_key_list` | test fails naming the table |
 | I21 | R (read-only): pull, snapshot, `/api/me`, file GET, enrol | work, only R rows; a push of new ops and a file PUT → `403 TENANT_READ_ONLY` (or ops omitted, per the cutoff); A and B pushes in the same minute applied; the `tenant_status_change` audit row exists in R only; `tenant_status` in A's and B's responses stays `active` |
 | I22 | Owner server export (`POST /api/shop/export` to start, then `GET` with `export_id`) with B's admin device and owner session | only B rows, no `tenant_id`, no `token_hash`, no `enrolled_by`, no `owner_email_codes`; an `export_id` started by A is refused on B's device; A's export limit does not affect B; a non-admin device, a manager or a missing session → `403` / `401`; `owner_export` audit row in B only |
 | I23 | Owner email sign-in | a code started on A's admin device is sent only to A's `owner_email`; verifying A's `code_id` from B's device → `400 BAD_SIGNIN_CODE` with the same body as an unknown id; A's owner session sent with B's device token → `401 OWNER_SIGNIN_REQUIRED`; B's sign-in limits are independent of A's |
@@ -165,6 +166,6 @@ Setup (`apps/api/test/helpers/fixtures.ts`): two tenants **A** and **B** from `s
 | I26 | B pushes `bundle_items` — or a bundle sale group — whose `bundle_id` or component id exists only in A | `rejected` / `FOREIGN_KEY` for `bundle_items`; `rejected` / `CONSTRAINT_FAILED` for the sale group (the `sale_lines.bundle_id` column has no composite FK, so the server lookup is the guard); nothing written |
 | I27 | Operator export/restore of A | the zip/restore includes A's `bundle_items` and the `sale_lines.bundle_*` columns; B's export/restore contains no A bundle row and B's counts are unchanged |
 | I28 | A and B create quotations with the same `quote_no`, id, customer and product ids; B pulls/snapshots; B upserts a `quotation_lines` row whose `quote_id` exists only in A; operator export/restore of A | B sees only B's quotes/lines; the cross-tenant line is `FOREIGN_KEY`; A's quote and totals are unchanged; A's export/restore includes its quote tables, B's contains none of A's; read-only R can view/print but `upsert quotations` → `403 TENANT_READ_ONLY` |
-| I20 | Schema check: every tenant table has `tenant_id`, `PRIMARY KEY (tenant_id, id)` (or `(tenant_id, tx_id)`), every FK to a tenant table is composite, every index starts with `tenant_id` (except `applied_tx_at` and the automatic indexes of the global `token_hash` / `code_hash` keys); includes `branch_device_codes`, `bundle_items`, `quotations` and `quotation_lines` and their composite FKs — read from `sqlite_master` / `pragma_foreign_key_list` | test fails naming the table |
+| I29 | `has_stock_movements` is server-managed on push (including a new-product insert), omitted from pull and `/sync/snapshot`, preserved in JSON export and hidden from CSV; editing `products.last_cost` in A leaves B's colliding-id `cost_changed_at` unchanged | the spoofed field never overwrites the trigger value; the snapshot/JSON/CSV shapes match; the 0047/0048 trigger is tenant-scoped |
 
 Till side (`apps/pos`, fake-indexeddb): the Dexie database name is `bikri-<tenant_id>`; "Leave this shop" clears every store (the empty name may remain); enrolling into a second tenant never opens the first tenant's database; exports contain only the active tenant.

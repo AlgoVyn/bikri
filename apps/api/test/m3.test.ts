@@ -212,6 +212,49 @@ describe('M3 server rules', () => {
     });
   });
 
+  it('advances cost_changed_at on a same-millisecond last_cost edit', async () => {
+    const shop = await seedShop('Same-ms cost');
+    const id = newId(now);
+    const created = await pushOk(shop.till, [
+      op(
+        'products',
+        'upsert',
+        productRow(id, {
+          sku: 'SAME-MS-1',
+          price: 5000,
+          track_stock: 0,
+          last_cost: 1000,
+          created_at: now,
+          updated_at: now,
+        }),
+      ),
+    ]);
+    expect(codes(created)).toEqual([null]);
+    const edit = await pushOk(shop.till, [
+      op(
+        'products',
+        'upsert',
+        productRow(id, {
+          sku: 'SAME-MS-1',
+          price: 5000,
+          track_stock: 0,
+          last_cost: 1500,
+          created_at: now,
+          updated_at: now,
+        }),
+        { base_rev: 1, changed_fields: ['last_cost'] },
+      ),
+    ]);
+    expect(codes(edit)).toEqual([null]);
+    expect(
+      await env.DB.prepare(
+        'SELECT last_cost, cost_changed_at FROM products WHERE tenant_id = ?1 AND id = ?2',
+      )
+        .bind(shop.tenantId, id)
+        .first(),
+    ).toEqual({ last_cost: 1500, cost_changed_at: now });
+  });
+
   it('keeps the server stock cache in step with movements, including direct inserts', async () => {
     const shop = await seedShop('Stock cache');
     const id = newId(now);
@@ -722,5 +765,139 @@ describe('M3 server rules', () => {
       }),
     ]);
     expect(approvedByCashier.results[0]?.error_code).toBe('FORBIDDEN');
+  });
+});
+
+describe('API-M2 and API-L1 regressions', () => {
+  it('rejects a companion products.last_cost that does not match the delivery', async () => {
+    const shop = await seedShop('Cost source mismatch');
+    const id = newId(now);
+    await env.DB.prepare(
+      'UPDATE staff SET permissions_json = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, IDS.cashier, '{"purchase.create":true}')
+      .run();
+    await pushOk(shop.till, [
+      op(
+        'products',
+        'upsert',
+        productRow(id, {
+          sku: 'COST-MISMATCH',
+          price: 1000,
+          track_stock: 1,
+          last_cost: 5000,
+        }),
+      ),
+    ]);
+    const buy = purchase(shop, id, 1000, 2000, IDS.cashier);
+    const tx = newId(now);
+    const res = await pushOk(shop.till, [
+      op('purchases', 'insert', buy.rows[0] as Record<string, unknown>, {
+        tx_id: tx,
+      }),
+      op('purchase_lines', 'insert', buy.line, { tx_id: tx }),
+      op('ledger_entries', 'insert', buy.ledger, { tx_id: tx }),
+      op(
+        'stock_movements',
+        'insert',
+        movement(shop, id, 'purchase', 1000, 2000, buy.id),
+        { tx_id: tx },
+      ),
+      op(
+        'products',
+        'upsert',
+        productRow(id, {
+          sku: 'COST-MISMATCH',
+          price: 1000,
+          track_stock: 1,
+          last_cost: 0,
+          updated_by: IDS.cashier,
+        }),
+        { tx_id: tx, base_rev: 1, changed_fields: ['last_cost'] },
+      ),
+    ]);
+    expect(codes(res)).toContain('FORBIDDEN');
+    expect(await product(shop, id)).toEqual({
+      avg_cost: 5000,
+      last_cost: 5000,
+    });
+  });
+
+  it('rejects an arithmetic overflow as a per-op constraint failure', async () => {
+    const shop = await seedShop('Range error');
+    const buy = purchase(shop, IDS.product, 1000, 1000);
+    const purchaseId = newId(now);
+    const lineId = newId(now);
+    const tx = newId(now);
+    const purchaseRow = {
+      ...(buy.rows[0] as Record<string, unknown>),
+      id: purchaseId,
+      total: 0,
+      line_count: 1,
+    };
+    const line = {
+      id: lineId,
+      purchase_id: purchaseId,
+      line_no: 1,
+      product_id: IDS.product,
+      qty_milli: Number.MAX_SAFE_INTEGER,
+      unit_cost: Number.MAX_SAFE_INTEGER,
+      line_total: 0,
+      charges_alloc: 0,
+      landed_unit_cost: 0,
+      created_at: now,
+    };
+    const res = await pushOk(shop.till, [
+      op('purchases', 'insert', purchaseRow, { tx_id: tx }),
+      op('purchase_lines', 'insert', line, { tx_id: tx }),
+    ]);
+    expect(codes(res)).toEqual(['CONSTRAINT_FAILED', 'CONSTRAINT_FAILED']);
+  });
+});
+
+describe('cost-source authorization', () => {
+  it('does not let a purchase-only user create a product', async () => {
+    const shop = await seedShop('Cost source new product');
+    const id = newId(now);
+    await env.DB.prepare(
+      'UPDATE staff SET permissions_json = ?3 WHERE tenant_id = ?1 AND id = ?2',
+    )
+      .bind(shop.tenantId, IDS.cashier, '{"purchase.create":true}')
+      .run();
+    const buy = purchase(shop, id, 1000, 2000, IDS.cashier);
+    const tx = newId(now);
+    const res = await pushOk(shop.till, [
+      op(
+        'products',
+        'upsert',
+        productRow(id, {
+          sku: 'NEW-ESCALATION',
+          price: 999999,
+          track_stock: 1,
+          last_cost: 2000,
+          updated_by: IDS.cashier,
+        }),
+        { tx_id: tx, base_rev: 0, changed_fields: ['last_cost'] },
+      ),
+      op('purchases', 'insert', buy.rows[0] as Record<string, unknown>, {
+        tx_id: tx,
+      }),
+      op('purchase_lines', 'insert', buy.line, { tx_id: tx }),
+      op('ledger_entries', 'insert', buy.ledger, { tx_id: tx }),
+      op(
+        'stock_movements',
+        'insert',
+        movement(shop, id, 'purchase', 1000, 2000, buy.id),
+        { tx_id: tx },
+      ),
+    ]);
+    expect(codes(res)).toContain('FORBIDDEN');
+    expect(
+      await env.DB.prepare(
+        'SELECT id FROM products WHERE tenant_id = ?1 AND id = ?2',
+      )
+        .bind(shop.tenantId, id)
+        .first(),
+    ).toBeNull();
   });
 });

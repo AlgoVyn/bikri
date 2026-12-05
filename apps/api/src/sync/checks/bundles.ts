@@ -220,6 +220,7 @@ export function checkBundleSaleGroups(
   lines: Record<string, unknown>[],
   entryAt: number,
   deviceSeenAt: number,
+  devicePrevSeenAt: number,
   deviceEnrolledAt: number,
   allowed: (permission: Permission) => boolean,
 ): void {
@@ -324,6 +325,7 @@ export function checkBundleSaleGroups(
           entryAt,
           deviceSeenAt,
           deviceEnrolledAt,
+          devicePrevSeenAt,
         ),
     );
     const pushedInPush =
@@ -336,6 +338,7 @@ export function checkBundleSaleGroups(
           entryAt,
           deviceSeenAt,
           deviceEnrolledAt,
+          devicePrevSeenAt,
         ));
     // A non-matched reissue (changed price/recipe, or a bundle added to a non-bundle
     // bill) must pass the current checks even when the device's recipe copy is stale;

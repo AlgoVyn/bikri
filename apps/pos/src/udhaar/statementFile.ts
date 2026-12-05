@@ -68,8 +68,10 @@ const WIDTH = 1240;
 const MARGIN = 80;
 const ROW = 40;
 const ITEM_ROW = 27;
+/** First item baseline below a normal ledger row's text. */
+const ITEM_TOP = 16;
 /** First item baseline below a continuation row's divider. */
-const CONTINUATION_TOP = 14;
+const CONTINUATION_TOP = 22;
 /** Breathing room between a bill's item block and the next ledger entry. */
 const ITEM_GAP = 24;
 /** A4 at 150 dpi; longer statements grow this one page instead of clipping. */
@@ -364,6 +366,7 @@ async function draw(
 
   let rowTop = tableY + 48;
   const drawRow = (values: StatementFileRow | null, index: number): void => {
+    const rowStart = rowTop;
     const continuation = values?.continuation === true;
     const rowHeight = values ? statementRowHeight(values) : ROW;
     if (index % 2 === 1) {
@@ -379,7 +382,6 @@ async function draw(
       ctx.textAlign = endSide;
       ctx.fillText(formatShopMoney(meta.openingBalance), balanceX, baseline);
       ctx.textAlign = startSide;
-      rowTop += ROW;
     } else if (continuation) {
       // No date, amount or balance on a continuation; only the item lines.
     } else {
@@ -408,14 +410,13 @@ async function draw(
       );
       ctx.fillText(formatShopMoney(values.balance), balanceX, baseline);
       ctx.textAlign = startSide;
-      rowTop += ROW;
     }
     const items = values?.items ?? [];
     if (items.length > 0) {
       ctx.font = canvasFont(meta.lang, 400, 15);
       ctx.fillStyle = CANVAS.muted;
       ctx.textAlign = startSide;
-      let itemY = continuation ? rowTop + CONTINUATION_TOP : rowTop;
+      let itemY = rowStart + (continuation ? CONTINUATION_TOP : ROW + ITEM_TOP);
       for (const item of items) {
         const detail = statementItemLabel(item);
         ctx.fillText(
@@ -425,10 +426,12 @@ async function draw(
         );
         itemY += ITEM_ROW;
       }
-      rowTop = itemY + ITEM_GAP;
       ctx.fillStyle = CANVAS.ink;
     }
     // The divider is the bottom edge of this row, never a line through its text.
+    // Deriving both the stripe height and the divider from `rowStart + rowHeight`
+    // keeps them aligned for normal and continuation rows.
+    rowTop = rowStart + rowHeight;
     ctx.strokeStyle = CANVAS.line;
     ctx.beginPath();
     ctx.moveTo(MARGIN, rowTop);
@@ -490,10 +493,9 @@ function statementHeight(
 /** Height of one ledger row, including its item block. */
 function statementRowHeight(row: StatementFileRow): number {
   const items = row.items?.length ?? 0;
-  return (
-    (row.continuation ? CONTINUATION_TOP : ROW) +
-    (items > 0 ? items * ITEM_ROW + ITEM_GAP : 0)
-  );
+  if (row.continuation)
+    return CONTINUATION_TOP + (items > 0 ? items * ITEM_ROW + ITEM_GAP : 0);
+  return ROW + (items > 0 ? ITEM_TOP + items * ITEM_ROW + ITEM_GAP : 0);
 }
 
 function statementPageGroups(
@@ -512,11 +514,11 @@ function statementPageGroups(
     (meta.openingBalance !== 0 ? ROW : 0);
   const firstItems = Math.max(
     1,
-    Math.floor((capacity - ROW - ITEM_GAP) / ITEM_ROW),
+    Math.floor((capacity - ROW - ITEM_TOP - ITEM_GAP) / ITEM_ROW),
   );
   const moreItems = Math.max(
     1,
-    Math.floor((capacity - ITEM_GAP - CONTINUATION_TOP) / ITEM_ROW),
+    Math.floor((capacity - CONTINUATION_TOP - ITEM_GAP) / ITEM_ROW),
   );
   // A single delivery can have more item lines than fit on one sheet. Split
   // only its item block: the ledger amount stays on the first chunk and later

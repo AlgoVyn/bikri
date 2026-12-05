@@ -28,8 +28,14 @@ describe('tenant extraction', () => {
         on_hand_milli: 5000,
         cost_changed_at: 123,
         bundle_since: 456,
+        has_stock_movements: 1,
       }),
-    ).toEqual({ id: 'p1', name_en: 'Phone', bundle_since: 456 });
+    ).toEqual({
+      id: 'p1',
+      name_en: 'Phone',
+      bundle_since: 456,
+      has_stock_movements: 1,
+    });
     expect(EXPORT_TABLES).toEqual([...SNAPSHOT_TABLES]);
     for (const operational of [
       'tenant_usage',
@@ -57,6 +63,7 @@ describe('tenant extraction', () => {
           id: 'p1',
           name_en: 'Phone',
           bundle_since: 1_700_000_000_000,
+          has_stock_movements: 1,
           on_hand_milli: 5000,
         },
       ],
@@ -64,6 +71,7 @@ describe('tenant extraction', () => {
       'products',
     ).replace(/^\uFEFF/u, '');
     expect(csv).not.toContain('bundle_since');
+    expect(csv).not.toContain('has_stock_movements');
     expect(csv).not.toContain('on_hand_milli');
   });
 

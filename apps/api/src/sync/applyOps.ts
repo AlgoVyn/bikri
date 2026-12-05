@@ -4,7 +4,13 @@
  * Write-rule checks live in `applyOpsCheck.ts`/`checks/`; server-authored stock and
  * money rows live in `applyOpsServerRows.ts`; shared types/helpers in `applyOpsShared.ts`.
  */
-import { isLedgerTable, isMasterTable, newId, type Role } from '@bikri/core';
+import {
+  isLedgerTable,
+  isMasterTable,
+  movementChangesAvgCost,
+  newId,
+  type Role,
+} from '@bikri/core';
 import type { D1Table } from '@bikri/db/tables';
 import { checkOp } from './applyOpsCheck.ts';
 import {
@@ -314,11 +320,23 @@ function planOp(
   // the same changed-field set, so it hits the tenant-scope cache instead of creating a
   // new variant per client object key order (M16).
   set = [...set].sort();
+  // A same-millisecond `last_cost` edit does not move `updated_at`, so the 0048
+  // trigger cannot fire; advance the freshness floor explicitly in the same write.
+  const costChangedFloor =
+    tbl === 'products' && set.includes('last_cost')
+      ? (() => {
+          const stamp = Number(row.updated_at ?? row.created_at ?? 0);
+          return stamp > 0 ? stamp : ctx.now;
+        })()
+      : null;
   const assignments = [
     ...set.map((c, i) => `${c} = ?${i + 4}`),
+    ...(costChangedFloor === null
+      ? []
+      : [`cost_changed_at = MAX(cost_changed_at, ?${set.length + 4})`]),
     'rev = rev + 1',
   ].join(', ');
-  const guardParam = set.length + 4;
+  const guardParam = set.length + (costChangedFloor === null ? 4 : 5);
   const addedOwners = removesOwner(look, op)
     ? ownersAddedInGroup(look, group, op)
     : 0;
@@ -332,6 +350,7 @@ function planOp(
       id,
       cur.rev,
       ...set.map((c) => sqlValue(row[c])),
+      ...(costChangedFloor === null ? [] : [sqlValue(costChangedFloor)]),
       op.tx_id,
     ),
     guardAssert(db),
@@ -541,6 +560,40 @@ function applyLedgerChanges(look: Lookups, ops: PushOp[]): void {
   }
 }
 
+function hasCostedSource(
+  ops: PushOp[],
+  productId: string,
+  trackStock: number,
+  costPushed: boolean,
+): boolean {
+  if (
+    ops.some(
+      (op) =>
+        op.kind === 'insert' &&
+        op.tbl === 'stock_movements' &&
+        op.row?.product_id === productId &&
+        movementChangesAvgCost(String(op.row.reason_code)) &&
+        Number.isSafeInteger(op.row.unit_cost) &&
+        Number(op.row.unit_cost) >= 0,
+    )
+  )
+    return true;
+  // A tracked delivery may be repaired with a server-authored movement; only
+  // treat the purchase line as authoritative when that repair actually moved the
+  // running cost. An untracked purchase has no movement, so its companion
+  // last_cost must still reach the cost state.
+  return (
+    trackStock === 1 &&
+    costPushed &&
+    ops.some(
+      (op) =>
+        op.kind === 'insert' &&
+        op.tbl === 'purchase_lines' &&
+        op.row?.product_id === productId,
+    )
+  );
+}
+
 function applyProductChanges(
   look: Lookups,
   costs: CostMap,
@@ -585,10 +638,21 @@ function applyProductChanges(
     // later in the same push. A soft-deleted row is never resurrected (API-M2).
     const pick = <K extends keyof typeof previous>(field: K) =>
       changedValue(op, field, previous[field]);
+    const cost = costs.get(id);
+    const costedSource = hasCostedSource(
+      ops,
+      id,
+      previous.track_stock,
+      cost?.pushed === true,
+    );
     look.products.set(id, {
       price: Number(pick('price')),
       avg_cost: previous.avg_cost,
-      last_cost: Number(pick('last_cost')),
+      // `sideEffects` already wrote the authoritative movement/repair cost to D1; the
+      // companion products row must not roll it back in this push's overlay (API-M2).
+      last_cost: costedSource
+        ? Number(cost?.last_cost ?? pick('last_cost'))
+        : Number(pick('last_cost')),
       track_stock: Number(pick('track_stock')),
       updated_at: Number(op.row.updated_at ?? previous.updated_at),
       kind: String(pick('kind')),
@@ -597,8 +661,12 @@ function applyProductChanges(
     });
     // A `last_cost`-only upsert (no stock movement) must reach the running cost state
     // later transactions of this push read for `cost_method = 'last'` sales (API-M5).
-    if (changedField(op, 'last_cost') && op.row.last_cost !== undefined) {
-      const cost = costs.get(id);
+    // When a costed purchase/movement is in the group, `sideEffects` is authoritative.
+    if (
+      !costedSource &&
+      changedField(op, 'last_cost') &&
+      op.row.last_cost !== undefined
+    ) {
       if (cost)
         costs.set(id, {
           ...cost,
@@ -1008,6 +1076,14 @@ export async function applyOps(
         applyQuoteChanges(look, appliedOps, ctx.now);
         groupAvg.commit();
       } catch (error) {
+        if (error instanceof RangeError) {
+          // Money helpers throw on malformed but safe-integer arithmetic. That is a
+          // bad op, not an internal failure; reject the group instead of failing the
+          // whole push and retrying it forever (API-L1).
+          for (const op of ops)
+            rejected.push({ op, code: 'CONSTRAINT_FAILED' });
+          continue;
+        }
         if (!(error instanceof Reject)) throw error;
         for (const op of ops) rejected.push({ op, code: error.code });
       }

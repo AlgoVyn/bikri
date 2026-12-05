@@ -117,7 +117,7 @@ Bikri sends the exact bytes it already produces in `packages/printer` — text, 
 
 ### 5.2 Driver-rendered image (compatibility fallback)
 
-Bikri renders the receipt to a PNG at the **full paper/head dot width** (576 dots for 80 mm, 384 for 58 mm) and centres a narrower print profile inside it: for 80 mm paper with a printer still set to 58 mm, the 384-dot content sits in a 576-dot canvas with 96 white dots on each side. It sends `paperMm` (physical paper) and `widthDots` (the PNG width). The agent prints it 1:1 through the OS driver. For A4, the till sends one 1240 x 1754 PNG per page with `paperMm: 210`; CUPS uses `iso_a4_210x297mm` and raises the ppi just enough that 1754 px does not exceed 297 mm, while Windows merges A4 portrait into the queue's `DEVMODE` and fits the page inside the printable area (it does not split at `VERTRES`). A4 is driver-mode only.
+Bikri renders the receipt to a PNG at the **full paper/head dot width** (576 dots for 80 mm, 384 for 58 mm) and centres a narrower print profile inside it: for 80 mm paper with a printer still set to 58 mm, the 384-dot content sits in a 576-dot canvas with 96 white dots on each side. It sends `paperMm` (physical paper) and `widthDots` (the PNG width). The agent prints it 1:1 through the OS driver. For A4, the till sends one 1240 x 1754 PNG per page with `paperMm: 210`; CUPS uses `fit-to-page` with `media=iso_a4_210x297mm` so the rendered sheet fits the queue's imageable area, while Windows merges A4 portrait into the queue's `DEVMODE` and fits the page inside the printable area (it does not split at `VERTRES`). A4 is driver-mode only.
 
 **Windows**
 
@@ -221,7 +221,7 @@ States: `received → queued → spooled → printing → done | failed | cancel
 
 ### Versioning
 
-`/health` returns `protocol: 1`, `version` and the media widths the build accepts (`papers: [58, 80, 210]`). Bikri requires a minimum protocol and agent version; an older agent is reported in the UI instead of being used silently. `/v1` stays backward compatible within a major protocol. The PWA requires protocol `1` and agent **0.1.9** or newer for thermal printing (`AGENT_MIN_VERSION` in `apps/pos/src/print/agent.ts`); an A4 till additionally needs **0.1.12** and its `papers` entry for 210 mm (`AGENT_A4_MIN_VERSION`). 0.1.11 advertised 210 mm but tiled CUPS A4 pages, so it is rejected for A4. The wizard marks an older agent as outdated and refuses to save it as an A4 transport; the A4 print action also probes `/health` and falls back to the system dialog instead of sending a 210 mm job to a thermal-only agent. The A4-capable build is **0.1.12** (`AGENT_RELEASE_TAG`), which adds A4 `papers`, Windows `DEVMODE`/fit-to-page printing and the CUPS `fit-to-page` fix that stops A4 sheets tiling across 2–4 pages.
+`/health` returns `protocol: 1`, `version` and the media widths the build accepts (`papers: [58, 80, 210]`). Bikri requires a minimum protocol and agent version; an older agent is reported in the UI instead of being used silently. `/v1` stays backward compatible within a major protocol. The PWA requires protocol `1` and agent **0.1.9** or newer for thermal printing (`AGENT_MIN_VERSION` in `apps/pos/src/print/agent.ts`); an A4 till additionally needs **0.1.12** and its `papers` entry for 210 mm (`AGENT_A4_MIN_VERSION`). 0.1.11 advertised 210 mm but tiled CUPS A4 pages, so it is rejected for A4. The wizard marks an older agent as outdated and refuses to save it as an A4 transport; the A4 print action also probes `/health` and falls back to the system dialog instead of sending a 210 mm job to a thermal-only agent. The current A4-capable agent is **0.1.13** (`AGENT_RELEASE_TAG`); A4 requires at least 0.1.12, which added `papers`, Windows `DEVMODE`/fit-to-page printing and the CUPS `fit-to-page` fix that stops A4 sheets tiling across 2–4 pages. 0.1.13 hardens the Windows DPI edge case.
 
 ## 7. Security
 
@@ -320,7 +320,7 @@ apps/print-agent/
   go.mod
 ```
 
-Build matrix: `windows/amd64`, `windows/arm64` (optional), `linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`. CI: `ubuntu-latest`, `windows-latest`, `macos-latest`; `go test ./...`, cross-builds, signing only on Windows/macOS release jobs.
+Build matrix: `windows/amd64`, `windows/arm64` (optional), `linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`. CI runs on `ubuntu-latest`: `go test -race ./...`, `GOOS=windows` vet and test compilation, and cross-builds; signing runs only on Windows/macOS release jobs.
 
 ## 10. Bikri client changes
 
@@ -537,7 +537,7 @@ GET /v1/health
 ```json
 {
   "app": "bikri-print-agent",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "protocol": 1,
   "platform": "windows/amd64",
   "paired": true,

@@ -1,10 +1,13 @@
 import {
+  EXPORT_HIDDEN_COLUMNS,
+  EXPORT_JSON_SERVER_COLUMNS,
   isPinVerifierValid,
   isTimeZone,
   LOCAL_ONLY_COLUMNS,
   SYNC_EXPORT_ORDER,
   SYNC_IMPORT_ORDER,
 } from '@bikri/core';
+import { TABLE_COLUMNS } from '@bikri/db/tables';
 import type { ExportRow } from './types.ts';
 import { ZipFileReader } from './zipReader.ts';
 
@@ -274,10 +277,11 @@ export type ParsedExport = {
 };
 
 function exportedAtOf(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
+    return value;
   if (typeof value === 'string') {
     const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) return parsed;
+    if (Number.isSafeInteger(parsed) && parsed >= 0) return parsed;
   }
   return null;
 }
@@ -514,6 +518,22 @@ export function missingRestoreTables(
   return SYNC_IMPORT_ORDER.filter((tbl) => !present.has(tbl));
 }
 
+const ALLOWED_COLUMNS = new Map<string, ReadonlySet<string>>();
+/** Mirror the server import allowlist: client columns plus JSON-only restore fields. */
+function allowedColumnsFor(tbl: string): ReadonlySet<string> {
+  let set = ALLOWED_COLUMNS.get(tbl);
+  if (set !== undefined) return set;
+  const hidden = new Set(['tenant_id', ...(EXPORT_HIDDEN_COLUMNS[tbl] ?? [])]);
+  const keepJson = new Set(EXPORT_JSON_SERVER_COLUMNS[tbl] ?? []);
+  set = new Set(
+    ((TABLE_COLUMNS as Record<string, readonly string[]>)[tbl] ?? []).filter(
+      (column) => !hidden.has(column) || keepJson.has(column),
+    ),
+  );
+  ALLOWED_COLUMNS.set(tbl, set);
+  return set;
+}
+
 const LOCAL_ONLY_SETS = new Map<string, ReadonlySet<string>>();
 const NO_LOCAL_ONLY: ReadonlySet<string> = new Set();
 
@@ -538,9 +558,11 @@ function importableInto(
   out: Record<string, string | number | null> | null,
 ): boolean {
   const localOnly = localOnlyFor(tbl);
+  const allowed = tbl === undefined ? null : allowedColumnsFor(tbl);
   for (const key in row) {
     if (!Object.hasOwn(row, key)) continue;
     if (key === 'tenant_id' || localOnly.has(key)) continue;
+    if (allowed !== null && !allowed.has(key)) return false;
     const value = row[key];
     if (value === null) {
       if (out !== null) out[key] = value;

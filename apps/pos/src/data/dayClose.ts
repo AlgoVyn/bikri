@@ -6,7 +6,11 @@ import { csvCell, rupeesCsv2 } from '../lib/csv.ts';
 import type { TableSource } from './caches.ts';
 import { queuePrintJob } from './printJobs.ts';
 import type { LedgerContext } from './products.ts';
-import { type PrinterKv, printerKind } from './receipt.ts';
+import {
+  hasConfiguredPrinter,
+  type PrinterKv,
+  printerKind,
+} from './receipt.ts';
 import { shopTimeZoneValue } from './shopTimeZone.ts';
 import { auditLog, writeAction, writeScope } from './write.ts';
 
@@ -328,9 +332,9 @@ export async function closeDay(
       // A missing printer config is not a configured printer: queueing a phantom
       // job here would print an old Z-report once a printer is finally added.
       if (
-        printer?.transport &&
+        hasConfiguredPrinter(printer) &&
         printerKind(printer) !== 'a4' &&
-        printer.print_day_close !== false
+        printer?.print_day_close !== false
       )
         await queueDayClosePrint(db, String(row.id), {
           now: Number(row.period_end) || now,

@@ -25,7 +25,11 @@ import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { CART_IDS, emptyCart, isEmptyCart, loadCarts } from '../data/cart.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
-import { type PrinterKv, printerKind } from '../data/receipt.ts';
+import {
+  hasConfiguredPrinter,
+  type PrinterKv,
+  printerKind,
+} from '../data/receipt.ts';
 import { queueRefundPrint } from '../data/refundReceipt.ts';
 import {
   computeRefund,
@@ -196,9 +200,7 @@ export function RefundDialog({
   const printOn =
     printerKind(printer) === 'a4'
       ? false
-      : printer
-        ? printer.auto_print !== false
-        : false;
+      : hasConfiguredPrinter(printer) && printer?.auto_print !== false;
   const a4 = useA4PrintAction({
     title: t('ui.a4_refund_title'),
     onError: (message) => toast.push(message, 'error'),

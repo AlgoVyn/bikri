@@ -5,8 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getDb } from '../data/db.ts';
 import { dropTestDbs } from '../data/testDb.ts';
 import {
+  buildCatalogueIndex,
   clearWarmCatalogue,
+  loadCatalogueMaster,
   loadStockLevels,
+  patchCatalogueIndex,
   useCatalogueMaster,
   useStockLevels,
 } from './catalogue.ts';
@@ -145,5 +148,35 @@ describe('live catalogue hooks', () => {
     spy.mockRestore();
     expect(final.get('p1')).toBe(3000);
     expect(final.get('p2')).toBe(4000);
+  });
+});
+
+describe('catalogue patch bases', () => {
+  it('drops no keys when a newer levels map skipped a revision', async () => {
+    clearWarmCatalogue();
+    const db = getDb();
+    await db.products.bulkPut([row('p1', 'Phone'), row('p2', 'Cover')]);
+    await db.stock_levels.bulkPut([
+      { product_id: 'p1', on_hand_milli: 1000 },
+      { product_id: 'p2', on_hand_milli: 1000 },
+    ]);
+    const master = await loadCatalogueMaster(db);
+    const levels0 = await loadStockLevels(db);
+    const prev = buildCatalogueIndex(master, levels0, new Map(), 'avg');
+
+    await db.stock_levels.put({ product_id: 'p1', on_hand_milli: 3000 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const levels1 = await loadStockLevels(db);
+    expect(levels1.get('p1')).toBe(3000);
+
+    await db.stock_levels.put({ product_id: 'p2', on_hand_milli: 4000 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const levels2 = await loadStockLevels(db);
+    expect(levels2.get('p2')).toBe(4000);
+
+    const rows = patchCatalogueIndex(prev, levels2, 'avg');
+    expect(rows).not.toBeNull();
+    expect(rows?.find((entry) => entry.product.id === 'p1')?.onHand).toBe(3000);
+    expect(rows?.find((entry) => entry.product.id === 'p2')?.onHand).toBe(4000);
   });
 });
