@@ -4,6 +4,7 @@ import { canvasFont, prepareCanvasFonts } from '../lib/canvasFont.ts';
 import { formatShopMoney } from '../lib/money';
 import { CANVAS } from '../lib/palette.ts';
 import { fitText } from '../print/canvasText.ts';
+import { logoOnlyHeader } from '../print/headerLayout.ts';
 import { A4_HEIGHT } from '../print/paginate.ts';
 import { canvasBlob, canvasesToPdfBlob } from '../print/receiptImage.ts';
 
@@ -172,7 +173,9 @@ async function draw(
   const totalDebit = allRows.reduce((sum, row) => sum + row.debit, 0);
   const totalCredit = allRows.reduce((sum, row) => sum + row.credit, 0);
   const closingBalance = allRows.at(-1)?.balance ?? meta.openingBalance;
-  const tableY = 470;
+  const header = logoOnlyHeader(meta.logo, meta.showLogo, meta.showShopName);
+  const headerShift = header.shift;
+  const tableY = 470 + headerShift;
   const contentBottom =
     tableY +
     48 +
@@ -196,11 +199,16 @@ async function draw(
   ctx.fillRect(0, 0, WIDTH, height);
 
   // White header: shop mark, name and contact at the start; statement title at the end.
-  const cardX = boxLeft(MARGIN, 92);
-  const cardY = 64;
-  if (meta.logo && meta.showLogo !== false) {
-    drawBitmap(ctx, meta.logo, cardX, cardY, 92, 92);
-  } else if (meta.showLogo !== false) {
+  const logoOnly = header.logoOnly;
+  const hasMark = meta.showLogo !== false;
+  const hasLogo = meta.logo != null && hasMark;
+  const logoWidth = logoOnly ? header.logoWidth : 92;
+  const logoHeight = logoOnly ? header.logoHeight : 92;
+  const cardX = boxLeft(MARGIN, logoWidth);
+  const cardY = logoOnly ? header.logoY : 64;
+  if (hasLogo && meta.logo) {
+    drawBitmap(ctx, meta.logo, cardX, cardY, logoWidth, logoHeight);
+  } else if (hasMark) {
     const markX = boxLeft(MARGIN, 84);
     ctx.fillStyle = NAVY;
     rounded(ctx, markX, cardY, 84, 84, 14);
@@ -215,28 +223,40 @@ async function draw(
     );
     ctx.textAlign = startSide;
   }
-  const shopTextX = rtl ? WIDTH - MARGIN - 116 : MARGIN + 116;
-  const shopMax = rtl
-    ? shopTextX - MARGIN - 420
-    : WIDTH - MARGIN - shopTextX - 420;
+  const hasName = meta.showShopName !== false;
+  const shopTextX =
+    hasMark && !logoOnly
+      ? rtl
+        ? WIDTH - MARGIN - 116
+        : MARGIN + 116
+      : edge(MARGIN);
+  const shopMax = logoOnly
+    ? WIDTH - MARGIN * 2
+    : hasMark || hasName
+      ? rtl
+        ? shopTextX - MARGIN - 420
+        : WIDTH - MARGIN - shopTextX - 420
+      : WIDTH - MARGIN * 2;
   ctx.textAlign = startSide;
   ctx.fillStyle = NAVY;
   ctx.font = canvasFont(meta.lang, 700, 34);
-  if (meta.showShopName !== false)
+  if (hasName)
     ctx.fillText(fitText(ctx, meta.shopName, shopMax), shopTextX, 102);
   ctx.fillStyle = CANVAS.muted;
   ctx.font = canvasFont(meta.lang, 400, 17);
+  const addressY = logoOnly ? header.addressY : hasMark || hasName ? 132 : 102;
+  const contactY = logoOnly ? header.contactY : hasMark || hasName ? 160 : 132;
   if (meta.shopAddress.trim())
     ctx.fillText(
       fitText(ctx, meta.shopAddress.trim(), shopMax),
       shopTextX,
-      132,
+      addressY,
     );
   if (meta.shopPhone.trim())
     ctx.fillText(
       `${meta.labels.phone}: ${meta.shopPhone.trim()}`,
       shopTextX,
-      160,
+      contactY,
     );
   ctx.textAlign = endSide;
   ctx.fillStyle = NAVY;
@@ -251,13 +271,13 @@ async function draw(
   ctx.fillText(meta.labels.asOf, rtl ? MARGIN : WIDTH - MARGIN, 132);
   ctx.textAlign = startSide;
   ctx.fillStyle = NAVY;
-  ctx.fillRect(MARGIN, 190, WIDTH - MARGIN * 2, 4);
+  ctx.fillRect(MARGIN, logoOnly ? header.ruleY : 190, WIDTH - MARGIN * 2, 4);
 
   // Customer + period strip: a thin outlined strip, not a filled card.
   ctx.save();
   ctx.strokeStyle = CANVAS.rule;
   ctx.lineWidth = 1;
-  rounded(ctx, MARGIN, 204, WIDTH - MARGIN * 2, 104, 10);
+  rounded(ctx, MARGIN, 204 + headerShift, WIDTH - MARGIN * 2, 104, 10);
   ctx.stroke();
   ctx.restore();
   const customerX = rtl ? WIDTH - MARGIN - 24 : MARGIN + 24;
@@ -265,7 +285,7 @@ async function draw(
   ctx.textAlign = startSide;
   ctx.fillStyle = CANVAS.muted;
   ctx.font = canvasFont(meta.lang, 400, 15);
-  ctx.fillText(meta.labels.customer, customerX, 234);
+  ctx.fillText(meta.labels.customer, customerX, 234 + headerShift);
   ctx.fillStyle = CANVAS.ink;
   ctx.font = canvasFont(meta.lang, 700, 24);
   ctx.fillText(
@@ -275,20 +295,24 @@ async function draw(
       560,
     ),
     customerX,
-    268,
+    268 + headerShift,
   );
   if (meta.phone.trim()) {
     ctx.fillStyle = CANVAS.muted;
     ctx.font = canvasFont(meta.lang, 400, 17);
-    ctx.fillText(`${meta.labels.phone}: ${meta.phone.trim()}`, customerX, 292);
+    ctx.fillText(
+      `${meta.labels.phone}: ${meta.phone.trim()}`,
+      customerX,
+      292 + headerShift,
+    );
   }
   ctx.textAlign = endSide;
   ctx.fillStyle = CANVAS.muted;
   ctx.font = canvasFont(meta.lang, 400, 15);
-  ctx.fillText(meta.labels.period, periodX, 234);
+  ctx.fillText(meta.labels.period, periodX, 234 + headerShift);
   ctx.fillStyle = CANVAS.ink;
   ctx.font = canvasFont(meta.lang, 700, 19);
-  ctx.fillText(meta.labels.periodValue, periodX, 268);
+  ctx.fillText(meta.labels.periodValue, periodX, 268 + headerShift);
   ctx.textAlign = startSide;
 
   // Summary cards.
@@ -307,19 +331,23 @@ async function draw(
     ctx.save();
     ctx.strokeStyle = CANVAS.rule;
     ctx.lineWidth = 1;
-    rounded(ctx, x, 336, cardWidth, 92, 10);
+    rounded(ctx, x, 336 + headerShift, cardWidth, 92, 10);
     ctx.stroke();
     ctx.restore();
     ctx.textAlign = startSide;
     ctx.fillStyle = CANVAS.muted;
     ctx.font = canvasFont(meta.lang, 400, 15);
-    ctx.fillText(fitText(ctx, card.label, cardWidth - 32), textX, 366);
+    ctx.fillText(
+      fitText(ctx, card.label, cardWidth - 32),
+      textX,
+      366 + headerShift,
+    );
     ctx.fillStyle = index === 3 ? NAVY : CANVAS.ink;
     ctx.font = canvasFont(meta.lang, 700, 23);
     ctx.fillText(
       fitText(ctx, formatShopMoney(card.value), cardWidth - 32),
       textX,
-      402,
+      402 + headerShift,
     );
   });
 
@@ -479,7 +507,7 @@ function statementHeight(
   showOpening: boolean,
 ): number {
   const extras = showOpening && meta.openingBalance !== 0 ? 1 : 0;
-  const tableY = 470;
+  const tableY = 470 + statementHeaderShift(meta);
   const contentBottom =
     tableY +
     48 +
@@ -504,9 +532,10 @@ function statementPageGroups(
   if (statementHeight(meta, meta.rows, true) <= A4_HEIGHT) return null;
   // The opening row only exists on page 1, but reserving it everywhere keeps
   // the first page from overflowing by one row.
+  const tableY = 470 + statementHeaderShift(meta);
   const capacity =
     A4_HEIGHT -
-    470 -
+    tableY -
     48 -
     30 -
     150 -
@@ -588,6 +617,13 @@ function paintStatementPageNumber(
     A4_HEIGHT - 88,
   );
   ctx.restore();
+}
+
+/** Extra header height for a logo-only statement (shop name hidden). */
+export function statementHeaderShift(
+  meta: Pick<StatementFileMeta, 'showShopName' | 'showLogo' | 'logo'>,
+): number {
+  return logoOnlyHeader(meta.logo, meta.showLogo, meta.showShopName).shift;
 }
 
 /** True multi-page render for long statements, without cutting ledger rows. */

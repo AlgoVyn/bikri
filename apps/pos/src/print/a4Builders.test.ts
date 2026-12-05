@@ -8,6 +8,7 @@ import { completeSale } from '../data/sale.ts';
 import { dropTestDbs } from '../data/testDb.ts';
 import { addShop, NOW, sale, shopWithStock, t2Cart } from '../data/testShop.ts';
 import { voidSale } from '../data/voids.ts';
+import { a4HeaderSpec, a4IdentityLayout } from './a4Document.ts';
 import {
   dayCloseA4Document,
   quotationA4Document,
@@ -270,5 +271,154 @@ describe('Option B A4 builders', () => {
     expect(doc).not.toBeNull();
     expect(doc?.title).toBe('DAY CLOSE');
     expect(doc?.totals.length).toBeGreaterThan(0);
+  });
+});
+
+describe('A4 logo-only header', () => {
+  it('stacks the address and phone below a larger logo when the shop name is hidden', () => {
+    const spec = a4HeaderSpec({
+      shop: {
+        name: 'Bilal Mobile',
+        address: 'Main Bazaar',
+        phone: '03001234567',
+        receiptHeader: '',
+        receiptFooter: '',
+        showPaymentDetails: true,
+        showCashierOnReceipt: true,
+        taxLabel: 'Sales tax',
+        numberGrouping: 'intl',
+        ntn: '',
+        strn: '',
+        printWarranty: false,
+        showYouSaved: false,
+        timeZone: 'Asia/Karachi',
+        showShopName: false,
+        showLogo: true,
+      },
+      logo: {
+        width: 480,
+        height: 140,
+        format: 'gray',
+        data: new Uint8Array(480 * 140),
+      },
+    });
+    expect(spec.logoOnly).toBe(true);
+    expect(spec.logoWidth).toBe(320);
+    expect(spec.logoHeight).toBe(93);
+    expect(spec.addressY).toBeGreaterThan(spec.logoY + spec.logoHeight);
+    expect(spec.shift).toBe(25);
+  });
+
+  it('keeps the existing side-by-side header when the name is shown', () => {
+    const spec = a4HeaderSpec({
+      shop: {
+        name: 'Bilal Mobile',
+        address: 'Main Bazaar',
+        phone: '03001234567',
+        receiptHeader: '',
+        receiptFooter: '',
+        showPaymentDetails: true,
+        showCashierOnReceipt: true,
+        taxLabel: 'Sales tax',
+        numberGrouping: 'intl',
+        ntn: '',
+        strn: '',
+        printWarranty: false,
+        showYouSaved: false,
+        timeZone: 'Asia/Karachi',
+        showShopName: true,
+        showLogo: true,
+      },
+      logo: null,
+    });
+    expect(spec.logoOnly).toBe(false);
+    expect(spec.shift).toBe(0);
+  });
+});
+
+describe('A4 header option matrix', () => {
+  const shop = (showLogo: boolean, showShopName: boolean) => ({
+    name: 'Bilal Mobile',
+    address: 'Main Bazaar',
+    phone: '03001234567',
+    receiptHeader: '',
+    receiptFooter: '',
+    showPaymentDetails: true,
+    showCashierOnReceipt: true,
+    taxLabel: 'Sales tax',
+    numberGrouping: 'intl' as const,
+    ntn: '',
+    strn: '',
+    printWarranty: false,
+    showYouSaved: false,
+    timeZone: 'Asia/Karachi',
+    showLogo,
+    showShopName,
+  });
+  const logo = {
+    width: 480,
+    height: 140,
+    format: 'gray' as const,
+    data: new Uint8Array(480 * 140),
+  };
+
+  it('keeps a logo column only when the logo is actually shown', () => {
+    expect(
+      a4IdentityLayout({ shop: shop(true, true), logo, lang: 'en' }).shopX,
+    ).toBe(196);
+    expect(
+      a4IdentityLayout({ shop: shop(false, true), logo: null, lang: 'en' })
+        .shopX,
+    ).toBe(80);
+    expect(
+      a4IdentityLayout({ shop: shop(false, false), logo: null, lang: 'en' })
+        .shopX,
+    ).toBe(80);
+    expect(
+      a4IdentityLayout({ shop: shop(true, false), logo, lang: 'en' }).shopX,
+    ).toBe(80);
+  });
+
+  it('moves the contact block up when neither identity line is shown', () => {
+    const none = a4IdentityLayout({
+      shop: shop(false, false),
+      logo: null,
+      lang: 'en',
+    });
+    expect(none.addressY).toBe(94);
+    expect(none.contactY).toBe(118);
+  });
+
+  it('reserves the fallback mark column when no logo is uploaded', () => {
+    const fallback = a4IdentityLayout({
+      shop: shop(true, true),
+      logo: null,
+      lang: 'en',
+    });
+    expect(fallback.hasMark).toBe(true);
+    expect(fallback.hasLogo).toBe(false);
+    expect(fallback.shopX).toBe(196);
+    expect(fallback.addressY).toBe(122);
+    expect(fallback.contactY).toBe(146);
+  });
+
+  it('keeps the contact block beside a fallback mark when the name is hidden', () => {
+    const fallback = a4IdentityLayout({
+      shop: shop(true, false),
+      logo: null,
+      lang: 'en',
+    });
+    expect(fallback.shopX).toBe(196);
+    expect(fallback.addressY).toBe(122);
+    expect(fallback.contactY).toBe(146);
+  });
+
+  it('mirrors the identity column in Urdu', () => {
+    const rtl = a4IdentityLayout({
+      shop: shop(true, true),
+      logo,
+      lang: 'ur',
+    });
+    expect(rtl.shopX).toBe(1240 - 80 - 116);
   });
 });

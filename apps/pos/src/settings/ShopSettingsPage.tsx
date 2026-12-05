@@ -11,6 +11,10 @@ import {
   textareaClass,
 } from '../components/classes.ts';
 import { StoreIcon } from '../components/icons.tsx';
+import {
+  type LogoCrop,
+  LogoCropDialog,
+} from '../components/LogoCropDialog.tsx';
 import { PageLoading } from '../components/PageLoading';
 import { PhoneInput } from '../components/PhoneInput.tsx';
 import { useToast } from '../components/Toast.tsx';
@@ -81,6 +85,7 @@ function ShopForm() {
   /** A chosen file is still being resized/dithered; Save must wait for it. */
   const [logoProcessing, setLogoProcessing] = useState(false);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [logoFile, setLogoFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   /** A typed phone that cannot be parsed must block Save, not erase the saved one. */
   const [phoneValid, setPhoneValid] = useState(true);
@@ -192,10 +197,14 @@ function ShopForm() {
       branchGuard.unlock();
     }
   };
-  const chooseLogo = async (file: File) => {
+  const chooseLogo = (file: File) => {
+    setLogoFile(file);
+  };
+  const applyLogo = async (file: File, crop: LogoCrop) => {
+    setLogoFile(null);
     setLogoProcessing(true);
     try {
-      const processed = await processLogo(file);
+      const processed = await processLogo(file, crop);
       setLogoDraft({
         png: processed.png,
         sha256: processed.sha256,
@@ -345,7 +354,7 @@ function ShopForm() {
             className="sr-only"
             onChange={(event) => {
               const file = event.target.files?.[0];
-              if (file) void chooseLogo(file);
+              if (file) chooseLogo(file);
               event.target.value = '';
             }}
           />
@@ -722,6 +731,15 @@ function ShopForm() {
           </Link>
         </div>
       </section>
+
+      <LogoCropDialog
+        open={logoFile !== null}
+        file={logoFile}
+        onClose={() => setLogoFile(null)}
+        onConfirm={(crop) => {
+          if (logoFile) void applyLogo(logoFile, crop);
+        }}
+      />
     </SettingsPageLayout>
   );
 }

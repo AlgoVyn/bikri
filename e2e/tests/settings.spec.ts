@@ -74,6 +74,71 @@ test.describe('Settings (T-050)', () => {
     ).toBeVisible();
   });
 
+  test('a logo crop selects only the dragged area', async ({ page }) => {
+    await openReadyShop(page, '/bikri/settings/shop');
+    const image = page.getByAltText('Logo image to crop');
+    await page.getByTestId('logo-input').setInputFiles({
+      name: 'logo.png',
+      mimeType: 'image/png',
+      buffer: await logoPng(page),
+    });
+    await expect(
+      page.getByRole('dialog', { name: 'Select logo area' }),
+    ).toBeVisible();
+    const box = await image.boundingBox();
+    expect(box).not.toBeNull();
+    if (box) {
+      await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.8);
+      await page.mouse.up();
+    }
+    await page.getByRole('button', { name: 'Use selected area' }).click();
+    await page
+      .getByRole('button', { name: 'Save', exact: true })
+      .first()
+      .click();
+    await expect(page.getByText('Settings saved.')).toBeVisible();
+    const logo = (
+      await idbAll<{ key: string; value: { width: number; height: number } }>(
+        page,
+        'kv',
+      )
+    ).find((row) => row.key === 'logo_bitmap');
+    expect(logo?.value.width).toBe(120);
+    expect(logo?.value.height).toBeGreaterThanOrEqual(59);
+    expect(logo?.value.height).toBeLessThanOrEqual(61);
+  });
+
+  test('the crop area supports keyboard resizing', async ({ page }) => {
+    await openReadyShop(page, '/bikri/settings/shop');
+    await page.getByTestId('logo-input').setInputFiles({
+      name: 'logo.png',
+      mimeType: 'image/png',
+      buffer: await logoPng(page),
+    });
+    const area = page.getByRole('button', { name: 'Logo crop area' });
+    await expect(area).toBeVisible();
+    await area.focus();
+    for (let step = 0; step < 10; step += 1)
+      await page.keyboard.press('Shift+ArrowLeft');
+    await page.getByRole('button', { name: 'Use selected area' }).click();
+    await page
+      .getByRole('button', { name: 'Save', exact: true })
+      .first()
+      .click();
+    await expect(page.getByText('Settings saved.')).toBeVisible();
+    const logo = (
+      await idbAll<{ key: string; value: { width: number; height: number } }>(
+        page,
+        'kv',
+      )
+    ).find((row) => row.key === 'logo_bitmap');
+    expect(logo?.value.width).toBe(240);
+    expect(logo?.value.height).toBeGreaterThanOrEqual(99);
+    expect(logo?.value.height).toBeLessThanOrEqual(101);
+  });
+
   test('the shop section Save stores the logo, and its preview survives navigation', async ({
     page,
   }) => {
@@ -87,6 +152,10 @@ test.describe('Settings (T-050)', () => {
       mimeType: 'image/png',
       buffer: await logoPng(page),
     });
+    await expect(
+      page.getByRole('dialog', { name: 'Select logo area' }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Use selected area' }).click();
     const logoPreview = page.getByTestId('logo-preview');
     await expect(logoPreview).toBeVisible();
     const receiptLogo = page

@@ -201,6 +201,38 @@ describe('transports (06 §10)', () => {
     expect(seenWidth).toBeLessThanOrEqual(173);
   });
 
+  it('caps the system-print logo at the receipt height', async () => {
+    const { db } = await soldShop('psSystemLogo');
+    await db.kv.put({
+      key: 'logo_bitmap',
+      value: {
+        width: 400,
+        height: 400,
+        data: new Uint8Array(400 * 400).fill(255),
+        format: 'gray',
+      },
+    });
+    let seenWidth = 0;
+    let seenHeight = 0;
+    await printBlocks(
+      db,
+      [{ t: 'logo' }, { t: 'text', text: 'Receipt' }],
+      { transport: 'system', paper_mm: 80 },
+      {
+        usb: null,
+        serial: null,
+        logoUrl: (logo) => {
+          seenWidth = logo.width;
+          seenHeight = logo.height;
+          return null;
+        },
+        system: async () => ({ ok: true }),
+      },
+    );
+    expect(seenWidth).toBeLessThanOrEqual(346);
+    expect(seenHeight).toBe(120);
+  });
+
   it('chunks USB writes at 4096 bytes', async () => {
     const big = new Uint8Array(10_000).fill(7);
     expect(chunks(big).map((c) => c.length)).toEqual([4096, 4096, 1808]);

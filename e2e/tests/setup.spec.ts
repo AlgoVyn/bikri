@@ -146,6 +146,10 @@ test.describe('setup wizard (T-012)', () => {
       mimeType: 'image/png',
       buffer: await bigLogo(page),
     });
+    await expect(
+      page.getByRole('dialog', { name: 'Select logo area' }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Use selected area' }).click();
     const preview = page.getByAltText('Logo as the printer prints it');
     await expect(preview).toBeVisible();
     expect(
@@ -227,6 +231,16 @@ test.describe('setup wizard (T-012)', () => {
     await page.getByLabel('پن دوبارہ ہندسہ 1').click();
     await page.keyboard.type('5937');
     await page.getByRole('button', { name: 'آگے' }).click();
+    await page.getByTestId('logo-input').setInputFiles({
+      name: 'logo.png',
+      mimeType: 'image/png',
+      buffer: await bigLogo(page),
+    });
+    await expect(
+      page.getByRole('dialog', { name: 'لوگو کا حصہ منتخب کریں' }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'منتخب حصہ استعمال کریں' }).click();
+    await expect(page.getByAltText('پرنٹر پر لوگو ایسا چھپے گا')).toBeVisible();
     await page.getByRole('button', { name: 'آگے' }).click();
     await page.getByRole('button', { name: 'ایک مصنوع شامل کریں' }).click();
     await page.getByLabel('مصنوع کا نام').fill('USB-C cable');
