@@ -2,6 +2,12 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.21] — 2026-12-05
+
+### Logo header and crop
+- **Logo-only headers:** A4 invoices, quotations, refunds, void/receipt documents, supplier returns, day closes and customer/supplier statements now handle every logo/name combination, including the initial-mark fallback when no logo has been uploaded. A logo-only header sizes the logo from its aspect ratio (cap 320×120), stacks contact details underneath, and shifts statement content by the actual header height instead of leaving overlaps or a large empty band. Thermal receipt logos use the same 120 px height cap through ESC/POS, the canvas renderer and system printing.
+- **Logo crop:** choosing a logo in Setup or Settings opens a crop dialog with a draggable selection, corner handles and arrow-key adjustment (Shift + arrows to resize), so the shop can use only the useful part of an uploaded image. The crop is applied before resizing/dithering and the saved hash/preview follows the cropped image.
+
 ## [1.2.20] — 2026-12-05
 
 ### 5 Dec review recheck remediation

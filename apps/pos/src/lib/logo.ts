@@ -14,6 +14,13 @@ export class LogoError extends Error {
   }
 }
 
+export type LogoArea = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
 export type ProcessedLogo = LogoData & {
   /** Resized logo (data URL), ≤ 576 px wide. */
   url: string;
@@ -59,23 +66,73 @@ async function sha256Hex(blob: Blob): Promise<string> {
     .join('');
 }
 
-/** screens/01 step 3: resize to ≤ 576 px wide, PNG for R2, gray bitmap for the printer. */
-export async function processLogo(file: File): Promise<ProcessedLogo> {
+/** Clamp a requested crop to the source image; null when it is unusable. */
+export function cropArea(
+  area: LogoArea | undefined,
+  naturalWidth: number,
+  naturalHeight: number,
+): LogoArea | null {
+  if (naturalWidth < 1 || naturalHeight < 1) return null;
+  const source = area ?? {
+    x: 0,
+    y: 0,
+    width: naturalWidth,
+    height: naturalHeight,
+  };
+  if (
+    !Number.isFinite(source.x) ||
+    !Number.isFinite(source.y) ||
+    !Number.isFinite(source.width) ||
+    !Number.isFinite(source.height) ||
+    source.width < 1 ||
+    source.height < 1
+  )
+    return null;
+  const x = Math.max(0, Math.min(naturalWidth - 1, Math.round(source.x)));
+  const y = Math.max(0, Math.min(naturalHeight - 1, Math.round(source.y)));
+  const width = Math.max(
+    1,
+    Math.min(naturalWidth - x, Math.round(source.width)),
+  );
+  const height = Math.max(
+    1,
+    Math.min(naturalHeight - y, Math.round(source.height)),
+  );
+  return { x, y, width, height };
+}
+
+/** screens/01 step 3: crop, resize to ≤ 576 px wide, PNG for R2, gray bitmap for the printer. */
+export async function processLogo(
+  file: File,
+  area?: LogoArea,
+): Promise<ProcessedLogo> {
   if (!TYPES.has(file.type) || file.size > LOGO_MAX_BYTES)
     throw new LogoError();
   const img = await loadImage(file);
   const natural = img.naturalWidth || LOGO_MAX_WIDTH;
   const naturalHeight = img.naturalHeight || natural;
-  let width = Math.min(LOGO_MAX_WIDTH, natural);
-  let height = Math.max(1, Math.round((naturalHeight * width) / natural));
+  const crop = cropArea(area, natural, naturalHeight);
+  if (!crop) throw new LogoError();
+  let width = Math.min(LOGO_MAX_WIDTH, crop.width);
+  let height = Math.max(1, Math.round((crop.height * width) / crop.width));
   if (height > LOGO_MAX_HEIGHT) {
     height = LOGO_MAX_HEIGHT;
-    width = Math.max(1, Math.round((natural * height) / naturalHeight));
+    width = Math.max(1, Math.round((crop.width * height) / crop.height));
   }
   const [c, ctx] = canvas(width, height);
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(img, 0, 0, width, height);
+  ctx.drawImage(
+    img,
+    crop.x,
+    crop.y,
+    crop.width,
+    crop.height,
+    0,
+    0,
+    width,
+    height,
+  );
   const png = await new Promise<Blob>((resolve, reject) => {
     c.toBlob((b) => (b ? resolve(b) : reject(new LogoError())), 'image/png');
   });

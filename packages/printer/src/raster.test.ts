@@ -154,13 +154,13 @@ describe('encodeGsV0', () => {
 });
 
 describe('logo preparation (06 §6)', () => {
-  it('scales to at most 60% of dots and 160 px tall, centred on the paper width', () => {
+  it('scales to at most 60% of dots and 120 px tall, centred on the paper width', () => {
     const logo = prepareLogo(
       gray(1000, 1000, () => 0),
       576,
     );
     expect(logo.width).toBe(576);
-    expect(logo.height).toBe(160);
+    expect(logo.height).toBe(120);
     const wide = prepareLogo(
       gray(2000, 100, () => 0),
       384,

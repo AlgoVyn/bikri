@@ -22,6 +22,10 @@ import {
   fieldClass,
 } from '../components/classes.ts';
 import { CheckIcon } from '../components/icons.tsx';
+import {
+  type LogoCrop,
+  LogoCropDialog,
+} from '../components/LogoCropDialog.tsx';
 import { MoneyInput } from '../components/MoneyInput.tsx';
 import { PhoneInput } from '../components/PhoneInput.tsx';
 import { ShopIllustration } from '../components/ShopIllustration.tsx';
@@ -155,11 +159,24 @@ function SetupWizardContent() {
   const [receipt, setReceipt] = useState(EMPTY_RECEIPT);
   const [taxText, setTaxText] = useState('0');
   const [logo, setLogo] = useState<ProcessedLogo | null>(null);
+  const [logoFile, setLogoFile] = useState<File | null>(null);
   const [showMore, setShowMore] = useState(false);
   const [product, setProduct] = useState<ProductDraft | null>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [phoneValid, setPhoneValid] = useState(true);
   const [busy, setBusy] = useState(false);
+  const applyLogo = async (file: File, crop: LogoCrop) => {
+    setLogoFile(null);
+    try {
+      setLogo(await processLogo(file, crop));
+      setErrors((value) => {
+        const { logo: _drop, ...rest } = value;
+        return rest;
+      });
+    } catch {
+      setErrors((value) => ({ ...value, logo: t('setup.errors.logo') }));
+    }
+  };
 
   useEffect(() => {
     const db = getDb();
@@ -668,24 +685,10 @@ function SetupWizardContent() {
                         accept="image/png,image/jpeg,image/svg+xml"
                         className="sr-only"
                         data-testid="logo-input"
-                        onChange={async (e) => {
+                        onChange={(e) => {
                           const file = e.target.files?.[0];
-                          if (!file) return;
-                          try {
-                            setLogo(await processLogo(file));
-                            setErrors((x) => {
-                              const { logo: _drop, ...rest } = x;
-                              return rest;
-                            });
-                          } catch {
-                            // Any decode/canvas failure is the same actionable message;
-                            // throwing here left the file picker with an unhandled
-                            // rejection and no feedback.
-                            setErrors((x) => ({
-                              ...x,
-                              logo: t('setup.errors.logo'),
-                            }));
-                          }
+                          if (file) setLogoFile(file);
+                          e.target.value = '';
                         }}
                       />
                     </label>
@@ -968,6 +971,14 @@ function SetupWizardContent() {
           ) : null}
         </form>
       </div>
+      <LogoCropDialog
+        open={logoFile !== null}
+        file={logoFile}
+        onClose={() => setLogoFile(null)}
+        onConfirm={(crop) => {
+          if (logoFile) void applyLogo(logoFile, crop);
+        }}
+      />
     </main>
   );
 }

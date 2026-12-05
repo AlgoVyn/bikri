@@ -8,6 +8,7 @@ import type { A4Labels, RasterSource, ReceiptShop } from '@bikri/printer';
 import { canvasFont, prepareCanvasFonts } from '../lib/canvasFont.ts';
 import { CANVAS } from '../lib/palette.ts';
 import { fitText, wrapCanvasText } from './canvasText.ts';
+import { logoOnlyHeader } from './headerLayout.ts';
 import { A4_HEIGHT } from './paginate.ts';
 import { canvasBlob, canvasesToPdfBlob } from './receiptImage.ts';
 
@@ -227,12 +228,94 @@ function rowHeights(doc: A4Document): number[] {
   });
 }
 
+/** Header geometry. A logo-only header is centred under the mark when the shop name is hidden. */
+export function a4HeaderSpec(doc: Pick<A4Document, 'shop' | 'logo'>): {
+  logoOnly: boolean;
+  shift: number;
+  logoY: number;
+  logoWidth: number;
+  logoHeight: number;
+  addressY: number;
+  contactY: number;
+  ruleY: number;
+} {
+  const only = logoOnlyHeader(
+    doc.logo,
+    doc.shop.showLogo,
+    doc.shop.showShopName,
+  );
+  if (!only.logoOnly)
+    return {
+      logoOnly: false,
+      shift: 0,
+      logoY: 64,
+      logoWidth: 92,
+      logoHeight: 92,
+      addressY: 122,
+      contactY: 146,
+      ruleY: 190,
+    };
+  return only;
+}
+
+export type A4IdentityLayout = ReturnType<typeof a4HeaderSpec> & {
+  /** A real bitmap is present and the shop setting allows it. */
+  hasLogo: boolean;
+  /** Something occupies the logo slot, including the initial-mark fallback. */
+  hasMark: boolean;
+  hasName: boolean;
+  shopX: number;
+  shopMax: number;
+  nameY: number;
+};
+
+/** The identity block positions for all four logo/name combinations. */
+export function a4IdentityLayout(
+  doc: Pick<A4Document, 'shop' | 'logo' | 'lang'>,
+): A4IdentityLayout {
+  const header = a4HeaderSpec(doc);
+  const rtl = doc.lang === 'ur';
+  const hasMark = doc.shop.showLogo !== false;
+  const hasLogo = doc.logo != null && hasMark;
+  const hasName = doc.shop.showShopName !== false;
+  const shopX =
+    hasMark && !header.logoOnly
+      ? rtl
+        ? WIDTH - MARGIN - 116
+        : MARGIN + 116
+      : rtl
+        ? WIDTH - MARGIN
+        : MARGIN;
+  const addressY = header.logoOnly
+    ? header.addressY
+    : hasMark || hasName
+      ? header.logoY + 58
+      : header.logoY + 30;
+  const contactY = header.logoOnly
+    ? header.contactY
+    : hasMark || hasName
+      ? header.logoY + 82
+      : header.logoY + 54;
+  return {
+    ...header,
+    hasLogo,
+    hasMark,
+    hasName,
+    shopX,
+    shopMax: header.logoOnly ? CONTENT : 620,
+    nameY: header.logoY + 30,
+    addressY,
+    contactY,
+  };
+}
+
 function computeLayout(doc: A4Document): Layout {
+  const headerShift = a4HeaderSpec(doc).shift;
   const detailsHeight = 30 + doc.details.length * 28 + 18;
   const partyLines = doc.party?.lines?.length ?? 0;
   const partyHeight = 28 + partyLines * 24;
   const metaHeight = Math.max(detailsHeight, partyHeight);
-  const tableTop = 210 + metaHeight + 34;
+  const tableTop = 210 + headerShift + metaHeight + 34;
   const header = 36;
   const rows = rowHeights(doc).reduce((sum, value) => sum + value, 0);
   const tableBottom = tableTop + header + rows;
@@ -291,11 +374,20 @@ export async function renderA4Document(
   const font = (weight: number, px: number) => canvasFont(doc.lang, weight, px);
 
   // Header: shop at the start, document title at the end. No band; one navy rule.
-  const headerY = 64;
-  const logoX = rtl ? WIDTH - MARGIN - 92 : MARGIN;
-  if (doc.logo) {
-    drawBitmap(ctx, doc.logo, logoX, headerY, 92, 92);
-  } else if (doc.shop.showLogo !== false) {
+  const header = a4HeaderSpec(doc);
+  const identity = a4IdentityLayout(doc);
+  const headerY = header.logoY;
+  const logoX = rtl ? WIDTH - MARGIN - header.logoWidth : MARGIN;
+  if (identity.hasLogo && doc.logo) {
+    drawBitmap(
+      ctx,
+      doc.logo,
+      logoX,
+      headerY,
+      header.logoWidth,
+      header.logoHeight,
+    );
+  } else if (identity.hasMark) {
     const markX = rtl ? WIDTH - MARGIN - 84 : MARGIN;
     ctx.fillStyle = NAVY;
     rounded(ctx, markX, headerY, 84, 84, 14);
@@ -312,20 +404,19 @@ export async function renderA4Document(
       },
     );
   }
-  const shopX = rtl ? WIDTH - MARGIN - 116 : MARGIN + 116;
-  if (doc.shop.showShopName !== false)
-    text(ctx, doc.shop.name, shopX, headerY + 30, {
+  if (identity.hasName)
+    text(ctx, doc.shop.name, identity.shopX, identity.nameY, {
       font: font(700, 34),
       fill: NAVY,
       align: startSide,
       maxWidth: 480,
       rtl,
     });
-  text(ctx, doc.shop.address, shopX, headerY + 58, {
+  text(ctx, doc.shop.address, identity.shopX, identity.addressY, {
     font: font(400, 17),
     fill: MUTED,
     align: startSide,
-    maxWidth: 620,
+    maxWidth: identity.shopMax,
     rtl,
   });
   const contact = [
@@ -336,11 +427,11 @@ export async function renderA4Document(
     .filter(Boolean)
     .join('  ·  ');
   if (contact) {
-    text(ctx, contact, shopX, headerY + 82, {
+    text(ctx, contact, identity.shopX, identity.contactY, {
       font: font(400, 16),
       fill: MUTED,
       align: startSide,
-      maxWidth: 620,
+      maxWidth: identity.shopMax,
       rtl,
     });
   }
@@ -366,10 +457,10 @@ export async function renderA4Document(
     rtl,
   });
   ctx.fillStyle = NAVY;
-  ctx.fillRect(MARGIN, 190, CONTENT, 4);
+  ctx.fillRect(MARGIN, header.ruleY, CONTENT, 4);
 
   // Billed-to block and invoice details box.
-  const metaTop = 218;
+  const metaTop = 218 + header.shift;
   const partyX = edge(MARGIN);
   if (doc.party) {
     text(ctx, doc.party.heading.toUpperCase(), partyX, metaTop, {
