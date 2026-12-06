@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   type ReactNode,
+  useDeferredValue,
   useEffect,
   useId,
   useMemo,
@@ -29,12 +30,17 @@ import {
   UsersIcon,
 } from '../components/icons.tsx';
 import { KeyBadge } from '../components/KeyBadge.tsx';
+import { MoneyText } from '../components/MoneyText.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
+import { type SearchHit, searchAll } from '../data/search.ts';
+import { useBusinessDates } from '../data/useBusinessDates.ts';
+import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { composing, dialogOpen, ignoresHotkey } from '../lib/hotkeys.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
+import { seesAllDates } from '../state/reportScope.ts';
 import { useSession } from '../state/session.ts';
 import { loadDevicePrefs, togglePrivacyMode } from './devicePrefs.ts';
 
@@ -62,7 +68,17 @@ type Command = {
   run: () => void;
 };
 
-/** `Ctrl/Cmd+K` command palette and `?` shortcut sheet (docs/08 §6). */
+type PaletteItem =
+  | { kind: 'command'; command: Command }
+  | { kind: 'hit'; hit: SearchHit };
+
+const SEARCH_KINDS = ['product', 'customer', 'bill'] as const;
+const itemKey = (item: PaletteItem) =>
+  item.kind === 'command'
+    ? `command-${item.command.id}`
+    : `hit-${item.hit.kind}-${item.hit.id}`;
+
+/** One search palette for records and actions; `?` opens the shortcut sheet (docs/08 §6). */
 export function CommandPalette({
   autoOpen,
   onMounted,
@@ -76,7 +92,7 @@ export function CommandPalette({
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const toast = useToast();
-  const { can } = useCurrentStaff();
+  const { can, role, support, branchId } = useCurrentStaff();
   const readOnly = useReadOnly();
   const lock = useSession((state) => state.lock);
   const [open, setOpen] = useState(autoOpen !== undefined);
@@ -101,6 +117,20 @@ export function CommandPalette({
       [],
       false,
     ) ?? false;
+  const timeZone = useShopTimeZone();
+  const { today } = useBusinessDates(timeZone);
+  const allDates = seesAllDates(role, support, can('report.view'));
+  const deferredQuery = useDeferredValue(query);
+  const searchHits =
+    useLiveQuery(async () => {
+      if (!open || mode !== 'commands' || !deferredQuery.trim()) return [];
+      return searchAll(getDb(), deferredQuery, {
+        allDates,
+        today,
+        branchId: allDates ? null : branchId,
+        includeCustomers: can('payment.receive'),
+      });
+    }, [deferredQuery, allDates, branchId, today, can, mode, open]) ?? [];
 
   const commands = useMemo<Command[]>(() => {
     const go = (to: string) => () => {
@@ -245,7 +275,7 @@ export function CommandPalette({
     });
   }, [can, lock, navigate, pathname, privacyEnabled, readOnly, t, toast]);
 
-  const filtered = useMemo(() => {
+  const filteredCommands = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return commands;
     return commands.filter((command) =>
@@ -261,13 +291,54 @@ export function CommandPalette({
   }, [commands, recentIds]);
 
   const ordered = useMemo(() => {
-    if (query.trim() !== '') return filtered;
+    if (query.trim() !== '') return filteredCommands;
     const recent = new Set(recentCommands.map((command) => command.id));
     return [
       ...recentCommands,
       ...commands.filter((command) => !recent.has(command.id)),
     ];
-  }, [commands, filtered, query, recentCommands]);
+  }, [commands, filteredCommands, query, recentCommands]);
+
+  const orderedHits = useMemo(
+    () =>
+      SEARCH_KINDS.flatMap((kind) =>
+        searchHits.filter((hit) => hit.kind === kind),
+      ),
+    [searchHits],
+  );
+
+  const items = useMemo<PaletteItem[]>(() => {
+    if (query.trim() === '')
+      return ordered.map((command) => ({ kind: 'command', command }));
+    return [
+      ...orderedHits.map((hit) => ({ kind: 'hit' as const, hit })),
+      ...filteredCommands.map((command) => ({
+        kind: 'command' as const,
+        command,
+      })),
+    ];
+  }, [filteredCommands, ordered, orderedHits, query]);
+
+  const itemIndexes = useMemo(
+    () => new Map(items.map((item, index) => [itemKey(item), index])),
+    [items],
+  );
+  const indexOf = (item: PaletteItem) => itemIndexes.get(itemKey(item)) ?? 0;
+  const itemDomId = (item: PaletteItem) => `${listId}-${itemKey(item)}`;
+
+  const go = (hit: SearchHit) => {
+    setOpen(false);
+    setQuery('');
+    setActive(0);
+    if (hit.kind === 'product')
+      void navigate({ to: '/products/$id', params: { id: hit.id } });
+    else if (hit.kind === 'customer')
+      void navigate({
+        to: '/udhaar/$customerId',
+        params: { customerId: hit.id },
+      });
+    else void navigate({ to: '/sales/$id', params: { id: hit.id } });
+  };
 
   const remember = (id: string) => {
     setRecentIds((current) => {
@@ -281,7 +352,22 @@ export function CommandPalette({
     });
   };
 
+  const runItem = (item: PaletteItem) => {
+    if (item.kind === 'hit') {
+      go(item.hit);
+      return;
+    }
+    remember(item.command.id);
+    item.command.run();
+  };
+
   useEffect(() => {
+    const openSearch = () => {
+      setMode('commands');
+      setQuery('');
+      setActive(0);
+      setOpen(true);
+    };
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || composing(event)) return;
       if (
@@ -290,10 +376,19 @@ export function CommandPalette({
         !dialogOpen()
       ) {
         event.preventDefault();
-        setMode('commands');
-        setQuery('');
-        setActive(0);
-        setOpen(true);
+        openSearch();
+        return;
+      }
+      if (
+        event.key === '/' &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !dialogOpen() &&
+        !ignoresHotkey(event.target)
+      ) {
+        event.preventDefault();
+        openSearch();
         return;
       }
       if (event.key === '?' && !dialogOpen() && !ignoresHotkey(event.target)) {
@@ -303,23 +398,17 @@ export function CommandPalette({
         setOpen(true);
       }
     };
-    const openCommands = () => {
-      setMode('commands');
-      setQuery('');
-      setActive(0);
-      setOpen(true);
-    };
     const openShortcuts = () => {
       setMode('shortcuts');
       setActive(0);
       setOpen(true);
     };
     window.addEventListener('keydown', onKey);
-    window.addEventListener('bikri:commands', openCommands);
+    window.addEventListener('bikri:commands', openSearch);
     window.addEventListener('bikri:shortcuts', openShortcuts);
     return () => {
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('bikri:commands', openCommands);
+      window.removeEventListener('bikri:commands', openSearch);
       window.removeEventListener('bikri:shortcuts', openShortcuts);
     };
   }, []);
@@ -328,18 +417,25 @@ export function CommandPalette({
     if (open && mode === 'commands') inputRef.current?.focus();
   }, [open, mode]);
 
+  useEffect(() => {
+    if (!open || mode !== 'commands') return;
+    const item = items[active];
+    if (item) {
+      document
+        .getElementById(`${listId}-${itemKey(item)}`)
+        ?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [active, items, listId, mode, open]);
+
   const option = (command: Command, index: number) => (
     <button
-      key={command.id}
-      id={`${listId}-${command.id}`}
+      key={itemKey({ kind: 'command', command })}
+      id={itemDomId({ kind: 'command', command })}
       type="button"
       role="option"
       aria-selected={index === active}
       onMouseEnter={() => setActive(index)}
-      onClick={() => {
-        remember(command.id);
-        command.run();
-      }}
+      onClick={() => runItem({ kind: 'command', command })}
       className={`flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-start ${
         index === active ? 'bg-primary-subtle text-primary-subtle-ink' : ''
       }`}
@@ -359,8 +455,65 @@ export function CommandPalette({
     </button>
   );
 
+  const hitIcon = (hit: SearchHit) =>
+    hit.kind === 'product' ? (
+      <ProductsIcon />
+    ) : hit.kind === 'customer' ? (
+      <UdhaarIcon />
+    ) : (
+      <SalesIcon />
+    );
+
+  const hitOption = (hit: SearchHit, index: number) => (
+    <button
+      key={itemKey({ kind: 'hit', hit })}
+      id={itemDomId({ kind: 'hit', hit })}
+      type="button"
+      role="option"
+      aria-selected={index === active}
+      onMouseEnter={() => setActive(index)}
+      onClick={() => runItem({ kind: 'hit', hit })}
+      className={`flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-start ${
+        index === active ? 'bg-primary-subtle text-primary-subtle-ink' : ''
+      }`}
+    >
+      <span className="flex size-5 shrink-0 items-center justify-center text-text-muted">
+        {hitIcon(hit)}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-small font-medium">
+        {hit.title}
+      </span>
+      <span className="flex shrink-0 items-baseline gap-2">
+        {hit.kind === 'product' && hit.price !== undefined ? (
+          <span className="text-small font-medium tabular-nums">
+            <MoneyText paisa={hit.price} />
+          </span>
+        ) : hit.detail ? (
+          <bdi dir="ltr" className="text-small text-text-muted">
+            {hit.detail}
+          </bdi>
+        ) : null}
+      </span>
+    </button>
+  );
+
+  const searchGroups: { kind: SearchHit['kind']; label: string }[] = [
+    { kind: 'product', label: t('shell.search_products') },
+    { kind: 'customer', label: t('shell.search_customers') },
+    { kind: 'bill', label: t('shell.search_bills') },
+  ];
+
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) {
+          setQuery('');
+          setActive(0);
+        }
+      }}
+    >
       <Dialog.Portal>
         <Dialog.Overlay className="bikri-overlay fixed inset-0 z-50 bg-scrim" />
         <Dialog.Content
@@ -369,7 +522,9 @@ export function CommandPalette({
           className="bikri-dialog fixed inset-x-3 top-16 z-50 mx-auto flex max-h-[calc(100dvh-6rem)] w-auto max-w-2xl flex-col overflow-hidden rounded-modal border border-divider bg-surface p-0 text-text shadow-modal"
         >
           <Dialog.Title className="sr-only font-semibold">
-            {mode === 'commands' ? t('shell.commands') : t('shell.shortcuts')}
+            {mode === 'commands'
+              ? t('shell.search_commands')
+              : t('shell.shortcuts')}
           </Dialog.Title>
           {mode === 'commands' ? (
             <>
@@ -377,7 +532,10 @@ export function CommandPalette({
                 <SearchIcon />
                 <input
                   ref={inputRef}
+                  id="global-search"
+                  type="search"
                   value={query}
+                  autoComplete="off"
                   onChange={(event) => {
                     setQuery(event.target.value);
                     setActive(0);
@@ -386,18 +544,13 @@ export function CommandPalette({
                     if (composing(event)) return;
                     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                       event.preventDefault();
-                      if (ordered.length === 0) return;
+                      if (items.length === 0) return;
                       const delta = event.key === 'ArrowDown' ? 1 : -1;
-                      setActive(
-                        (active + delta + ordered.length) % ordered.length,
-                      );
+                      setActive((active + delta + items.length) % items.length);
                     } else if (event.key === 'Enter') {
                       event.preventDefault();
-                      const command = ordered[active];
-                      if (command) {
-                        remember(command.id);
-                        command.run();
-                      }
+                      const item = items[active];
+                      if (item) runItem(item);
                     }
                   }}
                   placeholder={t('shell.commands_placeholder')}
@@ -407,11 +560,9 @@ export function CommandPalette({
                   aria-expanded
                   aria-autocomplete="list"
                   aria-activedescendant={
-                    ordered[active]
-                      ? `${listId}-${ordered[active].id}`
-                      : undefined
+                    items[active] ? itemDomId(items[active]) : undefined
                   }
-                  className="h-14 min-w-0 flex-1 bg-transparent text-title outline-none!"
+                  className="search-no-cancel h-14 min-w-0 flex-1 bg-transparent text-title outline-none!"
                 />
                 <KeyBadge keys="Esc" />
                 <Dialog.Close asChild>
@@ -427,38 +578,99 @@ export function CommandPalette({
               <div
                 id={listId}
                 role="listbox"
-                aria-label={t('shell.commands')}
+                aria-label={t('shell.search_label')}
                 className="flex flex-col gap-0.5 overflow-y-auto p-1"
               >
-                {query.trim() === '' && recentCommands.length > 0 ? (
-                  // biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a form fieldset
-                  <div role="group" aria-label={t('shell.recent_commands')}>
-                    <p
-                      aria-hidden="true"
-                      className="px-3 pb-1 pt-2 text-caption font-semibold uppercase tracking-[0.12em] text-text-muted"
-                    >
-                      {t('shell.recent_commands')}
-                    </p>
-                    {recentCommands.map((command) =>
-                      option(command, ordered.indexOf(command)),
-                    )}
-                  </div>
-                ) : null}
-                {/* biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a form fieldset */}
-                <div role="group" aria-label={t('shell.commands')}>
-                  {(query.trim() === ''
-                    ? commands.filter(
-                        (command) =>
-                          !recentCommands.some(
-                            (recent) => recent.id === command.id,
+                {query.trim() === '' ? (
+                  <>
+                    {recentCommands.length > 0 ? (
+                      // biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a form fieldset
+                      <div role="group" aria-label={t('shell.recent_commands')}>
+                        <p
+                          aria-hidden="true"
+                          className="px-3 pb-1 pt-2 text-caption font-semibold uppercase tracking-[0.12em] text-text-muted"
+                        >
+                          {t('shell.recent_commands')}
+                        </p>
+                        {recentCommands.map((command) =>
+                          option(
+                            command,
+                            indexOf({ kind: 'command', command }),
                           ),
-                      )
-                    : filtered
-                  ).map((command) => option(command, ordered.indexOf(command)))}
-                </div>
-                {ordered.length === 0 ? (
+                        )}
+                      </div>
+                    ) : null}
+                    {/* biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a form fieldset */}
+                    <div role="group" aria-label={t('shell.commands')}>
+                      <p
+                        aria-hidden="true"
+                        className="px-3 pb-1 pt-2 text-caption font-semibold uppercase tracking-[0.12em] text-text-muted"
+                      >
+                        {t('shell.commands')}
+                      </p>
+                      {commands
+                        .filter(
+                          (command) =>
+                            !recentCommands.some(
+                              (recent) => recent.id === command.id,
+                            ),
+                        )
+                        .map((command) =>
+                          option(
+                            command,
+                            indexOf({ kind: 'command', command }),
+                          ),
+                        )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {searchGroups.map((group) => {
+                      const hits = orderedHits.filter(
+                        (hit) => hit.kind === group.kind,
+                      );
+                      if (hits.length === 0) return null;
+                      return (
+                        // biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a form fieldset
+                        <div
+                          key={group.kind}
+                          role="group"
+                          aria-label={group.label}
+                        >
+                          <p
+                            aria-hidden="true"
+                            className="px-3 pb-1 pt-2 text-caption font-semibold uppercase tracking-[0.12em] text-text-muted"
+                          >
+                            {group.label}
+                          </p>
+                          {hits.map((hit) =>
+                            hitOption(hit, indexOf({ kind: 'hit', hit })),
+                          )}
+                        </div>
+                      );
+                    })}
+                    {filteredCommands.length > 0 ? (
+                      // biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a form fieldset
+                      <div role="group" aria-label={t('shell.commands')}>
+                        <p
+                          aria-hidden="true"
+                          className="px-3 pb-1 pt-2 text-caption font-semibold uppercase tracking-[0.12em] text-text-muted"
+                        >
+                          {t('shell.commands')}
+                        </p>
+                        {filteredCommands.map((command) =>
+                          option(
+                            command,
+                            indexOf({ kind: 'command', command }),
+                          ),
+                        )}
+                      </div>
+                    ) : null}
+                  </>
+                )}
+                {items.length === 0 ? (
                   <p className="px-3 py-4 text-small text-text-muted">
-                    {t('shell.commands_none')}
+                    {t('shell.search_none')}
                   </p>
                 ) : null}
               </div>
@@ -486,9 +698,9 @@ export function CommandPalette({
                 {
                   title: t('shell.shortcuts_global'),
                   rows: [
-                    ['Ctrl+K', t('shell.commands')],
+                    ['Ctrl+K', t('shell.search_commands')],
                     ['?', t('shell.shortcuts')],
-                    ['/', t('shell.search_label')],
+                    ['/', t('shell.search_commands')],
                     ['N', t('home.new_sale')],
                     ['Ctrl+Shift+1…9', t('shell.rail_items')],
                     ['Ctrl+Shift+H', t('privacy.title')],

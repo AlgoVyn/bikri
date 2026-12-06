@@ -88,13 +88,17 @@ test.describe('shell and languages (T-006, T-007)', () => {
     await expect(page).toHaveURL(/\/bikri\/products$/);
   });
 
-  test('the rail search opens the same overlay on every desktop screen', async ({
+  test('the account menu search opens the same overlay on every desktop screen', async ({
     page,
   }, testInfo) => {
-    test.skip(testInfo.project.name !== 'desktop', 'desktop rail');
+    test.skip(testInfo.project.name !== 'desktop', 'desktop account menu');
     await openReadyShop(page, '/bikri/');
     await expect(page.locator('#global-search')).toHaveCount(0);
-    await page.getByTestId('rail-search').click();
+    const openSearch = async () => {
+      await page.getByTestId('staff-menu').click();
+      await page.getByTestId('staff-menu-search').click();
+    };
+    await openSearch();
     const search = page.locator('#global-search');
     await expect(search).toBeFocused();
     const homeWidth = (await search.boundingBox())?.width;
@@ -112,7 +116,7 @@ test.describe('shell and languages (T-006, T-007)', () => {
     ]) {
       await page.evaluate((to) => window.__bikriTest?.navigate(to), path);
       await expect(page).toHaveURL(new RegExp(`${path}$`));
-      await page.getByTestId('rail-search').click();
+      await openSearch();
       await expect(search).toBeFocused();
       // Radix compensates for the page scrollbar when it opens; allow the few
       // pixels that pages with/without a scrollbar differ by.

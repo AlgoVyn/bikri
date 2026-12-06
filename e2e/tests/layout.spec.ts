@@ -138,6 +138,7 @@ test.describe('design layout invariants', () => {
     await context.setOffline(true);
     await page.evaluate(() => window.dispatchEvent(new Event('offline')));
     await expect(page.getByTestId('sync-pill')).toBeVisible();
+    await expect(page.getByTestId('sync-pill')).toHaveText('Offline');
     await expectNoHorizontalScroll(page);
     await context.setOffline(false);
   });
@@ -296,7 +297,7 @@ test.describe('design layout invariants', () => {
     await expect(page.locator('nav .rail-label').first()).toBeVisible();
   });
 
-  test('desktop rail spaces nav items and keeps search at the bottom', async ({
+  test('desktop rail spaces nav items and ends with the account avatar', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -312,11 +313,10 @@ test.describe('design layout invariants', () => {
     expect(Math.min(...boxes.map((box) => box.height))).toBeGreaterThanOrEqual(
       56,
     );
-    const search = await page.getByTestId('rail-search').boundingBox();
+    await expect(page.getByTestId('rail-search')).toHaveCount(0);
     const lastNavBottom = Math.max(...boxes.map((box) => box.bottom));
-    expect(search?.y ?? 0).toBeGreaterThan(lastNavBottom);
     const staff = await page.getByTestId('staff-menu').boundingBox();
-    expect(staff?.y ?? 0).toBeGreaterThan(search?.y ?? 0);
+    expect(staff?.y ?? 0).toBeGreaterThan(lastNavBottom);
   });
 
   test('the page More menu stays inside the phone viewport in both directions', async ({

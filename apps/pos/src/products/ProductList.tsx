@@ -572,7 +572,7 @@ function ListHeader({
   );
 }
 
-/** Window-scrolled virtual list: only rows near the viewport are in the DOM (5,000 products). */
+/** Virtual list: only rows near the active scroll area are in the DOM (5,000 products). */
 function VirtualRows({
   rows,
   showCost,
@@ -596,14 +596,28 @@ function VirtualRows({
   const ref = useRef<HTMLUListElement>(null);
   const [range, setRange] = useState({ start: 0, end: 40 });
   useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    // The list uses the window in the page-scrolled layout and the master pane in the
+    // fixed two-column layout. Re-evaluate on every update so opening a detail does not
+    // leave the virtual window listening to the wrong scroll container.
+    const pane = el.closest<HTMLElement>('[data-list-scroll]');
     const update = () => {
-      const el = ref.current;
-      if (!el) return;
       const top = el.getBoundingClientRect().top;
-      const start = Math.max(0, Math.floor(-top / ROW_PX) - OVERSCAN);
+      const active =
+        pane && pane.scrollHeight > pane.clientHeight + 1 ? pane : null;
+      const paneRect = active?.getBoundingClientRect();
+      const viewTop = paneRect ? Math.max(0, paneRect.top) : 0;
+      const viewBottom = paneRect
+        ? Math.min(window.innerHeight, paneRect.bottom)
+        : window.innerHeight;
+      const start = Math.max(
+        0,
+        Math.floor((viewTop - top) / ROW_PX) - OVERSCAN,
+      );
       const end = Math.min(
         rows.length,
-        Math.ceil((window.innerHeight - top) / ROW_PX) + OVERSCAN,
+        Math.ceil((viewBottom - top) / ROW_PX) + OVERSCAN,
       );
       setRange((r) =>
         r.start === start && r.end === end
@@ -614,9 +628,16 @@ function VirtualRows({
     update();
     window.addEventListener('scroll', update, { passive: true });
     window.addEventListener('resize', update);
+    pane?.addEventListener('scroll', update, { passive: true });
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(el);
+    if (pane) observer?.observe(pane);
     return () => {
       window.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
+      pane?.removeEventListener('scroll', update);
+      observer?.disconnect();
     };
   }, [rows.length]);
   const visible = rows.slice(range.start, range.end);

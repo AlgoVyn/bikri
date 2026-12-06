@@ -10,11 +10,11 @@ import {
   monoFieldClass,
   textareaClass,
 } from '../components/classes.ts';
-import { StoreIcon } from '../components/icons.tsx';
 import {
-  type LogoCrop,
-  LogoCropDialog,
-} from '../components/LogoCropDialog.tsx';
+  type CropArea,
+  ImageCropDialog,
+} from '../components/ImageCropDialog.tsx';
+import { StoreIcon } from '../components/icons.tsx';
 import { PageLoading } from '../components/PageLoading';
 import { PhoneInput } from '../components/PhoneInput.tsx';
 import { useToast } from '../components/Toast.tsx';
@@ -200,7 +200,7 @@ function ShopForm() {
   const chooseLogo = (file: File) => {
     setLogoFile(file);
   };
-  const applyLogo = async (file: File, crop: LogoCrop) => {
+  const applyLogo = async (file: File, crop: CropArea) => {
     setLogoFile(null);
     setLogoProcessing(true);
     try {
@@ -732,7 +732,8 @@ function ShopForm() {
         </div>
       </section>
 
-      <LogoCropDialog
+      <ImageCropDialog
+        kind="logo"
         open={logoFile !== null}
         file={logoFile}
         onClose={() => setLogoFile(null)}

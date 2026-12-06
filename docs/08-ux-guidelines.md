@@ -155,7 +155,7 @@ All fonts self-hosted in `apps/pos/public/fonts` (woff2), precached; no Google F
 
 ### Layout containers and page anatomy
 
-Shop screens use one of the four widths below through `pageClass()`; `MasterDetail` owns the workspace width directly, and setup/enrol/lock use the focused width. A screen never invents its own `max-w-*`. At ≥1024 px the shell is **rail-only** (D-220): the 88 px brand rail carries brand, navigation, Search and the staff/status avatar, with Settings inside the avatar menu and comfortable spacing between nav items; the 56 px top bar exists only on phones and tablets (including Sell). On list-only screens the page header and its actions span the container. On a master–detail workspace at ≥1280 px the list column keeps the page header and the detail pane has its own record header (back control, icon, record name), so the two panes read as list and record; page actions stay with the column they act on (D-219).
+Shop screens use one of the four widths below through `pageClass()`; `MasterDetail` owns the workspace width directly, and setup/enrol/lock use the focused width. A screen never invents its own `max-w-*`. At ≥1024 px the shell is **rail-only** (D-220): the 88 px brand rail carries brand, navigation and the staff/status avatar, with Search and Settings inside the avatar menu and comfortable spacing between nav items; the 56 px top bar exists only on phones and tablets (including Sell). On list-only screens the page header and its actions span the container. On a master–detail workspace at ≥1280 px the list column keeps the page header and the detail pane has its own record header (back control, icon, record name), so the two panes read as list and record; page actions stay with the column they act on (D-219). Once a record is selected the workspace fills the remaining viewport below any status banner: the list and detail panes scroll independently and the document behind them does not scroll. All scrollbars (page, panes, dialogs and text areas) use the same thin, transparent-track treatment; Settings keeps its existing page-scrolled two-column layout.
 
 | Width | Class | Used by |
 |---|---|---|
@@ -217,15 +217,15 @@ Below 1024 px a detail page's back control lives in the fixed top bar; the in-pa
 
 ## 6. Global hotkeys
 
-Shortcuts are listed in the `?` shortcut sheet (also linked from the staff menu); navigation items also show their key in the tooltip. They are not printed on action buttons, and About does not repeat the table. Disabled while typing in a text field unless noted.
+Shortcuts are listed in the `?` shortcut sheet (also linked from the account menu); navigation items also show their key in the tooltip. They are not printed on action buttons, and About does not repeat the table. Disabled while typing in a text field unless noted.
 
 | Key | Action | Scope |
 |---|---|---|
-| `Ctrl+K` | Command palette | global (works in fields) |
+| `Ctrl+K` | Search | global (works in fields) |
 | `?` | Keyboard shortcut sheet | global |
 | `N` | New sale / new item on list screens | global |
 | `F2` / `Ctrl+F` | Focus search | Sell, lists (works in fields) |
-| `/` | Global search | global |
+| `/` | Search | global |
 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | Switch cart tab | Sell |
 | `F3` | Bill discount | Sell |
 | `F4` / `Ctrl+H` | Hold bill | Sell |

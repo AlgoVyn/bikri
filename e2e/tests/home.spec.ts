@@ -82,7 +82,7 @@ test.describe('Home and shell (T-013)', () => {
       await expect(homeTab).toHaveCSS('color', 'rgb(0, 107, 179)');
     } else {
       await expect(page.getByTestId('staff-menu')).toBeVisible();
-      await expect(page.getByTestId('rail-search')).toBeVisible();
+      await expect(page.getByTestId('rail-search')).toHaveCount(0);
       await expect(page.getByTestId('brand-rail')).toContainText('Bikri');
       await expect(page.getByTestId('rail-shop-name')).toHaveCount(0);
       for (const name of [
@@ -105,10 +105,13 @@ test.describe('Home and shell (T-013)', () => {
       await page.keyboard.press('Control+Shift+Digit1');
     }
     await page.getByTestId('staff-menu').click();
-    await expect(page.getByTestId('staff-menu-shop')).toHaveText(
+    await expect(page.getByTestId('staff-menu-identity')).toContainText(
       'Algovyn Mobiles',
     );
-    await page.getByTestId('staff-menu').click();
+    await expect(page.getByTestId('staff-menu-identity')).toContainText(
+      'Counter 1',
+    );
+    await page.keyboard.press('Escape');
     await expect(
       page.getByRole('heading', { name: 'Welcome back, Adnan' }),
     ).toBeVisible();
@@ -161,16 +164,20 @@ test.describe('Home and shell (T-013)', () => {
     await setLanguage(page, 'en');
   });
 
-  test('Ctrl+K opens commands and ? opens the shortcut sheet', async ({
+  test('Ctrl+K opens search and ? opens the shortcut sheet', async ({
     page,
   }) => {
     await openReadyShop(page, '/bikri/');
     await page.keyboard.press('Control+k');
-    const commands = page.getByRole('dialog', { name: 'Commands' });
+    const commands = page.getByRole('dialog', {
+      name: 'Search',
+    });
     await expect(commands).toBeVisible();
     await expect(commands.getByText(/office\./u)).toHaveCount(0);
     await expectNoSeriousAxe(page);
-    await commands.getByLabel('Search commands…').fill('day close');
+    await commands
+      .getByLabel('Search products, customers, bills or commands…')
+      .fill('day close');
     await commands.getByRole('option', { name: /Day close/ }).click();
     await expect(page).toHaveURL(/\/bikri\/day-close$/);
     await page.keyboard.press('Control+k');
@@ -180,6 +187,23 @@ test.describe('Home and shell (T-013)', () => {
     const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByText(/office\./u)).toHaveCount(0);
+  });
+
+  test('Urdu: search opens from the account menu and finds a bill', async ({
+    page,
+  }) => {
+    await openWithSales(page);
+    await setLanguage(page, 'ur');
+    await page.getByTestId('staff-menu').click();
+    await expect(page.getByTestId('staff-menu-search')).toContainText('تلاش');
+    await page.getByTestId('staff-menu-search').click();
+    const dialog = page.getByRole('dialog', { name: 'تلاش' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('combobox').fill('A-A-1');
+    await expect(dialog.getByRole('option', { name: /A-A-1/ })).toBeVisible();
+    await expectNoSeriousAxe(page);
+    await page.keyboard.press('Escape');
+    await setLanguage(page, 'en');
   });
 
   test('an empty shop can load a starter catalogue', async ({ page }) => {
@@ -211,10 +235,67 @@ test.describe('Home and shell (T-013)', () => {
     await openReadyShop(page, '/bikri/');
     await page.getByTestId('staff-menu').click();
     await expectNoSeriousAxe(page);
+    await page.getByTestId('staff-menu-language').click();
     await page.getByRole('radio', { name: 'اردو' }).locator('..').click();
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await setLanguage(page, 'en');
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+  });
+
+  test('Urdu: the account menu keeps the role first', async ({ page }) => {
+    await openReadyShop(page, '/bikri/');
+    await setLanguage(page, 'ur');
+    await page.getByTestId('staff-menu').click();
+    const parts = page
+      .getByTestId('staff-menu-identity')
+      .locator('[data-identity-part]');
+    await expect(parts).toHaveCount(3);
+    expect((await parts.allTextContents())[0]).toBe('مالک');
+    const boxes = await parts.evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect()),
+    );
+    // RTL: the first part must be the right-most one, not reordered by the
+    // Latin shop/device names inside the same line.
+    expect(boxes[0]?.x ?? 0).toBeGreaterThan(boxes[1]?.x ?? 0);
+    await expectNoHorizontalScroll(page);
+    await setLanguage(page, 'en');
+  });
+
+  test('the account menu is a bottom sheet on phones', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'phone', 'phone layout');
+    await openReadyShop(page, '/bikri/');
+    await page.getByTestId('staff-menu').click();
+    const sheet = page.getByRole('dialog', { name: 'Account' });
+    await expect(sheet).toBeVisible();
+    const box = await sheet.boundingBox();
+    expect(box?.y ?? 0).toBeGreaterThan(0);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(848);
+    await expect(
+      page.getByRole('button', { name: 'Close dialog' }),
+    ).toBeVisible();
+  });
+
+  test('the account menu is a full-width sheet on tablets', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop', 'one tablet viewport');
+    await page.setViewportSize({ width: 800, height: 1000 });
+    await openReadyShop(page, '/bikri/');
+    await page.getByTestId('staff-menu').click();
+    const sheet = page.getByRole('dialog', { name: 'Account' });
+    const box = await sheet.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(700);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(1002);
+  });
+
+  test('the account menu opens search on touch', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'phone', 'touch entry');
+    await openReadyShop(page, '/bikri/');
+    await page.getByTestId('staff-menu').click();
+    await page.getByTestId('staff-menu-search').click();
+    await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
   });
 
   test('Settings opens from the staff menu, never from the rail', async ({
@@ -240,6 +321,17 @@ test.describe('Home and shell (T-013)', () => {
     await openReadyShop(page, '/bikri/');
     await page.getByTestId('staff-menu').click();
     await expectNoSeriousAxe(page);
+    await expect(page.getByTestId('account-status')).toContainText(
+      'No printer',
+    );
+    const describedBy = await page
+      .getByTestId('account-status')
+      .getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    const description = page.locator(`[id="${describedBy}"]`);
+    await expect(description).toContainText('Sync');
+    await expect(description).toContainText('Printer');
+    await page.getByTestId('account-status').click();
     await expect(page.getByTestId('sync-status')).toBeVisible();
     await expect(page.getByTestId('printer-status')).toContainText(
       'No printer',
@@ -324,15 +416,16 @@ test.describe('Home and shell (T-013)', () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test('staff menu shows a lock icon', async ({ page }) => {
+  test('account menu shows the identity and a lock icon', async ({ page }) => {
     await openReadyShop(page, '/bikri/');
-    await page.getByRole('button', { name: 'Staff menu' }).click();
+    await page.getByTestId('staff-menu').click();
     await expect(
       page.getByRole('button', { name: /Lock/ }).locator('svg'),
     ).toHaveCount(1);
-    await expect(
-      page.getByTestId('staff-menu-user').locator('svg'),
-    ).toHaveCount(1);
+    await expect(page.getByTestId('staff-menu-user')).toContainText('Adnan');
+    await expect(page.getByTestId('staff-menu-identity')).toContainText(
+      'Owner',
+    );
   });
 
   test('the avatar status turns ready when a printer is configured', async ({
@@ -351,6 +444,10 @@ test.describe('Home and shell (T-013)', () => {
       /Printer ready/,
     );
     await page.getByTestId('staff-menu').click();
+    await expect(page.getByTestId('account-status')).toContainText(
+      'Printer ready',
+    );
+    await page.getByTestId('account-status').click();
     await expect(page.getByTestId('printer-status')).toContainText(
       'Printer ready',
     );

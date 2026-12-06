@@ -11,7 +11,7 @@ type Mode = 'commands' | 'shortcuts';
 
 /**
  * Keeps `CommandPalette` (and Radix Dialog) out of the initial shell. The first
- * Ctrl/Cmd+K, `?` or `bikri:commands` event mounts it already open; the gate keeps its
+ * Ctrl/Cmd+K, `/`, `?` or `bikri:commands` event mounts it already open; the gate keeps its
  * listeners until the lazy chunk has mounted and then hands over, so a second hotkey
  * during the first load is not dropped.
  */
@@ -28,6 +28,18 @@ export function CommandPaletteGate() {
         (event.ctrlKey || event.metaKey) &&
         event.key.toLowerCase() === 'k' &&
         !dialogOpen()
+      ) {
+        event.preventDefault();
+        request('commands');
+        return;
+      }
+      if (
+        event.key === '/' &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !dialogOpen() &&
+        !ignoresHotkey(event.target)
       ) {
         event.preventDefault();
         request('commands');

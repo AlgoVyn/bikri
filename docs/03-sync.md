@@ -49,7 +49,7 @@ Request:
 {
   "device_id": "01JC0Z8K3V7R1M2Q4S6T8V0X2Y",
   "schema_version": 11,
-  "app_version": "1.2.21",
+  "app_version": "1.2.22",
   "ops": [
     { "op_id": "01JC1A...", "tbl": "sales", "kind": "insert", "row": { "id": "01JC1A...", "invoice_no": "INV-A-1042", "...": "..." } },
     { "op_id": "01JC1B...", "tbl": "products", "kind": "upsert", "base_rev": 3, "changed_fields": ["price"], "row": { "id": "01J9...", "price": 155000, "...": "..." } }
@@ -204,7 +204,7 @@ The prune covers **all tenants in one run** (still one cron trigger), with per-t
 | `visibilitychange` → visible | pull immediately and reset the idle interval; a push deferred during the Share grace runs first |
 | `pagehide` (tab closed or navigated away) | best-effort push of pending ops |
 | Day close saved | push + pull immediately; show result in the day-close success view |
-| Manual "Sync now" (staff menu → Sync / Settings → Sync) | push + pull |
+| Manual "Sync now" (account menu → status → Sync / Settings → Sync) | push + pull |
 | Push/pull HTTP error | exponential backoff: 5 s, 15 s, 60 s, 5 min (max); reset on success |
 
 No Background Sync in v1: pushes happen only while the app is open (the counter PC keeps Bikri open all day). Sync keeps running while the tab is hidden (minimised window, another app in front, locked tablet screen), so other tills and the owner's phone see stock and balances without waiting for the till to return. The one exception is a short 30 s grace after the sale-complete **Share** button opens WhatsApp or the OS share sheet in another tab: Chromium can suspend a request started while hidden until its HTTP/3 connection idles out (`QUIC_NETWORK_IDLE_TIMEOUT`), so those cycles wait for `visibilitychange` → visible or the next poll after the grace. A `pagehide` flushes pending ops best-effort.
@@ -217,7 +217,7 @@ No Background Sync in v1: pushes happen only while the app is open (the counter 
 
 The staff/status avatar (bottom of the desktop rail, top bar on phones/tablets) carries the status dot and its menu shows the same state in words:
 
-| State | Dot | Detail in the staff menu |
+| State | Dot | Detail in the account menu |
 |---|---|---|
 | synced | green dot | "Synced 2 min ago · 0 waiting" |
 | pending | amber dot + count | "12 changes waiting · last sync 14 min ago" |

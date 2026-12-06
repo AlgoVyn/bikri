@@ -1,4 +1,5 @@
-import { createFileRoute, lazyRouteComponent } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
+import { lazyRouteComponent } from '../../lib/lazyRouteComponent.ts';
 import { peekSearch } from '../../peek/search.ts';
 
 const ProductWorkspace = lazyRouteComponent(

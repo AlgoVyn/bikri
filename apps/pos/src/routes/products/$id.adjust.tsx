@@ -1,8 +1,5 @@
-import {
-  createFileRoute,
-  lazyRouteComponent,
-  Navigate,
-} from '@tanstack/react-router';
+import { createFileRoute, Navigate } from '@tanstack/react-router';
+import { lazyRouteComponent } from '../../lib/lazyRouteComponent.ts';
 import { useCurrentStaff } from '../../state/currentStaff.ts';
 import { useReadOnly } from '../../state/readOnly.ts';
 

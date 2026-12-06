@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import {
   clickPageAction,
   idbCount,
@@ -8,6 +8,24 @@ import {
 } from './helpers.ts';
 
 // T-015: product photos — square 512 px WebP, stored on the device, queued for upload, shown offline.
+
+async function usePhotoCrop(page: Page) {
+  await page.getByTestId('crop-use').click();
+}
+
+async function handleCenter(page: Page, handle: string) {
+  const box = await page.locator(`[data-handle="${handle}"]`).boundingBox();
+  if (!box) throw new Error(`crop handle ${handle} is not visible`);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+function expectOnCorner(
+  handle: { x: number; y: number },
+  corner: { x: number; y: number },
+) {
+  expect(Math.abs(handle.x - corner.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(handle.y - corner.y)).toBeLessThanOrEqual(2);
+}
 
 test.describe('Product photos (T-015)', () => {
   test('a photo taken while offline shows on the product immediately and after an offline reload', async ({
@@ -31,6 +49,7 @@ test.describe('Product photos (T-015)', () => {
       mimeType: 'image/png',
       buffer: png,
     });
+    await usePhotoCrop(page);
     const preview = page.getByTestId('form-photo');
     await expect(preview).toBeVisible();
     await page.keyboard.press('Control+s');
@@ -131,6 +150,7 @@ test.describe('Product photos (T-015)', () => {
       mimeType: 'image/png',
       buffer: png,
     });
+    await usePhotoCrop(page);
     await expect(page.getByTestId('form-photo')).toBeVisible();
   });
 
@@ -145,6 +165,10 @@ test.describe('Product photos (T-015)', () => {
       mimeType: 'image/png',
       buffer: png,
     });
+    await expect(
+      page.getByRole('dialog', { name: 'مصنوع کی تصویر کاٹیں' }),
+    ).toBeVisible();
+    await usePhotoCrop(page);
     await expect(page.getByTestId('form-photo')).toBeVisible();
     await page
       .getByRole('button', { name: /^محفوظ کریں/ })
@@ -161,6 +185,7 @@ test.describe('Product photos (T-015)', () => {
       mimeType: 'image/png',
       buffer: replacement,
     });
+    await usePhotoCrop(page);
     await expect(page.getByTestId('form-photo')).toBeVisible();
     await page.getByRole('button', { name: 'تصویر ہٹائیں' }).click();
     await expect(page.getByTestId('form-photo')).toHaveCount(0);
@@ -173,5 +198,125 @@ test.describe('Product photos (T-015)', () => {
       page.getByTestId('products-detail').getByTestId('product-photo'),
     ).toHaveCount(0);
     await setLanguage(page, 'en');
+  });
+
+  test('the photo crop is square and can be moved before saving', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/products/new');
+    const png = await makePng(page, 1200, 800);
+    await page.getByTestId('photo-choose').setInputFiles({
+      name: 'wide.png',
+      mimeType: 'image/png',
+      buffer: png,
+    });
+    await expect(
+      page.getByRole('dialog', { name: 'Crop product photo' }),
+    ).toBeVisible();
+    await page.evaluate(async () => {
+      await Promise.all(
+        document
+          .getAnimations()
+          .map((animation) => animation.finished.catch(() => undefined)),
+      );
+    });
+    const selection = page.getByTestId('crop-selection');
+    const before = await selection.boundingBox();
+    expect(before).not.toBeNull();
+    if (!before) return;
+    expect(Math.abs(before.width - before.height)).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId('crop-size')).toHaveText('800 × 800 px');
+    expectOnCorner(await handleCenter(page, 'nw'), {
+      x: before.x,
+      y: before.y,
+    });
+    expectOnCorner(await handleCenter(page, 'se'), {
+      x: before.x + before.width,
+      y: before.y + before.height,
+    });
+
+    const image = await page
+      .getByRole('img', {
+        name: 'Product photo to crop',
+      })
+      .boundingBox();
+    expect(image).not.toBeNull();
+    if (image) {
+      await page.mouse.click(image.x + 8, image.y + 8);
+      const afterTap = await selection.boundingBox();
+      expect(afterTap).not.toBeNull();
+      if (afterTap) {
+        expect(afterTap.x).toBeCloseTo(before.x, 0);
+        expect(afterTap.y).toBeCloseTo(before.y, 0);
+        expect(afterTap.width).toBeCloseTo(before.width, 0);
+        expect(afterTap.height).toBeCloseTo(before.height, 0);
+      }
+    }
+
+    await page.mouse.move(
+      before.x + before.width / 2,
+      before.y + before.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      before.x + before.width / 2 + 30,
+      before.y + before.height / 2,
+    );
+    await page.mouse.up();
+    const after = await selection.boundingBox();
+    expect(after).not.toBeNull();
+    if (!after) return;
+    expect(after.x).toBeGreaterThan(before.x + 20);
+    expect(Math.abs(after.width - after.height)).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId('crop-size')).toHaveText('800 × 800 px');
+    expectOnCorner(await handleCenter(page, 'nw'), {
+      x: after.x,
+      y: after.y,
+    });
+    expectOnCorner(await handleCenter(page, 'se'), {
+      x: after.x + after.width,
+      y: after.y + after.height,
+    });
+
+    const corner = await handleCenter(page, 'se');
+    await page.mouse.move(corner.x, corner.y);
+    await page.mouse.down();
+    await page.mouse.move(corner.x - 40, corner.y - 40);
+    await page.mouse.up();
+    const resized = await selection.boundingBox();
+    expect(resized).not.toBeNull();
+    if (!resized) return;
+    expect(resized.width).toBeLessThan(after.width - 20);
+    expect(Math.abs(resized.width - resized.height)).toBeLessThanOrEqual(1);
+    expectOnCorner(await handleCenter(page, 'nw'), {
+      x: resized.x,
+      y: resized.y,
+    });
+    expectOnCorner(await handleCenter(page, 'se'), {
+      x: resized.x + resized.width,
+      y: resized.y + resized.height,
+    });
+
+    await usePhotoCrop(page);
+    await expect(page.getByTestId('form-photo')).toBeVisible();
+  });
+
+  test('a panorama photo can still be cropped to its largest square', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/products/new');
+    const png = await makePng(page, 2100, 100);
+    await page.getByTestId('photo-choose').setInputFiles({
+      name: 'panorama.png',
+      mimeType: 'image/png',
+      buffer: png,
+    });
+    await expect(
+      page.getByRole('dialog', { name: 'Crop product photo' }),
+    ).toBeVisible();
+    await expect(page.getByTestId('crop-size')).toHaveText('100 × 100 px');
+    await expect(page.getByTestId('crop-use')).toBeEnabled();
+    await usePhotoCrop(page);
+    await expect(page.getByTestId('form-photo')).toBeVisible();
   });
 });

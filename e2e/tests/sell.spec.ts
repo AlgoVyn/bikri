@@ -418,7 +418,7 @@ test.describe('Sell (T-016)', () => {
     );
     // Desktop is rail-only: the app top bar is gone on every screen.
     await expect(page.getByTestId('screen-title-bar')).toHaveCount(0);
-    await expect(page.getByTestId('rail-search')).toBeVisible();
+    await expect(page.getByTestId('rail-search')).toHaveCount(0);
     // Scan instead of clicking tiles: the grid re-sorts after every add.
     for (const [i, code] of codes.entries()) {
       await scan(page, code);
@@ -447,7 +447,7 @@ test.describe('Sell (T-016)', () => {
       { name: 'Cable', price: 50000, stock: 10, barcode: '9900000000301' },
     ]);
     await expect(page.getByTestId('screen-title-bar')).toHaveText('Sell');
-    await expect(page.getByTestId('global-search-trigger')).toBeVisible();
+    await expect(page.getByTestId('global-search-trigger')).toHaveCount(0);
     await expect(page.getByTestId('staff-menu')).toBeVisible();
   });
 

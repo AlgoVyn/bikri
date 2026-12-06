@@ -28,8 +28,9 @@ export function useMasterDetailWide(): boolean {
 
 /**
  * Master–detail workspace (screens 08/10/12/13). Until a row is selected the list uses the
- * full width; on >=1280 the selected detail sits beside it and stays in view while the list scrolls.
- * Below 1280 only the list or the selected detail is shown.
+ * full width and the page scrolls. On >=1280 the selected detail sits beside a viewport-height
+ * pair of independently scrolling panes, so the document itself does not scroll. Below 1280
+ * only the list or the selected detail is shown.
  */
 export function MasterDetail({
   master,
@@ -44,66 +45,97 @@ export function MasterDetail({
   masterTestId?: string;
   detailTestId?: string;
 }) {
-  const masterRef = useRef<HTMLDivElement>(null);
+  const masterScrollRef = useRef<HTMLDivElement>(null);
   const wide = useMasterDetailWide();
+  const fixed = showDetail && wide;
 
-  // List rows keep the page scroll (resetScroll={false}) so desktop selections do not jump.
-  // The list remounts on the detail route and its document height collapses for a frame, so
-  // hold the old height and restore the position before paint. Below xl the detail replaces
-  // the list, so start that pane at its top instead.
+  // Selecting a row in the page-scrolled list switches to the fixed pane layout. Save the
+  // window offset from the list, then move it into the list pane before paint.
   useLayoutEffect(() => {
     if (!showDetail) return;
-    // jsdom (unit tests) has no matchMedia or usable scrollTo; the browser gate is the
-    // two-column breakpoint, not a required feature of every environment.
+    if (typeof window === 'undefined') return;
     if (typeof window.matchMedia !== 'function') return;
-    if (!window.matchMedia('(min-width: 1280px)').matches) {
+    if (!wide) {
       window.scrollTo(0, 0);
       return;
     }
     const y = takeListScroll();
-    if (y <= 0) return;
-    const root = document.documentElement;
-    const previousMinHeight = root.style.minHeight;
-    root.style.minHeight = `${y + window.innerHeight}px`;
-    window.scrollTo(0, y);
-    let frames = 0;
-    const release = () => {
-      frames += 1;
-      const listHeight = masterRef.current?.scrollHeight ?? 0;
-      if (listHeight >= y || frames > 30) {
-        root.style.minHeight = previousMinHeight;
-        return;
-      }
-      requestAnimationFrame(release);
-    };
-    requestAnimationFrame(release);
-  }, [showDetail]);
+    // The grid can spend a frame at zero height while the route swaps panes. Keep
+    // applying the offset until the list pane has its real scroll height (or give up).
+    if (y > 0) {
+      let frames = 0;
+      const restore = () => {
+        const pane = masterScrollRef.current;
+        if (!pane) return;
+        pane.scrollTop = y;
+        if (
+          frames < 30 &&
+          (pane.clientHeight === 0 || pane.scrollHeight <= y)
+        ) {
+          frames += 1;
+          requestAnimationFrame(restore);
+        }
+      };
+      requestAnimationFrame(restore);
+    } else {
+      const pane = masterScrollRef.current;
+      if (pane) pane.scrollTop = 0;
+    }
+    // The fixed grid now owns the viewport; clear any page offset from the list-only state.
+    window.scrollTo(0, 0);
+  }, [showDetail, wide]);
 
   return (
     <div
       className={`mx-auto flex w-full max-w-[1720px] flex-col gap-4 p-4 xl:gap-6 xl:p-6 ${
         showDetail
-          ? 'xl:grid xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] xl:items-start'
+          ? `xl:grid xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] ${
+              fixed
+                ? 'xl:h-[calc(100dvh-var(--bikri-banner-height,0px))] xl:grid-rows-[minmax(0,1fr)] xl:items-stretch xl:overflow-hidden'
+                : 'xl:items-start'
+            }`
           : ''
       }`}
     >
       {/* Below xl the detail replaces the list; do not mount the hidden list and its
-          live queries behind `display: none`. */}
+          live queries behind `display: none`. The nested scroll node always exists so
+          opening a detail does not remount the list. */}
       {!showDetail || wide ? (
         <div
-          ref={masterRef}
-          className={showDetail ? 'min-w-0 max-xl:hidden' : 'min-w-0'}
+          className={
+            showDetail
+              ? 'min-w-0 max-xl:hidden xl:flex xl:min-h-0 xl:flex-col'
+              : 'min-w-0'
+          }
           data-testid={masterTestId}
         >
-          {master}
+          <div
+            ref={masterScrollRef}
+            data-list-scroll
+            className={
+              fixed
+                ? 'bikri-scrollbar min-h-0 flex-1 overflow-y-auto'
+                : 'min-w-0'
+            }
+          >
+            {master}
+          </div>
         </div>
       ) : null}
       {showDetail ? (
         <div
-          className="min-w-0 xl:sticky xl:top-6 xl:max-h-[calc(100dvh-3rem)] xl:overflow-y-auto xl:[scrollbar-width:thin]"
+          className="min-w-0 xl:flex xl:min-h-0 xl:flex-col"
           data-testid={detailTestId}
         >
-          {detail}
+          <div
+            className={
+              fixed
+                ? 'bikri-scrollbar min-h-0 flex-1 overflow-y-auto'
+                : 'min-w-0'
+            }
+          >
+            {detail}
+          </div>
         </div>
       ) : null}
     </div>

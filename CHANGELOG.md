@@ -2,6 +2,35 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.22] — 2026-12-06
+
+### Review fixes
+- **Banners and fixed panes:** the master–detail workspace now subtracts the rendered read-only/support banner height, so the document no longer scrolls and the pane bottoms stay inside the viewport.
+- **Crop interactions:** panoramic and very tall photos can shrink a square selection below the normal 5% guard down to one source pixel; tapping outside no longer clears the current crop; crop handles only capture pointers near their actual edges, so small selections can still be moved.
+- **Route chunk recovery:** a missing code-split chunk reloads once through the existing session-storage guard instead of landing on the generic route error after a deployment.
+- **Search cleanup:** closing search by choosing a command now stops the background record query.
+- **Scroll memory:** row clicks inside an already-open detail no longer leave a stale list offset that can be applied to a different detail later.
+
+### Master-detail scrolling
+- **Independent panes:** with a record open on a desktop workspace (Products, Sales, Customers, Suppliers and Quotations), the list and detail now fill the viewport and scroll independently. The page behind them no longer scrolls, and the list keeps its position when opening a record.
+- **Thin scrollbars:** every scrollbar — the page, master/detail panes, Sell product/cart scrollers, dialogs and text areas — uses an 8 px thumb-only skin with a transparent track instead of the browser's wide default. Settings keeps its existing page-scrolled layout.
+
+### Dev console and sync pill
+- **Route loading:** code-split routes use a local lazy loader that calls `use()` on every render and keeps the settled import promise, so React 19.3 no longer logs “This library called use() to suspend in a previous render…” after a route chunk loads. Router preloading still works.
+- **Phone sync pill:** the phone top bar's sync pill now shows the state only (`Offline`, `Waiting to sync`, `Sync problem`) without a pending-op count; the count stays in the account menu and Settings → Sync.
+
+### Unified search
+- **One overlay:** global product, customer and bill search now shares the `Ctrl+K` palette. Typing lists matching products, customers and bills first, then matching commands; an empty query keeps Recent and all commands. `/` and `Ctrl+K` open it, and `?` opens the same dialog in shortcut-sheet mode.
+- **One entry point:** the desktop rail Search item and the phone/tablet top-bar search icon are gone. The account menu's **Search** row opens the palette, so touch users keep a visible entry.
+
+### Simpler account menu
+- **Account menu:** the avatar menu now has one identity header (name, role, shop and device), one combined sync/printer status row that expands to their settings links, Settings, Language, Search, Help & shortcuts and Lock / switch user. The separate shop block, user row and permanent status rows are gone; the compact Search row keeps a touch entry to the unified palette.
+- **Phone and tablet sheet:** below 1024 px the same menu opens as a bottom sheet with a drag handle and close button instead of a tall popover.
+
+### Product photo crop and an easier crop frame
+- **Product photos:** choosing or taking a product photo opens a square crop dialog before the image is resized to 512×512 WebP, so an off-centre subject no longer has to be accepted or pre-cropped.
+- **Crop frame:** the logo and product-photo dialogs now dim the area outside the frame, show a rule-of-thirds grid, move the whole frame when dragged inside it, and resize from a corner or edge handle (corner-only while square). Dragging outside the frame still draws a fresh selection. Panoramic or very tall photos keep their largest possible square instead of being blocked by the normal 5% minimum.
+
 ## [1.2.21] — 2026-12-05
 
 ### Logo header and crop

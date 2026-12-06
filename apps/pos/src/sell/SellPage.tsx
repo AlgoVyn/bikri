@@ -1226,7 +1226,7 @@ export function SellPage() {
         <div
           ref={scrollRef}
           id="sell-results"
-          className="min-h-0 flex-1 overflow-y-auto"
+          className="bikri-scrollbar min-h-0 flex-1 overflow-y-auto"
         >
           {noProducts ? (
             <div className="flex flex-col items-center gap-3 py-12 text-center">

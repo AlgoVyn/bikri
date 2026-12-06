@@ -323,9 +323,9 @@ export function RefreshIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function GlobeIcon() {
+export function GlobeIcon(props: SVGProps<SVGSVGElement>) {
   return (
-    <Svg>
+    <Svg {...props}>
       <circle cx="12" cy="12" r="8" />
       <path d="M4.5 9.5h15M4.5 14.5h15M12 4c2 2.2 3 4.9 3 8s-1 5.8-3 8c-2-2.2-3-4.9-3-8s1-5.8 3-8Z" />
     </Svg>

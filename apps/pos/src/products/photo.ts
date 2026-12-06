@@ -1,4 +1,5 @@
 import type { Photo } from '../data/photo.ts';
+import { type CropArea, clampCropArea } from '../lib/crop.ts';
 
 export type { Photo } from '../data/photo.ts';
 export { photoKey } from '../data/photo.ts';
@@ -39,6 +40,26 @@ export function squareCrop(
 }
 
 /**
+ * The square part of a picked crop. The dialog keeps a square selection, but a
+ * one-pixel rounding difference is centred rather than stretched into 512×512.
+ */
+export function photoCrop(
+  width: number,
+  height: number,
+  area?: CropArea,
+): { sx: number; sy: number; side: number } {
+  if (!area) return squareCrop(width, height);
+  const crop = clampCropArea(area, width, height);
+  if (!crop) return squareCrop(width, height);
+  const side = Math.min(crop.width, crop.height);
+  return {
+    sx: Math.round(crop.x + (crop.width - side) / 2),
+    sy: Math.round(crop.y + (crop.height - side) / 2),
+    side,
+  };
+}
+
+/**
  * Encodes at falling quality until ≤ 150 KB. Browsers that cannot encode WebP (older Safari
  * returns PNG) fall back to JPEG (D-092).
  */
@@ -61,11 +82,14 @@ export async function encodeUnderLimit(
 }
 
 /* v8 ignore start -- canvas and image decoding need a real browser (covered by e2e). */
-export async function processPhoto(file: Blob): Promise<Photo> {
+export async function processPhoto(
+  file: Blob,
+  area?: CropArea,
+): Promise<Photo> {
   const bitmap = await createImageBitmap(file).catch(() => {
     throw new PhotoError();
   });
-  const { sx, sy, side } = squareCrop(bitmap.width, bitmap.height);
+  const { sx, sy, side } = photoCrop(bitmap.width, bitmap.height, area);
   const canvas = document.createElement('canvas');
   canvas.width = PHOTO_SIZE;
   canvas.height = PHOTO_SIZE;

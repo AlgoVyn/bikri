@@ -311,6 +311,7 @@ test('catalog syncs to a support till that is view-only; operator read-only bloc
   await a.page
     .getByTestId('photo-choose')
     .setInputFiles({ name: 'earbuds.png', mimeType: 'image/png', buffer: png });
+  await a.page.getByTestId('crop-use').click();
   await expect(a.page.getByTestId('form-photo')).toBeVisible();
   await a.page.keyboard.press('Control+s');
   await expect(
