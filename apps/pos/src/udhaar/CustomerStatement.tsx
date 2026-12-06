@@ -123,6 +123,7 @@ export function CustomerStatement({
   // Render one layout: the card list and the table both mapped every entry and
   // formatted two dates per row, even when CSS hid one of them (D-231).
   const wide = useMediaQuery('(min-width: 640px)');
+  const desktop = useMediaQuery('(min-width: 1280px)');
 
   useEffect(() => {
     if (!canEditPromises) return;
@@ -652,8 +653,8 @@ export function CustomerStatement({
         onJumpLatest={
           wide
             ? () =>
-                tableRef.current?.scrollTo({
-                  top: tableRef.current.scrollHeight,
+                tableRef.current?.scrollIntoView({
+                  block: 'end',
                   behavior: 'smooth',
                 })
             : undefined
@@ -800,8 +801,9 @@ export function CustomerStatement({
           openingLabel={t('office.udhaar.entry_opening')}
           emptyLabel={t('office.udhaar.no_entries')}
           minWidthClass="min-w-[34rem]"
-          containerClassName="max-h-[60vh]"
-          stickyHeader
+          containerClassName={embedded ? '' : 'max-h-[60vh]'}
+          scrollable={!embedded}
+          stickyHeader={desktop}
           rowKey={(row) => row.entry.id}
         />
       ) : null}

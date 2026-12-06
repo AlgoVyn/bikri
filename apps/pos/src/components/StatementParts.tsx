@@ -79,6 +79,7 @@ export function StatementTable<Row>({
   minWidthClass = 'min-w-[32rem]',
   containerClassName = '',
   stickyHeader = false,
+  scrollable = true,
   rowKey,
   rowClassName,
   ref,
@@ -92,6 +93,8 @@ export function StatementTable<Row>({
   minWidthClass?: string;
   containerClassName?: string;
   stickyHeader?: boolean;
+  /** False lets the containing master–detail pane own the vertical scroll. */
+  scrollable?: boolean;
   rowKey: (row: Row, index: number) => string;
   rowClassName?: (row: Row, index: number) => string;
   ref?: Ref<HTMLElement>;
@@ -100,7 +103,7 @@ export function StatementTable<Row>({
     <section
       ref={ref}
       aria-label={ariaLabel}
-      className={`overflow-auto rounded-card border border-divider ${containerClassName}`}
+      className={`${scrollable ? 'overflow-auto' : 'overflow-visible'} rounded-card border border-divider ${containerClassName}`}
     >
       <table className={`w-full text-small ${minWidthClass}`}>
         <thead

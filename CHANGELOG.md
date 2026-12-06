@@ -2,6 +2,14 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.23] — 2026-12-07
+
+### Detail navigation and table consistency
+- **Bill → product:** opening a full product from a bill reference (or any direct product detail link) now scrolls the desktop product list to the selected row instead of leaving the list at the top.
+- **Customer khata scrollbars:** the desktop customer detail pane owns the statement scroll, so the list and detail have the two intentional pane scrollbars rather than a third scrollbar inside the statement table; `Jump to latest` follows the active scroll container.
+- **Bill detail headers:** the line-items header uses the same surface background and sticky treatment as the customer statement table, including the desktop detail pane.
+- **Rail:** removed the two horizontal separators above the account/status avatar; the rail now ends with clean spacing before the user menu.
+
 ## [1.2.22] — 2026-12-06
 
 ### Review fixes

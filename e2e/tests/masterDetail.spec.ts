@@ -37,6 +37,10 @@ test.describe('desktop master–detail', () => {
     await expect(page.getByTestId('sales-detail')).toBeVisible();
     await expect(page.getByTestId('sales-master')).toBeVisible();
     await expect(page.getByText('Select a bill')).toHaveCount(0);
+    await expect(page.getByTestId('sales-detail').locator('thead')).toHaveCSS(
+      'position',
+      'sticky',
+    );
     await expect(
       page.getByTestId('sales-master').getByText('Walk-in customer'),
     ).toBeVisible();
@@ -98,6 +102,40 @@ test.describe('desktop master–detail', () => {
     );
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await expectNoHorizontalScroll(page);
+  });
+
+  test('bill product opens full product and the list scrolls to it', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/sales');
+    await page.evaluate(async () => {
+      await window.__bikriTest?.seedProducts(
+        Array.from({ length: 40 }, (_, i) => ({
+          name: `A Product ${String(i + 1).padStart(2, '0')}`,
+          price: 100000,
+          stock: 10,
+        })),
+      );
+      await window.__bikriTest?.seedTodaySales();
+    });
+    await page.getByRole('link', { name: /A-A-1/ }).click();
+    const bill = page.getByTestId('sales-detail');
+    await expect(bill).toBeVisible();
+    await bill.getByRole('link', { name: /Charger/ }).click();
+    await page.getByRole('button', { name: 'Open full product' }).click();
+    await expect(page).toHaveURL(/\/bikri\/products\/[A-Z0-9]+$/);
+    await expect(page.getByTestId('products-detail')).toBeVisible();
+    const pane = page
+      .getByTestId('products-master')
+      .locator('[data-list-scroll]');
+    await expect
+      .poll(() => pane.evaluate((element) => element.scrollTop))
+      .toBeGreaterThan(0);
+    await expect(
+      page
+        .getByTestId('products-master')
+        .getByRole('link', { name: /Charger/ }),
+    ).toBeVisible();
   });
 
   test('products: the detail has a Back to products link on desktop', async ({
@@ -193,6 +231,17 @@ test.describe('desktop master–detail', () => {
     await page.getByRole('link', { name: /Bilal Ahmed/ }).click();
     await expect(page.getByTestId('udhaar-detail')).toBeVisible();
     await expect(page.getByTestId('udhaar-master')).toBeVisible();
+    const detailScrollers = await page
+      .getByTestId('udhaar-detail')
+      .locator('*')
+      .evaluateAll(
+        (elements) =>
+          elements.filter((element) => {
+            const overflow = getComputedStyle(element).overflowY;
+            return overflow === 'auto' || overflow === 'scroll';
+          }).length,
+      );
+    expect(detailScrollers).toBe(1);
     await expectNoHorizontalScroll(page);
   });
 

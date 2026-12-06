@@ -8,6 +8,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -640,6 +641,39 @@ function VirtualRows({
       observer?.disconnect();
     };
   }, [rows.length]);
+
+  const lastSelected = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !selectedId) {
+      lastSelected.current = null;
+      return;
+    }
+    if (lastSelected.current === selectedId) return;
+    const index = rows.findIndex((row) => row.product.id === selectedId);
+    if (index < 0) return;
+    lastSelected.current = selectedId;
+
+    const pane = el.closest<HTMLElement>('[data-list-scroll]');
+    const active =
+      pane && pane.scrollHeight > pane.clientHeight + 1 ? pane : null;
+    const paneRect = active?.getBoundingClientRect();
+    const viewTop = paneRect
+      ? Math.max(0, Math.min(window.innerHeight, paneRect.top))
+      : 0;
+    const viewBottom = paneRect
+      ? Math.min(window.innerHeight, paneRect.bottom)
+      : window.innerHeight;
+    const rowTop = el.getBoundingClientRect().top + index * ROW_PX;
+    if (rowTop >= viewTop && rowTop + ROW_PX <= viewBottom) return;
+
+    if (active) {
+      active.scrollTop = Math.max(0, active.scrollTop + rowTop - viewTop - 8);
+    } else {
+      window.scrollTo(0, Math.max(0, window.scrollY + rowTop - 8));
+    }
+  }, [rows, selectedId]);
+
   const visible = rows.slice(range.start, range.end);
   return (
     <ul
