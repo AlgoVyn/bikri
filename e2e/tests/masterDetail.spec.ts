@@ -41,6 +41,10 @@ test.describe('desktop master–detail', () => {
       'position',
       'sticky',
     );
+    await expect(page.getByTestId('sales-detail').locator('thead')).toHaveCSS(
+      'background-color',
+      'rgb(241, 245, 249)',
+    );
     await expect(
       page.getByTestId('sales-master').getByText('Walk-in customer'),
     ).toBeVisible();
@@ -242,6 +246,15 @@ test.describe('desktop master–detail', () => {
           }).length,
       );
     expect(detailScrollers).toBe(1);
+    const detailWidth = await page
+      .getByTestId('udhaar-detail')
+      .evaluate((element) => ({
+        scrollWidth: element.scrollWidth,
+        clientWidth: element.clientWidth,
+      }));
+    expect(detailWidth.scrollWidth).toBeLessThanOrEqual(
+      detailWidth.clientWidth + 1,
+    );
     await expectNoHorizontalScroll(page);
   });
 

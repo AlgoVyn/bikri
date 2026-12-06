@@ -741,41 +741,57 @@ export function BillDetail({
         />
       </dl>
 
-      <section className="rounded-card border border-divider bg-surface">
+      <section className="overflow-clip rounded-card border border-divider bg-surface">
         <table className="w-full text-small">
           <thead
             className={
-              masterDetailWide ? 'sticky top-0 z-10 bg-surface' : 'bg-surface'
+              masterDetailWide
+                ? 'sticky top-0 z-10 bg-surface-2 text-text-muted'
+                : 'bg-surface-2 text-text-muted'
             }
           >
-            <tr className="border-b border-divider text-text-muted">
-              <th className="p-2 text-start">{t('office.bill.col_name')}</th>
-              <th className="p-2 text-start">{t('office.bill.col_qty')}</th>
+            <tr className="border-b border-divider">
+              <th className="p-2 text-start font-medium">
+                {t('office.bill.col_name')}
+              </th>
+              <th className="p-2 text-start font-medium">
+                {t('office.bill.col_qty')}
+              </th>
               <th
                 className={
-                  embedded ? 'hidden' : 'hidden p-2 text-start sm:table-cell'
+                  embedded
+                    ? 'hidden'
+                    : 'hidden p-2 text-start font-medium sm:table-cell'
                 }
               >
                 {t('office.bill.col_price')}
               </th>
               <th
                 className={
-                  embedded ? 'hidden' : 'hidden p-2 text-start sm:table-cell'
+                  embedded
+                    ? 'hidden'
+                    : 'hidden p-2 text-start font-medium sm:table-cell'
                 }
               >
                 {t('office.bill.col_discount')}
               </th>
-              <th className="p-2 text-start">{t('office.bill.col_total')}</th>
+              <th className="p-2 text-start font-medium">
+                {t('office.bill.col_total')}
+              </th>
               <th
                 className={
-                  embedded ? 'hidden' : 'hidden p-2 text-start sm:table-cell'
+                  embedded
+                    ? 'hidden'
+                    : 'hidden p-2 text-start font-medium sm:table-cell'
                 }
               >
                 {t('office.bill.col_refunded')}
               </th>
               <th
                 className={
-                  embedded ? 'hidden' : 'hidden p-2 text-start sm:table-cell'
+                  embedded
+                    ? 'hidden'
+                    : 'hidden p-2 text-start font-medium sm:table-cell'
                 }
               >
                 {t('office.bill.col_kept')}

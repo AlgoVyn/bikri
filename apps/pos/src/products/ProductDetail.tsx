@@ -806,21 +806,21 @@ export function ProductDetailPage({
             {wide ? (
               <div className="overflow-x-auto rounded-card border border-divider bg-surface">
                 <table className="w-full text-start">
-                  <thead className="text-small text-text-muted">
-                    <tr>
-                      <th className="px-3 py-2 text-start font-normal">
+                  <thead className="bg-surface-2 text-small text-text-muted">
+                    <tr className="border-b border-divider">
+                      <th className="px-3 py-2 text-start font-medium">
                         {t('products.history_when')}
                       </th>
-                      <th className="px-3 py-2 text-start font-normal">
+                      <th className="px-3 py-2 text-start font-medium">
                         {t('products.history_reason')}
                       </th>
-                      <th className="px-3 py-2 text-start font-normal">
+                      <th className="px-3 py-2 text-start font-medium">
                         {t('products.history_qty')}
                       </th>
-                      <th className="px-3 py-2 text-start font-normal">
+                      <th className="px-3 py-2 text-start font-medium">
                         {t('products.history_balance')}
                       </th>
-                      <th className="px-3 py-2 text-start font-normal">
+                      <th className="px-3 py-2 text-start font-medium">
                         {t('products.history_by')}
                       </th>
                     </tr>

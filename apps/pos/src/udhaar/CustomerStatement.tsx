@@ -800,7 +800,7 @@ export function CustomerStatement({
           openingBalance={shownOpening}
           openingLabel={t('office.udhaar.entry_opening')}
           emptyLabel={t('office.udhaar.no_entries')}
-          minWidthClass="min-w-[34rem]"
+          minWidthClass="min-w-0"
           containerClassName={embedded ? '' : 'max-h-[60vh]'}
           scrollable={!embedded}
           stickyHeader={desktop}
