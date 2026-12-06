@@ -77,9 +77,6 @@ export function MasterDetail({
         }
       };
       requestAnimationFrame(restore);
-    } else {
-      const pane = masterScrollRef.current;
-      if (pane) pane.scrollTop = 0;
     }
     // The fixed grid now owns the viewport; clear any page offset from the list-only state.
     window.scrollTo(0, 0);

@@ -568,7 +568,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
           </div>
         ) : null}
         {desktop ? (
-          <div className="hidden w-full shrink-0 flex-col border-t border-rail-border lg:flex">
+          <div className="hidden w-full shrink-0 flex-col lg:flex">
             {updateReady ? (
               <button
                 type="button"
@@ -597,7 +597,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
                 </span>
               </button>
             ) : null}
-            <div className="mt-1 border-t border-rail-border pt-2">
+            <div className="mt-1 pt-2">
               <StaffMenuLive
                 shopName={shopName}
                 deviceName={deviceName}

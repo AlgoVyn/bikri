@@ -743,8 +743,12 @@ export function BillDetail({
 
       <section className="rounded-card border border-divider bg-surface">
         <table className="w-full text-small">
-          <thead>
-            <tr className="border-b border-divider text-start text-text-muted">
+          <thead
+            className={
+              masterDetailWide ? 'sticky top-0 z-10 bg-surface' : 'bg-surface'
+            }
+          >
+            <tr className="border-b border-divider text-text-muted">
               <th className="p-2 text-start">{t('office.bill.col_name')}</th>
               <th className="p-2 text-start">{t('office.bill.col_qty')}</th>
               <th
