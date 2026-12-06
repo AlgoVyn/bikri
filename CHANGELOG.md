@@ -2,6 +2,12 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.24] — 2026-12-07
+
+### Table consistency and customer overflow
+- **Table headers:** stock history, bill detail, and customer/supplier statement headers now use the same `surface-2` background, bottom divider, muted text, and medium-weight labels as the other tables. Bill detail keeps its sticky header on the desktop detail pane and clips it to the rounded card.
+- **Customer khata:** removed the statement table's fixed minimum width that pushed the detail pane into a horizontal scrollbar, especially in Urdu. The statement card no longer creates a nested scrollbar; `Jump to latest` scrolls the active detail pane.
+
 ## [1.2.23] — 2026-12-07
 
 ### Detail navigation and table consistency

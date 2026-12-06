@@ -76,7 +76,7 @@ export function StatementTable<Row>({
   openingLabel,
   emptyLabel,
   ariaLabel,
-  minWidthClass = 'min-w-[32rem]',
+  minWidthClass = 'min-w-0',
   containerClassName = '',
   stickyHeader = false,
   scrollable = true,
@@ -103,15 +103,19 @@ export function StatementTable<Row>({
     <section
       ref={ref}
       aria-label={ariaLabel}
-      className={`${scrollable ? 'overflow-auto' : 'overflow-visible'} rounded-card border border-divider ${containerClassName}`}
+      className={`${scrollable ? 'overflow-auto' : 'overflow-clip'} rounded-card border border-divider ${containerClassName}`}
     >
       <table className={`w-full text-small ${minWidthClass}`}>
         <thead
-          className={stickyHeader ? 'sticky top-0 bg-surface' : 'bg-surface'}
+          className={
+            stickyHeader
+              ? 'sticky top-0 z-10 bg-surface-2 text-text-muted'
+              : 'bg-surface-2 text-text-muted'
+          }
         >
-          <tr className="border-b border-divider text-text-muted">
+          <tr className="border-b border-divider">
             {columns.map((column) => (
-              <th key={column.key} className="p-2 text-start">
+              <th key={column.key} className="p-2 text-start font-medium">
                 {column.header}
               </th>
             ))}
