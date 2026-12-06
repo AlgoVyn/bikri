@@ -2,6 +2,12 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.25] — 2026-12-07
+
+### Account identity and bundle rows
+- **Account identity:** the role and shop now share the first line and the device name sits on a second line. Both lines truncate safely, so long shop or device names no longer squeeze the role to a single character or overflow the menu.
+- **Bill bundles:** the bundle group row uses a lighter `surface-2/60` tint instead of the table header's full `surface-2`, keeping the group distinct from the header band.
+
 ## [1.2.24] — 2026-12-07
 
 ### Table consistency and customer overflow
