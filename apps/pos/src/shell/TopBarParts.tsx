@@ -383,22 +383,24 @@ export function StaffMenu({
         <div className="min-w-0" data-testid="staff-menu-user">
           <p className="truncate font-medium">{name}</p>
           <p
-            className="flex min-w-0 items-center gap-1 text-small text-text-muted"
+            className="flex min-w-0 flex-col gap-0.5 text-small text-text-muted"
             data-testid="staff-menu-identity"
             title={identity}
           >
-            {identityParts.map((part, index) => (
-              <span key={part.key} className="flex min-w-0 items-center gap-1">
-                {index > 0 ? <span aria-hidden="true">·</span> : null}
-                <span
-                  className="min-w-0 truncate"
-                  data-identity-part
-                  dir="auto"
-                >
-                  {part.value}
-                </span>
+            <span className="flex min-w-0 items-center gap-1">
+              <span className="shrink-0" data-identity-part dir="auto">
+                {identityParts[0]?.value}
               </span>
-            ))}
+              <span aria-hidden="true">·</span>
+              <span className="min-w-0 truncate" data-identity-part dir="auto">
+                {identityParts[1]?.value}
+              </span>
+            </span>
+            {identityParts[2] ? (
+              <span className="min-w-0 truncate" data-identity-part dir="auto">
+                {identityParts[2].value}
+              </span>
+            ) : null}
           </p>
         </div>
       </div>

@@ -824,7 +824,7 @@ export function BillDetail({
                 return (
                   <Fragment key={line.id}>
                     {firstOfGroup ? (
-                      <tr className="border-b border-divider bg-surface-2">
+                      <tr className="border-b border-divider bg-surface-2/60">
                         <td colSpan={7} className="p-2">
                           <span className="flex flex-wrap items-center gap-2 font-medium">
                             <span>
