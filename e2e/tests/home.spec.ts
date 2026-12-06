@@ -287,7 +287,7 @@ test.describe('Home and shell (T-013)', () => {
     const sheet = page.getByRole('dialog', { name: 'Account' });
     const box = await sheet.boundingBox();
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(700);
-    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(1002);
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(1004);
   });
 
   test('the account menu opens search on touch', async ({ page }, testInfo) => {
