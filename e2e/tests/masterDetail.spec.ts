@@ -45,6 +45,17 @@ test.describe('desktop master–detail', () => {
 
   test('products: a product opens beside the list', async ({ page }) => {
     await openReadyShop(page, '/bikri/products');
+    expect(
+      await page.evaluate(
+        () => getComputedStyle(document.documentElement).scrollbarWidth,
+      ),
+    ).toBe('thin');
+    expect(
+      await page.evaluate(() => {
+        const rail = document.querySelector('[data-testid="rail-scroll"]');
+        return rail ? getComputedStyle(rail).scrollbarWidth : null;
+      }),
+    ).toBe('none');
     await page.evaluate(async () => {
       await window.__bikriTest?.seedProducts([
         { name: 'Samsung Galaxy A15 128GB', price: 5899900, stock: 12 },
@@ -55,6 +66,37 @@ test.describe('desktop master–detail', () => {
     await expect(page.getByTestId('products-detail')).toBeVisible();
     await expect(page.getByTestId('products-master')).toBeVisible();
     await expect(page.getByText('Select a product')).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('products: a shop banner does not make the fixed panes overflow', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/products');
+    await page.evaluate(async () => {
+      await window.__bikriTest?.seedProducts([
+        { name: 'Read-only product', price: 100000, stock: 5 },
+      ]);
+      await window.__bikriTest?.setKv('tenant_status', {
+        status: 'read_only',
+        since: 1,
+      });
+    });
+    await expect(page.getByTestId('banner-read-only')).toBeVisible();
+    await page.getByRole('link', { name: /Read-only product/ }).click();
+    await expect(page.getByTestId('products-detail')).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollHeight <= window.innerHeight + 1,
+        ),
+      )
+      .toBe(true);
+    const detail = await page.getByTestId('products-detail').boundingBox();
+    expect((detail?.y ?? 0) + (detail?.height ?? 0)).toBeLessThanOrEqual(
+      (await page.evaluate(() => window.innerHeight)) + 1,
+    );
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await expectNoHorizontalScroll(page);
   });
 
@@ -95,7 +137,10 @@ test.describe('desktop master–detail', () => {
       const master = page.getByTestId(section.testId);
       await expect(master).toBeVisible();
       const outer = await master.boundingBox();
-      const list = await master.locator(':scope > div').boundingBox();
+      const list = await master
+        .locator(':scope > div > div')
+        .first()
+        .boundingBox();
       expect(outer && list).toBeTruthy();
       if (!outer || !list) continue;
       const startGap = list.x - outer.x;
@@ -104,7 +149,7 @@ test.describe('desktop master–detail', () => {
     }
   });
 
-  test('products: selecting a row deep in the list keeps the scroll position', async ({
+  test('products: selecting a row deep in the list keeps the pane position', async ({
     page,
   }) => {
     await seedManyProducts(page);
@@ -114,7 +159,23 @@ test.describe('desktop master–detail', () => {
 
     await page.locator('main a[href*="/products/"]').last().click();
     await expect(page.getByTestId('products-detail')).toBeVisible();
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    const pane = page
+      .getByTestId('products-master')
+      .locator('[data-list-scroll]');
+    await expect
+      .poll(() => pane.evaluate((element) => element.scrollTop))
+      .toBeGreaterThan(0);
+    expect(
+      await pane.evaluate(
+        (element) => getComputedStyle(element).scrollbarWidth,
+      ),
+    ).toBe('thin');
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(
+      page
+        .getByTestId('products-master')
+        .getByRole('link', { name: /Product 40/ }),
+    ).toBeVisible();
     const detail = await page.getByTestId('products-detail').boundingBox();
     expect(detail?.y ?? 999).toBeLessThan(200);
   });

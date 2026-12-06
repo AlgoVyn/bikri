@@ -5,21 +5,22 @@ import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import {
   ChevronRightIcon,
+  GlobeIcon,
   InfoIcon,
   LockIcon,
   PrinterIcon,
   SearchIcon,
   SettingsIcon,
-  StoreIcon,
-  UserIcon,
 } from '../components/icons.tsx';
 import { KeyBadge } from '../components/KeyBadge.tsx';
-import { LanguageMenu } from '../components/LanguageSelect.tsx';
+import { LANGUAGES, LanguageMenu } from '../components/LanguageSelect.tsx';
+import { Modal } from '../components/Modal.tsx';
 import { getDb } from '../data/db.ts';
 import { tenantInfo } from '../data/localTenant.ts';
 import { unresolvedFailedCount } from '../data/printJobs.ts';
 import { hasConfiguredPrinter, type PrinterKv } from '../data/receipt.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
+import { isLocale } from '../i18n/i18n.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useSession } from '../state/session.ts';
 import { useSyncState } from '../sync/state.ts';
@@ -34,6 +35,21 @@ export function useShopName(): string | null {
           const shop = (await db.shop.toArray()).find((s) => !s.deleted_at);
           if (shop?.name) return String(shop.name);
           return (await tenantInfo(db))?.display_name ?? null;
+        }, null),
+      [],
+    ) ?? null
+  );
+}
+
+/** This till's device name, for the account menu's "where am I?" line. */
+export function useDeviceName(): string | null {
+  return (
+    useLiveQuery(
+      () =>
+        safeDbQuery(async () => {
+          const row = await getDb().kv.get('device');
+          const name = (row?.value as { name?: unknown } | undefined)?.name;
+          return name ? String(name) : null;
         }, null),
       [],
     ) ?? null
@@ -248,7 +264,6 @@ export function staffStatusDotClass(
  * staff avatar dot instead; the staff menu still spells the state out in words.
  */
 export function SyncStatusPill({ sync }: { sync: SyncStatus }) {
-  const { t } = useTranslation();
   if (!sync) return null;
   const show =
     sync.state === 'offline' ||
@@ -258,14 +273,6 @@ export function SyncStatusPill({ sync }: { sync: SyncStatus }) {
     sync.state === 'outdated' ||
     (sync.state === 'pending' && sync.stale);
   if (!show) return null;
-  const label =
-    sync.state === 'offline'
-      ? sync.pending > 0
-        ? t('shell.sync_pill_offline', { count: sync.pending })
-        : t('shell.sync_offline')
-      : sync.state === 'pending'
-        ? t('shell.sync_pill_pending', { count: sync.pending })
-        : sync.label;
   return (
     <Link
       to="/settings/sync"
@@ -278,31 +285,40 @@ export function SyncStatusPill({ sync }: { sync: SyncStatus }) {
         aria-hidden="true"
         className="size-1.5 shrink-0 rounded-full bg-current"
       />
-      <span className="truncate">{label}</span>
+      <span className="truncate">{sync.label}</span>
     </Link>
   );
 }
 
-/** Staff avatar, account menu, status summary and the individual status rows. */
+/** Account menu: identity, one combined status summary, settings, language and lock. */
 export function StaffMenu({
   shopName,
+  deviceName,
   sync,
   variant = 'topbar',
 }: {
   shopName: string | null;
+  deviceName: string | null;
   sync: SyncStatus;
   variant?: 'topbar' | 'rail';
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { staff, role, support } = useCurrentStaff();
   const lock = useSession((s) => s.lock);
   const printer = usePrinterStatus();
   const [open, setOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [languageOpen, setLanguageOpen] = useState(false);
   const menuId = useId();
+  const statusId = useId();
+  const statusDescriptionId = useId();
+  const languageId = useId();
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const rail = variant === 'rail';
+
   useEffect(() => {
-    if (!open) return;
+    if (!open || !rail) return;
     const close = (event: MouseEvent) => {
       if (ref.current && !ref.current.contains(event.target as Node))
         setOpen(false);
@@ -319,19 +335,245 @@ export function StaffMenu({
       document.removeEventListener('mousedown', close);
       document.removeEventListener('keydown', onEscape);
     };
+  }, [open, rail]);
+
+  useEffect(() => {
+    if (open) return;
+    setStatusOpen(false);
+    setLanguageOpen(false);
   }, [open]);
+
   const name = support ? t('lock.support_profile') : String(staff?.name ?? '');
   const initial = name.slice(0, 1).toUpperCase() || '?';
+  const roleLabel = support ? t('shell.role_support') : t(`shell.role_${role}`);
+  const identityParts: { key: 'role' | 'shop' | 'device'; value: string }[] = [
+    { key: 'role', value: roleLabel },
+    { key: 'shop', value: shopName ?? t('common.app_name') },
+    ...(deviceName ? [{ key: 'device' as const, value: deviceName }] : []),
+  ];
+  const identity = identityParts.map((part) => part.value).join(' · ');
+  const language = isLocale(i18n.language) ? i18n.language : 'en';
+  const languageLabel = t(
+    LANGUAGES.find((item) => item.id === language)?.label ?? 'shell.lang_en',
+  );
   const dot = staffStatusDotClass(sync, printer.state, variant);
-  const statusLabel = `${initial} ${name}. ${t('shell.staff_menu')}. ${sync?.label ?? ''}. ${printer.visible}`;
-  const menuPosition =
-    variant === 'rail'
-      ? 'bottom-0 start-full ms-3 w-80 max-h-[calc(100dvh-6rem)]'
-      : 'end-0 top-12 w-72 max-h-[calc(100dvh-5rem)]';
+  const summaryDot = staffStatusDotClass(sync, printer.state);
+  const statusDetail = [sync?.detail, printer.detail]
+    .filter((part): part is string => Boolean(part))
+    .join(' · ');
+  const statusLabel = `${name}. ${t('shell.staff_menu')}. ${sync?.label ?? ''}. ${printer.visible}`;
+  const rowClass = `flex w-full items-center gap-2 rounded-control px-2 text-start text-small hover:bg-surface-2 ${
+    rail ? 'min-h-11' : 'min-h-12'
+  }`;
+
+  const close = () => setOpen(false);
+  const closeAndFocus = () => {
+    setOpen(false);
+    if (rail) triggerRef.current?.focus();
+  };
+
+  const body = (
+    <div className={rail ? undefined : 'pe-10'}>
+      <div className="flex items-center gap-3 pb-3">
+        <span
+          aria-hidden="true"
+          data-initial={initial}
+          className="staff-avatar-initial flex size-10 shrink-0 items-center justify-center rounded-full bg-primary-subtle text-small font-semibold text-primary-subtle-ink"
+        />
+        <div className="min-w-0" data-testid="staff-menu-user">
+          <p className="truncate font-medium">{name}</p>
+          <p
+            className="flex min-w-0 items-center gap-1 text-small text-text-muted"
+            data-testid="staff-menu-identity"
+            title={identity}
+          >
+            {identityParts.map((part, index) => (
+              <span key={part.key} className="flex min-w-0 items-center gap-1">
+                {index > 0 ? <span aria-hidden="true">·</span> : null}
+                <span
+                  className="min-w-0 truncate"
+                  data-identity-part
+                  dir="auto"
+                >
+                  {part.value}
+                </span>
+              </span>
+            ))}
+          </p>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        data-testid="account-status"
+        aria-expanded={statusOpen}
+        aria-controls={statusId}
+        aria-describedby={statusDescriptionId}
+        title={statusDetail || undefined}
+        onClick={() => {
+          setStatusOpen((value) => !value);
+          if (!statusOpen) setLanguageOpen(false);
+        }}
+        className={`flex w-full items-center gap-2 rounded-control border border-divider bg-surface-2 px-2 text-start text-small hover:bg-surface ${
+          rail ? 'min-h-11' : 'min-h-12'
+        }`}
+      >
+        <span
+          aria-hidden="true"
+          className={`size-2.5 shrink-0 rounded-full ${summaryDot}`}
+        />
+        <span className="min-w-0 truncate font-medium">
+          {sync?.label ?? '—'}
+        </span>
+        <span aria-hidden="true" className="text-text-muted">
+          ·
+        </span>
+        <span className="flex min-w-0 items-center gap-1 text-text-muted">
+          <PrinterIcon className="size-3.5 shrink-0" />
+          <span className="truncate">{printer.visible}</span>
+        </span>
+        <ChevronRightIcon
+          className={`ms-auto size-4 shrink-0 text-text-muted transition-transform ${
+            statusOpen ? '-rotate-90' : 'rotate-90'
+          }`}
+        />
+      </button>
+      <span id={statusDescriptionId} className="sr-only">
+        {t('shell.sync')}: {sync?.label ?? '—'}. {t('shell.printer_label')}:{' '}
+        {printer.visible}.
+      </span>
+
+      {statusOpen ? (
+        <div
+          id={statusId}
+          className="mt-1 flex flex-col gap-0.5 rounded-control border border-divider p-1"
+        >
+          <Link
+            to="/settings/sync"
+            data-testid="sync-status"
+            data-state={sync?.state}
+            title={sync?.detail}
+            onClick={close}
+            className={rowClass}
+          >
+            <span
+              aria-hidden="true"
+              className={`size-2.5 shrink-0 rounded-full ${syncDotClass(sync?.state)}`}
+            />
+            <span className="font-medium">{t('shell.sync')}</span>
+            <span className="ms-auto max-w-36 truncate text-text-muted">
+              {sync?.label ?? '—'}
+            </span>
+          </Link>
+          <Link
+            to="/settings/printer"
+            data-testid="printer-status"
+            data-state={printer.state}
+            title={printer.detail}
+            onClick={close}
+            className={rowClass}
+          >
+            <PrinterIcon className="size-4 shrink-0 text-text-muted" />
+            <span className="font-medium">{t('shell.printer_label')}</span>
+            <span className="ms-auto max-w-36 truncate text-text-muted">
+              {printer.visible}
+            </span>
+          </Link>
+        </div>
+      ) : null}
+
+      <div className="mt-2 flex flex-col gap-0.5">
+        <Link
+          to="/settings"
+          data-testid="staff-menu-settings"
+          onClick={close}
+          className={rowClass}
+        >
+          <SettingsIcon className="size-4 shrink-0 text-text-muted" />
+          <span className="flex-1">{t('nav.settings')}</span>
+          <ChevronRightIcon className="size-4 shrink-0 text-text-muted rtl:rotate-180" />
+        </Link>
+
+        <button
+          type="button"
+          data-testid="staff-menu-language"
+          aria-expanded={languageOpen}
+          aria-controls={languageId}
+          onClick={() => {
+            setLanguageOpen((value) => !value);
+            if (!languageOpen) setStatusOpen(false);
+          }}
+          className={rowClass}
+        >
+          <GlobeIcon className="size-4 shrink-0 text-text-muted" />
+          <span className="flex-1">{t('shell.language')}</span>
+          <span className="text-small text-text-muted">{languageLabel}</span>
+          <ChevronRightIcon
+            className={`size-4 shrink-0 text-text-muted transition-transform ${
+              languageOpen ? 'rotate-90' : 'rtl:rotate-180'
+            }`}
+          />
+        </button>
+        {languageOpen ? (
+          <div
+            id={languageId}
+            className="rounded-control border border-divider p-1"
+          >
+            <LanguageMenu showLegend={false} onPicked={closeAndFocus} />
+          </div>
+        ) : null}
+
+        <button
+          type="button"
+          data-testid="staff-menu-search"
+          onClick={() => {
+            close();
+            window.dispatchEvent(new Event('bikri:commands'));
+          }}
+          className={rowClass}
+        >
+          <SearchIcon className="size-4 shrink-0 text-text-muted" />
+          <span className="flex-1">{t('shell.search_commands')}</span>
+          <KeyBadge keys="Ctrl+K" />
+        </button>
+
+        <button
+          type="button"
+          data-testid="staff-menu-help"
+          onClick={() => {
+            close();
+            window.dispatchEvent(new Event('bikri:shortcuts'));
+          }}
+          className={rowClass}
+        >
+          <InfoIcon className="size-4 shrink-0 text-text-muted" />
+          <span className="flex-1">{t('shell.help_shortcuts')}</span>
+          <ChevronRightIcon className="size-4 shrink-0 text-text-muted rtl:rotate-180" />
+        </button>
+      </div>
+
+      <div className="mt-2 border-t border-divider pt-2">
+        <button
+          type="button"
+          data-testid="staff-menu-lock"
+          title={`${t('shell.lock_switch_user')} (Ctrl+L)`}
+          className={`${rowClass} font-medium`}
+          onClick={() => {
+            close();
+            lock();
+          }}
+        >
+          <LockIcon className="size-4 shrink-0 text-text-muted" />
+          <span className="flex-1">{t('shell.lock_switch_user')}</span>
+          {rail ? <KeyBadge keys="Ctrl+L" /> : null}
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div ref={ref} className="relative">
-      {variant === 'rail' ? (
+      {rail ? (
         <button
           ref={triggerRef}
           type="button"
@@ -387,132 +629,30 @@ export function StaffMenu({
           </span>
         </button>
       )}
-      {open ? (
+      {rail && open ? (
         <div
           id={menuId}
-          className={`absolute z-50 overflow-y-auto rounded-card border border-divider bg-surface p-3 text-text shadow-modal ${menuPosition}`}
+          className="absolute bottom-0 start-full z-50 ms-3 max-h-[calc(100dvh-6rem)] w-80 overflow-y-auto rounded-card border border-divider bg-surface p-3 text-text shadow-modal"
         >
-          <div className="flex items-center gap-2 border-b border-divider pb-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-2 text-text-muted">
-              <StoreIcon />
-            </span>
-            <div className="min-w-0">
-              <p className="text-caption font-medium uppercase tracking-[0.12em] text-text-muted">
-                {t('shell.shop')}
-              </p>
-              <p
-                className="truncate font-medium"
-                data-testid="staff-menu-shop"
-                title={shopName ?? undefined}
-              >
-                {shopName ?? t('common.app_name')}
-              </p>
-            </div>
-          </div>
-          <div className="mt-3 flex items-center gap-2">
-            <span
-              className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary-subtle text-primary-subtle-ink"
-              data-testid="staff-menu-user"
-            >
-              <UserIcon />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate font-medium">{name}</p>
-              <p className="text-small text-text-muted">
-                {support ? t('lock.support_profile') : t(`shell.role_${role}`)}
-              </p>
-            </div>
-          </div>
-          <div className="mt-3 flex flex-col gap-0.5 rounded-control border border-divider p-1">
-            <Link
-              to="/settings/sync"
-              data-testid="sync-status"
-              data-state={sync?.state}
-              title={sync?.detail}
-              onClick={() => setOpen(false)}
-              className="flex min-h-11 items-center gap-2 rounded-control px-2 text-small hover:bg-surface-2"
-            >
-              <span
-                aria-hidden="true"
-                className={`size-2.5 shrink-0 rounded-full ${syncDotClass(sync?.state)}`}
-              />
-              <span className="font-medium">{t('shell.sync')}</span>
-              <span className="ms-auto max-w-36 truncate text-text-muted">
-                {sync?.label ?? '—'}
-              </span>
-            </Link>
-            <Link
-              to="/settings/printer"
-              data-testid="printer-status"
-              data-state={printer.state}
-              title={printer.detail}
-              onClick={() => setOpen(false)}
-              className="flex min-h-11 items-center gap-2 rounded-control px-2 text-small hover:bg-surface-2"
-            >
-              <PrinterIcon className="size-4 shrink-0 text-text-muted" />
-              <span className="font-medium">{t('shell.printer_label')}</span>
-              <span className="ms-auto max-w-36 truncate text-text-muted">
-                {printer.visible}
-              </span>
-            </Link>
-          </div>
-          <Link
-            to="/settings"
-            data-testid="staff-menu-settings"
-            onClick={() => setOpen(false)}
-            className="mt-2 flex min-h-11 items-center gap-2 rounded-control px-2 text-small hover:bg-surface-2"
-          >
-            <SettingsIcon className="size-4 shrink-0 text-text-muted" />
-            <span className="flex-1">{t('nav.settings')}</span>
-            <ChevronRightIcon className="size-4 shrink-0 text-text-muted rtl:rotate-180" />
-          </Link>
-          <div className="mt-2 border-y border-divider py-2">
-            <LanguageMenu
-              onPicked={() => {
-                setOpen(false);
-                triggerRef.current?.focus();
-              }}
-            />
-          </div>
-          <div className="mt-2 flex flex-col">
-            <button
-              type="button"
-              className="flex min-h-11 w-full items-center gap-2 rounded-control px-2 text-start text-small hover:bg-surface-2"
-              onClick={() => {
-                setOpen(false);
-                window.dispatchEvent(new Event('bikri:commands'));
-              }}
-            >
-              <SearchIcon className="size-4 shrink-0 text-text-muted" />
-              <span className="flex-1">{t('shell.commands')}</span>
-              <KeyBadge keys="Ctrl+K" />
-            </button>
-            <button
-              type="button"
-              className="flex min-h-11 w-full items-center gap-2 rounded-control px-2 text-start text-small hover:bg-surface-2"
-              onClick={() => {
-                setOpen(false);
-                window.dispatchEvent(new Event('bikri:shortcuts'));
-              }}
-            >
-              <InfoIcon className="size-4 shrink-0 text-text-muted" />
-              <span className="flex-1">{t('shell.shortcuts')}</span>
-              <KeyBadge keys="?" />
-            </button>
-            <button
-              type="button"
-              title={`${t('shell.lock')} (Ctrl+L)`}
-              className="mt-1 flex min-h-11 w-full items-center gap-2 rounded-control px-2 text-start text-small hover:bg-surface-2"
-              onClick={() => {
-                setOpen(false);
-                lock();
-              }}
-            >
-              <LockIcon className="size-4 shrink-0 text-text-muted" />
-              {t('shell.lock')}
-            </button>
-          </div>
+          {body}
         </div>
+      ) : null}
+      {!rail ? (
+        <Modal
+          open={open}
+          onOpenChange={setOpen}
+          title={t('shell.account')}
+          hideTitle
+          sheet
+          sheetAt="lg"
+        >
+          <div
+            id={menuId}
+            className="pb-[max(1rem,env(safe-area-inset-bottom))]"
+          >
+            {body}
+          </div>
+        </Modal>
       ) : null}
     </div>
   );

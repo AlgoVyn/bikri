@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { isLocale, setLanguage } from '../i18n/i18n.ts';
 import { CheckIcon } from './icons.tsx';
 
-const LANGUAGES: readonly { id: LocaleCode; label: string }[] = [
+export const LANGUAGES: readonly { id: LocaleCode; label: string }[] = [
   { id: 'en', label: 'shell.lang_en' },
   { id: 'ur', label: 'shell.lang_ur' },
   { id: 'roman-ur', label: 'shell.lang_roman_ur' },
@@ -38,12 +38,24 @@ export function LanguageSelect() {
  * Language choices as menu rows, for the staff menu. A native select inside a
  * 224 px popover reads as a form field; a checked radio list reads as a menu.
  */
-export function LanguageMenu({ onPicked }: { onPicked?: () => void }) {
+export function LanguageMenu({
+  onPicked,
+  showLegend = true,
+}: {
+  onPicked?: () => void;
+  showLegend?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const language = isLocale(i18n.language) ? i18n.language : 'en';
   return (
     <fieldset className="m-0 min-w-0 border-0 p-0">
-      <legend className="mb-1 px-2 text-caption font-semibold uppercase tracking-[0.12em] text-text-muted">
+      <legend
+        className={
+          showLegend
+            ? 'mb-1 px-2 text-caption font-semibold uppercase tracking-[0.12em] text-text-muted'
+            : 'sr-only'
+        }
+      >
         {t('shell.language')}
       </legend>
       {LANGUAGES.map((item) => {

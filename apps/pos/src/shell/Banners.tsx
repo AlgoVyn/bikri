@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { InfoIcon, LockIcon } from '../components/icons.tsx';
 import { useToast } from '../components/Toast.tsx';
@@ -18,6 +19,7 @@ export function Banners() {
   const timeZone = useShopTimeZone();
   const { staff, role } = useCurrentStaff();
   const toast = useToast();
+  const bannerRef = useRef<HTMLDivElement>(null);
   const state = useLiveQuery(
     () =>
       safeDbQuery(async () => {
@@ -61,12 +63,35 @@ export function Banners() {
   const readOnly = state?.status?.status === 'read_only';
   const support =
     state?.support && state.support.until > Date.now() ? state.support : null;
-  if (!readOnly && !support) return null;
+  const hasBanner = readOnly || support !== null;
+  useLayoutEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    if (!hasBanner) {
+      root.style.removeProperty('--bikri-banner-height');
+      return;
+    }
+    const update = () => {
+      const height = bannerRef.current?.getBoundingClientRect().height ?? 0;
+      root.style.setProperty('--bikri-banner-height', `${height}px`);
+    };
+    update();
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => update());
+    if (bannerRef.current) observer?.observe(bannerRef.current);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty('--bikri-banner-height');
+    };
+  }, [hasBanner]);
+  if (!hasBanner) return null;
   const time = support
     ? formatTimestamp(support.until, i18n.language, timeZone, 'datetime')
     : '';
   return (
-    <div className="flex flex-col">
+    <div ref={bannerRef} className="flex flex-col">
       {readOnly ? (
         <p
           role="alert"

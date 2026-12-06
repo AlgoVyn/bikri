@@ -51,7 +51,7 @@ Hint text: "You'll use this PIN to unlock the till and to manage devices on this
 ### Step 3 — Receipt and tax
 | Field | Type | Default | Rules |
 |---|---|---|---|
-| Logo | image picker (PNG/JPG/SVG, ≤ 2 MB); a crop dialog selects the visible area | none | the selected area is resized to ≤ 576 px wide, stored to R2 via `file_queue`; preview shows the 1-bit dithered thermal look |
+| Logo | image picker (PNG/JPG/SVG, ≤ 2 MB); a crop dialog selects the visible area (drag inside to move, a corner or edge handle to resize, outside to draw) | none | the selected area is resized to ≤ 576 px wide, stored to R2 via `file_queue`; preview shows the 1-bit dithered thermal look |
 | Receipt header | textarea | empty (the receipt already prints the shop name and address above it, D-102) | ≤ 120 chars, up to 3 lines |
 | Receipt footer | textarea | "Shukriya! Phir tashreef laiye." | ≤ 160 chars, up to 3 lines |
 | Sales tax % | `MoneyInput`-like percent, 0–25, 2 decimals | 0 (tax off) | stored as bp; hint "Applied after discounts. 0 hides the tax line." |

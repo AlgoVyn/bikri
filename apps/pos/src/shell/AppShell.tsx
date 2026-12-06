@@ -37,14 +37,13 @@ import {
   loadDevicePrefs,
   togglePrivacyMode,
 } from './devicePrefs.ts';
-import { GlobalSearchGate } from './GlobalSearchGate.tsx';
-import { GlobalSearchTrigger } from './GlobalSearchTrigger.tsx';
 import { NAV, type NavItem, navItemFor } from './nav.ts';
 import { PriceCheckGate } from './PriceCheckGate.tsx';
 import { usePriceCheck } from './priceCheckStore.ts';
 import {
   StaffMenu,
   SyncStatusPill,
+  useDeviceName,
   useShopName,
   useSyncStatus,
 } from './TopBarParts.tsx';
@@ -94,12 +93,14 @@ function PrintServiceRunner() {
 /** One sync subscription for the phone top bar; the pill and menu share it. */
 function TopBarSyncActions({
   shopName,
+  deviceName,
   updateReady,
   updating,
   updateLabel,
   onUpdate,
 }: {
   shopName: string | null;
+  deviceName: string | null;
   updateReady: boolean;
   updating: boolean;
   updateLabel: string;
@@ -110,7 +111,6 @@ function TopBarSyncActions({
   return (
     <>
       <SyncStatusPill sync={sync} />
-      <GlobalSearchTrigger variant="topbar" />
       {updateReady ? (
         <button
           type="button"
@@ -124,7 +124,12 @@ function TopBarSyncActions({
           {t('shell.update')}
         </button>
       ) : null}
-      <StaffMenu shopName={shopName} sync={sync} variant="topbar" />
+      <StaffMenu
+        shopName={shopName}
+        deviceName={deviceName}
+        sync={sync}
+        variant="topbar"
+      />
     </>
   );
 }
@@ -132,13 +137,20 @@ function TopBarSyncActions({
 /** Staff menu leaf: owns the sync probe so the shell does not re-render on every tick. */
 function StaffMenuLive({
   shopName,
+  deviceName,
   variant,
 }: {
   shopName: string | null;
+  deviceName: string | null;
   variant: 'topbar' | 'rail';
 }) {
   return (
-    <StaffMenu shopName={shopName} sync={useSyncStatus()} variant={variant} />
+    <StaffMenu
+      shopName={shopName}
+      deviceName={deviceName}
+      sync={useSyncStatus()}
+      variant={variant}
+    />
   );
 }
 
@@ -162,6 +174,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
     if (readOnly && selling) void navigate({ to: '/', replace: true });
   }, [readOnly, selling, navigate]);
   const shopName = useShopName();
+  const deviceName = useDeviceName();
   const desktop = useIsDesktop();
   const [compactRail, setCompactRail] = useState(readCompactRail);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -447,6 +460,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
           <div className="flex shrink-0 items-center gap-1">
             <TopBarSyncActions
               shopName={shopName}
+              deviceName={deviceName}
               updateReady={updateReady}
               updating={updating}
               updateLabel={updateLabel}
@@ -555,7 +569,6 @@ function AppShellInner({ children }: { children: ReactNode }) {
         ) : null}
         {desktop ? (
           <div className="hidden w-full shrink-0 flex-col border-t border-rail-border lg:flex">
-            <GlobalSearchTrigger variant="rail" />
             {updateReady ? (
               <button
                 type="button"
@@ -585,7 +598,11 @@ function AppShellInner({ children }: { children: ReactNode }) {
               </button>
             ) : null}
             <div className="mt-1 border-t border-rail-border pt-2">
-              <StaffMenuLive shopName={shopName} variant="rail" />
+              <StaffMenuLive
+                shopName={shopName}
+                deviceName={deviceName}
+                variant="rail"
+              />
             </div>
           </div>
         ) : null}
@@ -602,7 +619,6 @@ function AppShellInner({ children }: { children: ReactNode }) {
         </PrivacyProvider>
       </main>
       <PriceCheckGate />
-      <GlobalSearchGate />
       <CommandPaletteGate />
       <PrivacyProvider active={privacyActive}>
         <PeekGate />

@@ -15,6 +15,8 @@ const SIZES = {
   done: `${base} w-[min(36rem,calc(100%-2rem))] max-md:m-0 max-md:h-full max-md:max-h-full max-md:w-full max-md:rounded-none`,
   // A form sheet: rises from the bottom on phones, a compact dialog on larger screens.
   sheet: `${base} w-[min(32rem,calc(100%-2rem))] max-md:mt-auto max-md:mb-0 max-md:max-h-[92dvh] max-md:w-full max-md:rounded-b-none max-md:pt-6 max-md:pb-0`,
+  // The account menu stays a sheet through the tablet top-bar range (below 1024 px).
+  sheetLg: `${base} w-[min(32rem,calc(100%-2rem))] max-lg:mt-auto max-lg:mb-0 max-lg:max-h-[92dvh] max-lg:w-full max-lg:rounded-b-none max-lg:pt-6 max-lg:pb-0`,
 } as const;
 
 /** A titled modal dialog (focus trap, Esc closes). */
@@ -28,6 +30,8 @@ export function Modal({
   full = false,
   done = false,
   sheet = false,
+  sheetAt = 'md',
+  hideTitle = false,
   header,
 }: {
   open: boolean;
@@ -41,6 +45,10 @@ export function Modal({
   done?: boolean;
   /** Phone: a bottom sheet; from 768 px: a compact dialog. */
   sheet?: boolean;
+  /** `lg` keeps the sheet through tablet widths too (below 1024 px). */
+  sheetAt?: 'md' | 'lg';
+  /** Keep the accessible title but start the sheet with its own content. */
+  hideTitle?: boolean;
   /** Extra content next to the title (e.g. the total to pay). */
   header?: ReactNode;
 }) {
@@ -68,7 +76,9 @@ export function Modal({
                 : full
                   ? 'full'
                   : sheet
-                    ? 'sheet'
+                    ? sheetAt === 'lg'
+                      ? 'sheetLg'
+                      : 'sheet'
                     : wide
                       ? 'wide'
                       : 'normal'
@@ -79,11 +89,15 @@ export function Modal({
           {sheet ? (
             <span
               aria-hidden="true"
-              className="absolute inset-x-0 top-2 mx-auto h-1 w-9 rounded-full bg-border-strong md:hidden"
+              className={`absolute inset-x-0 top-2 mx-auto h-1 w-9 rounded-full bg-border-strong ${
+                sheetAt === 'lg' ? 'lg:hidden' : 'md:hidden'
+              }`}
             />
           ) : null}
           <div className="flex flex-wrap items-baseline justify-between gap-2 pe-12">
-            <Dialog.Title className="text-title font-semibold">
+            <Dialog.Title
+              className={hideTitle ? 'sr-only' : 'text-title font-semibold'}
+            >
               {title}
             </Dialog.Title>
             {header}

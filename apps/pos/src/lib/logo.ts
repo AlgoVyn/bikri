@@ -1,5 +1,6 @@
 import { packMono, prepareLogo } from '@bikri/printer';
 import type { LogoData } from '../data/setup.ts';
+import { type CropArea, clampCropArea } from './crop.ts';
 
 export const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 export const LOGO_MAX_WIDTH = 576;
@@ -14,12 +15,7 @@ export class LogoError extends Error {
   }
 }
 
-export type LogoArea = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
+export type LogoArea = CropArea;
 
 export type ProcessedLogo = LogoData & {
   /** Resized logo (data URL), ≤ 576 px wide. */
@@ -72,33 +68,7 @@ export function cropArea(
   naturalWidth: number,
   naturalHeight: number,
 ): LogoArea | null {
-  if (naturalWidth < 1 || naturalHeight < 1) return null;
-  const source = area ?? {
-    x: 0,
-    y: 0,
-    width: naturalWidth,
-    height: naturalHeight,
-  };
-  if (
-    !Number.isFinite(source.x) ||
-    !Number.isFinite(source.y) ||
-    !Number.isFinite(source.width) ||
-    !Number.isFinite(source.height) ||
-    source.width < 1 ||
-    source.height < 1
-  )
-    return null;
-  const x = Math.max(0, Math.min(naturalWidth - 1, Math.round(source.x)));
-  const y = Math.max(0, Math.min(naturalHeight - 1, Math.round(source.y)));
-  const width = Math.max(
-    1,
-    Math.min(naturalWidth - x, Math.round(source.width)),
-  );
-  const height = Math.max(
-    1,
-    Math.min(naturalHeight - y, Math.round(source.height)),
-  );
-  return { x, y, width, height };
+  return clampCropArea(area, naturalWidth, naturalHeight);
 }
 
 /** screens/01 step 3: crop, resize to ≤ 576 px wide, PNG for R2, gray bitmap for the printer. */

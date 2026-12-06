@@ -267,7 +267,7 @@ export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
 
       <ul
         aria-label={t('sell.cart_lines')}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        className="bikri-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
         {cart.lines.length === 0 ? (
           <li className="flex flex-1 flex-col items-center justify-center gap-2 py-8 text-center">

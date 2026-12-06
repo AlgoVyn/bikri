@@ -49,6 +49,7 @@ describe('app shell', () => {
     ).toBeTruthy();
     expect(await screen.findByText('Add your first products')).toBeTruthy();
     await user.click(screen.getByTestId('staff-menu'));
+    await user.click(screen.getByTestId('staff-menu-language'));
     await user.click(screen.getByRole('radio', { name: 'اردو' }));
     expect(
       await screen.findByRole('heading', { name: 'خوش آمدید، Adnan' }),
@@ -100,16 +101,17 @@ describe('app shell', () => {
 
   it('moves with Ctrl+Shift+2 and ignores the shortcut inside a field', async () => {
     const user = userEvent.setup();
-    await renderAt(`${BASE_PATH}/settings`);
+    const router = await renderAt(`${BASE_PATH}/settings`);
     expect(
       await screen.findByRole('heading', { name: 'Settings' }),
     ).toBeTruthy();
     await user.click(screen.getByTestId('staff-menu'));
+    await user.click(screen.getByTestId('staff-menu-language'));
     const language = screen.getByRole('radio', { name: 'English' });
     language.focus();
     await user.keyboard('{Control>}{Shift>}{Digit2}{/Shift}{/Control}');
-    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
-    language.blur();
+    expect(router.state.location.pathname).toBe('/settings');
+    await user.keyboard('{Escape}');
     await user.keyboard('{Control>}{Shift>}2{/Shift}{/Control}');
     expect(await screen.findByRole('heading', { name: 'Sell' })).toBeTruthy();
     await setLanguage('en');
@@ -135,13 +137,25 @@ describe('app shell', () => {
     expect(rail.querySelector('a[title^="Settings ("]')).toBeNull();
   });
 
-  it('shows the shop name in the staff menu, not the rail', async () => {
+  it('shows the shop and device in the account menu, not the rail', async () => {
     const user = userEvent.setup();
     await renderAt(`${BASE_PATH}/`);
     expect(screen.queryByTestId('rail-shop-name')).toBeNull();
     await user.click(await screen.findByTestId('staff-menu'));
-    expect((await screen.findByTestId('staff-menu-shop')).textContent).toBe(
-      'Algovyn Mobiles',
+    const identity = await screen.findByTestId('staff-menu-identity');
+    expect(identity.textContent).toContain('Owner');
+    expect(identity.textContent).toContain('Algovyn Mobiles');
+    await waitFor(() => expect(identity.textContent).toContain('Counter 1'));
+  });
+
+  it('expands the combined status summary into settings links', async () => {
+    const user = userEvent.setup();
+    await renderAt(`${BASE_PATH}/`);
+    await user.click(await screen.findByTestId('staff-menu'));
+    await user.click(screen.getByTestId('account-status'));
+    expect(screen.getByTestId('sync-status')).toBeTruthy();
+    expect(screen.getByTestId('printer-status').textContent).toContain(
+      'No printer',
     );
   });
 
@@ -198,15 +212,17 @@ describe('app shell', () => {
     expect(await screen.findByRole('heading', { name: 'Sell' })).toBeTruthy();
   });
 
-  it('finds bills from the global search overlay', async () => {
+  it('finds products and bills in search', async () => {
     const user = userEvent.setup();
     await seedTodaySales();
     await renderAt(`${BASE_PATH}/`);
-    await user.click(await screen.findByTestId('global-search-trigger'));
-    await user.type(
-      await screen.findByRole('combobox', { name: /Search/ }),
-      'A-A-1',
-    );
+    await user.click(await screen.findByTestId('staff-menu'));
+    await user.click(await screen.findByTestId('staff-menu-search'));
+    const input = await screen.findByRole('combobox', { name: /Search/ });
+    await user.type(input, 'charger');
+    expect(await screen.findByRole('option', { name: /Charger/ })).toBeTruthy();
+    await user.clear(input);
+    await user.type(input, 'A-A-1');
     expect(await screen.findByRole('option', { name: /A-A-1/ })).toBeTruthy();
     await user.keyboard('{Enter}');
     expect(
@@ -276,7 +292,7 @@ describe('app shell', () => {
     await waitFor(() =>
       expect(avatar.getAttribute('data-sync-state')).toBe('pending'),
     );
-    expect(avatar.getAttribute('aria-label')).toContain('On device');
+    expect(avatar.getAttribute('aria-label')).toContain('Waiting to sync');
     // A fresh op is normal (the 5 s debounce); only a stale backlog turns amber.
     expect(avatar.getAttribute('data-sync-stale')).toBe('false');
     const db = getDb();

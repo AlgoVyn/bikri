@@ -21,11 +21,11 @@ import {
   buttonQuiet,
   fieldClass,
 } from '../components/classes.ts';
-import { CheckIcon } from '../components/icons.tsx';
 import {
-  type LogoCrop,
-  LogoCropDialog,
-} from '../components/LogoCropDialog.tsx';
+  type CropArea,
+  ImageCropDialog,
+} from '../components/ImageCropDialog.tsx';
+import { CheckIcon } from '../components/icons.tsx';
 import { MoneyInput } from '../components/MoneyInput.tsx';
 import { PhoneInput } from '../components/PhoneInput.tsx';
 import { ShopIllustration } from '../components/ShopIllustration.tsx';
@@ -165,7 +165,7 @@ function SetupWizardContent() {
   const [errors, setErrors] = useState<Errors>({});
   const [phoneValid, setPhoneValid] = useState(true);
   const [busy, setBusy] = useState(false);
-  const applyLogo = async (file: File, crop: LogoCrop) => {
+  const applyLogo = async (file: File, crop: CropArea) => {
     setLogoFile(null);
     try {
       setLogo(await processLogo(file, crop));
@@ -971,7 +971,8 @@ function SetupWizardContent() {
           ) : null}
         </form>
       </div>
-      <LogoCropDialog
+      <ImageCropDialog
+        kind="logo"
         open={logoFile !== null}
         file={logoFile}
         onClose={() => setLogoFile(null)}

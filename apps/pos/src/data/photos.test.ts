@@ -4,6 +4,7 @@ import {
   encodeUnderLimit,
   PHOTO_MAX_BYTES,
   PhotoError,
+  photoCrop,
   photoKey,
   sha256Hex,
   squareCrop,
@@ -104,6 +105,10 @@ describe('photo processing (screens/08)', () => {
   it('crops the centre square and builds a tenant-free key', () => {
     expect(squareCrop(1200, 800)).toEqual({ sx: 200, sy: 0, side: 800 });
     expect(squareCrop(600, 900)).toEqual({ sx: 0, sy: 150, side: 600 });
+    expect(
+      photoCrop(1200, 800, { x: 100, y: 50, width: 400, height: 300 }),
+    ).toEqual({ sx: 150, sy: 50, side: 300 });
+    expect(photoCrop(1200, 800)).toEqual({ sx: 200, sy: 0, side: 800 });
     expect(photoKey('P1', { sha256: 'ab', ext: 'webp' })).toBe(
       'products/P1/ab.webp',
     );

@@ -30,7 +30,7 @@ Dukaan's account/trial/Shop-ID pages are intentionally not referenced; Bikri has
 
 ## Shop profile (`settings.shop`)
 
-Shop name, business type, phone, address, city, NTN/STRN — same rules as [01 step 1](01-setup-wizard.md#step-1--shop). Logo (REQ-B03) with thermal preview and `Remove`. Choosing a file opens a crop dialog: drag over the image (or adjust its corner handles) to choose the visible area; the focused crop area also supports arrow keys to move and Shift + arrows to resize. Confirm to apply the crop. Choosing or removing the logo does not save immediately: the section's **Save** stores it with the shop fields (there is no separate Save logo action). A saved logo's thermal preview stays next to `Choose logo` when the section is reopened.
+Shop name, business type, phone, address, city, NTN/STRN — same rules as [01 step 1](01-setup-wizard.md#step-1--shop). Logo (REQ-B03) with thermal preview and `Remove`. Choosing a file opens a crop dialog: drag inside the frame to move the selection, drag a corner or edge handle to resize it, or drag outside the frame to draw a new area; the focused crop area also supports arrow keys to move and Shift + arrows to resize. Confirm to apply the crop. Choosing or removing the logo does not save immediately: the section's **Save** stores it with the shop fields (there is no separate Save logo action). A saved logo's thermal preview stays next to `Choose logo` when the section is reopened.
 
 ## Receipt and tax (`settings.shop`)
 

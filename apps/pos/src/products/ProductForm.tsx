@@ -25,6 +25,10 @@ import {
   pageClass,
   textareaClass,
 } from '../components/classes.ts';
+import {
+  type CropArea,
+  ImageCropDialog,
+} from '../components/ImageCropDialog.tsx';
 import { CloseIcon, ProductsIcon } from '../components/icons.tsx';
 import { MoneyInput } from '../components/MoneyInput.tsx';
 import { MoneyText } from '../components/MoneyText.tsx';
@@ -185,6 +189,7 @@ function ProductFormPageContent({
   const untrackDialogConfirmed = useRef(false);
   const pendingSave = useRef(false);
   const [existingKey, setExistingKey] = useState<string | null>(null);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState(false);
   const [photoProcessing, setPhotoProcessing] = useState(false);
@@ -368,7 +373,7 @@ function ProductFormPageContent({
   useHotkey(
     (e) => (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's',
     (e) => void submit(e.shiftKey && !isEdit),
-    { inFields: true, enabled: draft !== null },
+    { inFields: true, enabled: draft !== null && photoFile === null },
   );
   useHotkey(
     (e) => e.key === 'Escape',
@@ -376,7 +381,11 @@ function ProductFormPageContent({
     {
       inFields: true,
       enabled:
-        draft !== null && !confirmFree && !confirmDiscard && !confirmUntrack,
+        draft !== null &&
+        !confirmFree &&
+        !confirmDiscard &&
+        !confirmUntrack &&
+        photoFile === null,
     },
   );
 
@@ -388,16 +397,22 @@ function ProductFormPageContent({
     setDraft((d) => (d ? { ...d, [key]: value } : d));
   };
 
-  const pickPhoto = async (event: ChangeEvent<HTMLInputElement>) => {
+  const pickPhoto = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     // Clearing lets the same file be picked again after a remove or replace.
     event.target.value = '';
     if (!file) return;
+    setPhotoError(false);
+    setPhotoFile(file);
+  };
+
+  const applyPhoto = async (file: File, crop: CropArea) => {
+    setPhotoFile(null);
     const seq = photoSeq.current + 1;
     photoSeq.current = seq;
     setPhotoProcessing(true);
     try {
-      const photo = await processPhoto(file);
+      const photo = await processPhoto(file, crop);
       if (!mounted.current || seq !== photoSeq.current) return;
       setPhotoError(false);
       if (photoUrl) URL.revokeObjectURL(photoUrl);
@@ -1369,6 +1384,15 @@ function ProductFormPageContent({
             pendingFreeConfirmed.current,
             true,
           );
+        }}
+      />
+      <ImageCropDialog
+        kind="photo"
+        open={photoFile !== null}
+        file={photoFile}
+        onClose={() => setPhotoFile(null)}
+        onConfirm={(crop) => {
+          if (photoFile) void applyPhoto(photoFile, crop);
         }}
       />
     </form>
