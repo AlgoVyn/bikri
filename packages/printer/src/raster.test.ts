@@ -47,6 +47,18 @@ describe('packMono', () => {
       'threshold',
     );
     expect([...packed.data]).toEqual([0x90]);
+
+    // Coloured pixel 0 bails out of packOpaqueGrayRgba before allocation.
+    const coloured = packMono(
+      {
+        width: 2,
+        height: 1,
+        data: Uint8Array.from([200, 10, 10, 255, 255, 255, 255, 255]),
+        format: 'rgba',
+      },
+      'threshold',
+    );
+    expect([...coloured.data]).toEqual([0x80]);
   });
 
   it('packs opaque grayscale RGBA exactly like blended luma', () => {
@@ -181,6 +193,21 @@ describe('logo preparation (06 §6)', () => {
       160,
     );
     expect([small.width, small.height]).toEqual([10, 5]);
+  });
+
+  it('downscales RGBA inputs using weighted luma without upscaling', () => {
+    const rgba = new Uint8Array(4 * 4 * 4);
+    for (let i = 0; i < 16; i += 1) {
+      rgba.set([0, 0, 0, 255], i * 4);
+    }
+    const scaled = scaleToFit(
+      { width: 4, height: 4, data: rgba, format: 'rgba' },
+      2,
+      2,
+    );
+    expect(scaled.format).toBe('gray');
+    expect([scaled.width, scaled.height]).toEqual([2, 2]);
+    expect([...scaled.data]).toEqual([0, 0, 0, 0]);
   });
 
   it('rejects a NaN target and a truncated same-size gray buffer', () => {

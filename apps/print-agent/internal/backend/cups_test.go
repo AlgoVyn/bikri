@@ -58,6 +58,12 @@ func TestListPrintersCachesAndServesStale(t *testing.T) {
 	if len(list) != 1 || list[0].Name != "Bixolon" {
 		t.Fatalf("stale list = %#v", list)
 	}
+	b.printersMu.Lock()
+	done := b.refreshDone
+	b.printersMu.Unlock()
+	if done != nil {
+		<-done
+	}
 }
 
 // The /v1/health probe gives up after 300 ms while a shared refresh is still

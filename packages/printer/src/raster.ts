@@ -329,36 +329,11 @@ export function scaleToFit(
     }
     return { width, height, data, format: 'gray' };
   }
-  if (source.format === 'gray') {
-    if (source.data.length < width * height) {
-      throw new Error('gray buffer length does not match width*height');
-    }
-    const grayData = source.data;
-    const data = new Uint8Array(targetWidth * targetHeight);
-    for (let y = 0; y < targetHeight; y += 1) {
-      const y0 = (y * height) / targetHeight;
-      const y1 = ((y + 1) * height) / targetHeight;
-      const yStart = Math.floor(y0);
-      const yEnd = Math.min(height, Math.max(yStart + 1, Math.ceil(y1)));
-      for (let x = 0; x < targetWidth; x += 1) {
-        const x0 = (x * width) / targetWidth;
-        const x1 = ((x + 1) * width) / targetWidth;
-        const xStart = Math.floor(x0);
-        const xEnd = Math.min(width, Math.max(xStart + 1, Math.ceil(x1)));
-        let sum = 0;
-        let count = 0;
-        for (let sy = yStart; sy < yEnd; sy += 1) {
-          for (let sx = xStart; sx < xEnd; sx += 1) {
-            sum += grayData[sy * width + sx] ?? 255;
-            count += 1;
-          }
-        }
-        data[y * targetWidth + x] = clampByte(sum / count);
-      }
-    }
-    return { width: targetWidth, height: targetHeight, data, format: 'gray' };
+  if (source.format === 'gray' && source.data.length < width * height) {
+    throw new Error('gray buffer length does not match width*height');
   }
-  const luma = toLuma(source);
+  const samples: ArrayLike<number> =
+    source.format === 'gray' ? source.data : toLuma(source);
   const data = new Uint8Array(targetWidth * targetHeight);
   for (let y = 0; y < targetHeight; y += 1) {
     const y0 = (y * height) / targetHeight;
@@ -374,7 +349,7 @@ export function scaleToFit(
       let count = 0;
       for (let sy = yStart; sy < yEnd; sy += 1) {
         for (let sx = xStart; sx < xEnd; sx += 1) {
-          sum += luma[sy * width + sx] ?? 255;
+          sum += samples[sy * width + sx] ?? 255;
           count += 1;
         }
       }
