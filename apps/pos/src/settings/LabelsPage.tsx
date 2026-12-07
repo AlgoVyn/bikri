@@ -8,6 +8,7 @@ import { TagIcon } from '../components/icons.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { getKv, setKv } from '../data/kv.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { escapeLabelHtml } from '../lib/labelEscape.ts';
 import { printLabelHtml } from '../lib/labelPrint.ts';
@@ -45,9 +46,16 @@ export function LabelsPage() {
 function LabelsContent() {
   const { t } = useTranslation();
   const toast = useToast();
-  const shop = useLiveQuery(() => getDb().shop.get('shop'), []);
+  const shop = useLiveQuery(
+    () => safeDbQuery(() => getDb().shop.get('shop'), undefined),
+    [],
+  );
   const stored = useLiveQuery(
-    () => getKv<LabelSettings>(getDb(), 'label', DEFAULT),
+    () =>
+      safeDbQuery(
+        () => getKv<LabelSettings>(getDb(), 'label', DEFAULT),
+        undefined,
+      ),
     [],
   );
   const [form, setForm] = useState<LabelSettings>(DEFAULT);

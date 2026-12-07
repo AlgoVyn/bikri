@@ -590,6 +590,51 @@ describe('sync isolation', () => {
     expect(
       snapshot.get('products')?.find((row) => row.id === IDS.product),
     ).not.toHaveProperty('has_stock_movements');
+    expect(
+      snapshot.get('devices')?.find((row) => row.id === a.till.id),
+    ).not.toHaveProperty('prev_seen_at');
+
+    // 0049 prev_seen_at pull-rotation isolation across colliding device ids.
+    const collidingDeviceId = '01JB0000000000000000000099';
+    const collidingTokenA = 'A'.repeat(43);
+    const collidingTokenB = 'B'.repeat(43);
+    const { sha256Hex } = await import('../../src/auth/crypto.ts');
+    const oldSeen = Date.now() - 20 * 60_000;
+    for (const [shop, tok] of [
+      [a, collidingTokenA],
+      [b, collidingTokenB],
+    ] as const) {
+      await env.DB.prepare(
+        `INSERT INTO devices (tenant_id, id, name, branch_id, device_code, token_hash, is_admin, kind, enrolled_at, enrolled_by, last_seen_at, prev_seen_at, created_at, updated_at)
+         VALUES (?1, ?2, 'Colliding', ?3, 'Z9', ?4, 0, 'till', ?5, 'operator:test', ?5, NULL, ?5, ?5)`,
+      )
+        .bind(
+          shop.tenantId,
+          collidingDeviceId,
+          shop.branchId,
+          await sha256Hex(tok),
+          oldSeen,
+        )
+        .run();
+    }
+    const rotPull = await api('/sync/pull?since=0&limit=1000', {
+      token: collidingTokenA,
+    });
+    expect(rotPull.status).toBe(200);
+    expect(
+      await env.DB.prepare(
+        'SELECT prev_seen_at FROM devices WHERE tenant_id = ?1 AND id = ?2',
+      )
+        .bind(a.tenantId, collidingDeviceId)
+        .first(),
+    ).toEqual({ prev_seen_at: oldSeen });
+    expect(
+      await env.DB.prepare(
+        'SELECT prev_seen_at FROM devices WHERE tenant_id = ?1 AND id = ?2',
+      )
+        .bind(b.tenantId, collidingDeviceId)
+        .first(),
+    ).toEqual({ prev_seen_at: null });
 
     // 0047/0048 trigger isolation: the colliding product id in B keeps its own
     // cost_changed_at.

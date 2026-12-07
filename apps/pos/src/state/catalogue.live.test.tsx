@@ -11,6 +11,7 @@ import {
   loadStockLevels,
   patchCatalogueIndex,
   useCatalogueMaster,
+  useCatalogueRows,
   useStockLevels,
 } from './catalogue.ts';
 
@@ -178,5 +179,42 @@ describe('catalogue patch bases', () => {
     expect(rows).not.toBeNull();
     expect(rows?.find((entry) => entry.product.id === 'p1')?.onHand).toBe(3000);
     expect(rows?.find((entry) => entry.product.id === 'p2')?.onHand).toBe(4000);
+  });
+
+  it('rebuilds when stock levels resolve before a combined master update', async () => {
+    clearWarmCatalogue();
+    const db = getDb();
+    await db.products.put(row('p1', 'Phone'));
+    await db.stock_levels.put({ product_id: 'p1', on_hand_milli: 1000 });
+    const sold = new Map<string, number>();
+
+    const { result } = renderHook(() => useCatalogueRows(sold, 'avg'));
+    await waitFor(() =>
+      expect(result.current?.map((entry) => entry.product.id)).toEqual(['p1']),
+    );
+
+    // Delay only the next master read so `loadStockLevels` resolves first while
+    // `catalogueRevision` has already bumped.
+    let releaseMaster: () => void = () => undefined;
+    const originalToArray = db.products.toArray.bind(db.products);
+    const spy = vi.spyOn(db.products, 'toArray').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseMaster = () => resolve(originalToArray());
+        }) as ReturnType<typeof originalToArray>,
+    );
+
+    await db.products.put(row('p2', 'Charger'));
+    await db.stock_levels.put({ product_id: 'p2', on_hand_milli: 2000 });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    releaseMaster();
+    spy.mockRestore();
+    await waitFor(() =>
+      expect(result.current?.map((entry) => entry.product.id).sort()).toEqual([
+        'p1',
+        'p2',
+      ]),
+    );
   });
 });

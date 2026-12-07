@@ -1,5 +1,5 @@
 import { useLocation } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { pageClass } from '../components/classes.ts';
 import { SettingsIcon } from '../components/icons.tsx';
@@ -37,6 +37,7 @@ export function SettingsPageLayout({
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const wide = useMasterDetailWide();
+  const [leaving, setLeaving] = useState(false);
   const activePath = pathname.replace(/\/+$/u, '');
   return (
     <AreaStrings area="office">
@@ -48,6 +49,7 @@ export function SettingsPageLayout({
                 activePath={activePath}
                 headingLevel="h2"
                 titleSize="h1"
+                onLeavingChange={setLeaving}
               />
             </div>
           ) : null}
@@ -59,7 +61,7 @@ export function SettingsPageLayout({
               title={title}
               actions={actions}
             />
-            {children}
+            {leaving ? null : children}
           </div>
         </div>
       </div>

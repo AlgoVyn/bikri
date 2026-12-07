@@ -17,6 +17,7 @@ describe('tenant extraction', () => {
         tenant_id: 't1',
         id: 'd1',
         token_hash: 'secret',
+        prev_seen_at: 123,
         name: 'Counter',
       }),
     ).toEqual({ id: 'd1', name: 'Counter' });

@@ -6,6 +6,7 @@ import { buttonPrimary, buttonQuiet } from '../components/classes.ts';
 import { InfoIcon } from '../components/icons.tsx';
 import { loadCarts } from '../data/cart.ts';
 import { getDb } from '../data/db.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { checkForUpdate, type UpdateCheck } from '../pwa/manualUpdate.ts';
 import { useUpdateReady } from '../pwa/useUpdateReady.ts';
@@ -23,7 +24,10 @@ export function AboutPage() {
 function AboutContent() {
   const { t } = useTranslation();
   const { updateReady, applyUpdate } = useUpdateReady();
-  const carts = useLiveQuery(() => loadCarts(getDb()), []);
+  const carts = useLiveQuery(
+    () => safeDbQuery(() => loadCarts(getDb()), undefined),
+    [],
+  );
   const [checking, setChecking] = useState(false);
   const [applying, setApplying] = useState(false);
   const [result, setResult] = useState<UpdateCheck | null>(null);

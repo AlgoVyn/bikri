@@ -4,7 +4,13 @@
  * non-deleted lines with the same `computeCart()` helpers as a sale. Quotes never write
  * stock, payments, ledger entries or day closes.
  */
-import { type CartInput, can, computeCart, mulDivRound } from '@bikri/core';
+import {
+  businessDate,
+  type CartInput,
+  can,
+  computeCart,
+  mulDivRound,
+} from '@bikri/core';
 import type {
   ApplyContext,
   Lookups,
@@ -687,6 +693,18 @@ export function checkQuoteHeader(
   // A missing envelope time is not a licence to use an old client header time as
   // the policy clock; treat the push time as the entry time.
   const entryAt = opAt ?? ctx.now;
+  if (entryAt < Number(ctx.device.enrolled_at ?? 0) - DAY_MS)
+    throw new Reject('CONSTRAINT_FAILED');
+  if (current) {
+    if (entryAt < current.created_at - MAX_ROW_OP_SKEW_MS)
+      throw new Reject('CONSTRAINT_FAILED');
+    if (
+      current.status === 'open' &&
+      str(header.status) === 'open' &&
+      entryAt < current.updated_at - MAX_ROW_OP_SKEW_MS
+    )
+      throw new Reject('CONSTRAINT_FAILED');
+  }
   // A quote can be edited/converted offline and synced after the cashier's shift ended;
   // the action time, not "active now", decides authorization (API-H3).
   const editor = staffForHistory(
@@ -710,6 +728,14 @@ export function checkQuoteHeader(
     !isBusinessDate(header.valid_until)
   )
     throw new Reject('CONSTRAINT_FAILED');
+  if (!current) {
+    const tz = look.shop?.timezone || 'Asia/Karachi';
+    if (
+      header.business_date !== businessDate(entryAt, tz) ||
+      header.business_date > businessDate(ctx.now, tz)
+    )
+      throw new Reject('CONSTRAINT_FAILED');
+  }
   if (header.valid_until < header.business_date)
     throw new Reject('CONSTRAINT_FAILED');
   if (
@@ -923,6 +949,25 @@ export function checkQuoteHeader(
   }
 }
 
+/** Derive the policy clock from the companion header op so line edits cannot backdate past it. */
+function headerEntryAtFor(
+  ctx: ApplyContext,
+  group: PushOp[],
+  quoteId: string,
+): number {
+  const headerOp = group.find(
+    (candidate) =>
+      candidate.tbl === 'quotations' &&
+      candidate.kind !== 'delete' &&
+      candidate.row?.id === quoteId,
+  );
+  if (!headerOp) throw new Reject('CONSTRAINT_FAILED');
+  return typeof headerOp.created_at === 'number' &&
+    Number.isSafeInteger(headerOp.created_at)
+    ? headerOp.created_at
+    : ctx.now;
+}
+
 /** Validate one quotation line against its document and the open quote state. */
 export function checkQuoteLine(
   ctx: ApplyContext,
@@ -943,17 +988,25 @@ export function checkQuoteLine(
   const header = effectiveQuoteHeader(look, group, quoteId);
   if (!header) throw new Reject('FOREIGN_KEY');
   if (str(header.status) !== 'open') throw new Reject('CONSTRAINT_FAILED');
-  // The client must send the full document total update with a line change.
+  const entryAt = headerEntryAtFor(ctx, group, quoteId);
   if (
-    !group.some(
-      (candidate) =>
-        candidate.tbl === 'quotations' &&
-        candidate.kind !== 'delete' &&
-        candidate.row?.id === quoteId,
-    )
+    typeof op.created_at === 'number' &&
+    Math.abs(op.created_at - entryAt) > MAX_ROW_OP_SKEW_MS
   )
     throw new Reject('CONSTRAINT_FAILED');
-  const entryAt = typeof op.created_at === 'number' ? op.created_at : ctx.now;
+  if (
+    row.updated_at !== undefined &&
+    (!Number.isSafeInteger(n(row.updated_at)) ||
+      Math.abs(n(row.updated_at) - entryAt) > MAX_ROW_OP_SKEW_MS)
+  )
+    throw new Reject('CONSTRAINT_FAILED');
+  if (
+    !stored &&
+    row.created_at !== undefined &&
+    (!Number.isSafeInteger(n(row.created_at)) ||
+      Math.abs(n(row.created_at) - entryAt) > MAX_ROW_OP_SKEW_MS)
+  )
+    throw new Reject('CONSTRAINT_FAILED');
   const editor = staffForHistory(
     look,
     group,
@@ -1005,16 +1058,12 @@ export function checkQuoteLineDelete(
   const header = effectiveQuoteHeader(look, group, quoteId);
   if (!header || str(header.status) !== 'open')
     throw new Reject('CONSTRAINT_FAILED');
+  const entryAt = headerEntryAtFor(ctx, group, quoteId);
   if (
-    !group.some(
-      (candidate) =>
-        candidate.tbl === 'quotations' &&
-        candidate.kind !== 'delete' &&
-        candidate.row?.id === quoteId,
-    )
+    typeof op.created_at === 'number' &&
+    Math.abs(op.created_at - entryAt) > MAX_ROW_OP_SKEW_MS
   )
     throw new Reject('CONSTRAINT_FAILED');
-  const entryAt = typeof op.created_at === 'number' ? op.created_at : ctx.now;
   const editor = staffForHistory(
     look,
     group,

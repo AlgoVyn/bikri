@@ -420,5 +420,73 @@ describe('A4 header option matrix', () => {
       lang: 'ur',
     });
     expect(rtl.shopX).toBe(1240 - 80 - 116);
+    expect(rtl.shopMax).toBe(504);
+  });
+
+  it('reserves the right-hand title column whenever contact lines sit beside it', () => {
+    const shortLogoOnly = a4IdentityLayout({
+      shop: shop(true, false),
+      logo: { ...logo, width: 576, height: 100 },
+      lang: 'en',
+    });
+    expect(shortLogoOnly.addressY).toBe(124);
+    expect(shortLogoOnly.shopMax).toBe(620);
+
+    const tallLogoOnly = a4IdentityLayout({
+      shop: shop(true, false),
+      logo: { ...logo, width: 120, height: 120 },
+      lang: 'ur',
+    });
+    expect(tallLogoOnly.addressY).toBe(188);
+    expect(tallLogoOnly.shopMax).toBe(1080);
+
+    const neither = a4IdentityLayout({
+      shop: shop(false, false),
+      logo: null,
+      lang: 'en',
+    });
+    expect(neither.shopMax).toBe(620);
+  });
+
+  it('hides the fallback mark when printer.print_logo is disabled', async () => {
+    const fx = await shopWithStock('a4-no-logo-pref');
+    await addShop(fx.db, { show_logo_on_receipt: 1 });
+    await fx.db.kv.put({
+      key: 'printer',
+      value: { kind: 'a4', print_logo: false },
+    });
+    const input = sale(t2Cart(fx.phone, fx.buds), [
+      { method: 'cash', amount: 5000000 },
+    ]);
+    await completeSale(fx.db, input, fx.ctx, NOW);
+    const doc = await saleA4Document(fx.db, input.saleId);
+    expect(doc?.shop.showLogo).toBe(false);
+    expect(doc?.logo).toBeNull();
+    const layout = a4IdentityLayout(doc as NonNullable<typeof doc>);
+    expect(layout.hasMark).toBe(false);
+    expect(layout.shopX).toBe(80);
+  });
+
+  it('builds Urdu A4 documents with localized titles and labels', async () => {
+    const fx = await shopWithStock('a4-ur-builders');
+    await addShop(fx.db, { receipt_language: 'ur' });
+    const input = sale(t2Cart(fx.phone, fx.buds), [
+      { method: 'cash', amount: 5000000 },
+    ]);
+    await completeSale(fx.db, input, fx.ctx, NOW);
+    const saleDoc = await saleA4Document(fx.db, input.saleId);
+    expect(saleDoc?.lang).toBe('ur');
+    expect(saleDoc?.title).toBe('انوائس');
+    expect(saleDoc?.totalLabel).toBe('کل');
+
+    const close = await closeDay(
+      fx.db,
+      { dayCloseId: 'close-ur', countedCash: 0, note: 'Counted' },
+      fx.ctx,
+      { now: NOW },
+    );
+    const closeDoc = await dayCloseA4Document(fx.db, String(close.id));
+    expect(closeDoc?.lang).toBe('ur');
+    expect(closeDoc?.title).toBe('ڈے کلوز');
   });
 });

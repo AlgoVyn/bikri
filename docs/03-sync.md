@@ -49,7 +49,7 @@ Request:
 {
   "device_id": "01JC0Z8K3V7R1M2Q4S6T8V0X2Y",
   "schema_version": 11,
-  "app_version": "1.2.25",
+  "app_version": "1.2.26",
   "ops": [
     { "op_id": "01JC1A...", "tbl": "sales", "kind": "insert", "row": { "id": "01JC1A...", "invoice_no": "INV-A-1042", "...": "..." } },
     { "op_id": "01JC1B...", "tbl": "products", "kind": "upsert", "base_rev": 3, "changed_fields": ["price"], "row": { "id": "01J9...", "price": 155000, "...": "..." } }
@@ -220,8 +220,8 @@ The staff/status avatar (bottom of the desktop rail, top bar on phones/tablets) 
 | State | Dot | Detail in the account menu |
 |---|---|---|
 | synced | green dot | "Synced 2 min ago · 0 waiting" |
-| pending | amber dot + count | "12 changes waiting · last sync 14 min ago" |
-| offline | grey dot | "Offline · 12 changes saved on this device" |
+| pending | green dot (amber if stale) | "12 changes waiting · last sync 14 min ago" (no count on dot or phone pill) |
+| offline | amber dot | "Offline · 12 changes saved on this device" |
 | error | red dot | "Sync problem: <message> · Open details" |
 | outdated | blue dot | "Update the app to keep syncing" (on `SCHEMA_OUTDATED`) |
 | downloading | blue dot + % | "Downloading shop data… 45%" (snapshot running, §4.3) |

@@ -3,10 +3,12 @@
  *
  * `deviceSeenAt` is the latest completed pull and `devicePrevSeenAt` the one before it.
  * If the value predates the device's enrolment it was in the enrolment snapshot.
- * Otherwise the device had to have pulled it at or before the entry time. A pull that
- * happened after the sale cannot retroactively make the sale stale (D-328), but if the
- * previous pull already happened before the sale and contains the value, the till
- * provably knew it even when the latest pull is newer than the sale (API-M1).
+ * `prev_seen_at` only advances after two completed pulls >= 15 min apart (`routes/sync.ts`),
+ * and cannot advance while a till is offline; therefore any value already present at or
+ * before `prev_seen_at` (with `updated <= entryAt`) was provably on the till even if a
+ * tampered request claims an earlier same-day `entryAt`, while legitimate offline sales
+ * rung after `prev_seen_at` (`updated > prev_seen_at`) and pushed before or after a
+ * single catch-up pull (`deviceSeenAt > entryAt`) remain accepted (D-328, API-M1).
  */
 export function deviceKnewAt(
   updatedAt: number,
@@ -21,6 +23,6 @@ export function deviceKnewAt(
   if (updated > entryAt) return false;
   if (updated <= Number(deviceEnrolledAt ?? 0)) return true;
   const prev = Number(devicePrevSeenAt ?? 0);
-  if (prev > 0 && prev <= entryAt && updated <= prev) return true;
+  if (prev > 0 && updated <= prev) return true;
   return Number(deviceSeenAt ?? 0) <= entryAt && updated <= deviceSeenAt;
 }

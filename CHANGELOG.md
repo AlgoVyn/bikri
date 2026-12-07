@@ -2,6 +2,14 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.26] — 2026-12-07
+
+### 7 Dec whole-codebase review remediation
+- **Quotation sync bounds & freshness:** `applyOpsCheck` validates `op.created_at` bounds before delete dispatch; quote headers require `enrolled_at` and monotonic `updated_at`/`business_date` bounds, and `quotation_lines` upserts/deletes tie their clock to the companion header op. `devices.prev_seen_at` pull rotation is enforced atomically in SQL (`last_seen_at <= now - 900000`) and `deviceKnewAt` resists same-day `prev_seen_at - 1` tampering. New-product cost seeding now runs inside the per-group `CostOverlay` so rejected product ops cannot leak `last_cost` into later sales.
+- **POS cache, teardown, route loader & UI polish:** `useCatalogueRows` verifies `prev.master === master` when `levels` resolve first; desktop `SettingsPageLayout` unmounts sibling settings subpages on Leave Shop and all 10 settings subpages wrap live queries in `safeDbQuery`; `SettingsNav` drops unused `rememberListScroll`; `lazyRouteComponent` skips reloads on hover preloads and while offline; `ImageCropDialog` clears `drag` across close/reopen and filters non-primary pointers; `CommandPalette` guards search with `safeDbQuery`, matches hits to `deferredQuery`, and clamps `activeIndex`; and logo uploads validate MIME/size via `isValidLogoFile` before opening the crop dialog.
+- **Printing & A4 layout:** A4 documents and customer/supplier statements reserve the end-side title column whenever contact lines sit beside it, wrap statement phones with `fitText`, guard non-positive logo dimensions, bound bundle component quantities, and hide the fallback initial mark when `printer.print_logo` is off.
+- **Tests & spec sync:** expanded API/isolation, `tenantExtract`, POS UI/route-loader, A4 RTL/header/statement, and `SendDialog` coverage, and aligned the shell/sync/master–detail docs.
+
 ## [1.2.25] — 2026-12-07
 
 ### Account identity and bundle rows

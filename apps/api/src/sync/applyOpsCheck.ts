@@ -157,6 +157,12 @@ export function checkOp(
     throw new Reject('CONSTRAINT_FAILED');
   if (op.tbl === 'staff' && removesOwner(look, op))
     assertOwnerRemains(look, group);
+  if (
+    typeof op.created_at === 'number' &&
+    (op.created_at > ctx.now + DAY_MS ||
+      op.created_at < ctx.tenant.created_at - DAY_MS)
+  )
+    throw new Reject('CONSTRAINT_FAILED');
   if (op.kind === 'delete') {
     if (!op.row_id) throw new Reject('CONSTRAINT_FAILED');
     if (op.tbl === 'quotations') throw new Reject('CONSTRAINT_FAILED');
@@ -275,12 +281,6 @@ export function checkOp(
     if (column === 'id' && typeof value !== 'string')
       throw new Reject('CONSTRAINT_FAILED');
   }
-  if (
-    typeof op.created_at === 'number' &&
-    (op.created_at > ctx.now + DAY_MS ||
-      op.created_at < ctx.tenant.created_at - DAY_MS)
-  )
-    throw new Reject('CONSTRAINT_FAILED');
   if (op.kind === 'insert') {
     // A restore-recovery replay (fresh op id) or an op older than the applied_tx
     // retention window targets a row D1 already has. It cannot change anything, so

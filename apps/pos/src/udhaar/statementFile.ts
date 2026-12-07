@@ -230,13 +230,14 @@ async function draw(
         ? WIDTH - MARGIN - 116
         : MARGIN + 116
       : edge(MARGIN);
-  const shopMax = logoOnly
+  const addressY = logoOnly ? header.addressY : hasMark || hasName ? 132 : 102;
+  const contactY = logoOnly ? header.contactY : hasMark || hasName ? 160 : 132;
+  const clearsTitle = logoOnly && addressY >= 152;
+  const shopMax = clearsTitle
     ? WIDTH - MARGIN * 2
-    : hasMark || hasName
-      ? rtl
-        ? shopTextX - MARGIN - 420
-        : WIDTH - MARGIN - shopTextX - 420
-      : WIDTH - MARGIN * 2;
+    : rtl
+      ? shopTextX - MARGIN - 420
+      : WIDTH - MARGIN - shopTextX - 420;
   ctx.textAlign = startSide;
   ctx.fillStyle = NAVY;
   ctx.font = canvasFont(meta.lang, 700, 34);
@@ -244,8 +245,6 @@ async function draw(
     ctx.fillText(fitText(ctx, meta.shopName, shopMax), shopTextX, 102);
   ctx.fillStyle = CANVAS.muted;
   ctx.font = canvasFont(meta.lang, 400, 17);
-  const addressY = logoOnly ? header.addressY : hasMark || hasName ? 132 : 102;
-  const contactY = logoOnly ? header.contactY : hasMark || hasName ? 160 : 132;
   if (meta.shopAddress.trim())
     ctx.fillText(
       fitText(ctx, meta.shopAddress.trim(), shopMax),
@@ -254,7 +253,7 @@ async function draw(
     );
   if (meta.shopPhone.trim())
     ctx.fillText(
-      `${meta.labels.phone}: ${meta.shopPhone.trim()}`,
+      fitText(ctx, `${meta.labels.phone}: ${meta.shopPhone.trim()}`, shopMax),
       shopTextX,
       contactY,
     );

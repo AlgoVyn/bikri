@@ -20,6 +20,7 @@ import { useToast } from '../components/Toast.tsx';
 import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { getDb } from '../data/db.ts';
 import { isPinTaken } from '../data/pinLock.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import {
   SettingsError,
   type StaffInput,
@@ -63,7 +64,8 @@ function StaffList() {
   const readOnly = useReadOnly();
   const [editing, setEditing] = useState<MasterRow | null>(null);
   const [adding, setAdding] = useState(false);
-  const rows = useLiveQuery(() => staffList(getDb()), []) ?? [];
+  const rows =
+    useLiveQuery(() => safeDbQuery(() => staffList(getDb()), []), []) ?? [];
   return (
     <SettingsPageLayout
       title={t('office.staff.title')}

@@ -121,16 +121,25 @@ export function CommandPalette({
   const { today } = useBusinessDates(timeZone);
   const allDates = seesAllDates(role, support, can('report.view'));
   const deferredQuery = useDeferredValue(query);
-  const searchHits =
-    useLiveQuery(async () => {
-      if (!open || mode !== 'commands' || !deferredQuery.trim()) return [];
-      return searchAll(getDb(), deferredQuery, {
-        allDates,
-        today,
-        branchId: allDates ? null : branchId,
-        includeCustomers: can('payment.receive'),
-      });
-    }, [deferredQuery, allDates, branchId, today, can, mode, open]) ?? [];
+  const searchResult = useLiveQuery(
+    () =>
+      safeDbQuery(
+        async () => {
+          if (!open || mode !== 'commands' || !deferredQuery.trim())
+            return { query: deferredQuery, hits: [] as SearchHit[] };
+          const hits = await searchAll(getDb(), deferredQuery, {
+            allDates,
+            today,
+            branchId: allDates ? null : branchId,
+            includeCustomers: can('payment.receive'),
+          });
+          return { query: deferredQuery, hits };
+        },
+        { query: deferredQuery, hits: [] as SearchHit[] },
+      ),
+    [deferredQuery, allDates, branchId, today, can, mode, open],
+  );
+  const searchHits = searchResult?.query === query ? searchResult.hits : [];
 
   const commands = useMemo<Command[]>(() => {
     const go = (to: string) => () => {
@@ -324,6 +333,8 @@ export function CommandPalette({
     [items],
   );
   const indexOf = (item: PaletteItem) => itemIndexes.get(itemKey(item)) ?? 0;
+  const activeIndex =
+    items.length === 0 ? -1 : Math.min(active, items.length - 1);
   const itemDomId = (item: PaletteItem) => `${listId}-${itemKey(item)}`;
 
   const go = (hit: SearchHit) => {
@@ -418,14 +429,14 @@ export function CommandPalette({
   }, [open, mode]);
 
   useEffect(() => {
-    if (!open || mode !== 'commands') return;
-    const item = items[active];
+    if (!open || mode !== 'commands' || activeIndex < 0) return;
+    const item = items[activeIndex];
     if (item) {
       document
         .getElementById(`${listId}-${itemKey(item)}`)
         ?.scrollIntoView?.({ block: 'nearest' });
     }
-  }, [active, items, listId, mode, open]);
+  }, [activeIndex, items, listId, mode, open]);
 
   const option = (command: Command, index: number) => (
     <button
@@ -433,11 +444,11 @@ export function CommandPalette({
       id={itemDomId({ kind: 'command', command })}
       type="button"
       role="option"
-      aria-selected={index === active}
+      aria-selected={index === activeIndex}
       onMouseEnter={() => setActive(index)}
       onClick={() => runItem({ kind: 'command', command })}
       className={`flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-start ${
-        index === active ? 'bg-primary-subtle text-primary-subtle-ink' : ''
+        index === activeIndex ? 'bg-primary-subtle text-primary-subtle-ink' : ''
       }`}
     >
       <span className="flex size-5 shrink-0 items-center justify-center text-text-muted">
@@ -470,11 +481,11 @@ export function CommandPalette({
       id={itemDomId({ kind: 'hit', hit })}
       type="button"
       role="option"
-      aria-selected={index === active}
+      aria-selected={index === activeIndex}
       onMouseEnter={() => setActive(index)}
       onClick={() => runItem({ kind: 'hit', hit })}
       className={`flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-start ${
-        index === active ? 'bg-primary-subtle text-primary-subtle-ink' : ''
+        index === activeIndex ? 'bg-primary-subtle text-primary-subtle-ink' : ''
       }`}
     >
       <span className="flex size-5 shrink-0 items-center justify-center text-text-muted">
@@ -546,10 +557,12 @@ export function CommandPalette({
                       event.preventDefault();
                       if (items.length === 0) return;
                       const delta = event.key === 'ArrowDown' ? 1 : -1;
-                      setActive((active + delta + items.length) % items.length);
+                      const base = Math.max(activeIndex, 0);
+                      setActive((base + delta + items.length) % items.length);
                     } else if (event.key === 'Enter') {
                       event.preventDefault();
-                      const item = items[active];
+                      const item =
+                        activeIndex >= 0 ? items[activeIndex] : undefined;
                       if (item) runItem(item);
                     }
                   }}
@@ -560,7 +573,9 @@ export function CommandPalette({
                   aria-expanded
                   aria-autocomplete="list"
                   aria-activedescendant={
-                    items[active] ? itemDomId(items[active]) : undefined
+                    activeIndex >= 0 && items[activeIndex]
+                      ? itemDomId(items[activeIndex])
+                      : undefined
                   }
                   className="search-no-cancel h-14 min-w-0 flex-1 bg-transparent text-title outline-none!"
                 />

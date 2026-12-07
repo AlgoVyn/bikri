@@ -18,6 +18,7 @@ import { Modal } from './Modal.tsx';
 export type { CropArea } from '../lib/crop.ts';
 
 type Drag = {
+  pointerId: number;
   mode: 'new' | 'move' | CropHandle;
   startX: number;
   startY: number;
@@ -81,6 +82,7 @@ export function ImageCropDialog({
   const aspect = kind === 'photo' ? 1 : null;
 
   useEffect(() => {
+    drag.current = null;
     if (!open || !file) {
       setUrl(null);
       return;
@@ -90,7 +92,10 @@ export function ImageCropDialog({
     setSelection(FULL);
     setNatural({ width: 0, height: 0 });
     setFailed(false);
-    return () => URL.revokeObjectURL(next);
+    return () => {
+      drag.current = null;
+      URL.revokeObjectURL(next);
+    };
   }, [file, open]);
 
   if (file === null) return null;
@@ -157,11 +162,19 @@ export function ImageCropDialog({
   };
 
   const onDown = (event: React.PointerEvent<HTMLElement>) => {
-    if (natural.width < 1 || natural.height < 1) return;
+    if (
+      !event.isPrimary ||
+      (event.pointerType === 'mouse' && event.button !== 0) ||
+      drag.current !== null ||
+      natural.width < 1 ||
+      natural.height < 1
+    )
+      return;
     const at = point(event);
     const handle = handleAt(at, selection);
     const mode = handle ?? (!isFull && inside(at.x, at.y) ? 'move' : 'new');
     drag.current = {
+      pointerId: event.pointerId,
       mode,
       startX: at.x,
       startY: at.y,
@@ -173,7 +186,13 @@ export function ImageCropDialog({
 
   const onMove = (event: React.PointerEvent<HTMLElement>) => {
     const active = drag.current;
-    if (!active || natural.width < 1 || natural.height < 1) return;
+    if (
+      !active ||
+      active.pointerId !== event.pointerId ||
+      natural.width < 1 ||
+      natural.height < 1
+    )
+      return;
     const at = point(event);
     if (active.mode === 'new') {
       setSelection(
@@ -210,7 +229,7 @@ export function ImageCropDialog({
   };
 
   const onUp = (event: React.PointerEvent<HTMLElement>) => {
-    if (!drag.current) return;
+    if (!drag.current || drag.current.pointerId !== event.pointerId) return;
     drag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);

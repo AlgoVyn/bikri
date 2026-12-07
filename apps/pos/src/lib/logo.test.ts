@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cropArea } from './logo.ts';
+import { cropArea, isValidLogoFile, LOGO_MAX_BYTES } from './logo.ts';
 
 describe('cropArea', () => {
   it('uses the whole image by default', () => {
@@ -28,5 +28,31 @@ describe('cropArea', () => {
       cropArea({ x: 0, y: 0, width: Number.NaN, height: 10 }, 480, 140),
     ).toBeNull();
     expect(cropArea(undefined, 0, 140)).toBeNull();
+  });
+});
+
+describe('isValidLogoFile', () => {
+  it('accepts PNG, JPEG and SVG within 2 MB and rejects invalid files', () => {
+    expect(
+      isValidLogoFile(new File(['a'], 'logo.png', { type: 'image/png' })),
+    ).toBe(true);
+    expect(
+      isValidLogoFile(new File(['a'], 'logo.jpg', { type: 'image/jpeg' })),
+    ).toBe(true);
+    expect(
+      isValidLogoFile(
+        new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' }),
+      ),
+    ).toBe(true);
+    expect(
+      isValidLogoFile(new File(['a'], 'logo.webp', { type: 'image/webp' })),
+    ).toBe(false);
+    expect(
+      isValidLogoFile(
+        new File([new Uint8Array(LOGO_MAX_BYTES + 1)], 'big.png', {
+          type: 'image/png',
+        }),
+      ),
+    ).toBe(false);
   });
 });

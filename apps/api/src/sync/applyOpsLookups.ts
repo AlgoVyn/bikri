@@ -457,7 +457,7 @@ export async function loadLookups(
         gross_total, item_discount_total, subtotal, bill_discount_type,
         bill_discount_value, bill_discount, tax_rate_bp, tax, tax_inclusive,
         round_total_to, rounding, total, converted_sale_id, converted_at,
-        cancelled_reason, cancelled_at, updated_by
+        cancelled_reason, cancelled_at, created_at, updated_at, updated_by
        FROM quotations WHERE tenant_id = ?1 AND id IN (${p})`,
     collectQuotes,
   );

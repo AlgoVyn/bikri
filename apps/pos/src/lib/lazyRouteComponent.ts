@@ -18,6 +18,8 @@ type Loadable<T> = Promise<T> & {
 function reloadForMissingChunk(error: unknown): boolean {
   if (typeof window === 'undefined' || typeof sessionStorage === 'undefined')
     return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false)
+    return false;
   const message = error instanceof Error ? error.message : '';
   if (
     !message.startsWith('Failed to fetch dynamically imported module') &&
@@ -55,9 +57,9 @@ export function lazyRouteComponent<
   let loaded: ComponentType<Record<string, unknown>> | undefined;
   let loading: Loadable<TModule> | undefined;
 
-  const load = () => {
+  const load = (allowReload: boolean) => {
     if (!loading) {
-      const promise = importer()
+      const current: Loadable<TModule> = importer()
         .then((module) => {
           const candidate = module[name];
           if (typeof candidate !== 'function') {
@@ -68,28 +70,38 @@ export function lazyRouteComponent<
           loaded = candidate as ComponentType<Record<string, unknown>>;
           // `use()` reads `status`/`value` directly, so a chunk the router
           // preloaded before the first render must not suspend again.
-          Object.assign(promise, { status: 'fulfilled', value: module });
+          Object.assign(current, { status: 'fulfilled', value: module });
           return module;
         })
         .catch((error: unknown) => {
-          if (reloadForMissingChunk(error))
+          if (allowReload && reloadForMissingChunk(error))
             return new Promise<TModule>(() => undefined);
-          loading = undefined;
+          if (allowReload) {
+            // Keep the settled rejected thenable across React's immediate replay
+            // render so `use()` does not fire a duplicate import, then clear it
+            // for the next explicit navigation/retry.
+            Object.assign(current, { status: 'rejected', reason: error });
+            setTimeout(() => {
+              if (loading === current) loading = undefined;
+            }, 0);
+          } else if (loading === current) {
+            loading = undefined;
+          }
           throw error;
         });
-      loading = promise as Loadable<TModule>;
+      loading = current;
     }
     return loading;
   };
 
   // biome-ignore lint/correctness/noComponentHookFactories: the closure owns this route's import and cache
   const Lazy = (props: PropsOf<TModule[TKey]>) => {
-    use(load() as Promise<TModule>);
+    use(load(true) as Promise<TModule>);
     if (!loaded) return null;
     return createElement(loaded, props as Record<string, unknown>);
   };
 
   return Object.assign(Lazy, {
-    preload: () => load().then(() => undefined),
+    preload: () => load(false).then(() => undefined),
   }) as AsyncRouteComponent<PropsOf<TModule[TKey]>>;
 }

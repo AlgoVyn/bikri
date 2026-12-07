@@ -1167,17 +1167,18 @@ describe('quotation timestamp bounds (API-H1)', () => {
       now,
     });
     const tx = String(quote.ops[0]?.tx_id ?? '');
+    const oldRowAt = now - 60_000;
     const res = await pushOk(shop.till, [
       op(
         'quotations',
         'upsert',
-        { ...quote.row, created_at: now, updated_at: now },
+        { ...quote.row, created_at: oldRowAt, updated_at: oldRowAt },
         { tx_id: tx, base_rev: 0, created_at: now },
       ),
       op(
         'quotation_lines',
         'upsert',
-        { ...quote.line, created_at: now, updated_at: now },
+        { ...quote.line, created_at: oldRowAt, updated_at: oldRowAt },
         { tx_id: tx, base_rev: 0, created_at: now },
       ),
     ]);
@@ -1247,5 +1248,171 @@ describe('quotation immutable identity fields', () => {
       ),
     ]);
     expect(res.results[0]?.error_code).toBe('CONSTRAINT_FAILED');
+  });
+
+  it('rejects a stealth quotation_lines backdate against a clean header op', async () => {
+    const shop = await seedShop('Quote stealth line backdate');
+    const quote = quoteOps(shop, shop.till, 1);
+    await pushOk(shop.till, quote.ops);
+    const now = Date.now();
+    const tenant = await env.DB.prepare(
+      'SELECT created_at FROM tenants WHERE id = ?1',
+    )
+      .bind(shop.tenantId)
+      .first<{ created_at: number }>();
+    const oldAt = Number(tenant?.created_at ?? now) - 86_400_000;
+    const tx = newId();
+    const res = await pushOk(shop.till, [
+      op(
+        'quotations',
+        'upsert',
+        {
+          ...quote.row,
+          gross_total: 0,
+          subtotal: 0,
+          total: 0,
+          updated_at: now,
+          updated_by: IDS.cashier,
+        },
+        {
+          tx_id: tx,
+          base_rev: 1,
+          changed_fields: [
+            'gross_total',
+            'subtotal',
+            'total',
+            'updated_at',
+            'updated_by',
+          ],
+          created_at: now,
+        },
+      ),
+      op(
+        'quotation_lines',
+        'upsert',
+        {
+          ...quote.line,
+          unit_price: 0,
+          gross: 0,
+          net: 0,
+          updated_at: oldAt,
+          updated_by: IDS.cashier,
+        },
+        {
+          tx_id: tx,
+          base_rev: 1,
+          changed_fields: [
+            'unit_price',
+            'gross',
+            'net',
+            'updated_at',
+            'updated_by',
+          ],
+          created_at: oldAt,
+        },
+      ),
+    ]);
+    expect(res.results[0]?.error_code).toBe('CONSTRAINT_FAILED');
+  });
+
+  it('rejects a quotation_lines delete with an unbounded op.created_at', async () => {
+    const shop = await seedShop('Quote delete unbounded op');
+    const q = quoteOps(shop, shop.till, 1);
+    const line2 = { ...q.line, id: newId(), line_no: 2 };
+    const twoLine = {
+      ...q.row,
+      line_count: 2,
+      items_qty_milli: 2000,
+      gross_total: 300000,
+      subtotal: 300000,
+      total: 300000,
+    };
+    const firstTx = newId();
+    await pushOk(shop.till, [
+      op('quotations', 'upsert', twoLine, { tx_id: firstTx, base_rev: 0 }),
+      op('quotation_lines', 'upsert', q.line, { tx_id: firstTx, base_rev: 0 }),
+      op('quotation_lines', 'upsert', line2, { tx_id: firstTx, base_rev: 0 }),
+    ]);
+    const now = Date.now();
+    const tx = newId();
+    const res = await pushOk(shop.till, [
+      op(
+        'quotation_lines',
+        'delete',
+        { id: line2.id },
+        { tx_id: tx, created_at: 1, updated_by: IDS.owner },
+      ),
+      op(
+        'quotations',
+        'upsert',
+        { ...q.row, updated_at: now, updated_by: IDS.owner },
+        {
+          tx_id: tx,
+          base_rev: 1,
+          changed_fields: [
+            'line_count',
+            'items_qty_milli',
+            'gross_total',
+            'subtotal',
+            'total',
+            'updated_at',
+            'updated_by',
+          ],
+          created_at: now,
+        },
+      ),
+    ]);
+    expect(res.results[0]?.error_code).toBe('CONSTRAINT_FAILED');
+  });
+
+  it('rejects a backdated quote create alongside today business_date and rewound open edits', async () => {
+    const shop = await seedShop('Quote date linkage');
+    const now = Date.now();
+    const tenant = await env.DB.prepare(
+      'SELECT created_at FROM tenants WHERE id = ?1',
+    )
+      .bind(shop.tenantId)
+      .first<{ created_at: number }>();
+    const backAt = Number(tenant?.created_at ?? now) - 86_400_000;
+    const backQuote = quoteOps(shop, shop.till, 1, { now });
+    const backTx = String(backQuote.ops[0]?.tx_id ?? '');
+    const backRes = await pushOk(shop.till, [
+      op(
+        'quotations',
+        'upsert',
+        { ...backQuote.row, created_at: backAt, updated_at: backAt },
+        { tx_id: backTx, base_rev: 0, created_at: backAt },
+      ),
+      op(
+        'quotation_lines',
+        'upsert',
+        { ...backQuote.line, created_at: backAt, updated_at: backAt },
+        { tx_id: backTx, base_rev: 0, created_at: backAt },
+      ),
+    ]);
+    expect(backRes.results[0]?.error_code).toBe('CONSTRAINT_FAILED');
+
+    const validQuote = quoteOps(shop, shop.till, 1, { now });
+    expect((await pushOk(shop.till, validQuote.ops)).results[0]?.result).toBe(
+      'applied',
+    );
+    const rewindAt = now - 20 * 60_000;
+    const rewindRes = await pushOk(shop.till, [
+      op(
+        'quotations',
+        'upsert',
+        {
+          ...validQuote.row,
+          note: 'rewound',
+          updated_at: rewindAt,
+        },
+        {
+          base_rev: 1,
+          changed_fields: ['note', 'updated_at'],
+          created_at: rewindAt,
+        },
+      ),
+    ]);
+    expect(rewindRes.results[0]?.error_code).toBe('CONSTRAINT_FAILED');
   });
 });

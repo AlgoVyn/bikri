@@ -419,6 +419,8 @@ export type QuoteInfo = {
   converted_at: number | null;
   cancelled_reason: string;
   cancelled_at: number | null;
+  created_at: number;
+  updated_at: number;
   updated_by: string | null;
 };
 

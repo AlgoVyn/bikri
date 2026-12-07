@@ -8,6 +8,7 @@ import { EmptyState } from '../components/EmptyState.tsx';
 import { ClockIcon } from '../components/icons.tsx';
 import { ListPager } from '../components/ListPager.tsx';
 import { getDb } from '../data/db.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import {
   AUDIT_ACTIONS,
   type AuditFilters,
@@ -63,19 +64,31 @@ function ActivityContent() {
           : current,
     );
   }, [today]);
-  const options = useLiveQuery(async () => {
-    const db = getDb();
-    const staff = (await db.staff.toArray()).filter((row) => !row.deleted_at);
-    const devices = await db.devices.toArray();
-    return {
-      staff: staff.sort((a, b) => String(a.name).localeCompare(String(b.name))),
-      devices: devices.sort((a, b) =>
-        String(a.name).localeCompare(String(b.name)),
-      ),
-    };
-  }, []);
+  const options = useLiveQuery(
+    () =>
+      safeDbQuery(async () => {
+        const db = getDb();
+        const staff = (await db.staff.toArray()).filter(
+          (row) => !row.deleted_at,
+        );
+        const devices = await db.devices.toArray();
+        return {
+          staff: staff.sort((a, b) =>
+            String(a.name).localeCompare(String(b.name)),
+          ),
+          devices: devices.sort((a, b) =>
+            String(a.name).localeCompare(String(b.name)),
+          ),
+        };
+      }, undefined),
+    [],
+  );
   const auditRows = useLiveQuery(
-    () => loadAuditRows(getDb(), filters.from, filters.to),
+    () =>
+      safeDbQuery(
+        () => loadAuditRows(getDb(), filters.from, filters.to),
+        undefined,
+      ),
     [filters.from, filters.to],
   );
   const rows = useMemo(

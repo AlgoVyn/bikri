@@ -52,6 +52,18 @@ function money(paisa: number, shop: ReceiptShop): string {
   return formatMoney(paisa, shop.numberGrouping);
 }
 
+/** Hide both the bitmap and the initial-letter fallback when print-logo is off. */
+function effectiveShop(
+  shop: ReceiptShop,
+  ctx: A4Context,
+): { shop: ReceiptShop; logo: RasterSource | null } {
+  const showLogo = shop.showLogo !== false && ctx.printLogo;
+  return {
+    shop: showLogo === shop.showLogo ? shop : { ...shop, showLogo },
+    logo: showLogo ? ctx.logo : null,
+  };
+}
+
 function paymentSummary(
   payments: readonly { method: string; amount: number }[],
   udhaar: number,
@@ -233,8 +245,7 @@ export async function saleA4Document(
   return {
     lang: ctx.lang,
     labels,
-    shop: input.shop,
-    logo: input.shop.showLogo === false || !ctx.printLogo ? null : ctx.logo,
+    ...effectiveShop(input.shop, ctx),
     title: labels.invoiceTitle,
     number: input.sale.invoiceNo,
     date: receiptDate,
@@ -339,8 +350,7 @@ export async function quotationA4Document(
   return {
     lang: ctx.lang,
     labels,
-    shop: input.shop,
-    logo: input.shop.showLogo === false || !ctx.printLogo ? null : ctx.logo,
+    ...effectiveShop(input.shop, ctx),
     title: labels.quotationTitle,
     number: input.quote.quoteNo,
     date: formatReceiptDate(input.quote.createdAt, input.shop.timeZone),
@@ -425,8 +435,7 @@ export async function refundA4Document(
   return {
     lang: ctx.lang,
     labels,
-    shop: input.shop,
-    logo: input.shop.showLogo === false || !ctx.printLogo ? null : ctx.logo,
+    ...effectiveShop(input.shop, ctx),
     title: labels.refundTitle,
     number: input.originalInvoiceNo,
     date: formatReceiptDate(input.refundCreatedAt, input.shop.timeZone),
@@ -523,8 +532,7 @@ export async function supplierReturnA4Document(
   return {
     lang: ctx.lang,
     labels,
-    shop: input.shop,
-    logo: input.shop.showLogo === false || !ctx.printLogo ? null : ctx.logo,
+    ...effectiveShop(input.shop, ctx),
     title: labels.supplierReturnTitle,
     number: input.purchaseInvoice ?? input.businessDate,
     date: formatIsoDate(input.businessDate),
@@ -599,8 +607,7 @@ export async function voidA4Document(
   return {
     lang: ctx.lang,
     labels,
-    shop,
-    logo: shop.showLogo === false || !ctx.printLogo ? null : ctx.logo,
+    ...effectiveShop(shop, ctx),
     title: labels.voidTitle,
     number: String(sale.invoice_no),
     date: formatReceiptDate(Number(voidRow.created_at), shop.timeZone),
@@ -648,8 +655,7 @@ export async function testA4Document(db: BikriDb): Promise<A4Document> {
   return {
     lang: ctx.lang,
     labels,
-    shop,
-    logo: shop.showLogo === false || !ctx.printLogo ? null : ctx.logo,
+    ...effectiveShop(shop, ctx),
     title: labels.invoiceTitle,
     number: 'TEST-0001',
     date: formatReceiptDate(Date.now(), shop.timeZone),
@@ -730,8 +736,7 @@ export async function dayCloseA4Document(
   return {
     lang: ctx.lang,
     labels,
-    shop: input.shop,
-    logo: input.shop.showLogo === false || !ctx.printLogo ? null : ctx.logo,
+    ...effectiveShop(input.shop, ctx),
     title: day.title,
     number: input.deviceName,
     date: formatReceiptDate(input.periodEnd, input.shop.timeZone),
