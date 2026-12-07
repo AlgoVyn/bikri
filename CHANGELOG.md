@@ -2,6 +2,18 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.28] — 2026-12-08
+
+### 8 Dec visual design review remediation (H1, M1–M6, L1–L4, L6–L11, N1–N7)
+- **Urdu A4 documents (`H1`):** canvas values in Urdu invoices, quotes, statements and report images go through one bidi helper (`print/canvasText.ts`): a value with no Arabic script (phone, address, date/time, Latin names, `Rs` amounts) is drawn LTR in Inter, and mixed values wrap their Latin/digit runs in LRI…PDI isolates; `fitText` keeps isolates balanced. The Urdu canvas stack is `'Noto Naskh Arabic UI', Inter, …, sans-serif` (no serif fallback) and Urdu labels/column heads are 16 px on the 1240 px sheet. `+923001234567`, `12-A Gulberg III, Lahore` and `08-12-2026 03:30` now print in order.
+- **Phone toasts (`M1`):** below `lg` toasts sit bottom-end above the tab bar (screens/README `Toast`: bottom-end) and the host is `z-40`, under every dialog/sheet, so they never cover the command palette input or page titles.
+- **Cart actions (`M2`, `M6`):** the cart action block is a size container. In a narrow cart (phones, 1024 px) the primary Sell/Add items/Save quote is a full-width row (56 px on touch, 48 px at `lg`) under a wrapping quiet row; no hidden-scrollbar action row remains, so `Save quote` is never clipped. Wide carts (1280/1440) keep the single row.
+- **Activity (`M3`, `L9` part):** summaries hide `id`/`*_id` keys, show bundle recipes as `Name ×qty` from the catalogue and other arrays/objects as readable text instead of JSON; the summary cell wraps at 40ch and the table scroller is a focusable labelled region.
+- **Bundle rows on bills (`M4`, `L7`):** the bundle header is real table cells (qty, bundle price, discount, total in the Total column); component rows show names and quantities only, as on A4 and receipts; qty cells are `whitespace-nowrap`.
+- **List gutters (`M5`):** `MasterDetail` adds its padding only when a detail is open; Products, Sales, Quotations, Customers and Suppliers use the list's own 16/24 px gutter.
+- **Polish (`L1`–`L4`, `L6`, `L8`, `L10`, `L11`, `N1`–`N7`):** Price check renders its loaded body without a Suspense flash; palette key badges are hidden below `lg` and on touch; the no-results state is a `role=status` message instead of an empty listbox; the Sell search field uses `border-border-strong`, product tiles and the account status row `border-border`; rail items use an inset focus ring; bill/quote totals use a caption heading and a `text-h2` grand total; checkboxes are 20 px in 44 px rows, plus 44 px targets for the bill customer link, product `Off` link, setup `More` and chase rows; A4 amount-in-words flows under the totals and the details box takes the start side when there is no party block; day-close columns sit together; invoice/quote ids drop `tabular-nums`; selected quote pills get a ring; the pending (not stale) sync dot is neutral/info, not green; bill actions keep one order with Print as the filled primary; date-range presets wrap on phones; the refund summary shows `Returned items value`, `Taken off ledger` and the cash row; Pay method hints hide below `sm` with the check on the card corner.
+- **Deferred (`L5`):** the rail logo stays the compact-rail toggle, as decided in D-221; see D-353.
+
 ## [1.2.27] — 2026-12-07
 
 ### 7 Dec whole-app performance remediation (C1–C5, H1–H16, M1–M9, M11–M15, L1–L11)
