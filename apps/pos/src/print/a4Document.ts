@@ -5,9 +5,13 @@
  * the preview, the PDF and the system-print pages.
  */
 import type { A4Labels, RasterSource, ReceiptShop } from '@bikri/printer';
-import { canvasFont, prepareCanvasFonts } from '../lib/canvasFont.ts';
+import {
+  canvasFont,
+  latinFontFace,
+  prepareCanvasFonts,
+} from '../lib/canvasFont.ts';
 import { CANVAS } from '../lib/palette.ts';
-import { fitText, wrapCanvasText } from './canvasText.ts';
+import { bidiText, fitText, wrapCanvasText } from './canvasText.ts';
 import { logoOnlyHeader } from './headerLayout.ts';
 import { A4_HEIGHT } from './paginate.ts';
 import {
@@ -197,15 +201,21 @@ function text(
 ): void {
   const trimmed = value.trim();
   if (trimmed.length === 0) return;
+  // Urdu documents mix Urdu labels with Latin data: keep pure Latin values LTR in
+  // the Latin face and isolate Latin runs inside a mixed RTL string.
+  const bidi = bidiText(trimmed, options.rtl === true);
   ctx.save();
-  ctx.font = options.font;
+  ctx.font =
+    options.rtl === true && bidi.latin
+      ? latinFontFace(options.font)
+      : options.font;
   ctx.fillStyle = options.fill;
   ctx.textAlign = options.align ?? 'left';
-  ctx.direction = options.rtl ? 'rtl' : 'ltr';
+  ctx.direction = bidi.direction;
   const out =
     options.maxWidth !== undefined
-      ? fitText(ctx, trimmed, options.maxWidth)
-      : trimmed;
+      ? fitText(ctx, bidi.text, options.maxWidth)
+      : bidi.text;
   ctx.fillText(out, x, y, options.maxWidth);
   ctx.restore();
 }
@@ -365,7 +375,9 @@ function computeLayout(
     contentBottom + bottomHeight + 30,
     MIN_HEIGHT - 78,
   );
-  const wordsTop = footerTop - bottomHeight - 30;
+  // Amount-in-words flows directly under the totals/settlement block; only the
+  // footer rule and the page number stay pinned to the foot of the sheet.
+  const wordsTop = contentBottom;
   const height = Math.max(MIN_HEIGHT, footerTop + 78);
   return {
     height,
@@ -416,6 +428,8 @@ async function renderA4DocumentWithLayout(
   const boxLeft = (x: number, width: number) => (rtl ? WIDTH - x - width : x);
   const labels = doc.labels;
   const font = (weight: number, px: number) => canvasFont(doc.lang, weight, px);
+  // Urdu glyphs are taller than Latin caps; 13 px labels read as illegible.
+  const labelPx = rtl ? 16 : 13;
 
   // Header: shop at the start, document title at the end. No band; one navy rule.
   const headerY = identity.logoY;
@@ -507,7 +521,7 @@ async function renderA4DocumentWithLayout(
   const partyX = edge(MARGIN);
   if (doc.party) {
     text(ctx, doc.party.heading.toUpperCase(), partyX, metaTop, {
-      font: font(700, 13),
+      font: font(700, labelPx),
       fill: MUTED,
       align: startSide,
       rtl,
@@ -529,7 +543,16 @@ async function renderA4DocumentWithLayout(
       });
     });
   }
-  const boxX = rtl ? MARGIN : WIDTH - MARGIN - 420;
+  // The details box sits on the end side when a billed-to block fills the start
+  // half; with no party block it moves to the start side instead of leaving the
+  // start half of the meta band empty.
+  const boxX = doc.party
+    ? rtl
+      ? MARGIN
+      : WIDTH - MARGIN - 420
+    : rtl
+      ? WIDTH - MARGIN - 420
+      : MARGIN;
   const boxY = metaTop - 6;
   ctx.save();
   ctx.strokeStyle = BOX;
@@ -543,7 +566,7 @@ async function renderA4DocumentWithLayout(
     rtl ? boxX + 400 : boxX + 20,
     boxY + 26,
     {
-      font: font(700, 13),
+      font: font(700, labelPx),
       fill: MUTED,
       align: startSide,
       rtl,
@@ -622,19 +645,19 @@ async function renderA4DocumentWithLayout(
   const tableTop = layout.tableTop;
   if (!doc.notice) {
     text(ctx, '#', idxAnchor, tableTop + 24, {
-      font: font(700, 13),
+      font: font(700, labelPx),
       fill: MUTED,
       align: startSide,
     });
     text(ctx, labels.item.toUpperCase(), itemAnchor, tableTop + 24, {
-      font: font(700, 13),
+      font: font(700, labelPx),
       fill: MUTED,
       align: startSide,
       rtl,
     });
     if (showQty) {
       text(ctx, labels.qty.toUpperCase(), qtyAnchor, tableTop + 24, {
-        font: font(700, 13),
+        font: font(700, labelPx),
         fill: MUTED,
         align: endSide,
         rtl,
@@ -642,7 +665,7 @@ async function renderA4DocumentWithLayout(
     }
     if (showRate) {
       text(ctx, labels.rate.toUpperCase(), rateAnchor, tableTop + 24, {
-        font: font(700, 13),
+        font: font(700, labelPx),
         fill: MUTED,
         align: endSide,
         rtl,
@@ -650,14 +673,14 @@ async function renderA4DocumentWithLayout(
     }
     if (showDiscount) {
       text(ctx, labels.discount.toUpperCase(), discountAnchor, tableTop + 24, {
-        font: font(700, 13),
+        font: font(700, labelPx),
         fill: MUTED,
         align: endSide,
         rtl,
       });
     }
     text(ctx, labels.amount.toUpperCase(), amountAnchor, tableTop + 24, {
-      font: font(700, 13),
+      font: font(700, labelPx),
       fill: MUTED,
       align: endSide,
       rtl,
@@ -809,7 +832,7 @@ async function renderA4DocumentWithLayout(
     ctx.stroke();
     ctx.restore();
     text(ctx, doc.box.heading.toUpperCase(), boxStart, settleTop + 28, {
-      font: font(700, 13),
+      font: font(700, labelPx),
       fill: MUTED,
       align: startSide,
       rtl,

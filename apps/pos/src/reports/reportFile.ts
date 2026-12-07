@@ -1,9 +1,14 @@
 import type { ReportBundle } from '../data/reportBundle.ts';
-import { canvasFont, prepareCanvasFonts } from '../lib/canvasFont.ts';
+import {
+  canvasFont,
+  latinFontFace,
+  prepareCanvasFonts,
+} from '../lib/canvasFont.ts';
 import { formatTimestamp } from '../lib/date.ts';
 import { formatShopMoney } from '../lib/money';
 import { CANVAS } from '../lib/palette.ts';
 import { shortDate } from '../lib/reportFormat.ts';
+import { bidiText, fitText } from '../print/canvasText.ts';
 import { canvasBlob, canvasToPdfBlob } from '../print/receiptImage.ts';
 
 export type ReportFileLabels = {
@@ -55,22 +60,43 @@ async function draw(meta: ReportFileMeta): Promise<HTMLCanvasElement> {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('canvas not available');
   // Urdu labels must shape right-to-left; English and Roman Urdu stay LTR (UI-L8).
-  ctx.direction = meta.lang.startsWith('ur') ? 'rtl' : 'ltr';
+  const rtl = meta.lang.startsWith('ur');
+  ctx.direction = rtl ? 'rtl' : 'ltr';
+  /**
+   * Pure Latin data in an Urdu report (dates, amounts, the shop name) is laid out
+   * LTR in the Latin face; mixed strings keep RTL with isolated Latin runs.
+   */
+  const fill = (
+    value: string,
+    x: number,
+    y: number,
+    maxWidth?: number,
+  ): void => {
+    if (value.length === 0) return;
+    const bidi = bidiText(value, rtl);
+    ctx.save();
+    if (rtl && bidi.latin) ctx.font = latinFontFace(ctx.font);
+    ctx.direction = bidi.direction;
+    const out =
+      maxWidth !== undefined ? fitText(ctx, bidi.text, maxWidth) : bidi.text;
+    ctx.fillText(out, x, y, maxWidth);
+    ctx.restore();
+  };
   ctx.fillStyle = CANVAS.paper;
   ctx.fillRect(0, 0, WIDTH, height);
   ctx.fillStyle = CANVAS.ink;
   ctx.font = canvasFont(meta.lang, 700, 40);
-  ctx.fillText(meta.shopName, MARGIN, 70);
+  fill(meta.shopName, MARGIN, 70);
   ctx.font = canvasFont(meta.lang, 700, 28);
-  ctx.fillText(labels.title, MARGIN, 132);
+  fill(labels.title, MARGIN, 132);
   ctx.font = canvasFont(meta.lang, 400, 20);
   ctx.fillStyle = CANVAS.muted;
-  ctx.fillText(
+  fill(
     `${labels.range}: ${shortDate(meta.from, meta.lang)} – ${shortDate(meta.to, meta.lang)}`,
     MARGIN,
     168,
   );
-  ctx.fillText(
+  fill(
     `${labels.generated}: ${formatTimestamp(meta.generatedAt, meta.lang, meta.timeZone, 'datetimeShort')}`,
     MARGIN,
     198,
@@ -102,16 +128,16 @@ async function draw(meta: ReportFileMeta): Promise<HTMLCanvasElement> {
     ctx.fillRect(x, y, cardWidth, 72);
     ctx.fillStyle = CANVAS.muted;
     ctx.font = canvasFont(meta.lang, 400, 16);
-    ctx.fillText(label, x + 14, y + 26);
+    fill(label, x + 14, y + 26);
     ctx.fillStyle = CANVAS.ink;
     ctx.font = canvasFont(meta.lang, 700, 22);
-    ctx.fillText(value, x + 14, y + 56);
+    fill(value, x + 14, y + 56);
   });
 
   const chartTop = 240 + Math.ceil(cards.length / 4) * 86 + 30;
   ctx.fillStyle = CANVAS.ink;
   ctx.font = canvasFont(meta.lang, 700, 22);
-  ctx.fillText(
+  fill(
     meta.showProfit
       ? `${labels.chartSold} / ${labels.chartProfit}`
       : labels.chartSold,
@@ -165,14 +191,10 @@ async function draw(meta: ReportFileMeta): Promise<HTMLCanvasElement> {
     const first = summary.daily[0];
     const last = summary.daily.at(-1);
     if (first)
-      ctx.fillText(
-        shortDate(first.date, meta.lang),
-        chartX,
-        chartY + chartHeight + 22,
-      );
+      fill(shortDate(first.date, meta.lang), chartX, chartY + chartHeight + 22);
     if (last) {
       const label = shortDate(last.date, meta.lang);
-      ctx.fillText(
+      fill(
         label,
         chartX + chartW - ctx.measureText(label).width,
         chartY + chartHeight + 22,
@@ -183,7 +205,7 @@ async function draw(meta: ReportFileMeta): Promise<HTMLCanvasElement> {
   const mixTop = chartY + chartHeight + 56;
   ctx.fillStyle = CANVAS.ink;
   ctx.font = canvasFont(meta.lang, 700, 22);
-  ctx.fillText(labels.paymentMix, MARGIN, mixTop);
+  fill(labels.paymentMix, MARGIN, mixTop);
   ctx.font = canvasFont(meta.lang, 400, 18);
   const methods = [
     [labels.methods.cash, summary.paymentMix.cash],
@@ -195,14 +217,14 @@ async function draw(meta: ReportFileMeta): Promise<HTMLCanvasElement> {
     const x = MARGIN + index * 280;
     const y = mixTop + 34;
     ctx.fillStyle = CANVAS.muted;
-    ctx.fillText(label, x, y);
+    fill(label, x, y);
     ctx.fillStyle = CANVAS.ink;
     ctx.font = canvasFont(meta.lang, 700, 18);
-    ctx.fillText(formatShopMoney(value), x, y + 26);
+    fill(formatShopMoney(value), x, y + 26);
     ctx.font = canvasFont(meta.lang, 400, 18);
   });
   ctx.fillStyle = CANVAS.muted;
-  ctx.fillText(
+  fill(
     `${labels.udhaarGiven}: ${formatShopMoney(summary.udhaarGiven)}   ·   ${labels.udhaarReceived}: ${formatShopMoney(summary.udhaarReceived)}`,
     MARGIN,
     mixTop + 92,
