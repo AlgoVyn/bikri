@@ -7,7 +7,7 @@ import {
 
 type Call = { text: string; x: number; y: number };
 
-function fakeCanvas() {
+function fakeCanvas(charWidth = 0) {
   const texts: Call[] = [];
   const lines: number[] = [];
   let fromY = 0;
@@ -15,7 +15,10 @@ function fakeCanvas() {
     {},
     {
       get(target, prop) {
-        if (prop === 'measureText') return () => ({ width: 10 });
+        if (prop === 'measureText')
+          return (value: unknown) => ({
+            width: charWidth > 0 ? String(value).length * charWidth : 10,
+          });
         if (prop === 'createImageData')
           return (width: number, height: number) => ({
             width,
@@ -395,5 +398,67 @@ describe('statement fallback mark', () => {
     expect(address?.y).toBe(132);
     expect(phone?.x).toBe(196);
     expect(phone?.y).toBe(160);
+  });
+
+  it('truncates long shop address/phone so short logo-only and no-header modes never collide with the title', async () => {
+    const longAddress =
+      'Shop 12, Very Long Market Road, Near Clock Tower, Lahore'.repeat(2);
+    const longPhone =
+      '03001234567 / 03219876543 / 04235556677 / 04235558899'.repeat(2);
+    const shortLogo = {
+      width: 100,
+      height: 40,
+      format: 'gray' as const,
+      data: new Uint8Array(100 * 40),
+    };
+    const c1 = fakeCanvas(10);
+    vi.spyOn(document, 'createElement').mockReturnValueOnce(c1.canvas);
+    await renderStatementPages(
+      statementMeta({
+        showShopName: false,
+        showLogo: true,
+        logo: shortLogo,
+        shopAddress: longAddress,
+        shopPhone: longPhone,
+      }),
+    );
+    const truncAddr = c1.texts.find((row) => row.y === 108);
+    const truncPhone = c1.texts.find((row) => row.y === 134);
+    expect(truncAddr?.text.endsWith('…')).toBe(true);
+    expect((truncAddr?.text.length ?? 0) * 10).toBeLessThanOrEqual(665);
+    expect(truncPhone?.text.endsWith('…')).toBe(true);
+    expect((truncPhone?.text.length ?? 0) * 10).toBeLessThanOrEqual(665);
+
+    const c2 = fakeCanvas(10);
+    vi.spyOn(document, 'createElement').mockReturnValueOnce(c2.canvas);
+    await renderStatementPages(
+      statementMeta({
+        showShopName: false,
+        showLogo: false,
+        logo: null,
+        shopAddress: longAddress,
+        shopPhone: longPhone,
+      }),
+    );
+    expect(
+      c2.texts.find((row) => row.y === 102 && row.x === 80)?.text.endsWith('…'),
+    ).toBe(true);
+  });
+
+  it('mirrors adaptive logo and fallback mark coordinates in Urdu', async () => {
+    const { canvas, texts } = fakeCanvas();
+    vi.spyOn(document, 'createElement').mockReturnValue(canvas);
+    await renderStatementPages(
+      statementMeta({
+        lang: 'ur',
+        showLogo: true,
+        showShopName: true,
+        logo: null,
+      }),
+    );
+    const name = texts.find((row) => row.text === 'Bilal Mobile');
+    const title = texts.find((row) => row.text === 'Statement');
+    expect(name?.x).toBe(1240 - 80 - 116);
+    expect(title?.x).toBe(80);
   });
 });

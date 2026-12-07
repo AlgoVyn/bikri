@@ -296,13 +296,21 @@ export function a4IdentityLayout(
     : hasMark || hasName
       ? header.logoY + 82
       : header.logoY + 54;
+  // Reserve the 450 px end-side title/number column whenever the contact block sits
+  // inside its vertical band; only tall logo-only headers clear it at full width.
+  const clearsTitle = header.logoOnly && addressY >= 152;
+  const shopMax = clearsTitle
+    ? CONTENT
+    : hasMark && !header.logoOnly
+      ? CONTENT - 116 - 460
+      : CONTENT - 460;
   return {
     ...header,
     hasLogo,
     hasMark,
     hasName,
     shopX,
-    shopMax: header.logoOnly ? CONTENT : 620,
+    shopMax,
     nameY: header.logoY + 30,
     addressY,
     contactY,
@@ -700,6 +708,7 @@ export async function renderA4Document(
             font: font(400, 14),
             fill: MUTED,
             align: endSide,
+            maxWidth: qtyW - 8,
           });
         }
         componentY += 24;

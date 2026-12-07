@@ -48,7 +48,11 @@ import {
 import { AreaStrings } from '../i18n/areas.tsx';
 import { isLocale, setLanguage } from '../i18n/i18n.ts';
 import { composing } from '../lib/hotkeys.ts';
-import { type ProcessedLogo, processLogo } from '../lib/logo.ts';
+import {
+  isValidLogoFile,
+  type ProcessedLogo,
+  processLogo,
+} from '../lib/logo.ts';
 import { ReceiptPreview } from '../print/ReceiptPreview.tsx';
 import { useSession } from '../state/session.ts';
 import { PinBoxes } from './PinBoxes.tsx';
@@ -687,7 +691,20 @@ function SetupWizardContent() {
                         data-testid="logo-input"
                         onChange={(e) => {
                           const file = e.target.files?.[0];
-                          if (file) setLogoFile(file);
+                          if (file) {
+                            if (!isValidLogoFile(file)) {
+                              setErrors((value) => ({
+                                ...value,
+                                logo: t('setup.errors.logo'),
+                              }));
+                            } else {
+                              setErrors((value) => {
+                                const { logo: _drop, ...rest } = value;
+                                return rest;
+                              });
+                              setLogoFile(file);
+                            }
+                          }
                           e.target.value = '';
                         }}
                       />

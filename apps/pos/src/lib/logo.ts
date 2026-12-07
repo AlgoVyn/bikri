@@ -71,13 +71,16 @@ export function cropArea(
   return clampCropArea(area, naturalWidth, naturalHeight);
 }
 
+export function isValidLogoFile(file: File): boolean {
+  return TYPES.has(file.type) && file.size <= LOGO_MAX_BYTES;
+}
+
 /** screens/01 step 3: crop, resize to ≤ 576 px wide, PNG for R2, gray bitmap for the printer. */
 export async function processLogo(
   file: File,
   area?: LogoArea,
 ): Promise<ProcessedLogo> {
-  if (!TYPES.has(file.type) || file.size > LOGO_MAX_BYTES)
-    throw new LogoError();
+  if (!isValidLogoFile(file)) throw new LogoError();
   const img = await loadImage(file);
   const natural = img.naturalWidth || LOGO_MAX_WIDTH;
   const naturalHeight = img.naturalHeight || natural;

@@ -194,6 +194,8 @@ export const collectQuotes: LookupCollector = (look, rows) => {
       converted_at: typeof r.converted_at === 'number' ? r.converted_at : null,
       cancelled_reason: String(r.cancelled_reason ?? ''),
       cancelled_at: typeof r.cancelled_at === 'number' ? r.cancelled_at : null,
+      created_at: Number(r.created_at ?? 0),
+      updated_at: Number(r.updated_at ?? 0),
       updated_by: typeof r.updated_by === 'string' ? r.updated_by : null,
     });
   }

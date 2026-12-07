@@ -36,4 +36,24 @@ describe('logoOnlyHeader', () => {
     expect(header.addressY).toBe(108);
     expect(header.shift).toBe(0);
   });
+
+  it('ignores non-positive or non-finite logo dimensions', () => {
+    for (const bad of [
+      { width: 0, height: 100 },
+      { width: 100, height: 0 },
+      { width: -10, height: 100 },
+      { width: Number.NaN, height: 100 },
+    ]) {
+      expect(logoOnlyHeader(bad, true, false)).toEqual({
+        logoOnly: false,
+        shift: 0,
+        logoY: 64,
+        logoWidth: 0,
+        logoHeight: 0,
+        addressY: 0,
+        contactY: 0,
+        ruleY: 190,
+      });
+    }
+  });
 });

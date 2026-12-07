@@ -998,26 +998,6 @@ export async function applyOps(
     rowsRead += look.rowsRead;
     const avg = new Map<string, CostState>();
     for (const [id, v] of look.onHand) avg.set(id, { ...v });
-    // Products created by this push are not in D1 yet, but their opening/purchase movements
-    // are planned after them; seed a zero state so the server can compute avg_cost (07 §7).
-    for (const op of pending.flat()) {
-      if (
-        op.tbl !== 'products' ||
-        op.kind === 'delete' ||
-        typeof op.row?.id !== 'string' ||
-        avg.has(op.row.id)
-      )
-        continue;
-      avg.set(op.row.id, {
-        on_hand: 0,
-        // A product created with a catalogue cost starts from that cost until the
-        // first costed movement recomputes it.
-        avg_cost: Number(op.row.last_cost ?? 0),
-        last_cost: Number(op.row.last_cost ?? 0),
-        cost_changed_at: Number(op.row.updated_at ?? op.row.created_at ?? 0),
-        pushed: true,
-      });
-    }
 
     // A product with no stock movement yet still has a catalogue cost snapshot.
     for (const [id, product] of look.products) {
@@ -1045,6 +1025,26 @@ export async function applyOps(
       // weighted-average state used by later transactions.
       const groupAvg = new CostOverlay(avg);
       try {
+        // Seed newly created products inside the group overlay so a rejected product
+        // op cannot leak its `last_cost` into later transactions of the same push.
+        for (const op of ops) {
+          if (
+            op.tbl !== 'products' ||
+            op.kind === 'delete' ||
+            typeof op.row?.id !== 'string' ||
+            groupAvg.has(op.row.id)
+          )
+            continue;
+          groupAvg.set(op.row.id, {
+            on_hand: 0,
+            avg_cost: Number(op.row.last_cost ?? 0),
+            last_cost: Number(op.row.last_cost ?? 0),
+            cost_changed_at: Number(
+              op.row.updated_at ?? op.row.created_at ?? 0,
+            ),
+            pushed: true,
+          });
+        }
         const planned = ops.map((op) => planOp(ctx, look, ops, op, groupAvg));
         // A stored parent must not receive new children from a duplicate row. If every
         // `insert` in the transaction already exists this is a true replay (no side

@@ -49,6 +49,9 @@ describe('SendDialog', () => {
     expect(primary.hasAttribute('disabled')).toBe(true);
     fireEvent.click(cancel);
     fireEvent.click(primary);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    const closeBtn = screen.queryByRole('button', { name: 'common.close' });
+    if (closeBtn) fireEvent.click(closeBtn);
     expect(onClose).not.toHaveBeenCalled();
     expect(onSend).not.toHaveBeenCalled();
   });

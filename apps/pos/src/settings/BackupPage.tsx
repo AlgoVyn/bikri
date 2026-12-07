@@ -6,6 +6,7 @@ import { CloudIcon } from '../components/icons.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { deviceInfo } from '../data/localTenant.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import {
   buildServerExport,
   clearServerExportSession,
@@ -36,9 +37,16 @@ function BackupContent() {
   const toast = useToast();
   const { staff, can, role } = useCurrentStaff();
   const db = getDb();
-  const device = useLiveQuery(() => deviceInfo(db), []);
+  const device = useLiveQuery(
+    () => safeDbQuery(() => deviceInfo(getDb()), undefined),
+    [],
+  );
   const enrolled = useLiveQuery(
-    async () => Boolean((await db.kv.get('device_token'))?.value),
+    () =>
+      safeDbQuery(
+        async () => Boolean((await getDb().kv.get('device_token'))?.value),
+        false,
+      ),
     [],
   );
   const { run, dialog } = useShopAdmin(db, staff?.id ?? null);

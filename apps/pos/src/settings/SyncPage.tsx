@@ -16,6 +16,7 @@ import { CloudIcon } from '../components/icons.tsx';
 import { getDb } from '../data/db.ts';
 import { getKv, getRuntimeKv } from '../data/kv.ts';
 import { deviceInfo } from '../data/localTenant.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { auditLog, writeAction, writeScope } from '../data/write.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
@@ -63,44 +64,52 @@ function SyncPageContent() {
     null,
   );
   const [fileRemoveTarget, setFileRemoveTarget] = useState<number | null>(null);
-  const data = useLiveQuery(async () => {
-    const [
-      pending,
-      failed,
-      conflicts,
-      device,
-      lastSync,
-      status,
-      token,
-      pullErrors,
-      failedFiles,
-    ] = await Promise.all([
-      db.outbox.where('status').equals('pending').count(),
-      db.outbox.where('status').equals('failed').toArray(),
-      db.sync_conflicts.where('resolution').equals('needs_owner').toArray(),
-      deviceInfo(db),
-      getRuntimeKv<number | null>(db, 'last_sync_at', null),
-      getKv<{ status: string } | null>(db, 'tenant_status', null),
-      getKv<string | null>(db, 'device_token', null),
-      getKv<{ tbl: string; id: string; message: string; at: number }[]>(
-        db,
-        'pull_errors',
-        [],
-      ),
-      db.file_queue.where('status').equals('failed').toArray(),
-    ]);
-    return {
-      pending,
-      failed,
-      conflicts,
-      device,
-      lastSync,
-      readOnly: status?.status === 'read_only',
-      enrolled: Boolean(token),
-      pullErrors,
-      failedFiles,
-    };
-  }, [db]);
+  const data = useLiveQuery(
+    () =>
+      safeDbQuery(async () => {
+        const activeDb = getDb();
+        const [
+          pending,
+          failed,
+          conflicts,
+          device,
+          lastSync,
+          status,
+          token,
+          pullErrors,
+          failedFiles,
+        ] = await Promise.all([
+          activeDb.outbox.where('status').equals('pending').count(),
+          activeDb.outbox.where('status').equals('failed').toArray(),
+          activeDb.sync_conflicts
+            .where('resolution')
+            .equals('needs_owner')
+            .toArray(),
+          deviceInfo(activeDb),
+          getRuntimeKv<number | null>(activeDb, 'last_sync_at', null),
+          getKv<{ status: string } | null>(activeDb, 'tenant_status', null),
+          getKv<string | null>(activeDb, 'device_token', null),
+          getKv<{ tbl: string; id: string; message: string; at: number }[]>(
+            activeDb,
+            'pull_errors',
+            [],
+          ),
+          activeDb.file_queue.where('status').equals('failed').toArray(),
+        ]);
+        return {
+          pending,
+          failed,
+          conflicts,
+          device,
+          lastSync,
+          readOnly: status?.status === 'read_only',
+          enrolled: Boolean(token),
+          pullErrors,
+          failedFiles,
+        };
+      }, undefined),
+    [db],
+  );
 
   useEffect(() => {
     void (async () => {

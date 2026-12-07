@@ -11,16 +11,34 @@ vi.mock('../lib/canvasFont.ts', () => ({
     `${size}px sans-serif`,
 }));
 
+type DrawnText = {
+  text: string;
+  x: number;
+  align: string;
+  direction: string;
+};
+
 function fakeCanvas() {
-  const aligns: string[] = [];
+  const calls: DrawnText[] = [];
   let align = 'left';
+  let direction = 'ltr';
   const ctx = new Proxy(
     {},
     {
       get(target, prop) {
-        if (prop === 'measureText') return () => ({ width: 20 });
+        if (prop === 'measureText')
+          return (value: unknown) => ({ width: String(value).length * 8 });
         if (prop === 'textAlign') return align;
-        if (prop === 'fillText') return () => undefined;
+        if (prop === 'direction') return direction;
+        if (prop === 'fillText')
+          return (text: unknown, x: unknown) => {
+            calls.push({
+              text: String(text),
+              x: Number(x),
+              align,
+              direction,
+            });
+          };
         if (
           [
             'save',
@@ -49,10 +67,8 @@ function fakeCanvas() {
         return (target as Record<PropertyKey, unknown>)[prop];
       },
       set(target, prop, value) {
-        if (prop === 'textAlign') {
-          align = String(value);
-          aligns.push(align);
-        }
+        if (prop === 'textAlign') align = String(value);
+        if (prop === 'direction') direction = String(value);
         (target as Record<PropertyKey, unknown>)[prop] = value;
         return true;
       },
@@ -63,7 +79,7 @@ function fakeCanvas() {
     height: 0,
     getContext: () => ctx,
   } as unknown as HTMLCanvasElement;
-  return { canvas, aligns };
+  return { canvas, calls };
 }
 
 afterEach(() => {
@@ -72,19 +88,50 @@ afterEach(() => {
 });
 
 describe('A4 Urdu layout', () => {
-  it('mirrors start/end alignment while keeping numeric cells LTR', async () => {
-    const fx = await shopWithStock('a4-rtl');
-    await addShop(fx.db, { receipt_language: 'ur' });
-    const input = sale(t2Cart(fx.phone, fx.buds), [
+  it('mirrors start/end coordinates and text direction vs English while keeping numbers LTR', async () => {
+    const urFx = await shopWithStock('a4-rtl-ur');
+    await addShop(urFx.db, { receipt_language: 'ur' });
+    const urInput = sale(t2Cart(urFx.phone, urFx.buds), [
       { method: 'cash', amount: 5000000 },
     ]);
-    await completeSale(fx.db, input, fx.ctx, NOW);
-    const doc = await saleA4Document(fx.db, input.saleId);
-    expect(doc?.lang).toBe('ur');
-    const { canvas, aligns } = fakeCanvas();
-    vi.spyOn(document, 'createElement').mockReturnValue(canvas);
-    await renderA4Document(doc as NonNullable<typeof doc>);
-    expect(aligns).toContain('right');
-    expect(aligns).toContain('left');
+    await completeSale(urFx.db, urInput, urFx.ctx, NOW);
+    const urDoc = await saleA4Document(urFx.db, urInput.saleId);
+    expect(urDoc?.lang).toBe('ur');
+
+    const urCanvas = fakeCanvas();
+    vi.spyOn(document, 'createElement').mockReturnValueOnce(urCanvas.canvas);
+    await renderA4Document(urDoc as NonNullable<typeof urDoc>);
+
+    const urShop = urCanvas.calls.find((c) => c.text === urDoc?.shop.name);
+    const urTitle = urCanvas.calls.find((c) => c.text === urDoc?.title);
+    const urNumber = urCanvas.calls.find((c) => c.text === urDoc?.number);
+    expect(urShop?.x).toBeGreaterThan(620);
+    expect(urShop?.align).toBe('right');
+    expect(urShop?.direction).toBe('rtl');
+    expect(urTitle?.x).toBeLessThan(620);
+    expect(urTitle?.align).toBe('left');
+    expect(urNumber?.direction).toBe('ltr');
+    expect(urNumber?.align).toBe('left');
+
+    const enFx = await shopWithStock('a4-rtl-en');
+    await addShop(enFx.db, { receipt_language: 'en' });
+    const enInput = sale(t2Cart(enFx.phone, enFx.buds), [
+      { method: 'cash', amount: 5000000 },
+    ]);
+    await completeSale(enFx.db, enInput, enFx.ctx, NOW);
+    const enDoc = await saleA4Document(enFx.db, enInput.saleId);
+    expect(enDoc?.lang).toBe('en');
+
+    const enCanvas = fakeCanvas();
+    vi.spyOn(document, 'createElement').mockReturnValueOnce(enCanvas.canvas);
+    await renderA4Document(enDoc as NonNullable<typeof enDoc>);
+
+    const enShop = enCanvas.calls.find((c) => c.text === enDoc?.shop.name);
+    const enTitle = enCanvas.calls.find((c) => c.text === enDoc?.title);
+    expect(enShop?.x).toBeLessThan(620);
+    expect(enShop?.align).toBe('left');
+    expect(enShop?.direction).toBe('ltr');
+    expect(enTitle?.x).toBeGreaterThan(620);
+    expect(enTitle?.align).toBe('right');
   });
 });

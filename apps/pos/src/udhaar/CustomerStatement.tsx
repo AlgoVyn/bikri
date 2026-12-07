@@ -263,12 +263,13 @@ export function CustomerStatement({
           to ? dateText(to, i18n.language, tz) : '…'
         }`
       : t('office.udhaar.all_time');
+  const effectiveShowLogo = showLogo && printer?.print_logo !== false;
   const meta = {
     shopName,
     shopAddress,
     shopPhone,
-    logo: printer?.print_logo === false ? null : logo,
-    showLogo,
+    logo: effectiveShowLogo ? logo : null,
+    showLogo: effectiveShowLogo,
     showShopName,
     customerName: name,
     contactName: contact,

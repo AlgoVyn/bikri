@@ -6,6 +6,7 @@ import { buttonPrimary } from '../components/classes.ts';
 import { DisplayIcon } from '../components/icons.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { setLanguage } from '../i18n/i18n.ts';
 import {
@@ -72,7 +73,10 @@ export function DisplayPage() {
 function DisplayContent() {
   const { t, i18n } = useTranslation();
   const toast = useToast();
-  const stored = useLiveQuery(() => loadDevicePrefs(getDb()), []);
+  const stored = useLiveQuery(
+    () => safeDbQuery(() => loadDevicePrefs(getDb()), undefined),
+    [],
+  );
   const [form, setForm] = useState<DevicePrefs>(DEFAULT_PREFS);
   const touched = useRef(false);
   const [gap, setGap] = useState<number | null>(null);

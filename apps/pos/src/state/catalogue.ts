@@ -829,7 +829,7 @@ export function useCatalogueRows(
     const prev = cache.current;
     if (
       prev !== null &&
-      prev.revision === catalogueRevision &&
+      prev.master === master &&
       prev.sold === sold &&
       prev.costMethod === costMethod
     ) {

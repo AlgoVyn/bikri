@@ -15,6 +15,7 @@ import {
   retryPrintJob,
 } from '../data/printJobs.ts';
 import { type PrinterKv, printerKind, receiptPaper } from '../data/receipt.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { formatTimestamp } from '../lib/date.ts';
@@ -80,18 +81,27 @@ function PrinterPageContent() {
   const readOnly = useReadOnly();
   const desktop = useMediaQuery('(min-width: 768px)') && agentSetupSupported();
   const printer = useLiveQuery(
-    async () =>
-      ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
+    () =>
+      safeDbQuery(
+        async () =>
+          ((await getDb().kv.get('printer'))?.value ??
+            null) as PrinterKv | null,
+        null,
+      ),
     [],
   );
   const printJobs =
     useLiveQuery(
       () =>
-        getDb()
-          .print_jobs.orderBy('created_at')
-          .reverse()
-          .limit(50)
-          .toArray() as Promise<PrintJob[]>,
+        safeDbQuery(
+          () =>
+            getDb()
+              .print_jobs.orderBy('created_at')
+              .reverse()
+              .limit(50)
+              .toArray() as Promise<PrintJob[]>,
+          [] as PrintJob[],
+        ),
       [],
     ) ?? [];
   const [invoices, setInvoices] = useState<Map<string, string>>(new Map());

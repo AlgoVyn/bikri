@@ -307,4 +307,64 @@ describe('app shell', () => {
       expect(avatar.getAttribute('data-sync-stale')).toBe('true'),
     );
   });
+
+  it('filters commands/customers by role & read-only, finds contact_name, and clamps active index', async () => {
+    const user = userEvent.setup();
+    const db = getDb();
+    await db.customers.add({
+      id: 'cust-1',
+      name: 'Alpha Traders',
+      contact_name: 'Bilal Khan',
+      phone: '+923001112233',
+      address: '',
+      notes: '',
+      credit_limit: 0,
+      hard_limit: 0,
+      created_at: 1,
+      updated_at: 1,
+      deleted_at: null,
+      rev: 1,
+    });
+    // Cashier without payment.receive and without settings.
+    const cashierId = await unlockAs('cashier', 'Cashier');
+    await db.staff.update(cashierId, {
+      permissions_json: '{"payment.receive":false}',
+    });
+    await setKv(db, 'tenant_status', { status: 'read_only', since: 1 });
+    await renderAt(`${BASE_PATH}/products`);
+    await screen.findByRole('heading', { name: 'Products' });
+
+    await user.keyboard('/');
+    const input = await screen.findByRole('combobox', { name: /Search/ });
+    // Read-only hides Sell & Close day; cashier hides Shop/Staff settings.
+    expect(screen.queryByRole('option', { name: /Sell/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Close day/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Shop details/ })).toBeNull();
+
+    // Without payment.receive, customer search hits are hidden.
+    await user.type(input, 'Bilal');
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('option', { name: /Alpha Traders/ }),
+      ).toBeNull(),
+    );
+
+    // Unlock as owner on an active shop: customer hit by contact_name appears.
+    await setKv(db, 'tenant_status', { status: 'active', since: null });
+    await unlockAs('owner', 'Adnan');
+    expect(
+      await screen.findByRole('option', { name: /Alpha Traders/ }),
+    ).toBeTruthy();
+
+    // Empty query: move to the last command, then shrink commands via read-only and
+    // verify activeIndex clamps to the new last option.
+    await user.clear(input);
+    expect(await screen.findByRole('option', { name: /Sell/ })).toBeTruthy();
+    await user.keyboard('{ArrowUp}');
+    await setKv(db, 'tenant_status', { status: 'read_only', since: 1 });
+    await waitFor(() =>
+      expect(screen.queryByRole('option', { name: /Sell/ })).toBeNull(),
+    );
+    expect(input.getAttribute('aria-activedescendant')).toBeTruthy();
+  });
 });

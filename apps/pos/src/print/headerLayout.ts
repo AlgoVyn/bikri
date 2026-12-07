@@ -29,7 +29,17 @@ export function logoOnlyHeader(
   maxWidth = 320,
   maxHeight = 120,
 ): LogoOnlyHeader {
-  if (showShopName !== false || showLogo === false || logo == null) {
+  if (
+    showShopName !== false ||
+    showLogo === false ||
+    logo == null ||
+    !(
+      Number.isFinite(logo.width) &&
+      Number.isFinite(logo.height) &&
+      logo.width > 0 &&
+      logo.height > 0
+    )
+  ) {
     return {
       logoOnly: false,
       shift: 0,

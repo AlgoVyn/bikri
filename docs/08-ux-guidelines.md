@@ -166,7 +166,7 @@ Shop screens use one of the four widths below through `pageClass()`; `MasterDeta
 
 Widths are explicit pixels because the document root is 15 px, so Tailwind's `max-w-6xl` would resolve to 1080 px, not 1152 px.
 
-Page anatomy, top to bottom: **header** (title, one-line purpose, actions) → **context strip** (date presets, filters — flat, not another card) → **content** (one surface per job) → **sticky action bar** on forms. On phones the header keeps title + search + avatar; everything else moves into the staff/More sheet.
+Page anatomy, top to bottom: **header** (title, one-line purpose, actions) → **context strip** (date presets, filters — flat, not another card) → **content** (one surface per job) → **sticky action bar** on forms. On phones the header keeps title + avatar; search and everything else move into the account sheet.
 
 ### Action hierarchy
 

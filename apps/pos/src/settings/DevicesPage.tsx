@@ -20,6 +20,7 @@ import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { getDb } from '../data/db.ts';
 import { formatCode } from '../data/enrol.ts';
 import { deviceInfo } from '../data/localTenant.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { formatTimestamp } from '../lib/date.ts';
@@ -160,17 +161,33 @@ function DevicesPageContent() {
   const { staff, role, support } = useCurrentStaff();
   const staffId = staff ? String(staff.id) : null;
   const { run, dialog } = useShopAdmin(db, staffId);
-  const me = useLiveQuery(() => deviceInfo(db), [db]);
+  const me = useLiveQuery(
+    () => safeDbQuery(() => deviceInfo(getDb()), undefined),
+    [db],
+  );
   const enrolled = useLiveQuery(
-    async () => Boolean((await db.kv.get('device_token'))?.value),
+    () =>
+      safeDbQuery(
+        async () => Boolean((await getDb().kv.get('device_token'))?.value),
+        false,
+      ),
     [db],
   );
   const branches =
     useLiveQuery(
-      async () => (await db.branches.toArray()).filter((b) => !b.deleted_at),
+      () =>
+        safeDbQuery(
+          async () =>
+            (await getDb().branches.toArray()).filter((b) => !b.deleted_at),
+          [],
+        ),
       [db],
     ) ?? [];
-  const localDevices = useLiveQuery(() => db.devices.toArray(), [db]) ?? [];
+  const localDevices =
+    useLiveQuery(
+      () => safeDbQuery(() => getDb().devices.toArray(), []),
+      [db],
+    ) ?? [];
   const [devices, setDevices] = useState<ShopDevice[] | null>(null);
   const [codes, setCodes] = useState<CodeRow[]>([]);
   const [error, setError] = useState<string | null>(null);

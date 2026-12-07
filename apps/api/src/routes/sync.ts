@@ -314,7 +314,7 @@ export async function pull(c: Context<AppEnv>): Promise<Response> {
   if (!hasMore && now - Number(device.last_seen_at ?? 0) >= 15 * 60_000) {
     const write = db
       .run(
-        'UPDATE devices SET prev_seen_at = last_seen_at, last_seen_at = ?2 WHERE tenant_id = ?1 AND id = ?3 AND (last_seen_at IS NULL OR last_seen_at < ?2)',
+        'UPDATE devices SET prev_seen_at = last_seen_at, last_seen_at = ?2 WHERE tenant_id = ?1 AND id = ?3 AND (last_seen_at IS NULL OR last_seen_at <= ?2 - 900000)',
         now,
         device.id,
       )

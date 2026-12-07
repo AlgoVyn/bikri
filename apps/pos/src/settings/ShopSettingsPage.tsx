@@ -23,6 +23,7 @@ import { getDb } from '../data/db.ts';
 import { getKv } from '../data/kv.ts';
 import { defaultBranch } from '../data/localTenant.ts';
 import { type PrinterKv, receiptPaper } from '../data/receipt.ts';
+import { safeDbQuery } from '../data/safeDb.ts';
 import {
   type BranchSettings,
   BUSINESS_TYPES,
@@ -35,7 +36,12 @@ import {
 } from '../data/settings.ts';
 import { type LogoData, SHOP_GOVT_ID_MAX } from '../data/setup.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
-import { ditheredPreview, LogoError, processLogo } from '../lib/logo.ts';
+import {
+  ditheredPreview,
+  isValidLogoFile,
+  LogoError,
+  processLogo,
+} from '../lib/logo.ts';
 import { ReceiptPreview } from '../print/ReceiptPreview.tsx';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -58,16 +64,20 @@ function ShopForm() {
   const toast = useToast();
   const { staff } = useCurrentStaff();
   const readOnly = useReadOnly();
-  const data = useLiveQuery(async () => {
-    const db = getDb();
-    return {
-      shop: await db.shop.get('shop'),
-      branch: await defaultBranch(db),
-      // `kv.logo_bitmap` stores the printer bitmap, not the upload's PNG/hash.
-      logo: await getKv<LogoData['bitmap'] | null>(db, 'logo_bitmap', null),
-      printer: await getKv<PrinterKv | null>(db, 'printer', null),
-    };
-  }, []);
+  const data = useLiveQuery(
+    () =>
+      safeDbQuery(async () => {
+        const db = getDb();
+        return {
+          shop: await db.shop.get('shop'),
+          branch: await defaultBranch(db),
+          // `kv.logo_bitmap` stores the printer bitmap, not the upload's PNG/hash.
+          logo: await getKv<LogoData['bitmap'] | null>(db, 'logo_bitmap', null),
+          printer: await getKv<PrinterKv | null>(db, 'printer', null),
+        };
+      }, undefined),
+    [],
+  );
   const [form, setForm] = useState<ShopSettings>(() => shopSettings(undefined));
   const [taxText, setTaxText] = useState('0');
   const [branch, setBranch] = useState<BranchSettings>({
@@ -198,6 +208,10 @@ function ShopForm() {
     }
   };
   const chooseLogo = (file: File) => {
+    if (!isValidLogoFile(file)) {
+      toast.push(t('setup.errors.logo'), 'error');
+      return;
+    }
     setLogoFile(file);
   };
   const applyLogo = async (file: File, crop: CropArea) => {

@@ -25,7 +25,6 @@ import { deviceInfo, tenantInfo } from '../data/localTenant.ts';
 import { hasConfiguredPrinter, type PrinterKv } from '../data/receipt.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
-import { rememberListScroll } from '../lib/listScroll.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 
 const rowLink = 'flex min-h-14 items-center gap-3 p-3';
@@ -35,10 +34,12 @@ export function SettingsNav({
   activePath,
   headingLevel = 'h1',
   titleSize,
+  onLeavingChange,
 }: {
   activePath?: string;
   headingLevel?: 'h1' | 'h2';
   titleSize?: 'h1' | 'h2' | 'title';
+  onLeavingChange?: (leaving: boolean) => void;
 }) {
   return (
     <AreaStrings area="office">
@@ -46,6 +47,7 @@ export function SettingsNav({
         activePath={activePath}
         headingLevel={headingLevel}
         titleSize={titleSize}
+        onLeavingChange={onLeavingChange}
       />
     </AreaStrings>
   );
@@ -55,10 +57,12 @@ function SettingsNavContent({
   activePath,
   headingLevel,
   titleSize,
+  onLeavingChange,
 }: {
   activePath?: string;
   headingLevel: 'h1' | 'h2';
   titleSize?: 'h1' | 'h2' | 'title';
+  onLeavingChange?: (leaving: boolean) => void;
 }) {
   const { t } = useTranslation();
   const { role, can, support } = useCurrentStaff();
@@ -104,6 +108,7 @@ function SettingsNavContent({
   const [confirmLeave, setConfirmLeave] = useState(false);
   const leave = async () => {
     setLeaveError(null);
+    onLeavingChange?.(true);
     const db = getDb();
     const { leaveShop, PendingFilesError, UnsyncedOpsError } = await import(
       '../data/enrol.ts'
@@ -112,6 +117,7 @@ function SettingsNavContent({
       await leaveShop(db);
       window.location.assign(`${import.meta.env.BASE_URL || '/'}enrol`);
     } catch (e) {
+      onLeavingChange?.(false);
       setLeaveError(
         e instanceof UnsyncedOpsError
           ? t('enrol.leave_blocked', { count: e.count })
@@ -442,7 +448,6 @@ function SettingsRow({
     <li>
       <Link
         to={to}
-        onClick={rememberListScroll}
         aria-current={current ? 'page' : undefined}
         className={`${rowLink} ${
           current

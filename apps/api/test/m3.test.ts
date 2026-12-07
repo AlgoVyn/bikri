@@ -900,4 +900,69 @@ describe('cost-source authorization', () => {
         .first(),
     ).toBeNull();
   });
+
+  it('does not leak a rejected new-product last_cost into later sales in the same push', async () => {
+    const shop = await seedShop('Rejected product avg seed');
+    const id = newId(now);
+    const badTx = newId(now);
+    const goodTx = newId(now);
+    const badSaleTx = newId(now);
+    const goodSaleTx = newId(now);
+    const badSaleOps = saleOps(shop, shop.till, 1, { total: 100, now }).map(
+      (entry) => {
+        entry.tx_id = badSaleTx;
+        if (entry.tbl === 'sale_lines' && entry.row) {
+          entry.row.product_id = id;
+          entry.row.unit_price = 100;
+          entry.row.unit_cost_snapshot = 0;
+          entry.row.below_cost = 0;
+        }
+        return entry;
+      },
+    );
+    const goodSaleOps = saleOps(shop, shop.till, 2, { total: 3000, now }).map(
+      (entry) => {
+        entry.tx_id = goodSaleTx;
+        if (entry.tbl === 'sale_lines' && entry.row) {
+          entry.row.product_id = id;
+          entry.row.unit_price = 3000;
+          entry.row.unit_cost_snapshot = 2000;
+          entry.row.below_cost = 0;
+        }
+        return entry;
+      },
+    );
+    const res = await pushOk(shop.till, [
+      op(
+        'products',
+        'upsert',
+        productRow(id, {
+          name_en: 'X'.repeat(81),
+          sku: 'LEAK-1',
+          price: 3000,
+          track_stock: 0,
+          last_cost: 0,
+        }),
+        { tx_id: badTx },
+      ),
+      op(
+        'products',
+        'upsert',
+        productRow(id, {
+          name_en: 'Valid Product',
+          sku: 'LEAK-1',
+          price: 3000,
+          track_stock: 0,
+          last_cost: 2000,
+        }),
+        { tx_id: goodTx },
+      ),
+      ...badSaleOps,
+      ...goodSaleOps,
+    ]);
+    expect(res.results[0]?.error_code).toBe('CONSTRAINT_FAILED');
+    expect(res.results[1]?.result).toBe('applied');
+    expect(res.results[2]?.error_code).toBe('CONSTRAINT_FAILED');
+    expect(res.results[5]?.result).toBe('applied');
+  });
 });
