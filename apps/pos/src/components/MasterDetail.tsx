@@ -89,15 +89,16 @@ export function MasterDetail({
 
   return (
     <div
-      className={`mx-auto flex w-full max-w-[1720px] flex-col gap-4 p-4 xl:gap-6 xl:p-6 ${
+      className={
         showDetail
-          ? `xl:grid xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] ${
+          ? `mx-auto flex w-full max-w-[1720px] flex-col gap-4 p-4 xl:gap-6 xl:p-6 xl:grid xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] ${
               fixed
                 ? 'xl:h-[calc(100dvh-var(--bikri-banner-height,0px))] xl:grid-rows-[minmax(0,1fr)] xl:items-stretch xl:overflow-hidden'
                 : 'xl:items-start'
             }`
-          : ''
-      }`}
+          : // No detail: the list's own pageClass owns the gutter and max-width.
+            ''
+      }
     >
       {/* Below xl the detail replaces the list; do not mount the hidden list and its
           live queries behind `display: none`. The nested scroll node always exists so

@@ -884,7 +884,7 @@ export function RefundDialog({
       {plan ? (
         <dl className="rounded-control border border-divider p-2 text-small">
           <div className="flex justify-between gap-2">
-            <dt>{t('office.refund.exact')}</dt>
+            <dt>{t('office.refund.items_value')}</dt>
             <dd>
               <MoneyText paisa={plan.exact} />
             </dd>
@@ -894,6 +894,14 @@ export function RefundDialog({
               <dt>{t('office.refund.rounding')}</dt>
               <dd>
                 <MoneyText paisa={plan.rounding} />
+              </dd>
+            </div>
+          ) : null}
+          {plan.amount > 0 && plan.udhaarPart > 0 ? (
+            <div className="flex justify-between gap-2">
+              <dt>{t('office.refund.khata_part')}</dt>
+              <dd>
+                <MoneyText paisa={plan.udhaarPart} />
               </dd>
             </div>
           ) : null}

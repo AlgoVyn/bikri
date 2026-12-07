@@ -475,7 +475,35 @@ describe('settings helpers', () => {
         before_json: '{"a":1}',
         after_json: '{"a":1,"b":{"c":2}}',
       } as SyncedRow),
-    ).toContain('b: — → {"c":2}');
+    ).toContain('b: — → c: 2');
+    const names = new Map([
+      ['p1', 'Cable 1 m'],
+      ['p2', 'SIM tool'],
+    ]);
+    expect(
+      auditSummary(
+        {
+          id: 'a5',
+          action: 'bundle_change',
+          before_json: null,
+          after_json: JSON.stringify({
+            bundle_id: 'bnd-1',
+            items: [
+              { component_product_id: 'p1', qty_milli: 1000 },
+              { component_product_id: 'p2', qty_milli: 2500 },
+            ],
+          }),
+        } as SyncedRow,
+        names,
+      ),
+    ).toBe('items: — → Cable 1 m ×1, SIM tool ×2.5');
+    expect(
+      auditSummary({
+        id: 'a6',
+        before_json: '{"id":"x","bundle_id":"b1"}',
+        after_json: null,
+      } as SyncedRow),
+    ).toBe('');
 
     const db = await setup('audit');
     await db.audit_log.bulkAdd([
@@ -523,6 +551,52 @@ describe('settings helpers', () => {
     const all = await auditList(db, { from: TODAY, to: TODAY });
     expect(all).toHaveLength(2);
     expect(auditCsv(all, TZ)).toContain('shop_change');
+  });
+
+  it('names bundle components and hides id keys in Activity rows', async () => {
+    const db = await setup('audit-bundle');
+    await db.products.bulkAdd([
+      {
+        id: 'p1',
+        name_en: 'Cable 1 m',
+        created_at: NOW,
+        updated_at: NOW,
+        rev: 1,
+      },
+      {
+        id: 'p2',
+        name_en: 'SIM tool',
+        created_at: NOW,
+        updated_at: NOW,
+        rev: 1,
+      },
+      {
+        id: 'bnd-1',
+        name_en: 'Starter bundle',
+        created_at: NOW,
+        updated_at: NOW,
+        rev: 1,
+      },
+    ]);
+    await db.audit_log.add({
+      id: 'bundle-a1',
+      action: 'bundle_change',
+      entity: 'product',
+      entity_id: 'bnd-1',
+      before_json: null,
+      after_json: JSON.stringify({
+        bundle_id: 'bnd-1',
+        items: [
+          { component_product_id: 'p1', qty_milli: 1000 },
+          { component_product_id: 'p2', qty_milli: 500 },
+        ],
+      }),
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      created_at: NOW,
+    } as SyncedRow);
+    const rows = await loadAuditRows(db, TODAY, TODAY);
+    expect(rows[0]?.summary).toBe('items: — → Cable 1 m ×1, SIM tool ×0.5');
   });
 });
 

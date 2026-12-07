@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buttonQuiet } from './classes.ts';
 import { DateField } from './DateField.tsx';
-import { ScrollStrip } from './ScrollStrip.tsx';
 
 export type RangePreset<Id extends string = string> = { id: Id; key: string };
 
@@ -43,7 +42,8 @@ export function DateRangeControls<Id extends string>({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
-        <ScrollStrip className="items-center">
+        {/* Wrap instead of scrolling on phones so every preset stays visible. */}
+        <div className="flex flex-wrap items-center gap-1">
           {presets.map((item) => (
             <button
               key={item.id}
@@ -55,7 +55,7 @@ export function DateRangeControls<Id extends string>({
               {t(item.key)}
             </button>
           ))}
-        </ScrollStrip>
+        </div>
         {trailing}
       </div>
       {showCustom ? (

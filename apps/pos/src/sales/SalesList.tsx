@@ -1056,7 +1056,7 @@ const SaleRow = memo(function SaleRow({
         </span>
         <span className="min-w-0">
           <span className="flex min-w-0 items-center gap-1">
-            <span className="truncate font-sans tabular-nums font-medium">
+            <span className="truncate font-sans font-medium">
               {String(sale.invoice_no)}
             </span>
             {late ? (

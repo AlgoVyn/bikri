@@ -215,7 +215,12 @@ function ActivityContent() {
           />
         ) : null}
         {rows && rows.length > 0 ? (
-          <div className="overflow-x-auto">
+          <section
+            className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            aria-label={t('office.activity.title')}
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: a horizontally scrollable region must be keyboard reachable (axe scrollable-region-focusable)
+            tabIndex={0}
+          >
             <table className="w-full min-w-[44rem] border-collapse text-small">
               <thead>
                 <tr className="border-b border-divider bg-surface-2">
@@ -264,14 +269,14 @@ function ActivityContent() {
                         defaultValue: String(entry.row.action),
                       })}
                     </td>
-                    <td className="px-3 py-2 text-text-muted">
+                    <td className="max-w-[40ch] break-words px-3 py-2 text-text-muted [overflow-wrap:anywhere]">
                       {entry.summary}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </section>
         ) : null}
         {rows && rows.length > 0 ? (
           <ListPager page={page} pageCount={pageCount} onPage={setPage} />

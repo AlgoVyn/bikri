@@ -572,9 +572,10 @@ function ShopForm() {
           </label>
         </div>
         {form.tax_rate_bp > 0 ? (
-          <label className="flex items-center gap-2 text-small">
+          <label className="flex min-h-11 items-center gap-3 text-small">
             <input
               type="checkbox"
+              className="size-5 shrink-0"
               checked={form.tax_mode === 'inclusive'}
               onChange={(event) =>
                 setForm({
@@ -594,9 +595,10 @@ function ShopForm() {
           {t('office.settings.applies_new')}
         </p>
         <div className="grid gap-1 sm:grid-cols-2">
-          <label className="flex items-center gap-2 text-small">
+          <label className="flex min-h-11 items-center gap-3 text-small">
             <input
               type="checkbox"
+              className="size-5 shrink-0"
               checked={form.show_logo_on_receipt}
               onChange={(event) =>
                 setForm({
@@ -607,9 +609,10 @@ function ShopForm() {
             />
             {t('office.settings.show_logo')}
           </label>
-          <label className="flex items-center gap-2 text-small">
+          <label className="flex min-h-11 items-center gap-3 text-small">
             <input
               type="checkbox"
+              className="size-5 shrink-0"
               checked={form.show_shop_name_on_receipt}
               onChange={(event) =>
                 setForm({
@@ -620,9 +623,10 @@ function ShopForm() {
             />
             {t('office.settings.show_shop_name')}
           </label>
-          <label className="flex items-center gap-2 text-small">
+          <label className="flex min-h-11 items-center gap-3 text-small">
             <input
               type="checkbox"
+              className="size-5 shrink-0"
               checked={form.show_cashier_on_receipt}
               onChange={(event) =>
                 setForm({
@@ -633,9 +637,10 @@ function ShopForm() {
             />
             {t('office.settings.show_cashier')}
           </label>
-          <label className="flex items-center gap-2 text-small">
+          <label className="flex min-h-11 items-center gap-3 text-small">
             <input
               type="checkbox"
+              className="size-5 shrink-0"
               checked={form.show_payment_details}
               onChange={(event) =>
                 setForm({ ...form, show_payment_details: event.target.checked })
@@ -643,9 +648,10 @@ function ShopForm() {
             />
             {t('office.settings.show_payment_details')}
           </label>
-          <label className="flex items-center gap-2 text-small">
+          <label className="flex min-h-11 items-center gap-3 text-small">
             <input
               type="checkbox"
+              className="size-5 shrink-0"
               checked={form.show_you_saved}
               onChange={(event) =>
                 setForm({ ...form, show_you_saved: event.target.checked })
@@ -653,9 +659,10 @@ function ShopForm() {
             />
             {t('office.settings.show_you_saved')}
           </label>
-          <label className="flex items-center gap-2 text-small">
+          <label className="flex min-h-11 items-center gap-3 text-small">
             <input
               type="checkbox"
+              className="size-5 shrink-0"
               checked={form.print_warranty}
               onChange={(event) =>
                 setForm({ ...form, print_warranty: event.target.checked })
