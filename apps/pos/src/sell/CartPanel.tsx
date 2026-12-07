@@ -426,80 +426,82 @@ export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
         ) : null}
       </dl>
 
-      <div className="flex items-center gap-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {p.quote && p.quote.mode !== 'convert' ? (
-            <button
-              type="button"
-              className={`${buttonQuiet} shrink-0 max-sm:px-2 text-small lg:min-h-12 lg:px-3`}
-              onClick={p.onCancelQuote}
-            >
-              {t('sell.quote_cancel_edit')}
-            </button>
-          ) : (
-            <>
+      <div className="@container" data-testid="cart-actions">
+        <div className="flex flex-col gap-1.5 @[30rem]:flex-row @[30rem]:items-center">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 @[30rem]:flex-1 @[30rem]:flex-nowrap">
+            {p.quote && p.quote.mode !== 'convert' ? (
               <button
                 type="button"
-                className={`${buttonQuiet} shrink-0 max-sm:px-2 text-small lg:min-h-12 lg:px-3`}
-                disabled={cart.lines.length === 0}
-                onClick={p.onHold}
+                className={`${buttonQuiet} min-h-11 min-w-0 flex-1 basis-auto px-2 text-small lg:min-h-12 @[30rem]:flex-none @[30rem]:px-3`}
+                onClick={p.onCancelQuote}
               >
-                {t('sell.hold')}
+                {t('sell.quote_cancel_edit')}
               </button>
-              <button
-                type="button"
-                className={`${buttonQuiet} shrink-0 max-sm:px-2 text-small lg:min-h-12 lg:px-3`}
-                onClick={p.onHeld}
-              >
-                {t('sell.held_bills', { count: p.heldCount })}
-              </button>
-              <button
-                type="button"
-                className={`${buttonDangerQuiet} shrink-0 max-sm:px-2 text-small lg:min-h-12 lg:px-3`}
-                disabled={isEmptyCart(cart)}
-                onClick={p.onClear}
-              >
-                {t('sell.clear')}
-              </button>
-              {p.quote?.mode !== 'convert' ? (
+            ) : (
+              <>
                 <button
                   type="button"
-                  data-testid="save-quote"
-                  className={`${buttonQuiet} shrink-0 max-sm:px-2 text-small lg:min-h-12 lg:px-3`}
+                  className={`${buttonQuiet} min-h-11 min-w-0 flex-1 basis-auto px-2 text-small lg:min-h-12 @[30rem]:flex-none @[30rem]:px-3`}
                   disabled={cart.lines.length === 0}
-                  onClick={p.onSaveQuote}
+                  onClick={p.onHold}
                 >
-                  {t('sell.save_quote')}
+                  {t('sell.hold')}
                 </button>
-              ) : null}
-            </>
-          )}
-        </div>
-        <button
-          type="button"
-          data-testid={
-            p.quote && p.quote.mode !== 'convert' ? 'save-quote' : undefined
-          }
-          className={`${buttonPrimary} min-h-12 shrink-0 px-4 text-body`}
-          disabled={
-            p.quote && p.quote.mode !== 'convert'
-              ? cart.lines.length === 0
-              : false
-          }
-          onClick={
-            p.quote && p.quote.mode !== 'convert'
-              ? p.onSaveQuote
+                <button
+                  type="button"
+                  className={`${buttonQuiet} min-h-11 min-w-0 flex-1 basis-auto px-2 text-small lg:min-h-12 @[30rem]:flex-none @[30rem]:px-3`}
+                  onClick={p.onHeld}
+                >
+                  {t('sell.held_bills', { count: p.heldCount })}
+                </button>
+                <button
+                  type="button"
+                  className={`${buttonDangerQuiet} min-h-11 min-w-0 flex-1 basis-auto px-2 text-small lg:min-h-12 @[30rem]:flex-none @[30rem]:px-3`}
+                  disabled={isEmptyCart(cart)}
+                  onClick={p.onClear}
+                >
+                  {t('sell.clear')}
+                </button>
+                {p.quote?.mode !== 'convert' ? (
+                  <button
+                    type="button"
+                    data-testid="save-quote"
+                    className={`${buttonQuiet} min-h-11 min-w-0 flex-1 basis-auto px-2 text-small lg:min-h-12 @[30rem]:flex-none @[30rem]:px-3`}
+                    disabled={cart.lines.length === 0}
+                    onClick={p.onSaveQuote}
+                  >
+                    {t('sell.save_quote')}
+                  </button>
+                ) : null}
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            data-testid={
+              p.quote && p.quote.mode !== 'convert' ? 'save-quote' : undefined
+            }
+            className={`${buttonPrimary} min-h-14 w-full text-title font-semibold lg:min-h-12 lg:text-body @[30rem]:min-h-12 @[30rem]:w-auto @[30rem]:shrink-0 @[30rem]:px-4 @[30rem]:text-body`}
+            disabled={
+              p.quote && p.quote.mode !== 'convert'
+                ? cart.lines.length === 0
+                : false
+            }
+            onClick={
+              p.quote && p.quote.mode !== 'convert'
+                ? p.onSaveQuote
+                : cart.lines.length === 0
+                  ? p.onAddItem
+                  : p.onPay
+            }
+          >
+            {p.quote && p.quote.mode !== 'convert'
+              ? t('sell.save_quote')
               : cart.lines.length === 0
-                ? p.onAddItem
-                : p.onPay
-          }
-        >
-          {p.quote && p.quote.mode !== 'convert'
-            ? t('sell.save_quote')
-            : cart.lines.length === 0
-              ? t('sell.add_items')
-              : t('sell.sell')}
-        </button>
+                ? t('sell.add_items')
+                : t('sell.sell')}
+          </button>
+        </div>
       </div>
     </div>
   );

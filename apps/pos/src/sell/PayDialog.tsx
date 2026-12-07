@@ -394,7 +394,7 @@ function PayStep({
                   type="button"
                   role="radio"
                   aria-checked={active}
-                  className={`flex min-h-20 items-center gap-2 rounded-control border p-3 text-start ${
+                  className={`relative flex min-h-20 items-center gap-2 rounded-control border p-3 text-start ${
                     active
                       ? 'border-primary bg-primary-subtle text-primary-subtle-ink'
                       : 'border-border bg-surface text-text-muted hover:bg-surface-2'
@@ -415,7 +415,7 @@ function PayStep({
                       {t(METHOD_KEY[m])}
                     </span>
                     <span
-                      className={`block text-small ${active ? 'text-primary-subtle-ink' : 'text-text-muted'}`}
+                      className={`block text-small max-sm:hidden ${active ? 'text-primary-subtle-ink' : 'text-text-muted'}`}
                     >
                       {t(METHOD_HINT[m])}
                     </span>
@@ -423,7 +423,7 @@ function PayStep({
                   {active ? (
                     <span
                       aria-hidden="true"
-                      className="text-title text-primary-subtle-ink"
+                      className="absolute end-2 top-2 text-title text-primary-subtle-ink"
                     >
                       ✓
                     </span>

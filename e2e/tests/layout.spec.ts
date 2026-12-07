@@ -224,6 +224,87 @@ test.describe('design layout invariants', () => {
     expect(small).toEqual([]);
   });
 
+  test('cart actions never clip and narrow carts get a full-width primary', async ({
+    page,
+  }) => {
+    await seedVisualShop(page);
+    for (const width of [360, 390, 1024, 1280] as const) {
+      await page.setViewportSize({ width, height: width < 500 ? 800 : 768 });
+      await page.evaluate(() => window.__bikriTest?.navigate('/sell'));
+      await page.waitForTimeout(300);
+      await page.getByTestId('sell-tile').first().click();
+      const bar = page.getByTestId('cart-bar');
+      if (
+        (await bar.isVisible()) &&
+        (await bar.getAttribute('aria-expanded')) !== 'true'
+      ) {
+        await bar.click();
+        await page.waitForTimeout(300);
+      }
+      const geometry = await page.getByTestId('cart-actions').evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const buttons = Array.from(el.querySelectorAll('button'));
+        const rows = Array.from(el.querySelectorAll<HTMLElement>('div'));
+        return {
+          width: box.width,
+          clipped: buttons
+            .map((button) => {
+              const rect = button.getBoundingClientRect();
+              return {
+                text: (button.textContent ?? '').trim(),
+                out:
+                  rect.left < box.left - 1 ||
+                  rect.right > box.right + 1 ||
+                  button.scrollWidth > button.clientWidth + 1,
+              };
+            })
+            .filter((entry) => entry.out)
+            .map((entry) => entry.text),
+          scrolling: rows.some((row) => row.scrollWidth > row.clientWidth + 1),
+          primary: buttons.at(-1)?.getBoundingClientRect().width ?? 0,
+        };
+      });
+      expect(geometry.clipped, `clipped at ${width}`).toEqual([]);
+      expect(geometry.scrolling, `scrolling row at ${width}`).toBe(false);
+      await expect(page.getByTestId('save-quote')).toBeInViewport({
+        ratio: 1,
+      });
+      if (width <= 1024) {
+        // Narrow carts: the primary owns a full-width row (27 Nov M2 / 8 Dec M6).
+        expect(geometry.primary).toBeGreaterThanOrEqual(geometry.width - 1);
+      } else {
+        expect(geometry.primary).toBeLessThan(geometry.width / 2);
+      }
+      await page.evaluate(() => window.__bikriTest?.navigate('/'));
+    }
+  });
+
+  test('list pages keep one 16 px phone gutter', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedVisualShop(page);
+    for (const route of ['/', '/sales', '/products', '/udhaar'] as const) {
+      await page.evaluate((to) => window.__bikriTest?.navigate(to), route);
+      await page.waitForTimeout(250);
+      const left = await page.evaluate(() => {
+        const lefts = Array.from(
+          document.querySelectorAll<HTMLElement>('main *'),
+        )
+          .filter((el) => {
+            const rect = el.getBoundingClientRect();
+            return (
+              rect.width > 0 &&
+              rect.height > 0 &&
+              rect.width < window.innerWidth - 1 &&
+              getComputedStyle(el).position !== 'fixed'
+            );
+          })
+          .map((el) => Math.round(el.getBoundingClientRect().left));
+        return Math.min(...lefts);
+      });
+      expect(left, route).toBeLessThanOrEqual(16);
+    }
+  });
+
   test('desktop rail keeps labels on one line and hides its scrollbar', async ({
     page,
   }) => {

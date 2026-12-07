@@ -472,7 +472,11 @@ export function CommandPalette({
           </span>
         ) : null}
       </span>
-      {command.keys ? <KeyBadge keys={command.keys} always /> : null}
+      {command.keys ? (
+        <span className="max-lg:hidden">
+          <KeyBadge keys={command.keys} />
+        </span>
+      ) : null}
     </button>
   );
 
@@ -579,17 +583,19 @@ export function CommandPalette({
                   placeholder={t('shell.commands_placeholder')}
                   role="combobox"
                   aria-label={t('shell.commands_placeholder')}
-                  aria-controls={listId}
-                  aria-expanded
+                  aria-controls={items.length > 0 ? listId : undefined}
+                  aria-expanded={items.length > 0}
                   aria-autocomplete="list"
                   aria-activedescendant={
-                    activeIndex >= 0 && items[activeIndex]
+                    items.length > 0 && activeIndex >= 0 && items[activeIndex]
                       ? itemDomId(items[activeIndex])
                       : undefined
                   }
                   className="search-no-cancel h-14 min-w-0 flex-1 bg-transparent text-title outline-none!"
                 />
-                <KeyBadge keys="Esc" />
+                <span className="max-lg:hidden">
+                  <KeyBadge keys="Esc" />
+                </span>
                 <Dialog.Close asChild>
                   <button
                     type="button"
@@ -600,82 +606,36 @@ export function CommandPalette({
                   </button>
                 </Dialog.Close>
               </div>
-              <div
-                id={listId}
-                role="listbox"
-                aria-label={t('shell.search_label')}
-                className="flex flex-col gap-0.5 overflow-y-auto p-1"
-              >
-                {query.trim() === '' ? (
-                  <>
-                    {recentCommands.length > 0 ? (
-                      // biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a form fieldset
-                      <div role="group" aria-label={t('shell.recent_commands')}>
-                        <p
-                          aria-hidden="true"
-                          className="px-3 pb-1 pt-2 text-caption font-semibold uppercase tracking-[0.12em] text-text-muted"
-                        >
-                          {t('shell.recent_commands')}
-                        </p>
-                        {recentCommands.map((command) =>
-                          option(
-                            command,
-                            indexOf({ kind: 'command', command }),
-                          ),
-                        )}
-                      </div>
-                    ) : null}
-                    {/* biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a form fieldset */}
-                    <div role="group" aria-label={t('shell.commands')}>
-                      <p
-                        aria-hidden="true"
-                        className="px-3 pb-1 pt-2 text-caption font-semibold uppercase tracking-[0.12em] text-text-muted"
-                      >
-                        {t('shell.commands')}
-                      </p>
-                      {commands
-                        .filter(
-                          (command) =>
-                            !recentCommands.some(
-                              (recent) => recent.id === command.id,
-                            ),
-                        )
-                        .map((command) =>
-                          option(
-                            command,
-                            indexOf({ kind: 'command', command }),
-                          ),
-                        )}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    {searchGroups.map((group) => {
-                      const hits = orderedHits.filter(
-                        (hit) => hit.kind === group.kind,
-                      );
-                      if (hits.length === 0) return null;
-                      return (
+              {items.length > 0 ? (
+                <div
+                  id={listId}
+                  role="listbox"
+                  aria-label={t('shell.search_label')}
+                  className="flex flex-col gap-0.5 overflow-y-auto p-1"
+                >
+                  {query.trim() === '' ? (
+                    <>
+                      {recentCommands.length > 0 ? (
                         // biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a form fieldset
                         <div
-                          key={group.kind}
                           role="group"
-                          aria-label={group.label}
+                          aria-label={t('shell.recent_commands')}
                         >
                           <p
                             aria-hidden="true"
                             className="px-3 pb-1 pt-2 text-caption font-semibold uppercase tracking-[0.12em] text-text-muted"
                           >
-                            {group.label}
+                            {t('shell.recent_commands')}
                           </p>
-                          {hits.map((hit) =>
-                            hitOption(hit, indexOf({ kind: 'hit', hit })),
+                          {recentCommands.map((command) =>
+                            option(
+                              command,
+                              indexOf({ kind: 'command', command }),
+                            ),
                           )}
                         </div>
-                      );
-                    })}
-                    {filteredCommands.length > 0 ? (
-                      // biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a form fieldset
+                      ) : null}
+                      {/* biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a form fieldset */}
                       <div role="group" aria-label={t('shell.commands')}>
                         <p
                           aria-hidden="true"
@@ -683,22 +643,75 @@ export function CommandPalette({
                         >
                           {t('shell.commands')}
                         </p>
-                        {filteredCommands.map((command) =>
-                          option(
-                            command,
-                            indexOf({ kind: 'command', command }),
-                          ),
-                        )}
+                        {commands
+                          .filter(
+                            (command) =>
+                              !recentCommands.some(
+                                (recent) => recent.id === command.id,
+                              ),
+                          )
+                          .map((command) =>
+                            option(
+                              command,
+                              indexOf({ kind: 'command', command }),
+                            ),
+                          )}
                       </div>
-                    ) : null}
-                  </>
-                )}
-                {items.length === 0 ? (
-                  <p className="px-3 py-4 text-small text-text-muted">
-                    {t('shell.search_none')}
-                  </p>
-                ) : null}
-              </div>
+                    </>
+                  ) : (
+                    <>
+                      {searchGroups.map((group) => {
+                        const hits = orderedHits.filter(
+                          (hit) => hit.kind === group.kind,
+                        );
+                        if (hits.length === 0) return null;
+                        return (
+                          // biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a form fieldset
+                          <div
+                            key={group.kind}
+                            role="group"
+                            aria-label={group.label}
+                          >
+                            <p
+                              aria-hidden="true"
+                              className="px-3 pb-1 pt-2 text-caption font-semibold uppercase tracking-[0.12em] text-text-muted"
+                            >
+                              {group.label}
+                            </p>
+                            {hits.map((hit) =>
+                              hitOption(hit, indexOf({ kind: 'hit', hit })),
+                            )}
+                          </div>
+                        );
+                      })}
+                      {filteredCommands.length > 0 ? (
+                        // biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a form fieldset
+                        <div role="group" aria-label={t('shell.commands')}>
+                          <p
+                            aria-hidden="true"
+                            className="px-3 pb-1 pt-2 text-caption font-semibold uppercase tracking-[0.12em] text-text-muted"
+                          >
+                            {t('shell.commands')}
+                          </p>
+                          {filteredCommands.map((command) =>
+                            option(
+                              command,
+                              indexOf({ kind: 'command', command }),
+                            ),
+                          )}
+                        </div>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+              ) : (
+                <p
+                  role="status"
+                  className="px-3 py-4 text-small text-text-muted"
+                >
+                  {t('shell.search_none')}
+                </p>
+              )}
             </>
           ) : (
             <div className="flex flex-col gap-3 overflow-y-auto p-4">
@@ -707,7 +720,9 @@ export function CommandPalette({
                   {t('shell.shortcuts')}
                 </p>
                 <div className="flex items-center gap-1">
-                  <KeyBadge keys="Esc" />
+                  <span className="max-lg:hidden">
+                    <KeyBadge keys="Esc" />
+                  </span>
                   <Dialog.Close asChild>
                     <button
                       type="button"

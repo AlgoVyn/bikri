@@ -269,14 +269,17 @@ describe('app shell', () => {
     );
   });
 
-  it('shows a green avatar dot when sync is healthy even without a printer', () => {
+  it('shows a green avatar dot only once sync is fully caught up', () => {
     expect(staffStatusDotClass({ state: 'synced' }, 'none')).toBe('bg-success');
     expect(staffStatusDotClass({ state: 'synced' }, 'none', 'rail')).toBe(
       'bg-success-rail',
     );
     expect(
       staffStatusDotClass({ state: 'pending', stale: false }, 'none'),
-    ).toBe('bg-success');
+    ).toBe('bg-info');
+    expect(
+      staffStatusDotClass({ state: 'pending', stale: false }, 'none', 'rail'),
+    ).toBe('bg-rail-muted');
     expect(staffStatusDotClass({ state: 'pending', stale: true }, 'none')).toBe(
       'bg-warning',
     );

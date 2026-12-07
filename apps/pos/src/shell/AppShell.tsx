@@ -56,7 +56,7 @@ function isSellingRoute(pathname: string): boolean {
 }
 
 const navLink =
-  'relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 text-small transition-colors duration-150 max-[420px]:px-0 sm:px-1 lg:flex-none lg:py-2';
+  'relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 text-small transition-colors duration-150 max-[420px]:px-0 sm:px-1 lg:flex-none lg:py-2 lg:focus-visible:outline-none lg:focus-visible:ring-2 lg:focus-visible:ring-inset lg:focus-visible:ring-rail-active';
 
 const RAIL_COMPACT_KEY = 'bikri.rail_compact';
 
@@ -475,7 +475,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
       >
         <button
           type="button"
-          className="hidden min-h-topbar w-full shrink-0 flex-col items-center justify-center gap-0.5 px-1 py-2 text-rail-ink transition-colors duration-150 hover:bg-rail-hover lg:flex"
+          className="hidden min-h-topbar w-full shrink-0 flex-col items-center justify-center gap-0.5 px-1 py-2 text-rail-ink transition-colors duration-150 hover:bg-rail-hover lg:flex lg:focus-visible:outline-none lg:focus-visible:ring-2 lg:focus-visible:ring-inset lg:focus-visible:ring-rail-active"
           data-testid="brand-rail"
           title={compactRail ? t('shell.expand_rail') : t('shell.compact_rail')}
           aria-label={`${t('common.app_name')} — ${t('shell.compact_rail')}`}
