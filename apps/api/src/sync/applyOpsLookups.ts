@@ -39,6 +39,7 @@ import {
   key,
   type Lookups,
   type QuoteLineInfo,
+  rowInGroup,
   type ShopRules,
   type StaffRow,
 } from './applyOpsShared.ts';
@@ -159,10 +160,9 @@ export async function loadLookups(
         // recipe must be loaded even when the op writes neither `kind` nor `track_stock`
         // (API-H6). A deleted row keeps the old recipe for the delete checks.
         if (op.kind !== 'delete') bundleIds.add(id);
+        saleProductIds.add(id);
       }
     }
-    if (op.tbl === 'products' && typeof op.row?.id === 'string')
-      saleProductIds.add(op.row.id);
     if (op.tbl === 'bundle_items') {
       for (const field of ['bundle_id', 'component_product_id'] as const) {
         const id = op.row?.[field];
@@ -285,22 +285,36 @@ export async function loadLookups(
     let lineAt = 0;
     let quoteAt = 0;
     while (lineAt < lineIds.length || quoteAt < quoteList.length) {
-      const lineChunk = lineIds.slice(lineAt, lineAt + 90);
-      const quoteChunk = quoteList.slice(
-        quoteAt,
-        quoteAt + Math.max(0, 90 - lineChunk.length),
-      );
+      const lineCap =
+        quoteList.length > 0 && quoteList.length <= 15
+          ? 90 - quoteList.length
+          : 90;
+      const lineChunk = lineIds.slice(lineAt, lineAt + lineCap);
+      const quoteChunk =
+        quoteAt === 0 && quoteList.length <= 90 - lineChunk.length
+          ? quoteList
+          : quoteList.slice(
+              quoteAt,
+              quoteAt + Math.max(0, 90 - lineChunk.length),
+            );
       const selects: string[] = [];
       const params: string[] = [];
       const quoteParamStart = 2 + lineChunk.length;
+      const excludeList =
+        quoteChunk.length > 0
+          ? quoteChunk
+          : quoteList.length > 0 && quoteList.length <= 90 - lineChunk.length
+            ? quoteList
+            : [];
+      const excludeParamStart = 2 + lineChunk.length;
       if (lineChunk.length > 0) {
         // Lines of a touched quote are already returned by the second branch; do not
         // return each edited line twice (H15).
         const excludeQuotes =
-          quoteChunk.length === 0
+          excludeList.length === 0
             ? ''
-            : ` AND quote_id NOT IN (${quoteChunk
-                .map((_, j) => `?${quoteParamStart + j}`)
+            : ` AND quote_id NOT IN (${excludeList
+                .map((_, j) => `?${excludeParamStart + j}`)
                 .join(', ')})`;
         selects.push(
           `SELECT ${quoteLineColumns} FROM quotation_lines WHERE tenant_id = ?1 AND id IN (${lineChunk
@@ -308,6 +322,8 @@ export async function loadLookups(
             .join(', ')})${excludeQuotes}`,
         );
         params.push(...lineChunk);
+        if (quoteChunk.length === 0 && excludeList.length > 0)
+          params.push(...excludeList);
       }
       if (quoteChunk.length > 0) {
         selects.push(
@@ -354,6 +370,22 @@ export async function loadLookups(
     byTable.delete('quotations');
   }
 
+  // Fold `products`, `customers` and `suppliers` master-table revision checks into
+  // their richer queries below so edited rows are read once, not twice (M11).
+  const productList = [...new Set([...products, ...saleProductIds])];
+  const productSet = new Set(productList);
+  for (const id of byTable.get('products') ?? []) {
+    if (!productSet.has(id)) {
+      productSet.add(id);
+      productList.push(id);
+    }
+  }
+  byTable.delete('products');
+  for (const id of byTable.get('customers') ?? []) partyIds.customer.add(id);
+  byTable.delete('customers');
+  for (const id of byTable.get('suppliers') ?? []) partyIds.supplier.add(id);
+  byTable.delete('suppliers');
+
   const stmts: D1PreparedStatement[] = [
     db.prepare(
       'SELECT id, role, permissions_json, max_discount_bp, active, deleted_at, created_at, updated_at, rev FROM staff WHERE tenant_id = ?1',
@@ -372,12 +404,7 @@ export async function loadLookups(
     const list = [...ids];
     for (let i = 0; i < list.length; i += 90) {
       const chunk = list.slice(i, i + 90);
-      const extra =
-        tbl === 'shop'
-          ? ', setup_completed_at'
-          : tbl === 'customers'
-            ? ', hard_limit'
-            : '';
+      const extra = tbl === 'shop' ? ', setup_completed_at' : '';
       stmts.push(
         db.prepare(
           `SELECT id, rev, deleted_at${extra} FROM ${tbl} WHERE tenant_id = ?1 AND id IN (${chunk.map((_, j) => `?${j + 2}`).join(', ')})`,
@@ -400,12 +427,8 @@ export async function loadLookups(
       collectors.push((look, rows) => collectLedgerExists(look, rows, tbl));
     }
   }
-  // `products` (stock movements, purchase/return lines) and `saleProductIds` (sale lines,
-  // product edits, bundle recipes) overlap on almost every document. One query over the
-  // union replaces two `WHERE id IN (...)` scans of the same rows.
-  const productList = [...new Set([...products, ...saleProductIds])];
   const productQuery = (params: string) =>
-    `SELECT id, price, avg_cost, last_cost, track_stock, updated_at, kind,
+    `SELECT id, rev, price, avg_cost, last_cost, track_stock, updated_at, kind,
       deleted_at, on_hand_milli AS on_hand, cost_changed_at
      FROM products WHERE tenant_id = ?1 AND id IN (${params})`;
   for (let i = 0; i < productList.length; i += 90) {
@@ -579,13 +602,13 @@ export async function loadLookups(
   chunked(
     partyIds.customer,
     (p) =>
-      `SELECT id, deleted_at FROM customers WHERE tenant_id = ?1 AND id IN (${p})`,
+      `SELECT id, rev, deleted_at, hard_limit FROM customers WHERE tenant_id = ?1 AND id IN (${p})`,
     (look, rows) => collectParties(look, rows, 'customer'),
   );
   chunked(
     partyIds.supplier,
     (p) =>
-      `SELECT id, deleted_at FROM suppliers WHERE tenant_id = ?1 AND id IN (${p})`,
+      `SELECT id, rev, deleted_at FROM suppliers WHERE tenant_id = ?1 AND id IN (${p})`,
     (look, rows) => collectParties(look, rows, 'supplier'),
   );
   for (const type of ['customer', 'supplier'] as const) {
@@ -701,7 +724,10 @@ export async function loadLookups(
       preRowsRead +
       res.reduce((sum, result) => sum + (result.meta.rows_read ?? 0), 0),
   };
+  const seenQuoteLines = new Set<string>();
   for (const line of preloadedQuoteLines) {
+    if (seenQuoteLines.has(line.id)) continue;
+    seenQuoteLines.add(line.id);
     look.quoteLineById.set(line.id, line);
     look.current.set(key('quotation_lines', line.id), {
       id: line.id,
@@ -709,7 +735,7 @@ export async function loadLookups(
       deleted_at: line.deleted_at,
     });
     const list = look.quoteLinesByQuote.get(line.quote_id) ?? [];
-    if (!list.some((candidate) => candidate.id === line.id)) list.push(line);
+    list.push(line);
     look.quoteLinesByQuote.set(line.quote_id, list);
   }
   for (const s of (res[0]?.results ?? []) as StaffRow[])
@@ -856,11 +882,11 @@ export function applyLookupChanges(
     ) {
       // A supplier return in a later transaction of this push links to the delivery line
       // pushed earlier; its supplier must still be verified (API-M1).
-      const supplier = ops.find(
-        (candidate) =>
-          candidate.tbl === 'purchases' &&
-          candidate.row?.id === op.row?.purchase_id,
-      )?.row?.supplier_id;
+      const supplier = rowInGroup(
+        ops,
+        'purchases',
+        op.row.purchase_id,
+      )?.supplier_id;
       if (typeof supplier === 'string')
         look.purchaseLineSupplier.set(id, supplier);
     }

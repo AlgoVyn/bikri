@@ -398,13 +398,7 @@ function validateTable(rows: readonly ExportRow[], tbl: string): void {
   }
 }
 
-function parseTableText(text: string, tbl: string): ExportRow[] {
-  const rows = parseTableJson(text);
-  validateTable(rows, tbl);
-  return rows;
-}
-
-/** Same validation as `parseTableText`, without keeping a materialised row array. */
+/** Validates and counts a JSON array of rows without keeping a materialised row array. */
 function countTableText(text: string, tbl: string): number {
   const rows = parseTableJson(text);
   validateTable(rows, tbl);
@@ -460,6 +454,8 @@ export async function parseExportFile(file: Blob): Promise<ParsedExport> {
   );
   const tables: ParsedTable[] = [];
   for (const tbl of plan.ordered) {
+    if (tables.length > 0)
+      await new Promise((resolve) => setTimeout(resolve, 0));
     const entryName =
       [
         `${prefix}${tbl}.json`,
@@ -487,10 +483,7 @@ export async function parseExportFile(file: Blob): Promise<ParsedExport> {
       rows: [],
       count,
       loadRows: async () => {
-        cached ??= parseTableText(
-          decoder.decode(await reader.read(entryName)),
-          tbl,
-        );
+        cached ??= parseTableJson(decoder.decode(await reader.read(entryName)));
         return cached;
       },
       release: () => {

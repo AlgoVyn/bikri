@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { loadArea } from '../i18n/areaLoader.ts';
 import { initI18n } from '../i18n/i18n.ts';
 
 vi.mock('../components/Modal.tsx', () => ({
@@ -28,7 +29,10 @@ vi.mock('../components/ProductThumb.tsx', () => ({
 
 import { ProductPhotoDialog } from './ProductPhotoDialog.tsx';
 
-beforeAll(() => initI18n());
+beforeAll(async () => {
+  await initI18n();
+  await loadArea('office', 'en');
+});
 afterEach(cleanup);
 
 describe('ProductPhotoDialog', () => {

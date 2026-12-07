@@ -1,6 +1,8 @@
 import type { Context } from 'hono';
 import { ApiError } from '../errors.ts';
 
+const textDecoder = new TextDecoder();
+
 /**
  * Read a request body as bytes with a hard cap, without buffering an over-limit chunked
  * body first. `content-length` is checked before reading; the stream counter catches a
@@ -29,6 +31,7 @@ export async function readBodyBytes<E extends { Bindings: Env }>(
     }
     chunks.push(value);
   }
+  if (chunks.length === 1 && chunks[0] !== undefined) return chunks[0];
   const out = new Uint8Array(total);
   let at = 0;
   for (const chunk of chunks) {
@@ -44,7 +47,7 @@ export async function readTextBody<E extends { Bindings: Env }>(
   maxBytes: number,
 ): Promise<string> {
   const bytes = await readBodyBytes(c, maxBytes);
-  return new TextDecoder().decode(bytes);
+  return textDecoder.decode(bytes);
 }
 
 /**

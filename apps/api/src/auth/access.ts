@@ -1,6 +1,9 @@
 /** Cloudflare Access JWT verification (01 §5, 05 §3.1). RS256 via WebCrypto, JWKS cached 1 h. */
 import { fromBase64url } from './crypto.ts';
 
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
 type Jwk = JsonWebKey & { kid?: string };
 type Jwks = { keys: Jwk[] };
 export type JwksFetcher = (url: string) => Promise<Jwks>;
@@ -94,7 +97,7 @@ export async function verifyAccessJwt(
   const [h, p, s] = parts as [string, string, string];
   const decode = (part: string): string | null => {
     try {
-      return new TextDecoder().decode(fromBase64url(part));
+      return textDecoder.decode(fromBase64url(part));
     } catch {
       return null;
     }
@@ -137,7 +140,7 @@ export async function verifyAccessJwt(
     'RSASSA-PKCS1-v1_5',
     key,
     signature,
-    new TextEncoder().encode(`${h}.${p}`),
+    textEncoder.encode(`${h}.${p}`),
   );
   if (!ok) return null;
   const now = opts.now ?? Date.now();

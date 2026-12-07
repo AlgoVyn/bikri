@@ -205,16 +205,27 @@ export async function loadCustomerMonthPayments(
   today: string,
 ): Promise<SyncedRow[]> {
   const month = today.slice(0, 7);
+  const fromDate = `${month}-01`;
+  const toDate = `${month}-31`;
+  const startMs = Date.parse(`${fromDate}T00:00:00Z`) - 86_400_000;
+  const endMs = Date.parse(`${toDate}T23:59:59.999Z`) + 86_400_000;
   return (
     await (src.table('payments') as Table<SyncedRow>)
-      .where('business_date')
-      .between(`${month}-01`, `${month}-31`, true, true)
+      .where('[purpose+created_at]')
+      .between(
+        ['customer_payment', startMs],
+        ['customer_payment', endMs],
+        true,
+        true,
+      )
       .toArray()
   ).filter(
     (p) =>
       p.direction === 'in' &&
       p.purpose === 'customer_payment' &&
-      p.party_type === 'customer',
+      p.party_type === 'customer' &&
+      String(p.business_date) >= fromDate &&
+      String(p.business_date) <= toDate,
   );
 }
 
@@ -927,8 +938,13 @@ export async function refreshPromises(
     ...promises.map((promise) => n(promise.created_at) || 0),
   );
   const payments = await db.payments
-    .where('created_at')
-    .aboveOrEqual(earliest)
+    .where('[purpose+created_at]')
+    .between(
+      ['customer_payment', earliest],
+      ['customer_payment', Number.MAX_SAFE_INTEGER],
+      true,
+      true,
+    )
     .toArray();
   const paymentsByCustomer = new Map<
     string,
@@ -983,8 +999,13 @@ export async function refreshPromises(
     await writeAction(
       db,
       async (w) => {
-        for (const update of chunk)
-          await w.update('promises', update.id, { status: update.status });
+        await w.updateMany(
+          'promises',
+          chunk.map((update) => ({
+            id: update.id,
+            patch: { status: update.status },
+          })),
+        );
       },
       {
         now,

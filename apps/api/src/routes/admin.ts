@@ -977,7 +977,13 @@ admin.post('/tenants/:id/purge', async (c) => {
 const IMPORT_TABLES = SNAPSHOT_TABLES.filter(
   (t) => t !== 'devices' && t !== 'audit_log',
 );
-const Scalar = z.union([z.string(), z.number(), z.null()]);
+
+function isImportRow(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return false;
+  const proto = Object.getPrototypeOf(value) as object | null;
+  return proto === Object.prototype || proto === null;
+}
 
 admin.post('/tenants/:id/import', async (c) => {
   const { tenant, db } = c.var;
@@ -985,7 +991,15 @@ admin.post('/tenants/:id/import', async (c) => {
   const body = z
     .object({
       tbl: z.enum(IMPORT_TABLES as unknown as [string, ...string[]]),
-      rows: z.array(z.record(z.string(), Scalar)).min(1).max(250),
+      rows: z
+        .array(
+          z.custom<Record<string, unknown>>(
+            isImportRow,
+            'row must be a plain object',
+          ),
+        )
+        .min(1)
+        .max(250),
       reason: z.string().trim().max(200).optional(),
     })
     .parse(await readJsonBody(c, 4_000_000));
@@ -1000,14 +1014,38 @@ admin.post('/tenants/:id/import', async (c) => {
         400,
         'A row belongs to another shop',
       );
-    const { tenant_id: _ignored, ...row } = raw;
-    for (const k of Object.keys(row)) {
+    const row: Record<string, string | number | null> = {};
+    for (const [k, value] of Object.entries(raw)) {
+      if (k === 'tenant_id') continue;
       if (!allowed.has(k))
         throw new ApiError(
           'VALIDATION_FAILED',
           400,
           `Unknown column ${tbl}.${k}`,
         );
+      if (
+        value !== null &&
+        typeof value !== 'string' &&
+        typeof value !== 'number'
+      )
+        throw new ApiError(
+          'VALIDATION_FAILED',
+          400,
+          `Invalid value type: ${tbl}.${k}`,
+        );
+      if (typeof value === 'string' && value.length > 4_000)
+        throw new ApiError(
+          'VALIDATION_FAILED',
+          400,
+          `Value too long: ${tbl}.${k}`,
+        );
+      if (typeof value === 'number' && !Number.isSafeInteger(value))
+        throw new ApiError(
+          'VALIDATION_FAILED',
+          400,
+          `Number out of range: ${tbl}.${k}`,
+        );
+      row[k] = value;
     }
     if (typeof row.id !== 'string' || row.id.length === 0 || row.id.length > 64)
       throw new ApiError('VALIDATION_FAILED', 400, 'Every row needs an id');
@@ -1050,20 +1088,6 @@ admin.post('/tenants/:id/import', async (c) => {
         400,
         'The shop time zone is not a known IANA zone',
       );
-    for (const [k, value] of Object.entries(row)) {
-      if (typeof value === 'string' && value.length > 4_000)
-        throw new ApiError(
-          'VALIDATION_FAILED',
-          400,
-          `Value too long: ${tbl}.${k}`,
-        );
-      if (typeof value === 'number' && !Number.isSafeInteger(value))
-        throw new ApiError(
-          'VALIDATION_FAILED',
-          400,
-          `Number out of range: ${tbl}.${k}`,
-        );
-    }
     // No change_log rows: the restore flow calls restore-epoch, so every till takes a
     // fresh snapshot and never reads these entries. Writing them for a 1M-row shop
     // cost ~3M D1 writes and hundreds of MB of DB bloat.
@@ -1071,17 +1095,9 @@ admin.post('/tenants/:id/import', async (c) => {
       isLedgerTable(tbl) ? db.insertOnly(tbl, row) : db.upsert(tbl, row),
     );
   }
-  try {
-    await db.batch(stmts);
-  } catch {
-    throw new ApiError(
-      'CONSTRAINT_FAILED',
-      400,
-      'The export rows do not satisfy the shop schema',
-    );
-  }
-  await db.batch(
-    auditStatements(db, {
+  // Fold the chunk audit into the same batch to avoid a second D1 round trip per 250 rows (M13).
+  stmts.push(
+    ...auditStatements(db, {
       action: 'operator_import',
       entity: 'shop',
       entityId: 'shop',
@@ -1094,6 +1110,15 @@ admin.post('/tenants/:id/import', async (c) => {
       now,
     }),
   );
+  try {
+    await db.batch(stmts);
+  } catch {
+    throw new ApiError(
+      'CONSTRAINT_FAILED',
+      400,
+      'The export rows do not satisfy the shop schema',
+    );
+  }
   return c.json({ imported: body.rows.length });
 });
 

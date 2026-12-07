@@ -130,17 +130,28 @@ export function collectLedgerExists(
 
 export const collectProducts: LookupCollector = (look, rows) => {
   for (const r of rows) {
-    look.products.set(String(r.id), {
+    const id = String(r.id);
+    const deletedAt = r.deleted_at === null ? null : Number(r.deleted_at ?? 0);
+    if (r.rev !== undefined) {
+      look.current.set(key('products', id), {
+        id,
+        rev: Number(r.rev),
+        deleted_at: deletedAt,
+        setup_completed_at: null,
+        hard_limit: null,
+      });
+    }
+    look.products.set(id, {
       price: Number(r.price ?? 0),
       avg_cost: Number(r.avg_cost ?? 0),
       last_cost: Number(r.last_cost ?? 0),
       track_stock: Number(r.track_stock ?? 0),
       updated_at: Number(r.updated_at ?? 0),
       kind: String(r.kind ?? 'simple'),
-      deleted_at: r.deleted_at === null ? null : Number(r.deleted_at ?? 0),
+      deleted_at: deletedAt,
       pushed: false,
     });
-    look.onHand.set(String(r.id), {
+    look.onHand.set(id, {
       on_hand: Number(r.on_hand),
       avg_cost: Number(r.avg_cost),
       last_cost: Number(r.last_cost ?? 0),
@@ -273,14 +284,24 @@ export function collectParties(
   type: 'customer' | 'supplier',
 ): void {
   const set = type === 'customer' ? look.customers : look.suppliers;
+  const tbl = type === 'customer' ? 'customers' : 'suppliers';
   for (const r of rows) {
-    set.add(String(r.id));
-    look.partyDeleted.set(
-      key(type, String(r.id)),
+    const id = String(r.id);
+    const deletedAt =
       r.deleted_at === null || r.deleted_at === undefined
         ? null
-        : Number(r.deleted_at),
-    );
+        : Number(r.deleted_at);
+    set.add(id);
+    look.partyDeleted.set(key(type, id), deletedAt);
+    if (r.rev !== undefined) {
+      look.current.set(key(tbl, id), {
+        id,
+        rev: Number(r.rev),
+        deleted_at: deletedAt,
+        setup_completed_at: null,
+        hard_limit: (r.hard_limit as number | null | undefined) ?? null,
+      });
+    }
   }
 }
 

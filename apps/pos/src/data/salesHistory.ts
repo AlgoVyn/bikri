@@ -60,8 +60,50 @@ export type SalesFilter = {
   direction?: SortDirection;
 };
 
+export type SaleListSummary = {
+  id: string;
+  branch_id: unknown;
+  staff_id: unknown;
+  device_id: unknown;
+  status: unknown;
+  created_at: unknown;
+  invoice_seq: unknown;
+  invoice_no: unknown;
+  items_qty_milli: unknown;
+  total: unknown;
+  business_date: unknown;
+  subtotal: unknown;
+  item_discount_total: unknown;
+  bill_discount: unknown;
+  bundle_discount_total: unknown;
+  tax: unknown;
+  udhaar_amount: unknown;
+};
+
+function projectSaleForList(sale: SyncedRow): SaleListSummary {
+  return {
+    id: sale.id,
+    branch_id: sale.branch_id,
+    staff_id: sale.staff_id,
+    device_id: sale.device_id,
+    status: sale.status,
+    created_at: sale.created_at,
+    invoice_seq: sale.invoice_seq,
+    invoice_no: sale.invoice_no,
+    items_qty_milli: sale.items_qty_milli,
+    total: sale.total,
+    business_date: sale.business_date,
+    subtotal: sale.subtotal,
+    item_discount_total: sale.item_discount_total,
+    bill_discount: sale.bill_discount,
+    bundle_discount_total: sale.bundle_discount_total,
+    tax: sale.tax,
+    udhaar_amount: sale.udhaar_amount,
+  };
+}
+
 export type SaleListRow = {
-  sale: SyncedRow;
+  sale: SaleListSummary;
   customerName: string | null;
   customerPhone: string | null;
   staffName: string;
@@ -438,7 +480,7 @@ export async function loadSalesHistory(
       .replace(/\D/gu, '')
       .replace(/^0+/u, '');
     rows.push({
-      sale,
+      sale: projectSaleForList(sale),
       customerName,
       customerPhone,
       staffName: seller ? String(seller.name) : '',
@@ -465,7 +507,7 @@ export async function loadSalesLineText(
   src: TableSource,
   range: { from: string; to: string },
 ): Promise<Map<string, string>> {
-  const lineText = new Map<string, string>();
+  const partsBySale = new Map<string, string[]>();
   await (src.table('sale_lines') as Table<SyncedRow>)
     .where('business_date')
     .between(range.from, range.to, true, true)
@@ -475,8 +517,15 @@ export async function loadSalesLineText(
         `${String(line.name_snapshot ?? '')} ${String(line.sku_snapshot ?? '')} ${String(line.bundle_name ?? '')}`
           .trim()
           .toLowerCase();
-      lineText.set(saleId, `${lineText.get(saleId) ?? ''} ${text}`.trim());
+      if (!text) return;
+      const bucket = partsBySale.get(saleId);
+      if (bucket === undefined) partsBySale.set(saleId, [text]);
+      else bucket.push(text);
     });
+  const lineText = new Map<string, string>();
+  for (const [saleId, parts] of partsBySale) {
+    lineText.set(saleId, parts.join(' '));
+  }
   return lineText;
 }
 
@@ -487,27 +536,29 @@ export function filterSalesHistory(
   lineText?: ReadonlyMap<string, string>,
 ): SalesHistory {
   const q = (filter.query ?? '').trim().toLowerCase();
-  const words = q.split(/\s+/u).filter(Boolean);
-  const digits = q.replace(/\D/gu, '').replace(/^0+/u, '');
-  let rows = data.rows
-    .filter((row) => !filter.branchId || row.sale.branch_id === filter.branchId)
-    .filter((row) => !filter.staffId || row.sale.staff_id === filter.staffId)
-    .filter((row) => !filter.deviceId || row.sale.device_id === filter.deviceId)
-    .filter((row) => !filter.status || row.sale.status === filter.status);
-  if (q !== '') {
-    rows = rows.filter((row) => {
-      const text = `${row.searchText} ${lineText?.get(String(row.sale.id)) ?? ''}`;
-      return (
+  const hasQuery = q !== '';
+  const words = hasQuery ? q.split(/\s+/u).filter(Boolean) : [];
+  const digits = hasQuery ? q.replace(/\D/gu, '').replace(/^0+/u, '') : '';
+  const hasDigits = digits.length >= 3;
+  const rows: SaleListRow[] = [];
+  for (const row of data.rows) {
+    const s = row.sale;
+    if (filter.branchId && s.branch_id !== filter.branchId) continue;
+    if (filter.staffId && s.staff_id !== filter.staffId) continue;
+    if (filter.deviceId && s.device_id !== filter.deviceId) continue;
+    if (filter.status && s.status !== filter.status) continue;
+    if (filter.method && !matchesMethod(row.methods, filter.method)) continue;
+    if (hasQuery) {
+      const extra = lineText?.get(String(s.id));
+      const text = extra ? `${row.searchText} ${extra}` : row.searchText;
+      const matched =
         text.includes(q) ||
         (words.length > 1 && words.every((word) => text.includes(word))) ||
-        (digits.length >= 3 && row.searchDigits.includes(digits))
-      );
-    });
+        (hasDigits && row.searchDigits.includes(digits));
+      if (!matched) continue;
+    }
+    rows.push(row);
   }
-  if (filter.method)
-    rows = rows.filter((row) =>
-      matchesMethod(row.methods, filter.method ?? 'cash'),
-    );
 
   const sort = filter.sort ?? 'time';
   const sign =
@@ -559,22 +610,27 @@ export function filterSalesHistory(
     }
   }
 
-  const live = rows.filter((r) => r.sale.status !== 'void');
-  const soldGross = live.reduce((s, r) => s + n(r.sale.total), 0);
-  // The summary describes the visible list: when the list is narrowed (cashier,
-  // device, method, status or search), only refunds of those bills count.
+  let soldGross = 0;
+  let bills = 0;
   const narrowed =
     Boolean(filter.staffId) ||
     Boolean(filter.deviceId) ||
     Boolean(filter.method) ||
     Boolean(filter.status) ||
-    (filter.query ?? '').trim() !== '';
-  const visible = new Set(live.map((row) => String(row.sale.id)));
-  const refunds = data.rangeRefunds
-    .filter((r) => !filter.branchId || r.branch_id === filter.branchId)
-    .filter((r) => !narrowed || visible.has(String(r.sale_id)))
-    .reduce((sum, r) => sum + n(r.amount) + n(r.udhaar_part), 0);
-  const bills = live.length;
+    hasQuery;
+  const visible = narrowed ? new Set<string>() : null;
+  for (const r of rows) {
+    if (r.sale.status === 'void') continue;
+    bills += 1;
+    soldGross += n(r.sale.total);
+    if (visible) visible.add(String(r.sale.id));
+  }
+  let refunds = 0;
+  for (const r of data.rangeRefunds) {
+    if (filter.branchId && r.branch_id !== filter.branchId) continue;
+    if (visible && !visible.has(String(r.sale_id))) continue;
+    refunds += n(r.amount) + n(r.udhaar_part);
+  }
   const sold = soldGross - refunds;
   return {
     rows,

@@ -10,6 +10,7 @@ export const FILE_CACHE_MAX = 2000;
 
 type FileReadyListener = (tenantId: string, key: string) => void;
 const FILE_READY = new Set<FileReadyListener>();
+const FILE_READY_BY_KEY = new Map<string, Set<() => void>>();
 
 /** Called after a file is in Cache Storage so mounted previews can retry a miss. */
 export function subscribeFileReady(listener: FileReadyListener): () => void {
@@ -19,8 +20,31 @@ export function subscribeFileReady(listener: FileReadyListener): () => void {
   };
 }
 
+/** Key-indexed subscription so 40 mounted thumbnails do not fan out every file event (`M9`). */
+export function subscribeFileReadyKey(
+  tenantId: string,
+  key: string,
+  listener: () => void,
+): () => void {
+  const composite = `${tenantId}\u0000${key}`;
+  let bucket = FILE_READY_BY_KEY.get(composite);
+  if (bucket === undefined) {
+    bucket = new Set();
+    FILE_READY_BY_KEY.set(composite, bucket);
+  }
+  bucket.add(listener);
+  return () => {
+    const set = FILE_READY_BY_KEY.get(composite);
+    if (!set) return;
+    set.delete(listener);
+    if (set.size === 0) FILE_READY_BY_KEY.delete(composite);
+  };
+}
+
 function notifyFileReady(tenantId: string, key: string): void {
   for (const listener of FILE_READY) listener(tenantId, key);
+  const bucket = FILE_READY_BY_KEY.get(`${tenantId}\u0000${key}`);
+  if (bucket) for (const listener of bucket) listener();
 }
 
 /**
@@ -106,8 +130,12 @@ export function retainFileUrl(tenantId: string, key: string): void {
 export function releaseFileUrl(tenantId: string, key: string): void {
   const cacheKey = cacheKeyOf(tenantId, key);
   const next = (FILE_REFS.get(cacheKey) ?? 0) - 1;
-  if (next <= 0) FILE_REFS.delete(cacheKey);
-  else FILE_REFS.set(cacheKey, next);
+  if (next <= 0) {
+    FILE_REFS.delete(cacheKey);
+    evictOldestUrl();
+  } else {
+    FILE_REFS.set(cacheKey, next);
+  }
 }
 
 function revokeWhenReady(pending: Promise<string | null>): void {

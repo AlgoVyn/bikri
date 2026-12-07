@@ -180,25 +180,30 @@ function LabelsDialogContent({
   const first = rowsWithProducts.find(
     (row) => row.copies > 0 && row.barcode !== null,
   );
-  let preview: { svg: string; widthMm: number } | null = null;
-  let previewError: string | null = null;
-  if (first?.barcode) {
+  const { preview, previewError } = useMemo(() => {
+    if (!first?.barcode) return { preview: null, previewError: null };
     try {
       const label = barcodeLabelSvg(
         first.barcode,
         LABEL_SIZES[settings.size],
         settings.dpi,
       );
-      preview = { svg: label.svg, widthMm: label.size.widthMm };
+      return {
+        preview: { svg: label.svg, widthMm: label.size.widthMm },
+        previewError: null,
+      };
     } catch (err) {
-      previewError =
-        err instanceof LabelError && err.code === 'too_long'
-          ? t('office.labels.too_long')
-          : err instanceof LabelError && err.code === 'empty'
-            ? t('office.labels.value_empty')
-            : t('office.labels.charset');
+      return {
+        preview: null,
+        previewError:
+          err instanceof LabelError && err.code === 'too_long'
+            ? t('office.labels.too_long')
+            : err instanceof LabelError && err.code === 'empty'
+              ? t('office.labels.value_empty')
+              : t('office.labels.charset'),
+      };
     }
-  }
+  }, [first?.barcode, settings.size, settings.dpi, t]);
 
   const generateGuard = useSubmitGuard();
   const generate = async (product: MasterRow) => {

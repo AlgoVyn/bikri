@@ -8,6 +8,15 @@ const RowId = z.union([
   z.string().regex(/^[a-z_]{2,30}$/u),
 ]);
 
+export function isPlainObject(
+  value: unknown,
+): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return false;
+  const proto = Object.getPrototypeOf(value) as object | null;
+  return proto === Object.prototype || proto === null;
+}
+
 /**
  * Ops are checked structurally here; the table, kind and row are checked per op so one bad op
  * is `rejected` (UNKNOWN_TABLE, IMMUTABLE_TABLE, …) instead of failing the batch (03 §4.1).
@@ -17,7 +26,13 @@ export const PushOpSchema = z.object({
   tx_id: Ulid,
   tbl: z.string().max(40),
   kind: z.enum(['insert', 'upsert', 'delete']),
-  row: z.record(z.string(), z.unknown()).optional(),
+  // Avoid Zod record cloning all ~4,000 op-row keys before `checkOp` walks them (H15).
+  row: z
+    .custom<Record<string, unknown>>(
+      isPlainObject,
+      'row must be a plain object',
+    )
+    .optional(),
   row_id: RowId.optional(),
   base_rev: z.number().int().min(0).optional(),
   changed_fields: z.array(z.string().max(40)).max(80).optional(),

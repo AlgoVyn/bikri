@@ -143,27 +143,151 @@ export default defineConfig({
               minSize: 20_000,
             },
             {
-              // Small helpers used across unrelated areas. Without this group Rolldown
-              // absorbed them into whichever lazy feature imported them first (C1):
-              // public request pages pulled the day-close chunk for `AreaStrings`, and
-              // products owned the sell store. `percent.ts` also lives here so it no
-              // longer emits a second group named `app-data` (H2).
+              // Small pure UI/format/core helpers shared across shop, admin & public.
               name: 'app-helpers',
-              test: /(?:\/src\/(?:i18n\/areas\.tsx|state\/reportScope\.ts|sell\/sellStore\.ts|sync\/chunk\.ts|shell\/(?:nav|useIsDesktop)\.ts|pwa\/(?:updateStore|useUpdateReady)\.ts|peek\/(?:PeekGate\.tsx|focus\.ts|peek\.ts|recordBack\.ts|usePeekNavigation\.ts)|lock\/autoLock\.ts|print\/drawer\.ts|lib\/download\.ts)|packages[\\/]core[\\/]src[\\/]percent\.ts)/u,
-              priority: 5,
+              test: /(?:\/src\/(?:i18n\/(?:areas\.tsx|areaLoader\.ts)|state\/reportScope\.ts|sell\/sellStore\.ts|sync\/(?:chunk|shareGrace)\.ts|shell\/(?:nav|useIsDesktop|useMediaQuery|devicePrefs)\.ts|pwa\/|peek\/(?:PeekGate\.tsx|focus\.ts|peek\.ts|recordBack\.ts|usePeekNavigation\.ts)|lock\/autoLock\.ts|print\/drawer\.ts|lib\/(?:beep|useSearchHotkey|download|palette|csv|exportFormat|zipStore|reportFormat|labelEscape|dateFilter|date|money|hotkeys|sort|tiles|filename|crop|category|listScroll|lazyRouteComponent|jsonObject|saleStatus)\.ts)|packages[\\/]core[\\/]|packages[\\/]db[\\/]src[\\/]tables\.ts)/u,
+              priority: 8,
               minSize: 0,
             },
             {
               // All modules the shell statically needs, except the entry module.
-              // main.tsx has a top-level `await initI18n()`; if it shared a chunk
-              // with modules a lazy chunk imports, that lazy chunk would wait on an
-              // entry chunk that is itself waiting for the lazy import (deadlock).
               debugName: 'app-shared',
               name: (moduleId) =>
                 moduleId.includes('/src/main.tsx') ? null : 'app-shared',
               tags: ['$initial'],
-              priority: 4,
+              priority: 7,
               minSize: 0,
+            },
+            {
+              // Explicit partition of components, print, sync & core vs office data using
+              // pure JS predicates (`C1`, `H1`) — avoids lookahead regex issues in Rolldown.
+              debugName: 'app-split',
+              priority: 6,
+              minSize: 0,
+              name: (moduleId) => {
+                const id = moduleId.replaceAll('\\', '/');
+                if (id.includes('/packages/printer/')) return 'app-data-core';
+                const src = id.indexOf('/src/');
+                if (src === -1) return null;
+                const rel = id.slice(src + 5);
+                if (rel.startsWith('components/')) {
+                  const base = rel.slice('components/'.length);
+                  if (
+                    base === 'ProductThumb.tsx' ||
+                    base === 'PermissionGate.tsx' ||
+                    base === 'MoneyGrouping.tsx'
+                  ) {
+                    return 'app-data-core';
+                  }
+                  if (
+                    base === 'PastDatePicker.tsx' ||
+                    base === 'SalesTabs.tsx' ||
+                    base === 'StatementParts.tsx' ||
+                    base === 'DateRangeControls.tsx' ||
+                    base === 'OverrideDialog.tsx'
+                  ) {
+                    return 'app-data-office';
+                  }
+                  return 'app-components';
+                }
+                if (rel.startsWith('print/')) {
+                  const base = rel.slice('print/'.length);
+                  if (
+                    base === 'drawer.ts' ||
+                    base === 'usePrintService.ts' ||
+                    base === 'ReceiptPreview.tsx'
+                  ) {
+                    return null;
+                  }
+                  if (
+                    base === 'A4PrintDialog.tsx' ||
+                    base === 'ThermalPrintDialog.tsx' ||
+                    base === 'SendDialog.tsx' ||
+                    base === 'shareWindow.ts' ||
+                    base === 'transports.ts' ||
+                    base === 'sendFile.ts' ||
+                    base === 'shareImage.ts' ||
+                    base === 'agent.ts'
+                  ) {
+                    return 'app-data-core';
+                  }
+                  return 'app-print';
+                }
+                if (
+                  rel === 'udhaar/creditPrint.ts' ||
+                  rel === 'lib/labelPrint.ts'
+                ) {
+                  return 'app-print';
+                }
+                if (rel.startsWith('sync/')) {
+                  const base = rel.slice('sync/'.length);
+                  if (base === 'chunk.ts' || base === 'shareGrace.ts') {
+                    return 'app-helpers';
+                  }
+                  if (
+                    base === 'client.ts' ||
+                    base === 'state.ts' ||
+                    base === 'status.ts' ||
+                    base === 'shopApi.ts' ||
+                    base === 'files.ts'
+                  ) {
+                    return 'app-data-core';
+                  }
+                  return 'app-sync';
+                }
+                if (rel === 'sell/useSell.ts' || rel === 'lib/logo.ts') {
+                  return 'app-data-core';
+                }
+                if (
+                  rel === 'sales/ApprovalDialog.tsx' ||
+                  rel === 'lib/statementExports.ts' ||
+                  rel === 'lib/salesFormat.ts' ||
+                  rel === 'lib/udhaarFormat.ts' ||
+                  rel === 'lib/productFormat.ts'
+                ) {
+                  return 'app-data-office';
+                }
+                if (rel.startsWith('data/')) {
+                  const base = rel.slice('data/'.length);
+                  const coreData = new Set([
+                    'db.ts',
+                    'safeDb.ts',
+                    'kv.ts',
+                    'localTenant.ts',
+                    'tenant.ts',
+                    'write.ts',
+                    'caches.ts',
+                    'catalog.ts',
+                    'cart.ts',
+                    'sale.ts',
+                    'receipt.ts',
+                    'customers.ts',
+                    'search.ts',
+                    'fileCache.ts',
+                    'home.ts',
+                    'homeSamples.ts',
+                    'pinLock.ts',
+                    'autoLock.ts',
+                    'shopTimeZone.ts',
+                    'useShopTimeZone.ts',
+                    'useAppGate.ts',
+                    'useBusinessDates.ts',
+                    'dates.ts',
+                    'printJobs.ts',
+                    'enrol.ts',
+                    'setup.ts',
+                    'settings.ts',
+                    'photo.ts',
+                    'priceCheck.ts',
+                    'retention.ts',
+                    'reportRange.ts',
+                  ]);
+                  return coreData.has(base)
+                    ? 'app-data-core'
+                    : 'app-data-office';
+                }
+                return null;
+              },
             },
             {
               // Lazy feature modules: one chunk per source area instead of one per

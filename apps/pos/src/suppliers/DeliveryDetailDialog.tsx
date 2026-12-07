@@ -16,8 +16,7 @@ import {
 import { waNumber } from '../data/receipt.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { qtyCsv } from '../lib/csv.ts';
-import { downloadText } from '../lib/download.ts';
-import { downloadBlob } from '../print/receiptImage.ts';
+import { downloadBlob, downloadText } from '../lib/download.ts';
 import { SendDialog } from '../print/SendDialog.tsx';
 import {
   deliverFile,
@@ -161,10 +160,10 @@ export function DeliveryDetailDialog({
     setBusy(true);
     try {
       downloadBlob(
+        `delivery-${invoiceNo.replace(/[^a-z0-9-]+/giu, '-')}.pdf`,
         await (await import('./deliveryFile.ts')).deliveryPdf(
           fileMeta(detail, data.tz),
         ),
-        `delivery-${invoiceNo.replace(/[^a-z0-9-]+/giu, '-')}.pdf`,
       );
     } catch {
       toast.push(t('done.share_failed'), 'error');

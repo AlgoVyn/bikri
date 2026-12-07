@@ -1,4 +1,5 @@
 import type { BikriDb, PartyType, SyncedRow } from '@bikri/db';
+import { loadCatalogueMaster, loadStockLevels } from '../state/catalogue.ts';
 import { heldExpiringCount } from './cart.ts';
 import { unresolvedFailedCount } from './printJobs.ts';
 
@@ -48,14 +49,17 @@ export async function syncAttention(
 
 /** Products with track_stock = 1 at or below their low-stock alert (min 0 = off; screens/04 AC 4). */
 export async function lowStockCount(db: BikriDb): Promise<number> {
+  const [master, levels] = await Promise.all([
+    loadCatalogueMaster(db),
+    loadStockLevels(db),
+  ]);
   let count = 0;
-  const products = (
-    await db.products.where('track_stock').equals(1).toArray()
-  ).filter((p) => !p.deleted_at && Number(p.min_stock_milli ?? 0) > 0);
-  const levels = await db.stock_levels.bulkGet(products.map((p) => p.id));
-  for (const [index, p] of products.entries()) {
-    const level = levels[index]?.on_hand_milli ?? 0;
-    if (level <= Number(p.min_stock_milli ?? 0)) count += 1;
+  for (const p of master.products) {
+    if (p.deleted_at || p.track_stock !== 1) continue;
+    const min = Number(p.min_stock_milli ?? 0);
+    if (min <= 0) continue;
+    const level = levels.get(p.id) ?? 0;
+    if (level <= min) count += 1;
   }
   return count;
 }
@@ -122,18 +126,19 @@ export async function attentionItems(
     if (held > 0) items.push({ kind: 'held_expiring', count: held });
   }
   if (wants('sales', 'day_closes')) {
-    const soldYesterday =
-      (await db.sales
-        .where('business_date')
-        .equals(opts.yesterday)
-        .filter((sale) => sale.device_id === opts.deviceId)
-        .first()) !== undefined;
-    const closedYesterday =
-      (await db.day_closes
+    const [soldYesterday, closedYesterday] = await Promise.all([
+      db.sales
+        .where('[device_id+business_date]')
+        .equals([opts.deviceId, opts.yesterday])
+        .first()
+        .then((row) => row !== undefined),
+      db.day_closes
         .where('business_date')
         .equals(opts.yesterday)
         .filter((close) => close.device_id === opts.deviceId)
-        .first()) !== undefined;
+        .first()
+        .then((row) => row !== undefined),
+    ]);
     if (soldYesterday && !closedYesterday)
       items.push({ kind: 'day_not_closed', date: opts.yesterday });
   }

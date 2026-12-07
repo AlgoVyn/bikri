@@ -57,6 +57,9 @@ func TestHealthAndUI(t *testing.T) {
 	if len(health.Papers) != 3 || health.Papers[2] != 210 {
 		t.Fatalf("health papers = %v, want 58/80/210", health.Papers)
 	}
+	if !health.MultiPage {
+		t.Fatal("health did not advertise multiPage support")
+	}
 	if health.PairingCode == "" {
 		t.Fatal("unpaired health did not expose the pairing code")
 	}
@@ -473,7 +476,7 @@ func TestOversizedBodiesArePayloadTooLarge(t *testing.T) {
 
 	token := pairOnce(t, s, httpServer.URL)
 	bigJob := `{"jobId":"job-1","printer":"Bixolon","mode":"raw","encoding":"escpos","data":"` +
-		strings.Repeat("a", 5<<20) + `"}`
+		strings.Repeat("a", maxJobBodyBytes) + `"}`
 	req, _ = http.NewRequest(http.MethodPost, httpServer.URL+"/v1/jobs", strings.NewReader(bigJob))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)

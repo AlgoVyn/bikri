@@ -64,12 +64,13 @@ export function parseMoneyToPaisa(
   return negative && paisa !== 0 ? -paisa : paisa;
 }
 
-const INTL_GROUP = new Intl.NumberFormat('en-US', {
-  maximumFractionDigits: 0,
-});
+let intlGroup: Intl.NumberFormat | undefined;
 
 function groupIntl(rupees: number): string {
-  return INTL_GROUP.format(rupees);
+  intlGroup ??= new Intl.NumberFormat('en-US', {
+    maximumFractionDigits: 0,
+  });
+  return intlGroup.format(rupees);
 }
 
 /** Last three digits, then groups of two (1,24,500). */

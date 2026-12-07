@@ -40,6 +40,7 @@ import {
   isGuardAssertion,
   key,
   type Lookups,
+  linkedInGroup,
   mergedRow,
   notAppliedSql,
   opRowKey,
@@ -333,7 +334,9 @@ function planOp(
     ...set.map((c, i) => `${c} = ?${i + 4}`),
     ...(costChangedFloor === null
       ? []
-      : [`cost_changed_at = MAX(cost_changed_at, ?${set.length + 4})`]),
+      : [
+          `cost_changed_at = MAX(cost_changed_at, ?${set.length + 4}, COALESCE(updated_at, 0))`,
+        ]),
     'rev = rev + 1',
   ].join(', ');
   const guardParam = set.length + (costChangedFloor === null ? 4 : 5);
@@ -381,7 +384,19 @@ function planOp(
       ),
     );
   }
-  stmts.push(changeLog(db, tbl, id, 'upsert', deviceId, now, true));
+  const hasCostedDeliveryMovement =
+    tbl === 'products' &&
+    linkedInGroup(group, 'stock_movements', 'product_id', id).some(
+      (movement) =>
+        typeof movement.id === 'string' &&
+        !look.existingLedger.has(key('stock_movements', movement.id)) &&
+        Number(movement.qty_delta_milli) > 0 &&
+        movementChangesAvgCost(String(movement.reason_code)) &&
+        Number.isSafeInteger(movement.unit_cost) &&
+        Number(movement.unit_cost) >= 0,
+    );
+  if (!hasCostedDeliveryMovement)
+    stmts.push(changeLog(db, tbl, id, 'upsert', deviceId, now, true));
   return {
     op,
     stmts,
@@ -561,20 +576,20 @@ function applyLedgerChanges(look: Lookups, ops: PushOp[]): void {
 }
 
 function hasCostedSource(
+  look: Lookups,
   ops: PushOp[],
   productId: string,
   trackStock: number,
   costPushed: boolean,
 ): boolean {
   if (
-    ops.some(
-      (op) =>
-        op.kind === 'insert' &&
-        op.tbl === 'stock_movements' &&
-        op.row?.product_id === productId &&
-        movementChangesAvgCost(String(op.row.reason_code)) &&
-        Number.isSafeInteger(op.row.unit_cost) &&
-        Number(op.row.unit_cost) >= 0,
+    linkedInGroup(ops, 'stock_movements', 'product_id', productId).some(
+      (row) =>
+        typeof row.id === 'string' &&
+        !look.existingLedger.has(key('stock_movements', row.id)) &&
+        movementChangesAvgCost(String(row.reason_code)) &&
+        Number.isSafeInteger(row.unit_cost) &&
+        Number(row.unit_cost) >= 0,
     )
   )
     return true;
@@ -585,12 +600,7 @@ function hasCostedSource(
   return (
     trackStock === 1 &&
     costPushed &&
-    ops.some(
-      (op) =>
-        op.kind === 'insert' &&
-        op.tbl === 'purchase_lines' &&
-        op.row?.product_id === productId,
-    )
+    linkedInGroup(ops, 'purchase_lines', 'product_id', productId).length > 0
   );
 }
 
@@ -640,6 +650,7 @@ function applyProductChanges(
       changedValue(op, field, previous[field]);
     const cost = costs.get(id);
     const costedSource = hasCostedSource(
+      look,
       ops,
       id,
       previous.track_stock,
@@ -895,9 +906,10 @@ function applyQuoteChanges(look: Lookups, ops: PushOp[], now: number): void {
         deleted_at: now,
         rev: stored.rev + 1,
       });
-      for (const [quoteId, lines] of look.quoteLinesByQuote)
+      const lines = look.quoteLinesByQuote.get(stored.quote_id);
+      if (lines)
         look.quoteLinesByQuote.set(
-          quoteId,
+          stored.quote_id,
           lines.filter((line) => line.id !== id),
         );
       continue;

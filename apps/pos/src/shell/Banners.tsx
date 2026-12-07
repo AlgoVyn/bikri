@@ -71,8 +71,13 @@ export function Banners() {
       root.style.removeProperty('--bikri-banner-height');
       return;
     }
+    let lastHeight = -1;
     const update = () => {
-      const height = bannerRef.current?.getBoundingClientRect().height ?? 0;
+      const height = Math.round(
+        bannerRef.current?.getBoundingClientRect().height ?? 0,
+      );
+      if (height === lastHeight) return;
+      lastHeight = height;
       root.style.setProperty('--bikri-banner-height', `${height}px`);
     };
     update();

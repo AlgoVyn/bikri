@@ -82,7 +82,7 @@ export async function loadProductPeek(
 ): Promise<ProductPeekData | null> {
   const product = await db.products.get(id);
   if (!product || product.deleted_at) return null;
-  const [category, level, shop, historyPage, recentMovements, timeZone] =
+  const [category, level, shop, historyPage, recentMovements] =
     await Promise.all([
       product.category_id
         ? db.categories.get(String(product.category_id))
@@ -97,8 +97,11 @@ export async function loadProductPeek(
         .reverse()
         .limit(PEEK_REF_SCAN)
         .toArray(),
-      shopTimeZone(db),
     ]);
+  const timeZone =
+    typeof shop?.timezone === 'string' && shop.timezone.trim() !== ''
+      ? shop.timezone.trim()
+      : 'Asia/Karachi';
   const movements = historyPage.rows.filter(
     (row): row is MovementHistoryRow => row.kind === 'movement',
   );

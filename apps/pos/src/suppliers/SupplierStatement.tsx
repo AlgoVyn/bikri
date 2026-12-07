@@ -33,8 +33,6 @@ import { plainKey, useHotkey } from '../lib/hotkeys.ts';
 import { createStatementExports } from '../lib/statementExports.ts';
 import { useRecordBack } from '../peek/recordBack.ts';
 import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
-import { a4DocumentPdf } from '../print/a4Document.ts';
-import { supplierReturnA4Document } from '../print/a4Documents.ts';
 import { SendDialog } from '../print/SendDialog.tsx';
 import {
   deliverFile,
@@ -46,10 +44,6 @@ import { useThermalPrintAction } from '../print/ThermalPrintDialog.tsx';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
-import {
-  printCustomerStatement,
-  statementPreviewPng,
-} from '../udhaar/creditPrint.ts';
 import { DeliveryDetailDialog } from './DeliveryDetailDialog.tsx';
 import {
   dateText,
@@ -123,8 +117,6 @@ export function SupplierStatement({
       shopPhone: String(shop?.phone ?? ''),
       showLogo: Number(shop?.show_logo_on_receipt ?? 1) !== 0,
       showShopName: Number(shop?.show_shop_name_on_receipt ?? 1) !== 0,
-      logo: ((await db.kv.get('logo_bitmap'))?.value ??
-        null) as RasterSource | null,
     };
   }, [supplierId, from, to, visibleRows]);
 
@@ -185,8 +177,14 @@ export function SupplierStatement({
   });
   const thermal = useThermalPrintAction({
     onError: (message) => toast.push(message, 'error'),
-    build: async () => statementPreviewPng(getDb(), await fullMeta()),
+    build: async () => {
+      const { statementPreviewPng } = await import('../udhaar/creditPrint.ts');
+      return statementPreviewPng(getDb(), await fullMeta());
+    },
     onPrint: async () => {
+      const { printCustomerStatement } = await import(
+        '../udhaar/creditPrint.ts'
+      );
       await printCustomerStatement(getDb(), await fullMeta());
     },
   });
@@ -231,7 +229,6 @@ export function SupplierStatement({
     shopPhone,
     showLogo,
     showShopName,
-    logo,
   } = data;
   const name = String(supplier.name);
   const supplierPhone = String(supplier.phone ?? '');
@@ -264,11 +261,11 @@ export function SupplierStatement({
         }`
       : t('office.suppliers.all_time');
   const effectiveShowLogo = showLogo && printer?.print_logo !== false;
-  const meta = {
+  const statementMetaHeader = () => ({
     shopName,
     shopAddress,
     shopPhone,
-    logo: effectiveShowLogo ? logo : null,
+    logo: null as RasterSource | null,
     showLogo: effectiveShowLogo,
     showShopName,
     customerName: name,
@@ -276,15 +273,6 @@ export function SupplierStatement({
     balance,
     from: from || null,
     to: to || null,
-    rows: rows.map((row) => ({
-      date: row.date,
-      description: row.description,
-      debit: row.got,
-      credit: row.paid,
-      balance: row.balance,
-      items: row.items,
-    })),
-    openingBalance: statement.openingBalance,
     lang: i18n.language,
     labels: {
       title: t('office.suppliers.statement'),
@@ -308,7 +296,16 @@ export function SupplierStatement({
         date: dateText(businessDate(Date.now(), tz), i18n.language, tz),
       }),
     },
-  };
+  });
+  const mapExportRows = (list: ReturnType<typeof mapRows>) =>
+    list.map((row) => ({
+      date: row.date,
+      description: row.description,
+      debit: row.got,
+      credit: row.paid,
+      balance: row.balance,
+      items: row.items,
+    }));
   const fullStatement = () =>
     supplierStatement(
       getDb(),
@@ -318,10 +315,16 @@ export function SupplierStatement({
       canSeeCosts,
     );
   const fullMeta = async () => {
-    const full = await fullStatement();
+    const [full, logoRow] = await Promise.all([
+      fullStatement(),
+      effectiveShowLogo
+        ? getDb().kv.get('logo_bitmap')
+        : Promise.resolve(undefined),
+    ]);
     return {
-      ...meta,
-      rows: mapRows(full),
+      ...statementMetaHeader(),
+      logo: (logoRow?.value ?? null) as RasterSource | null,
+      rows: mapExportRows(mapRows(full)),
       openingBalance: full.openingBalance,
     };
   };
@@ -364,6 +367,11 @@ export function SupplierStatement({
     const win = delivery === 'whatsapp' ? openShareWindow() : null;
     setSendingReturn(true);
     try {
+      const [{ supplierReturnA4Document }, { a4DocumentPdf }] =
+        await Promise.all([
+          import('../print/a4Documents.ts'),
+          import('../print/a4Document.ts'),
+        ]);
       const doc = await supplierReturnA4Document(getDb(), currentReturnId);
       if (!doc) throw new Error('missing supplier return');
       const result = await deliverFile({
@@ -392,8 +400,8 @@ export function SupplierStatement({
     mapRows,
     csv: supplierStatementCsv,
     buildMeta: (fullRows, openingBalance) => ({
-      ...meta,
-      rows: fullRows,
+      ...statementMetaHeader(),
+      rows: mapExportRows(fullRows),
       openingBalance,
     }),
     filePrefix: 'supplier',
@@ -724,71 +732,77 @@ export function SupplierStatement({
 
       {a4.dialog}
       {thermal.dialog}
-      <PaySupplierDialog
-        open={payOpen}
-        onOpenChange={setPayOpen}
-        supplierId={supplierId}
-        supplierName={name}
-        balance={balance}
-      />
-      <SupplierDialog
-        open={editOpen}
-        onOpenChange={setEditOpen}
-        supplier={supplier}
-      />
-      <DeliveryDetailDialog
-        purchaseId={deliveryId}
-        open={deliveryId !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDeliveryId(null);
-            if (initialDeliveryId)
-              void navigate({
-                to: '/suppliers/$supplierId',
-                params: { supplierId },
-                search: {},
-                state: true,
-                replace: true,
-              });
-          }
-        }}
-      />
-      <SendDialog
-        open={sendOpen}
-        onClose={() => setSendOpen(false)}
-        title={t('ui.send')}
-        subtitle={name}
-        options={[
-          {
-            id: 'statement',
-            label: t('ui.send_statement'),
-            hint: t('ui.send_statement_hint'),
-          },
-        ]}
-        selected="statement"
-        onSelect={() => undefined}
-        phone={sharePhone}
-        busy={sending}
-        onSend={(delivery) => void sendStatement(delivery)}
-      />
-      <SendDialog
-        open={returnShareId !== null}
-        onClose={() => setReturnShareId(null)}
-        title={t('ui.send')}
-        subtitle={name}
-        options={[
-          {
-            id: 'return',
-            label: t('ui.send_return'),
-            hint: t('ui.send_return_hint'),
-          },
-        ]}
-        selected="return"
-        onSelect={() => undefined}
-        phone={sharePhone}
-        busy={sendingReturn}
-        onSend={(delivery) => void shareReturn(delivery)}
-      />
+      {payOpen ? (
+        <PaySupplierDialog
+          open
+          onOpenChange={setPayOpen}
+          supplierId={supplierId}
+          supplierName={name}
+          balance={balance}
+        />
+      ) : null}
+      {editOpen ? (
+        <SupplierDialog open onOpenChange={setEditOpen} supplier={supplier} />
+      ) : null}
+      {deliveryId !== null ? (
+        <DeliveryDetailDialog
+          purchaseId={deliveryId}
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setDeliveryId(null);
+              if (initialDeliveryId)
+                void navigate({
+                  to: '/suppliers/$supplierId',
+                  params: { supplierId },
+                  search: {},
+                  state: true,
+                  replace: true,
+                });
+            }
+          }}
+        />
+      ) : null}
+      {sendOpen ? (
+        <SendDialog
+          open
+          onClose={() => setSendOpen(false)}
+          title={t('ui.send')}
+          subtitle={name}
+          options={[
+            {
+              id: 'statement',
+              label: t('ui.send_statement'),
+              hint: t('ui.send_statement_hint'),
+            },
+          ]}
+          selected="statement"
+          onSelect={() => undefined}
+          phone={sharePhone}
+          busy={sending}
+          onSend={(delivery) => void sendStatement(delivery)}
+        />
+      ) : null}
+      {returnShareId !== null ? (
+        <SendDialog
+          open
+          onClose={() => setReturnShareId(null)}
+          title={t('ui.send')}
+          subtitle={name}
+          options={[
+            {
+              id: 'return',
+              label: t('ui.send_return'),
+              hint: t('ui.send_return_hint'),
+            },
+          ]}
+          selected="return"
+          onSelect={() => undefined}
+          phone={sharePhone}
+          busy={sendingReturn}
+          onSend={(delivery) => void shareReturn(delivery)}
+        />
+      ) : null}
     </div>
   );
 }

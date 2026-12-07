@@ -6,7 +6,11 @@ import { CANVAS } from '../lib/palette.ts';
 import { fitText } from '../print/canvasText.ts';
 import { logoOnlyHeader } from '../print/headerLayout.ts';
 import { A4_HEIGHT } from '../print/paginate.ts';
-import { canvasBlob, canvasesToPdfBlob } from '../print/receiptImage.ts';
+import {
+  canvasBlob,
+  jpegPagesToPdfBlob,
+  type PdfJpegPage,
+} from '../print/receiptImage.ts';
 
 export type StatementFileRow = {
   date: string;
@@ -102,6 +106,36 @@ function rounded(
   ctx.closePath();
 }
 
+function rasterizeLogoCanvas(source: RasterSource): HTMLCanvasElement | null {
+  const off = document.createElement('canvas');
+  off.width = source.width;
+  off.height = source.height;
+  const offCtx = off.getContext('2d');
+  if (!offCtx) {
+    off.width = 0;
+    off.height = 0;
+    return null;
+  }
+  const image = offCtx.createImageData(source.width, source.height);
+  if (source.format === 'gray') {
+    const total = source.width * source.height;
+    const src = source.data;
+    const dst = image.data;
+    for (let i = 0; i < total; i += 1) {
+      const value = src[i] ?? 255;
+      const out = i * 4;
+      dst[out] = value;
+      dst[out + 1] = value;
+      dst[out + 2] = value;
+      dst[out + 3] = 255;
+    }
+  } else {
+    image.data.set(source.data.subarray(0, source.width * source.height * 4));
+  }
+  offCtx.putImageData(image, 0, 0);
+  return off;
+}
+
 /** Scales a gray/RGBA bitmap with nearest-neighbour sampling; no network or Image decode. */
 function drawBitmap(
   ctx: CanvasRenderingContext2D,
@@ -110,54 +144,60 @@ function drawBitmap(
   y: number,
   maxWidth: number,
   maxHeight: number,
+  prepared?: HTMLCanvasElement | null,
 ): { width: number; height: number } {
   const scale = Math.min(maxWidth / source.width, maxHeight / source.height, 1);
   const width = Math.max(1, Math.round(source.width * scale));
   const height = Math.max(1, Math.round(source.height * scale));
-  const off = document.createElement('canvas');
-  off.width = source.width;
-  off.height = source.height;
-  const offCtx = off.getContext('2d');
-  if (!offCtx) return { width: 0, height: 0 };
-  const image = offCtx.createImageData(source.width, source.height);
-  const gray = source.format === 'gray';
-  for (let py = 0; py < source.height; py += 1) {
-    for (let px = 0; px < source.width; px += 1) {
-      const out = (py * source.width + px) * 4;
-      if (gray) {
-        const value = source.data[py * source.width + px] ?? 255;
-        image.data[out] = value;
-        image.data[out + 1] = value;
-        image.data[out + 2] = value;
-        image.data[out + 3] = 255;
-      } else {
-        const at = (py * source.width + px) * 4;
-        image.data[out] = source.data[at] ?? 255;
-        image.data[out + 1] = source.data[at + 1] ?? 255;
-        image.data[out + 2] = source.data[at + 2] ?? 255;
-        image.data[out + 3] = source.data[at + 3] ?? 255;
-      }
+  const off = prepared ?? rasterizeLogoCanvas(source);
+  if (!off) return { width: 0, height: 0 };
+  try {
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(
+      off,
+      Math.round(x + (maxWidth - width) / 2),
+      Math.round(y + (maxHeight - height) / 2),
+      width,
+      height,
+    );
+    ctx.restore();
+    return { width, height };
+  } finally {
+    if (!prepared) {
+      off.width = 0;
+      off.height = 0;
     }
   }
-  offCtx.putImageData(image, 0, 0);
-  ctx.save();
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(
-    off,
-    Math.round(x + (maxWidth - width) / 2),
-    Math.round(y + (maxHeight - height) / 2),
-    width,
-    height,
-  );
-  ctx.restore();
-  return { width, height };
+}
+
+type StatementTotals = {
+  totalDebit: number;
+  totalCredit: number;
+  closingBalance: number;
+  header: ReturnType<typeof logoOnlyHeader>;
+};
+
+function computeStatementTotals(meta: StatementFileMeta): StatementTotals {
+  let totalDebit = 0;
+  let totalCredit = 0;
+  for (const row of meta.rows) {
+    totalDebit += row.debit;
+    totalCredit += row.credit;
+  }
+  const closingBalance = meta.rows.at(-1)?.balance ?? meta.openingBalance;
+  const header = logoOnlyHeader(meta.logo, meta.showLogo, meta.showShopName);
+  return { totalDebit, totalCredit, closingBalance, header };
 }
 
 type DrawOptions = {
   rows?: readonly StatementFileRow[];
   showOpening?: boolean;
   final?: boolean;
+  fontsReady?: boolean;
+  preparedLogo?: HTMLCanvasElement | null;
+  totals?: StatementTotals;
 };
 
 /** Option B A4 statement: white paper, thin navy rules, no full-bleed band. */
@@ -165,15 +205,13 @@ async function draw(
   meta: StatementFileMeta,
   options: DrawOptions = {},
 ): Promise<HTMLCanvasElement> {
-  await prepareCanvasFonts(meta.lang);
+  if (!options.fontsReady) await prepareCanvasFonts(meta.lang);
   const allRows = meta.rows;
   const rows = options.rows ?? allRows;
   const extras =
     options.showOpening !== false && meta.openingBalance !== 0 ? 1 : 0;
-  const totalDebit = allRows.reduce((sum, row) => sum + row.debit, 0);
-  const totalCredit = allRows.reduce((sum, row) => sum + row.credit, 0);
-  const closingBalance = allRows.at(-1)?.balance ?? meta.openingBalance;
-  const header = logoOnlyHeader(meta.logo, meta.showLogo, meta.showShopName);
+  const { totalDebit, totalCredit, closingBalance, header } =
+    options.totals ?? computeStatementTotals(meta);
   const headerShift = header.shift;
   const tableY = 470 + headerShift;
   const contentBottom =
@@ -207,7 +245,15 @@ async function draw(
   const cardX = boxLeft(MARGIN, logoWidth);
   const cardY = logoOnly ? header.logoY : 64;
   if (hasLogo && meta.logo) {
-    drawBitmap(ctx, meta.logo, cardX, cardY, logoWidth, logoHeight);
+    drawBitmap(
+      ctx,
+      meta.logo,
+      cardX,
+      cardY,
+      logoWidth,
+      logoHeight,
+      options.preparedLogo,
+    );
   } else if (hasMark) {
     const markX = boxLeft(MARGIN, 84);
     ctx.fillStyle = NAVY;
@@ -625,41 +671,104 @@ export function statementHeaderShift(
   return logoOnlyHeader(meta.logo, meta.showLogo, meta.showShopName).shift;
 }
 
+async function streamStatementPages<T>(
+  meta: StatementFileMeta,
+  encodePage: (canvas: HTMLCanvasElement, index: number) => Promise<T>,
+): Promise<T[]> {
+  await prepareCanvasFonts(meta.lang);
+  const totals = computeStatementTotals(meta);
+  const groups = statementPageGroups(meta);
+  const pageCount = groups ? groups.length : 1;
+  const preparedLogo =
+    pageCount > 1 && meta.logo != null && meta.showLogo !== false
+      ? rasterizeLogoCanvas(meta.logo)
+      : null;
+  const results: T[] = [];
+  try {
+    for (let index = 0; index < pageCount; index += 1) {
+      const page = await draw(meta, {
+        rows: groups ? (groups[index] ?? []) : meta.rows,
+        showOpening: index === 0,
+        final: index === pageCount - 1,
+        fontsReady: true,
+        preparedLogo,
+        totals,
+      });
+      try {
+        const ctx = page.getContext('2d');
+        if (ctx) paintStatementPageNumber(ctx, meta, index + 1, pageCount);
+        results.push(await encodePage(page, index));
+      } finally {
+        page.width = 0;
+        page.height = 0;
+      }
+      if (index % 4 === 3 && index + 1 < pageCount)
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+    return results;
+  } finally {
+    if (preparedLogo) {
+      preparedLogo.width = 0;
+      preparedLogo.height = 0;
+    }
+  }
+}
+
 /** True multi-page render for long statements, without cutting ledger rows. */
 export async function renderStatementPages(
   meta: StatementFileMeta,
 ): Promise<HTMLCanvasElement[]> {
+  await prepareCanvasFonts(meta.lang);
+  const totals = computeStatementTotals(meta);
   const groups = statementPageGroups(meta);
-  if (!groups) {
-    const page = await draw(meta);
-    const ctx = page.getContext('2d');
-    if (ctx) paintStatementPageNumber(ctx, meta, 1, 1);
-    return [page];
-  }
+  const pageCount = groups ? groups.length : 1;
+  const preparedLogo =
+    pageCount > 1 && meta.logo != null && meta.showLogo !== false
+      ? rasterizeLogoCanvas(meta.logo)
+      : null;
   const pages: HTMLCanvasElement[] = [];
-  for (let index = 0; index < groups.length; index += 1) {
-    const page = await draw(meta, {
-      rows: groups[index] ?? [],
-      showOpening: index === 0,
-      final: index === groups.length - 1,
-    });
-    const ctx = page.getContext('2d');
-    if (ctx) paintStatementPageNumber(ctx, meta, index + 1, groups.length);
-    pages.push(page);
+  try {
+    for (let index = 0; index < pageCount; index += 1) {
+      const page = await draw(meta, {
+        rows: groups ? (groups[index] ?? []) : meta.rows,
+        showOpening: index === 0,
+        final: index === pageCount - 1,
+        fontsReady: true,
+        preparedLogo,
+        totals,
+      });
+      const ctx = page.getContext('2d');
+      if (ctx) paintStatementPageNumber(ctx, meta, index + 1, pageCount);
+      pages.push(page);
+    }
+    return pages;
+  } finally {
+    if (preparedLogo) {
+      preparedLogo.width = 0;
+      preparedLogo.height = 0;
+    }
   }
-  return pages;
 }
 
 export async function statementPngPages(
   meta: StatementFileMeta,
 ): Promise<Blob[]> {
-  return Promise.all(
-    (await renderStatementPages(meta)).map((canvas) =>
-      canvasBlob(canvas, 'image/png'),
-    ),
+  return streamStatementPages(meta, (canvas) =>
+    canvasBlob(canvas, 'image/png'),
   );
 }
 
 export async function statementPdf(meta: StatementFileMeta): Promise<Blob> {
-  return canvasesToPdfBlob(await renderStatementPages(meta), 210);
+  const jpegs: PdfJpegPage[] = await streamStatementPages(
+    meta,
+    async (canvas) => {
+      const blob = await canvasBlob(canvas, 'image/jpeg', 0.92);
+      return {
+        jpeg: new Uint8Array(await blob.arrayBuffer()),
+        width: canvas.width,
+        height: canvas.height,
+      };
+    },
+  );
+  return jpegPagesToPdfBlob(jpegs, 210);
 }

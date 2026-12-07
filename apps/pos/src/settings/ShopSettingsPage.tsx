@@ -1,7 +1,7 @@
 import { parsePercentToBp } from '@bikri/core';
 import { Link } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   buttonPrimary,
@@ -42,8 +42,14 @@ import {
   LogoError,
   processLogo,
 } from '../lib/logo.ts';
-import { ReceiptPreview } from '../print/ReceiptPreview.tsx';
 import { useCurrentStaff } from '../state/currentStaff.ts';
+
+const ReceiptPreview = lazy(() =>
+  import('../print/ReceiptPreview.tsx').then((m) => ({
+    default: m.ReceiptPreview,
+  })),
+);
+
 import { useReadOnly } from '../state/readOnly.ts';
 import { SettingsGuard } from './Guard.tsx';
 import { SettingsPageLayout } from './Layout.tsx';
@@ -102,6 +108,10 @@ function ShopForm() {
   const [branchPhoneValid, setBranchPhoneValid] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
   const loaded = useRef(false);
+  const cachedLogoPreview = useRef<{
+    bitmap: LogoData['bitmap'];
+    previewUrl: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!data?.shop || loaded.current) return;
@@ -126,8 +136,14 @@ function ShopForm() {
       setLogoUrl(null);
       return;
     }
+    if (cachedLogoPreview.current?.bitmap === logoBitmap) {
+      setLogoUrl(cachedLogoPreview.current.previewUrl);
+      return;
+    }
     try {
-      setLogoUrl(ditheredPreview(logoBitmap));
+      const previewUrl = ditheredPreview(logoBitmap);
+      cachedLogoPreview.current = { bitmap: logoBitmap, previewUrl };
+      setLogoUrl(previewUrl);
     } catch {
       setLogoUrl(null);
     }
@@ -219,6 +235,10 @@ function ShopForm() {
     setLogoProcessing(true);
     try {
       const processed = await processLogo(file, crop);
+      cachedLogoPreview.current = {
+        bitmap: processed.bitmap,
+        previewUrl: processed.previewUrl,
+      };
       setLogoDraft({
         png: processed.png,
         sha256: processed.sha256,
@@ -644,12 +664,14 @@ function ShopForm() {
             {t('office.settings.print_warranty')}
           </label>
         </div>
-        <ReceiptPreview
-          shop={preview}
-          logoUrl={logoUrl}
-          paperMm={previewPaper.paperMm}
-          charsPerLine={previewPaper.charsPerLine}
-        />
+        <Suspense fallback={null}>
+          <ReceiptPreview
+            shop={preview}
+            logoUrl={logoUrl}
+            paperMm={previewPaper.paperMm}
+            charsPerLine={previewPaper.charsPerLine}
+          />
+        </Suspense>
         <button
           type="button"
           className={`${buttonQuiet} self-start`}

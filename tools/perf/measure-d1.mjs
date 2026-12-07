@@ -203,10 +203,26 @@ export function saleRows(tenant, bill, products, customer, day) {
   return { sale, lines, payment, ledger, movements };
 }
 
+const preparedStatements = new WeakMap();
+
+function prepareCached(db, sql) {
+  let cache = preparedStatements.get(db);
+  if (cache === undefined) {
+    cache = new Map();
+    preparedStatements.set(db, cache);
+  }
+  let stmt = cache.get(sql);
+  if (stmt === undefined) {
+    stmt = db.prepare(sql);
+    cache.set(sql, stmt);
+  }
+  return stmt;
+}
+
 export function insert(db, table, row) {
   const fields = Object.keys(row);
   const sql = `INSERT INTO "${table}" (${fields.map((f) => `"${f}"`).join(',')}) VALUES (${fields.map(() => '?').join(',')})`;
-  db.prepare(sql).run(...fields.map((field) => row[field]));
+  prepareCached(db, sql).run(...fields.map((field) => row[field]));
 }
 
 function writeBill(db, tenant, bill, products, customer, day) {
@@ -231,10 +247,12 @@ function writeBill(db, tenant, bill, products, customer, day) {
     ['ledger_entries', ledger],
     ...movements.map((movement) => ['stock_movements', movement]),
   ];
+  const changeLogStmt = prepareCached(
+    db,
+    'INSERT INTO change_log (tenant_id, tbl, row_id, op, row_json, device_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  );
   for (const [table, row] of all) {
-    db.prepare(
-      'INSERT INTO change_log (tenant_id, tbl, row_id, op, row_json, device_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    ).run(
+    changeLogStmt.run(
       tenant,
       table,
       row.id,
@@ -248,7 +266,8 @@ function writeBill(db, tenant, bill, products, customer, day) {
     op_id: `op-${tenant}-${bill}-${index}`,
     result: 'applied',
   }));
-  db.prepare(
+  prepareCached(
+    db,
     'INSERT INTO applied_tx (tenant_id, tx_id, device_id, applied_at, result, results_json) VALUES (?, ?, ?, ?, ?, ?)',
   ).run(
     tenant,

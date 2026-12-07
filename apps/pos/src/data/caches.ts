@@ -40,25 +40,28 @@ export async function recomputeLastSoldDates(
     ),
   );
   const levels = await stockLevels(src).bulkGet(ids);
-  const rows: StockLevel[] = [];
-  for (let index = 0; index < ids.length; index += 1) {
-    const id = ids[index] as string;
-    const level = levels[index];
-    if (level === undefined) continue;
-    const last = (await src
-      .table('sale_lines')
-      .where('[product_id+business_date]')
-      .between([id, ''], [id, '\uffff'], true, true)
-      .reverse()
-      .filter((line) => !voided.has(String(line.sale_id)))
-      .first()) as SyncedRow | undefined;
-    rows.push({
-      product_id: id,
-      on_hand_milli: level.on_hand_milli,
-      last_sold_date:
-        typeof last?.business_date === 'string' ? last.business_date : null,
-    });
-  }
+  const found = await Promise.all(
+    ids.map(async (id, index) => {
+      const level = levels[index];
+      if (level === undefined) return null;
+      const last = (await src
+        .table('sale_lines')
+        .where('[product_id+business_date]')
+        .between([id, ''], [id, '\uffff'], true, true)
+        .reverse()
+        .filter((line) => !voided.has(String(line.sale_id)))
+        .first()) as SyncedRow | undefined;
+      return {
+        product_id: id,
+        on_hand_milli: level.on_hand_milli,
+        last_sold_date:
+          typeof last?.business_date === 'string' ? last.business_date : null,
+      } satisfies StockLevel;
+    }),
+  );
+  const rows = found.filter(
+    (row): row is NonNullable<typeof row> => row !== null,
+  );
   if (rows.length > 0) await stockLevels(src).bulkPut(rows);
 }
 
@@ -386,37 +389,42 @@ export async function rebuildCaches(db: BikriDb): Promise<void> {
   // Two transactions, not one over four stores: the stock cache and the party cache
   // are independent and a large restore should not block both sets of live queries
   // for the whole rebuild. The party pass keeps one party's entries, not every row.
-  await db.transaction(
-    'rw',
-    [db.stock_levels, db.stock_movements, db.sale_lines, db.sale_voids],
+  // Compute stock sums in a read-only transaction first so a long scan never
+  // blocks POS sales waiting for a multi-table `'rw'` lock (`C5`).
+  const { stock, lastSold } = await db.transaction(
+    'r',
+    [db.stock_movements, db.sale_lines, db.sale_voids],
     async () => {
-      await db.stock_levels.clear();
-      const stock = new Map<string, number>();
+      const nextStock = new Map<string, number>();
       await db.stock_movements.each((m) => {
         const id = String(m.product_id);
-        stock.set(id, (stock.get(id) ?? 0) + Number(m.qty_delta_milli));
+        nextStock.set(id, (nextStock.get(id) ?? 0) + Number(m.qty_delta_milli));
       });
       // The slow-mover report reads this instead of one reverse seek per product.
       const voided = new Set(
         (await db.sale_voids.toArray()).map((row) => String(row.sale_id)),
       );
-      const lastSold = new Map<string, string>();
-      await db.sale_lines.orderBy('business_date').each((line) => {
+      const nextLastSold = new Map<string, string>();
+      await db.sale_lines.each((line) => {
         if (!line.product_id || voided.has(String(line.sale_id))) return;
         const date = String(line.business_date ?? '');
         if (date === '') return;
         const id = String(line.product_id);
-        if (date > (lastSold.get(id) ?? '')) lastSold.set(id, date);
+        if (date > (nextLastSold.get(id) ?? '')) nextLastSold.set(id, date);
       });
-      await db.stock_levels.bulkPut(
-        [...stock].map(([product_id, on_hand_milli]) => ({
-          product_id,
-          on_hand_milli,
-          last_sold_date: lastSold.get(product_id) ?? null,
-        })),
-      );
+      return { stock: nextStock, lastSold: nextLastSold };
     },
   );
+  await db.transaction('rw', [db.stock_levels], async () => {
+    await db.stock_levels.clear();
+    await db.stock_levels.bulkPut(
+      [...stock].map(([product_id, on_hand_milli]) => ({
+        product_id,
+        on_hand_milli,
+        last_sold_date: lastSold.get(product_id) ?? null,
+      })),
+    );
+  });
   // Let live queries and a sale written during a restore run between the two passes.
   await new Promise((resolve) => setTimeout(resolve, 0));
   await db.transaction(

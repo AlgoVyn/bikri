@@ -126,6 +126,11 @@ function packOpaqueGrayRgba(
   height: number,
   widthBytes: number,
 ): Uint8Array | null {
+  if ((pixels[3] ?? 0) !== 255) return null;
+  const r0 = pixels[0] ?? 0;
+  const g0 = pixels[1] ?? 0;
+  const b0 = pixels[2] ?? 0;
+  if (r0 !== g0 || g0 !== b0) return null;
   const data = new Uint8Array(widthBytes * height);
   let index = 0;
   for (let y = 0; y < height; y += 1) {
@@ -158,6 +163,8 @@ function packOpaqueMonoGray(
   height: number,
   widthBytes: number,
 ): Uint8Array | null {
+  const v0 = pixels[0] ?? 255;
+  if (v0 !== 0 && v0 !== 255) return null;
   const data = new Uint8Array(widthBytes * height);
   let index = 0;
   for (let y = 0; y < height; y += 1) {
@@ -248,33 +255,28 @@ export function encodeGsV0(packed: PackedBitmap): Uint8Array {
   if (packed.data.length < needed) {
     throw new Error('raster data is shorter than width*height');
   }
-  const parts: Uint8Array[] = [];
+  const bandCount = Math.ceil(packed.height / 255);
+  const out = new Uint8Array(needed + bandCount * 8);
   const xL = packed.widthBytes & 0xff;
   const xH = (packed.widthBytes >> 8) & 0xff;
   let row = 0;
+  let offset = 0;
   while (row < packed.height) {
     const band = Math.min(255, packed.height - row);
-    const header = new Uint8Array([
-      0x1d,
-      0x76,
-      0x30,
-      0x00,
-      xL,
-      xH,
-      band & 0xff,
-      (band >> 8) & 0xff,
-    ]);
+    out[offset] = 0x1d;
+    out[offset + 1] = 0x76;
+    out[offset + 2] = 0x30;
+    out[offset + 3] = 0x00;
+    out[offset + 4] = xL;
+    out[offset + 5] = xH;
+    out[offset + 6] = band & 0xff;
+    out[offset + 7] = (band >> 8) & 0xff;
+    offset += 8;
     const start = row * packed.widthBytes;
-    const body = packed.data.subarray(start, start + band * packed.widthBytes);
-    parts.push(header, body);
+    const len = band * packed.widthBytes;
+    out.set(packed.data.subarray(start, start + len), offset);
+    offset += len;
     row += band;
-  }
-  const length = parts.reduce((sum, part) => sum + part.length, 0);
-  const out = new Uint8Array(length);
-  let offset = 0;
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.length;
   }
   return out;
 }
@@ -327,7 +329,11 @@ export function scaleToFit(
     }
     return { width, height, data, format: 'gray' };
   }
-  const luma = toLuma(source);
+  if (source.format === 'gray' && source.data.length < width * height) {
+    throw new Error('gray buffer length does not match width*height');
+  }
+  const samples: ArrayLike<number> =
+    source.format === 'gray' ? source.data : toLuma(source);
   const data = new Uint8Array(targetWidth * targetHeight);
   for (let y = 0; y < targetHeight; y += 1) {
     const y0 = (y * height) / targetHeight;
@@ -343,7 +349,7 @@ export function scaleToFit(
       let count = 0;
       for (let sy = yStart; sy < yEnd; sy += 1) {
         for (let sx = xStart; sx < xEnd; sx += 1) {
-          sum += luma[sy * width + sx] ?? 255;
+          sum += samples[sy * width + sx] ?? 255;
           count += 1;
         }
       }

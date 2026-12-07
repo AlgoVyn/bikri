@@ -22,6 +22,10 @@ export class PrintError extends Error {
   }
 }
 
+export function errorCode(err: unknown): PrintErrorCode {
+  return err instanceof PrintError ? err.code : 'FAILED';
+}
+
 export const USB_CHUNK = 4096;
 export const JOB_TIMEOUT_MS = 8000;
 /**

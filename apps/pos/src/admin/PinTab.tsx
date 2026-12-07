@@ -7,7 +7,12 @@ import {
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../components/Toast.tsx';
-import { adminErrorMessage, listOwners, resetOwnerPin } from './api.ts';
+import {
+  adminErrorMessage,
+  listOwners,
+  resetOwnerPin,
+  useAdminQuery,
+} from './api.ts';
 import {
   AdminErrorState,
   Field,
@@ -15,7 +20,6 @@ import {
   Panel,
   primaryBtn,
 } from './ui.tsx';
-import { useAdminQuery } from './useAdminQuery.ts';
 
 export function PinTab({ tenantId }: { tenantId: string }) {
   const { t } = useTranslation();

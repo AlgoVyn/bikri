@@ -262,7 +262,7 @@ export const DEXIE_SCHEMA_V18 = {
 } as const;
 
 /** Latest local schema, for diagnostics and tests (D-320). */
-export const DEXIE_SCHEMA_VERSION = 21;
+export const DEXIE_SCHEMA_VERSION = 22;
 
 /**
  * V19 adds `sales.[device_id+created_at]` so a day close reads only its till's bills
@@ -294,7 +294,27 @@ export const DEXIE_SCHEMA_V20 = {
  */
 export const DEXIE_SCHEMA_V21 = DEXIE_SCHEMA_V20;
 
-export type DexieTableName = keyof typeof DEXIE_SCHEMA_V21;
+/**
+ * V22 (7 Dec performance review, H11/L5) adds `payments.[purpose+created_at]`,
+ * `sales.[branch_id+business_date]`, and `sales.[device_id+business_date]`, and drops
+ * 7 small-table indexes (`branches.deleted_at`, `devices.branch_id`, `staff.active`,
+ * `staff.deleted_at`, `categories.deleted_at`, `expense_categories.{code,sort_order}`).
+ * Local-only index upgrade: no row rewrite, no server or wire change.
+ */
+export const DEXIE_SCHEMA_V22 = {
+  ...DEXIE_SCHEMA_V21,
+  branches: 'id',
+  devices: 'id',
+  staff: 'id',
+  categories: 'id, sort_order',
+  expense_categories: 'id',
+  payments:
+    'id, business_date, sale_id, [device_id+created_at], created_at, [purpose+created_at]',
+  sales:
+    'id, &invoice_no, business_date, created_at, [device_id+invoice_seq], status, [device_id+created_at], [branch_id+business_date], [device_id+business_date]',
+} as const;
+
+export type DexieTableName = keyof typeof DEXIE_SCHEMA_V22;
 
 export const LOCAL_ONLY_TABLES = [
   'outbox',
@@ -632,23 +652,22 @@ async function repairStockCache(tx: Transaction): Promise<void> {
     stock.set(id, (stock.get(id) ?? 0) + Number(movement.qty_delta_milli ?? 0));
   });
   const levels = tx.table('stock_levels') as Table<StockLevel, string>;
+  const existing = await levels.toArray();
   const seen = new Set<string>();
-  await levels.toCollection().modify((level) => {
+  const next: StockLevel[] = existing.map((level) => {
     seen.add(level.product_id);
-    level.on_hand_milli = stock.get(level.product_id) ?? 0;
-    delete level.last_sold_date;
+    return {
+      product_id: level.product_id,
+      on_hand_milli: stock.get(level.product_id) ?? 0,
+    };
   });
   // A movement can exist without its derived level after an interrupted cache write.
   // Insert the missing rows so the one-time repair is complete; `last_sold_date` stays
   // absent so `slowMoversReport` backfills it from non-voided sale lines.
-  const missing = [...stock].filter(([productId]) => !seen.has(productId));
-  if (missing.length > 0)
-    await levels.bulkPut(
-      missing.map(([product_id, on_hand_milli]) => ({
-        product_id,
-        on_hand_milli,
-      })),
-    );
+  for (const [product_id, on_hand_milli] of stock) {
+    if (!seen.has(product_id)) next.push({ product_id, on_hand_milli });
+  }
+  if (next.length > 0) await levels.bulkPut(next);
 }
 
 export class BikriDb extends Dexie {
@@ -814,9 +833,11 @@ export class BikriDb extends Dexie {
       .stores(DEXIE_SCHEMA_V20)
       .upgrade((tx) => moveRuntimeKv(tx));
     // V21 repairs pre-v1.2.17 stock/dates once; the report backfills dates on demand.
-    this.version(DEXIE_SCHEMA_VERSION)
+    this.version(21)
       .stores(DEXIE_SCHEMA_V21)
       .upgrade((tx) => repairStockCache(tx));
+    // V22 adds hot compound indexes and drops 7 unqueried small-table indexes.
+    this.version(DEXIE_SCHEMA_VERSION).stores(DEXIE_SCHEMA_V22);
   }
 }
 

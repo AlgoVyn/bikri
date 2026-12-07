@@ -7,9 +7,14 @@ import {
 } from '@bikri/core';
 import type { BikriDb, MasterRow } from '@bikri/db';
 import { csvCell } from '../lib/csv.ts';
-import { productAudit, trackStockAudit } from './catalog.ts';
 import { createProduct, type LedgerContext } from './products.ts';
-import { type WriteOptions, writeAction, writeScope } from './write.ts';
+import {
+  type AuditLogInput,
+  auditLogMany,
+  type WriteOptions,
+  writeAction,
+  writeScope,
+} from './write.ts';
 
 // Import spreadsheet (screens/08 § Import spreadsheet). Parsing of CSV / XLSX files happens in
 // the UI (papaparse / read-excel-file, loaded on demand); this module works on a grid of strings.
@@ -597,6 +602,50 @@ export async function runImport(
           categories.set(key, row.id);
           return row.id;
         };
+        const updateIds = chunk
+          .filter((r) => r.action === 'update' && r.productId)
+          .map((r) => r.productId as string);
+        const beforeById = new Map<string, MasterRow>();
+        const levelById = new Map<string, number>();
+        const barcodesByProduct = new Map<string, Set<string>>();
+        if (updateIds.length > 0) {
+          const [beforeRows, levelRows, barcodeRows] = await Promise.all([
+            w.table<MasterRow>('products').bulkGet(updateIds),
+            w
+              .table<{ id: string; on_hand_milli: number }, string>(
+                'stock_levels',
+              )
+              .bulkGet(updateIds),
+            w
+              .table<MasterRow>('product_barcodes')
+              .where('product_id')
+              .anyOf(updateIds)
+              .toArray(),
+          ]);
+          for (let i = 0; i < updateIds.length; i += 1) {
+            const id = updateIds[i];
+            const row = beforeRows[i];
+            if (id && row) beforeById.set(id, row);
+            const lvl = levelRows[i];
+            if (id && lvl) levelById.set(id, Number(lvl.on_hand_milli ?? 0));
+          }
+          for (const b of barcodeRows) {
+            if (b.deleted_at) continue;
+            const pid = String(b.product_id);
+            let set = barcodesByProduct.get(pid);
+            if (!set) {
+              set = new Set<string>();
+              barcodesByProduct.set(pid, set);
+            }
+            set.add(String(b.barcode));
+          }
+        }
+        const productUpdates: {
+          id: string;
+          patch: Record<string, string | number | null>;
+        }[] = [];
+        const barcodeCreates: { product_id: string; barcode: string }[] = [];
+        const audits: AuditLogInput[] = [];
         for (const r of chunk) {
           const p = r.parsed;
           if (r.action === 'new') {
@@ -625,7 +674,7 @@ export async function runImport(
             continue;
           }
           const id = r.productId as string;
-          const before = await w.table<MasterRow>('products').get(id);
+          const before = beforeById.get(id);
           if (!before || before.deleted_at) continue;
           // Re-check the live value here, not only in preview: a sync or sale between
           // preview and confirm must not switch a tracked product to an integer unit
@@ -636,10 +685,7 @@ export async function runImport(
               ? Number(before.track_stock) === 1
               : p.track_stock;
           if (willTrack && !qtyAllowsDecimals(nextUnit)) {
-            const level = await w
-              .table<{ on_hand_milli: number }, string>('stock_levels')
-              .get(id);
-            const onHand = Number(level?.on_hand_milli ?? 0);
+            const onHand = levelById.get(id) ?? 0;
             const minStock =
               p.min_stock_milli ?? Number(before.min_stock_milli ?? 0);
             if (onHand % 1000 !== 0 || minStock % 1000 !== 0) {
@@ -657,51 +703,59 @@ export async function runImport(
           if (p.min_stock_milli !== null)
             patch.min_stock_milli = p.min_stock_milli;
           if (p.track_stock !== null) patch.track_stock = p.track_stock ? 1 : 0;
-          await w.update('products', id, patch);
+          productUpdates.push({ id, patch });
           if (p.price !== null && Number(before.price) !== p.price) {
-            await productAudit(
-              w,
-              ctx,
-              'price_change',
-              id,
-              { price: before.price },
-              { price: p.price },
-            );
+            audits.push({
+              action: 'price_change',
+              entity: 'products',
+              entity_id: id,
+              before_json: JSON.stringify({ price: before.price }),
+              after_json: JSON.stringify({ price: p.price }),
+              device_id: ctx.device_id,
+              staff_id: ctx.staff_id,
+              created_at: w.now,
+            });
           }
           const beforeTrack = Number(before.track_stock) === 1 ? 1 : 0;
           const afterTrack =
             p.track_stock === null ? beforeTrack : p.track_stock ? 1 : 0;
-          await trackStockAudit(
-            w,
-            ctx,
-            id,
-            beforeTrack,
-            afterTrack,
-            Number(before.min_stock_milli ?? 0),
-            p.min_stock_milli !== null
-              ? p.min_stock_milli
-              : Number(before.min_stock_milli ?? 0),
-          );
-          const have = new Set(
-            (
-              await w
-                .table<MasterRow>('product_barcodes')
-                .where('product_id')
-                .equals(id)
-                .toArray()
-            )
-              .filter((b) => !b.deleted_at)
-              .map((b) => String(b.barcode)),
-          );
+          if (beforeTrack !== afterTrack) {
+            const minBefore = Number(before.min_stock_milli ?? 0);
+            const minAfter =
+              p.min_stock_milli !== null ? p.min_stock_milli : minBefore;
+            const auditBefore: Record<string, number> = {
+              track_stock: beforeTrack,
+            };
+            const auditAfter: Record<string, number> = {
+              track_stock: afterTrack,
+            };
+            if (minBefore !== minAfter) {
+              auditBefore.min_stock_milli = minBefore;
+              auditAfter.min_stock_milli = minAfter;
+            }
+            audits.push({
+              action: 'track_stock_change',
+              entity: 'products',
+              entity_id: id,
+              before_json: JSON.stringify(auditBefore),
+              after_json: JSON.stringify(auditAfter),
+              device_id: ctx.device_id,
+              staff_id: ctx.staff_id,
+              created_at: w.now,
+            });
+          }
+          const have = barcodesByProduct.get(id) ?? new Set<string>();
           for (const b of p.barcodes) {
-            if (!have.has(b))
-              await w.create('product_barcodes', {
-                product_id: id,
-                barcode: b,
-              });
+            if (!have.has(b)) {
+              have.add(b);
+              barcodeCreates.push({ product_id: id, barcode: b });
+            }
           }
           result.updated += 1;
         }
+        await w.updateMany('products', productUpdates);
+        await w.createMany('product_barcodes', barcodeCreates);
+        await auditLogMany(w, audits);
       },
       {
         actor: ctx.staff_id,

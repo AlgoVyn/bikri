@@ -11,7 +11,6 @@ import { getKv, setKv } from '../data/kv.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { escapeLabelHtml } from '../lib/labelEscape.ts';
-import { printLabelHtml } from '../lib/labelPrint.ts';
 import { formatShopMoney } from '../lib/money.ts';
 import { SettingsGuard } from './Guard.tsx';
 import { SettingsPageLayout } from './Layout.tsx';
@@ -78,6 +77,7 @@ function LabelsContent() {
     try {
       const barcode = 'BIKRI-TEST';
       const svg = barcodeLabelSvg(barcode, LABEL_SIZES[form.size], form.dpi);
+      const { printLabelHtml } = await import('../lib/labelPrint.ts');
       await printLabelHtml(
         [
           `<div class="label">

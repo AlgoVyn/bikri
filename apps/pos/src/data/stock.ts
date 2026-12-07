@@ -268,12 +268,6 @@ export async function countProductsWithLevels(
   db: BikriDb,
   scope: CountScope,
 ): Promise<{ products: MasterRow[]; levels: Map<string, number> }> {
-  const levels = new Map(
-    (await db.stock_levels.toArray()).map((l) => [
-      l.product_id,
-      l.on_hand_milli,
-    ]),
-  );
   const source =
     scope.kind === 'category'
       ? await db.products
@@ -281,14 +275,25 @@ export async function countProductsWithLevels(
           .equals(scope.categoryId)
           .toArray()
       : await db.products.where('track_stock').equals(1).toArray();
-  const products = source.filter((p) => {
-    if (p.deleted_at || p.track_stock !== 1) return false;
-    if (scope.kind === 'low') {
-      const min = Number(p.min_stock_milli ?? 0);
-      return min > 0 && (levels.get(p.id) ?? 0) <= min;
+  const active = source.filter((p) => !p.deleted_at && p.track_stock === 1);
+  const levels = new Map<string, number>();
+  if (scope.kind === 'category' && active.length <= 500) {
+    const fetched = await db.stock_levels.bulkGet(active.map((p) => p.id));
+    for (const row of fetched) {
+      if (row) levels.set(row.product_id, row.on_hand_milli);
     }
-    return true;
-  });
+  } else {
+    for (const l of await db.stock_levels.toArray()) {
+      levels.set(l.product_id, l.on_hand_milli);
+    }
+  }
+  const products =
+    scope.kind === 'low'
+      ? active.filter((p) => {
+          const min = Number(p.min_stock_milli ?? 0);
+          return min > 0 && (levels.get(p.id) ?? 0) <= min;
+        })
+      : active;
   return {
     products: products.sort((a, b) =>
       String(a.name_en).localeCompare(String(b.name_en)),

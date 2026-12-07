@@ -210,27 +210,40 @@ export function HomePage() {
   const timeZone = useShopTimeZone();
   const { today, yesterday, now } = useBusinessDates(timeZone);
 
+  const productsCount = useLiveQuery(async () => {
+    const db = getDb();
+    return (
+      (await db.products.count()) -
+      (await db.products.where('deleted_at').above(0).count())
+    );
+  }, []);
+  const printerConfigured = useLiveQuery(async () => {
+    const row = await getDb().kv.get('printer');
+    return hasConfiguredPrinter(
+      (row?.value ?? null) as import('../data/receipt.ts').PrinterKv | null,
+    );
+  }, []);
+
   const data = useLiveQuery(async (): Promise<HomeData> => {
     const db = getDb();
-    const branch = await defaultBranch(db);
+    const [branch, totalSales, voidSales, todaySummary, bills] =
+      await Promise.all([
+        defaultBranch(db),
+        db.sales.count(),
+        db.sales.where('status').equals('void').count(),
+        summary(db, { from: today, to: today }),
+        recentBills(db),
+      ]);
     return {
       branchName: String(branch?.name ?? ''),
-      products:
-        (await db.products.count()) -
-        (await db.products.where('deleted_at').above(0).count()),
-      printer: hasConfiguredPrinter(
-        ((await db.kv.get('printer'))?.value ?? null) as
-          | import('../data/receipt.ts').PrinterKv
-          | null,
-      ),
+      products: 0,
+      printer: false,
       // Native counts: `noneOf` on the status index falls back to one cursor request
       // per bill and is quadratic on a busy shop (D-228). The checklist only needs
       // whether a non-void bill exists, so subtract the native void count.
-      salesCount:
-        (await db.sales.count()) -
-        (await db.sales.where('status').equals('void').count()),
-      today: await summary(db, { from: today, to: today }),
-      recent: (await recentBills(db)).filter(({ sale }) =>
+      salesCount: totalSales - voidSales,
+      today: todaySummary,
+      recent: bills.filter(({ sale }) =>
         billVisible(
           role,
           support,
@@ -241,6 +254,8 @@ export function HomePage() {
       ),
     };
   }, [today, yesterday, role, support, branchId, can]);
+  const hasProducts = productsCount ?? data?.products;
+  const hasPrinter = printerConfigured ?? false;
 
   // Expected cash reads every payment/cash move/expense since the last close, so it
   // is not part of the main live query: a sale re-renders Home but does not re-read a
@@ -267,10 +282,18 @@ export function HomePage() {
     const stop = onLocalWrite((_count, tables) => {
       if (tables.some((table) => CASH_TABLES.has(table))) queue();
     });
-    const every = window.setInterval(() => void load(), 60_000);
+    const every = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void load();
+    }, 60_000);
+    const onVisibility = () => {
+      if (!document.hidden) void load();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       alive = false;
       stop();
+      document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(every);
       if (timer) clearTimeout(timer);
     };
@@ -332,10 +355,18 @@ export function HomePage() {
     const stop = onLocalWrite((_count, tables) => {
       if (tables.some((table) => ATTENTION_TABLES.has(table))) queue(tables);
     });
-    const every = window.setInterval(() => void load(), 60_000);
+    const every = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void load();
+    }, 60_000);
+    const onVisibility = () => {
+      if (!document.hidden) void load();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       alive = false;
       stop();
+      document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(every);
       if (timer) clearTimeout(timer);
     };
@@ -478,12 +509,12 @@ export function HomePage() {
       {data &&
       role === 'owner' &&
       !readOnly &&
-      data.products > 0 &&
+      (hasProducts ?? 0) > 0 &&
       !onboardingDismissed &&
-      !(data.products > 0 && data.printer && data.salesCount > 0) ? (
+      !((hasProducts ?? 0) > 0 && hasPrinter && data.salesCount > 0) ? (
         <GettingStarted
-          products={data.products}
-          printer={data.printer}
+          products={hasProducts ?? 0}
+          printer={hasPrinter}
           hasSale={data.salesCount > 0}
           onDismiss={() => {
             try {
@@ -496,7 +527,7 @@ export function HomePage() {
         />
       ) : null}
 
-      {data && data.products === 0 ? (
+      {hasProducts === 0 ? (
         <div className="flex flex-col gap-6">
           <section
             className="rounded-card border border-divider bg-surface p-4 shadow-card"

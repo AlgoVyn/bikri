@@ -892,4 +892,204 @@ describe('T-062 performance', () => {
     ]);
     expect(removed.results[0]?.error_code).toBe('CONSTRAINT_FAILED');
   }, 60_000);
+
+  it('validates five 20-component bundle recipes in one tx cleanly (C3)', async () => {
+    const shop = await seedShop('Perf bundles', { budget: 100_000 });
+    const now = Date.now();
+    const tx = newId(now);
+    const ops: ReturnType<typeof op>[] = [];
+    // Seed 20 simple components directly so the push focuses on 5×20 recipe ops (105 ops).
+    const stmts: D1PreparedStatement[] = [];
+    const componentIds: string[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      const compId = newId(now);
+      componentIds.push(compId);
+      stmts.push(
+        env.DB.prepare(
+          `INSERT INTO products (tenant_id, id, name_en, sku, price, kind, track_stock, created_at, updated_at)
+           VALUES (?1, ?2, ?3, ?4, 10000, 'simple', 0, ?5, ?5)`,
+        ).bind(shop.tenantId, compId, `Comp ${i}`, `CMP-${i}`, now),
+      );
+    }
+    await env.DB.batch(stmts);
+    for (let b = 0; b < 5; b += 1) {
+      const bundleId = newId(now);
+      ops.push(
+        op(
+          'products',
+          'upsert',
+          productRow(
+            bundleId,
+            {
+              name_en: `Bundle ${b}`,
+              sku: `BND-${b}`,
+              price: 180000,
+              kind: 'bundle',
+              track_stock: 0,
+            },
+            now,
+          ),
+          { tx_id: tx, base_rev: 0 },
+        ),
+      );
+      for (let i = 0; i < 20; i += 1) {
+        ops.push(
+          op(
+            'bundle_items',
+            'upsert',
+            {
+              id: newId(now),
+              bundle_id: bundleId,
+              component_product_id: componentIds[i],
+              qty_milli: 1000,
+              sort_order: i,
+              created_at: now,
+              updated_at: now,
+              updated_by: IDS.owner,
+            },
+            { tx_id: tx, base_rev: 0 },
+          ),
+        );
+      }
+    }
+    const res = await pushOk(shop.admin, ops);
+    expect(res.results).toHaveLength(105);
+    expect(res.results.map((row) => row.error_code ?? null)).toEqual(
+      Array(105).fill(null),
+    );
+  }, 60_000);
+
+  it('skips redundant 0048 trigger and duplicate product change_log on a 10-line tracked delivery (H14)', async () => {
+    const shop = await seedShop('Perf delivery', { budget: 100_000 });
+    const now = Date.now();
+    const today = new Date(now).toISOString().slice(0, 10);
+    const day = businessDate(now);
+    const pids: string[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      const id = newId(now);
+      pids.push(id);
+      await env.DB.prepare(
+        `INSERT INTO products (tenant_id, id, name_en, sku, price, last_cost, avg_cost, track_stock, created_at, updated_at, rev)
+         VALUES (?1, ?2, ?3, ?4, 100000, 50000, 50000, 1, ?5, ?5, 1)`,
+      )
+        .bind(shop.tenantId, id, `Item ${i}`, `DEL-${i}`, now - 10_000)
+        .run();
+    }
+    const tx = newId(now);
+    const purchaseId = newId(now);
+    const ops: ReturnType<typeof op>[] = [
+      op(
+        'purchases',
+        'insert',
+        {
+          id: purchaseId,
+          supplier_id: IDS.supplier,
+          supplier_invoice_no: 'DEL-PERF-1',
+          other_charges: 0,
+          total: 550000,
+          paid_now: 0,
+          paid_method: null,
+          line_count: 10,
+          note: '',
+          branch_id: shop.branchId,
+          device_id: shop.admin.id,
+          staff_id: IDS.owner,
+          business_date: day,
+          created_at: now,
+        },
+        { tx_id: tx },
+      ),
+      op(
+        'ledger_entries',
+        'insert',
+        {
+          id: newId(now),
+          party_type: 'supplier',
+          party_id: IDS.supplier,
+          amount: 550000,
+          source_type: 'purchase',
+          source_id: purchaseId,
+          note: '',
+          branch_id: shop.branchId,
+          device_id: shop.admin.id,
+          staff_id: IDS.owner,
+          business_date: day,
+          created_at: now,
+        },
+        { tx_id: tx },
+      ),
+    ];
+    for (let i = 0; i < 10; i += 1) {
+      const pid = pids[i]!;
+      ops.push(
+        op(
+          'purchase_lines',
+          'insert',
+          {
+            id: newId(now),
+            purchase_id: purchaseId,
+            line_no: i + 1,
+            product_id: pid,
+            qty_milli: 1000,
+            unit_cost: 55000,
+            line_total: 55000,
+            charges_alloc: 0,
+            landed_unit_cost: 55000,
+            created_at: now,
+          },
+          { tx_id: tx },
+        ),
+        op(
+          'stock_movements',
+          'insert',
+          {
+            id: newId(now),
+            product_id: pid,
+            qty_delta_milli: 1000,
+            reason_code: 'purchase',
+            ref_type: 'purchase',
+            ref_id: purchaseId,
+            unit_cost: 55000,
+            note: '',
+            branch_id: shop.branchId,
+            device_id: shop.admin.id,
+            staff_id: IDS.owner,
+            business_date: day,
+            created_at: now,
+          },
+          { tx_id: tx },
+        ),
+        op(
+          'products',
+          'upsert',
+          productRow(
+            pid,
+            {
+              last_cost: 55000,
+              updated_at: now,
+              updated_by: IDS.owner,
+            },
+            now,
+          ),
+          {
+            tx_id: tx,
+            base_rev: 1,
+            changed_fields: ['last_cost'],
+          },
+        ),
+      );
+    }
+    const res = await pushOk(shop.admin, ops);
+    expect(res.results).toHaveLength(32);
+    expect(res.results.map((row) => row.error_code ?? null)).toEqual(
+      Array(32).fill(null),
+    );
+    const usage = await env.DB.prepare(
+      'SELECT rows_written FROM tenant_usage WHERE tenant_id = ?1 AND day = ?2',
+    )
+      .bind(shop.tenantId, today)
+      .first<{ rows_written: number }>();
+    // Before H14: ~231 rows written. With 0050 trigger guard + deduplicated change_log: <= 198.
+    expect(Number(usage?.rows_written ?? 0)).toBeLessThan(200);
+  }, 60_000);
 });

@@ -32,7 +32,10 @@ export function useShopName(): string | null {
       () =>
         safeDbQuery(async () => {
           const db = getDb();
-          const shop = (await db.shop.toArray()).find((s) => !s.deleted_at);
+          const candidate =
+            (await db.shop.get('shop')) ??
+            (await db.shop.toCollection().first());
+          const shop = candidate && !candidate.deleted_at ? candidate : null;
           if (shop?.name) return String(shop.name);
           return (await tenantInfo(db))?.display_name ?? null;
         }, null),
@@ -82,6 +85,7 @@ export function useSyncStatus() {
       phase: state.phase,
       progress: state.progress,
       error: state.error,
+      lastSyncAt: state.lastSyncAt,
     })),
   );
   const counts = useLiveQuery(async () => {
@@ -115,6 +119,11 @@ export function useSyncStatus() {
   }, []);
   if (!counts) return null;
 
+  const effectiveLastSync =
+    sync.lastSyncAt !== null
+      ? Math.max(sync.lastSyncAt, counts.lastSync ?? 0)
+      : counts.lastSync;
+
   const ago = (at: number | null) =>
     at
       ? t('shell.sync_ago', {
@@ -123,7 +132,7 @@ export function useSyncStatus() {
       : t('shell.sync_never');
   let label = t('shell.sync_synced');
   let detail = t('shell.sync_detail_synced', {
-    ago: ago(counts.lastSync),
+    ago: ago(effectiveLastSync),
     count: counts.pending,
   });
   let state = 'synced';
@@ -170,7 +179,7 @@ export function useSyncStatus() {
     label = t('shell.sync_waiting', { count: counts.pending });
     detail = t('shell.sync_detail_pending', {
       count: counts.pending,
-      ago: ago(counts.lastSync),
+      ago: ago(effectiveLastSync),
     });
   } else if (sync.phase === 'syncing') {
     label = t('shell.sync_syncing');

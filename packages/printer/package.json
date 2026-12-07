@@ -5,6 +5,9 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./escpos": "./src/escpos.ts",
+    "./labels": "./src/labels/layout.ts",
+    "./raster": "./src/raster.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {

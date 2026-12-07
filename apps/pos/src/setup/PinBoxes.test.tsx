@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { loadArea } from '../i18n/areaLoader.ts';
 import { initI18n } from '../i18n/i18n.ts';
 import { PinBoxes } from './PinBoxes.tsx';
 
@@ -14,6 +15,7 @@ function Harness() {
 
 beforeAll(async () => {
   await initI18n('en');
+  await loadArea('office', 'en');
 });
 
 describe('PinBoxes', () => {

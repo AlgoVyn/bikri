@@ -16,6 +16,7 @@ import (
 const (
 	maxJobs  = 100
 	maxJobID = 80
+	maxPages = 200
 	// statusPollTTL coalesces the till's 100 ms status polls. A CUPS poll runs
 	// one or two `lpstat` subprocesses; five polls per second per job was pure
 	// process churn for a state the spooler updates far more slowly (L11/M22).
@@ -26,14 +27,15 @@ var jobIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,80}$`)
 
 // JobRequest is the JSON body of POST /v1/jobs.
 type JobRequest struct {
-	JobID     string `json:"jobId"`
-	Printer   string `json:"printer"`
-	Mode      string `json:"mode"`
-	PaperMM   int    `json:"paperMm"`
-	WidthDots int    `json:"widthDots"`
-	Copies    int    `json:"copies"`
-	Encoding  string `json:"encoding"`
-	Data      string `json:"data"`
+	JobID     string   `json:"jobId"`
+	Printer   string   `json:"printer"`
+	Mode      string   `json:"mode"`
+	PaperMM   int      `json:"paperMm"`
+	WidthDots int      `json:"widthDots"`
+	Copies    int      `json:"copies"`
+	Encoding  string   `json:"encoding"`
+	Data      string   `json:"data,omitempty"`
+	Pages     []string `json:"pages,omitempty"`
 }
 
 // JobStatus is the public state of one job.
@@ -148,28 +150,57 @@ func (m *Manager) Submit(ctx context.Context, req *JobRequest) (*JobStatus, erro
 		return m.copy(rec), nil
 	}
 
-	data, err := decodeData(req.Data)
-	// The base64 text is the largest allocation in the request; drop this reference
-	// before the printer runs instead of keeping it alive for the whole job.
-	req.Data = ""
-	if err != nil {
-		m.update(rec, "failed", "PAYLOAD_INVALID", err.Error())
-		return m.copy(rec), nil
-	}
-	// Driver mode sends a PNG to the OS driver. Check the IHDR centrally before
-	// any backend decodes it: CUPS hands the file to a filter, so validating only
-	// in the Windows path left Linux/macOS open to decompression bombs. The
-	// validated dimensions travel with the job so the backend does not decode
-	// the header a second time (L11).
-	imageWidth, imageHeight := 0, 0
-	if req.Mode == "driver" {
-		width, height, err := backend.ImageConfig(data)
-		if err != nil {
-			code, detail := backendError(err)
-			m.update(rec, "failed", code, detail)
+	var (
+		data        []byte
+		pages       [][]byte
+		pageSizes   [][2]int
+		imageWidth  int
+		imageHeight int
+	)
+	if len(req.Pages) > 0 {
+		pages = make([][]byte, len(req.Pages))
+		pageSizes = make([][2]int, len(req.Pages))
+		for i, encoded := range req.Pages {
+			raw, decodeErr := decodeData(encoded)
+			req.Pages[i] = ""
+			if decodeErr != nil {
+				m.update(rec, "failed", "PAYLOAD_INVALID", decodeErr.Error())
+				return m.copy(rec), nil
+			}
+			width, height, cfgErr := backend.ImageConfig(raw)
+			if cfgErr != nil {
+				code, detail := backendError(cfgErr)
+				m.update(rec, "failed", code, detail)
+				return m.copy(rec), nil
+			}
+			pages[i] = raw
+			pageSizes[i] = [2]int{width, height}
+		}
+		req.Pages = nil
+	} else {
+		var decodeErr error
+		data, decodeErr = decodeData(req.Data)
+		// The base64 text is the largest allocation in the request; drop this reference
+		// before the printer runs instead of keeping it alive for the whole job.
+		req.Data = ""
+		if decodeErr != nil {
+			m.update(rec, "failed", "PAYLOAD_INVALID", decodeErr.Error())
 			return m.copy(rec), nil
 		}
-		imageWidth, imageHeight = width, height
+		// Driver mode sends a PNG to the OS driver. Check the IHDR centrally before
+		// any backend decodes it: CUPS hands the file to a filter, so validating only
+		// in the Windows path left Linux/macOS open to decompression bombs. The
+		// validated dimensions travel with the job so the backend does not decode
+		// the header a second time (L11).
+		if req.Mode == "driver" {
+			width, height, cfgErr := backend.ImageConfig(data)
+			if cfgErr != nil {
+				code, detail := backendError(cfgErr)
+				m.update(rec, "failed", code, detail)
+				return m.copy(rec), nil
+			}
+			imageWidth, imageHeight = width, height
+		}
 	}
 	unlock, err := m.lockPrinter(ctx, req.Printer)
 	if err != nil {
@@ -199,13 +230,16 @@ func (m *Manager) Submit(ctx context.Context, req *JobRequest) (*JobStatus, erro
 		Copies:      copies,
 		Encoding:    req.Encoding,
 		Data:        data,
+		Pages:       pages,
 		ImageWidth:  imageWidth,
 		ImageHeight: imageHeight,
+		PageSizes:   pageSizes,
 	}
-	// The backend owns the payload now. Dropping this reference means a driver
-	// backend can nil its own copy after decoding and let the encoded PNG be
-	// collected while the spooler runs (M17.3).
+	// The backend owns the payload now. Dropping these references means a driver
+	// backend can nil its own copy after decoding and let encoded PNGs be
+	// collected while the spooler runs (M17.3, H2).
 	data = nil
+	pages = nil
 	spoolID, printErr := m.backend.Print(ctx, printJob)
 	if printErr != nil {
 		code, detail := backendError(printErr)
@@ -498,8 +532,26 @@ func validateRequest(req JobRequest) error {
 	if req.Copies < 0 || req.Copies > 3 {
 		return errors.New("copies must be 0-3")
 	}
-	if strings.TrimSpace(req.Data) == "" {
-		return errors.New("data is required")
+	hasData := strings.TrimSpace(req.Data) != ""
+	hasPages := len(req.Pages) > 0
+	if hasData && hasPages {
+		return errors.New("send either data or pages, not both")
+	}
+	if !hasData && !hasPages {
+		return errors.New("data or pages is required")
+	}
+	if hasPages {
+		if req.Mode != "driver" {
+			return errors.New(`pages requires mode="driver"`)
+		}
+		if len(req.Pages) > maxPages {
+			return errors.New("too many pages")
+		}
+		for _, page := range req.Pages {
+			if strings.TrimSpace(page) == "" {
+				return errors.New("each page must be non-empty")
+			}
+		}
 	}
 	return nil
 }

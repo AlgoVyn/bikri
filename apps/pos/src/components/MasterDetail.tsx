@@ -62,9 +62,11 @@ export function MasterDetail({
     const y = takeListScroll();
     // The grid can spend a frame at zero height while the route swaps panes. Keep
     // applying the offset until the list pane has its real scroll height (or give up).
+    let rafId: number | null = null;
     if (y > 0) {
       let frames = 0;
       const restore = () => {
+        rafId = null;
         const pane = masterScrollRef.current;
         if (!pane) return;
         pane.scrollTop = y;
@@ -73,13 +75,16 @@ export function MasterDetail({
           (pane.clientHeight === 0 || pane.scrollHeight <= y)
         ) {
           frames += 1;
-          requestAnimationFrame(restore);
+          rafId = requestAnimationFrame(restore);
         }
       };
-      requestAnimationFrame(restore);
+      rafId = requestAnimationFrame(restore);
     }
     // The fixed grid now owns the viewport; clear any page offset from the list-only state.
     window.scrollTo(0, 0);
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
   }, [showDetail, wide]);
 
   return (

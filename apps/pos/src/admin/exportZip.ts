@@ -6,10 +6,10 @@ import {
   JsonStream,
   observedCsvColumns,
   type ShopExportManifest,
-} from '../data/shopExport.ts';
+} from '../lib/exportFormat.ts';
+import { ZipStoreWriter } from '../lib/zipStore.ts';
 import { type ExportStart, exportPage, exportStart } from './api.ts';
 import { EXPORT_PAGE, exportFilename } from './format.ts';
-import { ZipStoreWriter } from './zip.ts';
 
 export type ExportProgress = { tbl: string; done: number; total: number };
 

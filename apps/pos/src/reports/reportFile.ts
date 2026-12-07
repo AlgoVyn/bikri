@@ -211,10 +211,21 @@ async function draw(meta: ReportFileMeta): Promise<HTMLCanvasElement> {
 }
 
 export async function reportPng(meta: ReportFileMeta): Promise<Blob> {
-  return canvasBlob(await draw(meta), 'image/png');
+  const canvas = await draw(meta);
+  try {
+    return await canvasBlob(canvas, 'image/png');
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 export async function reportPdf(meta: ReportFileMeta): Promise<Blob> {
   const canvas = await draw(meta);
-  return canvasToPdfBlob(canvas, 210);
+  try {
+    return await canvasToPdfBlob(canvas, 210);
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }

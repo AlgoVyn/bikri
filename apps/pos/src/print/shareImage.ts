@@ -1,4 +1,4 @@
-import { downloadBlob } from './receiptImage.ts';
+import { downloadBlob } from '../lib/download.ts';
 
 export type ShareImageResult = 'shared' | 'downloaded';
 
@@ -14,6 +14,6 @@ export async function shareImage(
     await navigator.share({ files: [file], ...options });
     return 'shared';
   }
-  downloadBlob(file, file.name);
+  downloadBlob(file.name, file);
   return 'downloaded';
 }

@@ -273,5 +273,10 @@ export async function receiptPng(r: ReceiptLayout): Promise<Blob> {
     ...r.paper,
     logo: r.logo,
   });
-  return canvasBlob(canvas, 'image/png');
+  try {
+    return await canvasBlob(canvas, 'image/png');
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }

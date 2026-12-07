@@ -105,8 +105,24 @@ const WARM_TABLE_NAMES = new Set([
   'product_barcodes',
   'bundle_items',
   'categories',
-  'shop',
 ]);
+
+let cachedCostMethod: { tenant: string; method: 'avg' | 'last' } | null = null;
+
+export function getCachedCostMethod(
+  tenant: string,
+): 'avg' | 'last' | undefined {
+  return cachedCostMethod?.tenant === tenant
+    ? cachedCostMethod.method
+    : undefined;
+}
+
+export function setCachedCostMethod(
+  tenant: string,
+  method: 'avg' | 'last',
+): void {
+  cachedCostMethod = { tenant, method };
+}
 
 /** `idb://<db>/<table>/<index>` → table name, or '' for a non-table part. */
 function tableFromPart(part: string): string {
@@ -118,7 +134,7 @@ function tableFromPart(part: string): string {
  * produces exact `from === to` ranges; a bulk operation may produce a broad range, in
  * which case we return null and the caller does the full read.
  */
-function stockKeys(parts: ObservabilitySet): {
+export function stockKeys(parts: ObservabilitySet): {
   tenant: string;
   keys: Set<string>;
 } | null {
@@ -142,10 +158,11 @@ function stockKeys(parts: ObservabilitySet): {
       to?: unknown;
       l?: unknown;
       r?: unknown;
-    };
-    if (node.d === 0) continue;
+    } | null;
+    if (!node || node.d === 0) continue;
     const walk = (current: typeof node | undefined): boolean => {
-      if (current === undefined || current.d === 0) return true;
+      if (current === undefined || current === null || current.d === 0)
+        return true;
       if (typeof current.from !== 'string' || current.from !== current.to)
         return false;
       keys.add(current.from);
@@ -226,6 +243,15 @@ let masterInFlight: {
   revision: number;
   promise: Promise<CatalogueMaster>;
 } | null = null;
+
+/** Synchronously read the cached CatalogueMaster for `tenant` if loaded in memory. */
+export function getLoadedCatalogueMaster(
+  tenant: string,
+): CatalogueMaster | null {
+  if (masterCache?.tenant === tenant) return masterCache.value;
+  if (warmCatalogue?.tenant === tenant) return warmCatalogue.master;
+  return null;
+}
 
 export function loadCatalogueMaster(db: BikriDb): Promise<CatalogueMaster> {
   installCatalogueHooks();
@@ -580,6 +606,9 @@ export function recordSoldSale(
     value.set(id, (value.get(id) ?? 0) + Number(line.qty_milli));
   }
   soldCache = { tenant, at: now, value };
+  if (warmCatalogue !== null && warmCatalogue.tenant === tenant) {
+    warmCatalogue.sold = value;
+  }
 }
 
 const SOLD_TABLES = new Set(['refunds', 'refund_lines', 'sale_voids']);
@@ -588,7 +617,6 @@ const WARM_TABLES = new Set([
   'product_barcodes',
   'bundle_items',
   'categories',
-  'shop',
 ]);
 
 // A refund or void subtracts from the 30-day sold figure, so it clears the snapshot;

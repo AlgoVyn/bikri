@@ -16,6 +16,55 @@ import {
 import type { PushOp } from '../opSchema.ts';
 import { deviceKnewAt } from './freshness.ts';
 
+type BundleGroupIndex = {
+  bundleItemsById: Map<string, PushOp>;
+  bundleIdsByItemId: Map<string, Set<string>>;
+  productsById: Map<string, PushOp>;
+  productDeletes: Set<string>;
+  recipesLook?: Lookups;
+  recipes: Map<string, Map<string, number>>;
+};
+
+const bundleGroupIndexes = new WeakMap<readonly PushOp[], BundleGroupIndex>();
+
+function bundleIndexFor(group: PushOp[]): BundleGroupIndex {
+  let index = bundleGroupIndexes.get(group);
+  if (index !== undefined) return index;
+  const bundleItemsById = new Map<string, PushOp>();
+  const productsById = new Map<string, PushOp>();
+  const productDeletes = new Set<string>();
+  for (const candidate of group) {
+    if (candidate.tbl === 'bundle_items') {
+      const id =
+        candidate.kind === 'delete'
+          ? String(candidate.row_id ?? '')
+          : String(candidate.row?.id ?? '');
+      if (id !== '') bundleItemsById.set(id, candidate);
+      continue;
+    }
+    if (candidate.tbl === 'products') {
+      if (candidate.kind === 'delete') {
+        if (typeof candidate.row_id === 'string')
+          productDeletes.add(candidate.row_id);
+      } else if (
+        typeof candidate.row?.id === 'string' &&
+        !productsById.has(candidate.row.id)
+      ) {
+        productsById.set(candidate.row.id, candidate);
+      }
+    }
+  }
+  index = {
+    bundleItemsById,
+    bundleIdsByItemId: new Map(),
+    productsById,
+    productDeletes,
+    recipes: new Map(),
+  };
+  bundleGroupIndexes.set(group, index);
+  return index;
+}
+
 /**
  * The product state a same-group `products` op leaves (API-H2). `planOp` writes only
  * `changed_fields` for an existing master row, so the raw `op.row` must never carry an
@@ -27,12 +76,7 @@ export function pushedProduct(
   group: PushOp[],
   id: string,
 ): ProductLookupRow | undefined {
-  const op = group.find(
-    (candidate) =>
-      candidate.tbl === 'products' &&
-      candidate.kind !== 'delete' &&
-      candidate.row?.id === id,
-  );
+  const op = bundleIndexFor(group).productsById.get(id);
   if (!op?.row) return undefined;
   const stored = look.products.get(id);
   if (!stored) {
@@ -79,15 +123,7 @@ export function effectiveBundleItem(
   id: string,
 ): BundleItemRow | undefined {
   const stored = look.bundleItemRows.get(id);
-  let pushed: PushOp | undefined;
-  for (const candidate of group) {
-    if (candidate.tbl !== 'bundle_items') continue;
-    const candidateId =
-      candidate.kind === 'delete'
-        ? String(candidate.row_id ?? '')
-        : String(candidate.row?.id ?? '');
-    if (candidateId === id) pushed = candidate;
-  }
+  const pushed = bundleIndexFor(group).bundleItemsById.get(id);
   if (pushed === undefined) return stored;
   if (pushed.kind === 'delete') {
     return stored === undefined
@@ -149,19 +185,37 @@ export function activeBundleRecipe(
   group: PushOp[],
   bundleId: string,
 ): Map<string, number> {
+  const index = bundleIndexFor(group);
+  if (index.recipesLook !== look) {
+    // Re-index per lookup snapshot: `applyBundleChanges` mutates `look` between
+    // groups, and tests may also pass a fresh `look` with the same `group`.
+    index.recipesLook = look;
+    index.recipes.clear();
+    index.bundleIdsByItemId.clear();
+    for (const id of index.bundleItemsById.keys()) {
+      const previous = look.bundleItemRows.get(id);
+      const state = effectiveBundleItem(look, group, id);
+      const addFor = (targetBundleId: string | undefined) => {
+        if (!targetBundleId) return;
+        let ids = index.bundleIdsByItemId.get(targetBundleId);
+        if (ids === undefined) {
+          ids = new Set();
+          index.bundleIdsByItemId.set(targetBundleId, ids);
+        }
+        ids.add(id);
+      };
+      addFor(previous?.bundle_id);
+      addFor(state?.bundle_id);
+    }
+  }
+  const cached = index.recipes.get(bundleId);
+  if (cached !== undefined) return cached;
+
   const recipe = new Map<string, number>();
   for (const item of look.bundleRecipes.get(bundleId) ?? [])
     if (item.deleted_at === null)
       recipe.set(item.component_product_id, item.qty_milli);
-  const seen = new Set<string>();
-  for (const candidate of group) {
-    if (candidate.tbl !== 'bundle_items') continue;
-    const id =
-      candidate.kind === 'delete'
-        ? String(candidate.row_id ?? '')
-        : String(candidate.row?.id ?? '');
-    if (id === '' || seen.has(id)) continue;
-    seen.add(id);
+  for (const id of index.bundleIdsByItemId.get(bundleId) ?? []) {
     const previous = look.bundleItemRows.get(id);
     const state = effectiveBundleItem(look, group, id);
     if (
@@ -177,6 +231,7 @@ export function activeBundleRecipe(
     if (state.deleted_at !== null) recipe.delete(state.component_product_id);
     else recipe.set(state.component_product_id, state.qty_milli);
   }
+  index.recipes.set(bundleId, recipe);
   return recipe;
 }
 
@@ -188,12 +243,7 @@ export function productDeletedInGroup(
 ): boolean {
   return (
     look.bundleDeleted.has(productId) ||
-    group.some(
-      (candidate) =>
-        candidate.tbl === 'products' &&
-        candidate.kind === 'delete' &&
-        candidate.row_id === productId,
-    ) ||
+    bundleIndexFor(group).productDeletes.has(productId) ||
     look.current.get(key('products', productId))?.deleted_at != null
   );
 }

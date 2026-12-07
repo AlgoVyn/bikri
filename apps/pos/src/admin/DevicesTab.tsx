@@ -9,6 +9,7 @@ import {
   listDevices,
   PartialImportError,
   revokeDevice,
+  useAdminQuery,
 } from './api.ts';
 import { formatCount, formatWhen } from './format.ts';
 import type { DeviceInfo, IssuedCode, UnsyncedOp } from './types.ts';
@@ -24,7 +25,6 @@ import {
   quietBtn,
   RefreshError,
 } from './ui.tsx';
-import { useAdminQuery } from './useAdminQuery.ts';
 
 type Preview = {
   deviceId: string;

@@ -6,15 +6,8 @@ import { DialogFooter } from '../components/DialogFooter.tsx';
 import { Modal } from '../components/Modal.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
-import { a4PrintHtml } from './a4Document.ts';
 import { agentCompatible, agentSupportsA4, httpAgentClient } from './agent.ts';
-import { browserPrintDeps } from './printDeps.ts';
-import {
-  errorCode,
-  type PrintDeps,
-  printA4PagesWithAgent,
-  readPrinter,
-} from './printService.ts';
+import type { PrintDeps } from './printService.ts';
 import { SendDialog } from './SendDialog.tsx';
 import {
   deliverFile,
@@ -22,8 +15,7 @@ import {
   sendResultMessage,
 } from './sendFile.ts';
 import { closeShareWindow, openShareWindow } from './shareWindow.ts';
-import { printHtmlViaSystem } from './systemPrint.ts';
-import { PrintError } from './transports.ts';
+import { errorCode, PrintError } from './transports.ts';
 
 export type A4PrintLabels = {
   title: string;
@@ -92,6 +84,15 @@ export async function printA4Preview(
   urls: readonly string[],
   options: A4PreviewPrintOptions = {},
 ): Promise<void> {
+  const [
+    { a4PrintHtml },
+    { browserPrintDeps },
+    { printA4PagesWithAgent, printHtmlViaSystem, readPrinter },
+  ] = await Promise.all([
+    import('./a4Document.ts'),
+    import('./printDeps.ts'),
+    import('./printService.ts'),
+  ]);
   const printer = await readPrinter(getDb());
   const deps = options.deps ?? browserPrintDeps();
   const start = Math.max(0, options.startPage ?? 0);
@@ -181,6 +182,18 @@ export function A4PrintDialog({
   onRetry?: () => void;
   onShare?: () => void;
 }) {
+  const PAGE_WINDOW = 10;
+  const [prevUrls, setPrevUrls] = useState(previewUrls);
+  const [visibleCount, setVisibleCount] = useState(PAGE_WINDOW);
+  if (prevUrls !== previewUrls) {
+    setPrevUrls(previewUrls);
+    setVisibleCount(PAGE_WINDOW);
+  }
+  const visibleUrls =
+    previewUrls.length > visibleCount
+      ? previewUrls.slice(0, visibleCount)
+      : previewUrls;
+  const remaining = previewUrls.length - visibleUrls.length;
   return (
     <Modal
       open={open}
@@ -200,24 +213,52 @@ export function A4PrintDialog({
           {labels.pages(previewUrls.length)}
         </p>
       ) : null}
-      <div className="flex max-h-[68vh] min-h-48 flex-col items-center gap-3 overflow-y-auto rounded-card border border-divider bg-surface-2 p-3">
+      <div
+        className="flex max-h-[68vh] min-h-48 flex-col items-center gap-3 overflow-y-auto rounded-card border border-divider bg-surface-2 p-3"
+        onScroll={(event) => {
+          if (remaining <= 0) return;
+          const el = event.currentTarget;
+          if (el.scrollTop + el.clientHeight >= el.scrollHeight - 400) {
+            setVisibleCount((count) =>
+              Math.min(previewUrls.length, count + PAGE_WINDOW),
+            );
+          }
+        }}
+      >
         {loading ? (
           <p className="py-10 text-small text-text-muted">{labels.preparing}</p>
         ) : error ? (
           <p role="alert" className="py-10 text-small text-danger">
             {error}
           </p>
-        ) : previewUrls.length > 0 ? (
-          previewUrls.map((url, index) => (
-            <img
-              key={url}
-              src={url}
-              alt={
-                index === 0 ? labels.title : `${labels.title} · ${index + 1}`
-              }
-              className="w-auto max-w-full border border-divider bg-surface shadow-card sm:max-w-[440px]"
-            />
-          ))
+        ) : visibleUrls.length > 0 ? (
+          <>
+            {visibleUrls.map((url, index) => (
+              <img
+                key={url}
+                src={url}
+                loading="lazy"
+                decoding="async"
+                alt={
+                  index === 0 ? labels.title : `${labels.title} · ${index + 1}`
+                }
+                className="w-auto max-w-full border border-divider bg-surface shadow-card sm:max-w-[440px]"
+              />
+            ))}
+            {remaining > 0 ? (
+              <button
+                type="button"
+                className={buttonQuiet}
+                onClick={() =>
+                  setVisibleCount((count) =>
+                    Math.min(previewUrls.length, count + PAGE_WINDOW),
+                  )
+                }
+              >
+                {labels.pages(remaining)}
+              </button>
+            ) : null}
+          </>
         ) : null}
       </div>
       <DialogFooter>

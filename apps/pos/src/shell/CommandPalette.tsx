@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   type ReactNode,
-  useDeferredValue,
   useEffect,
   useId,
   useMemo,
@@ -120,26 +119,37 @@ export function CommandPalette({
   const timeZone = useShopTimeZone();
   const { today } = useBusinessDates(timeZone);
   const allDates = seesAllDates(role, support, can('report.view'));
-  const deferredQuery = useDeferredValue(query);
+  const [debouncedQuery, setDebouncedQuery] = useState(query);
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!open || mode !== 'commands' || !trimmed) {
+      setDebouncedQuery(query);
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedQuery(query), 100);
+    return () => clearTimeout(timer);
+  }, [query, open, mode]);
+
   const searchResult = useLiveQuery(
     () =>
       safeDbQuery(
         async () => {
-          if (!open || mode !== 'commands' || !deferredQuery.trim())
-            return { query: deferredQuery, hits: [] as SearchHit[] };
-          const hits = await searchAll(getDb(), deferredQuery, {
+          if (!open || mode !== 'commands' || !debouncedQuery.trim())
+            return { query: debouncedQuery, hits: [] as SearchHit[] };
+          const hits = await searchAll(getDb(), debouncedQuery, {
             allDates,
             today,
             branchId: allDates ? null : branchId,
             includeCustomers: can('payment.receive'),
           });
-          return { query: deferredQuery, hits };
+          return { query: debouncedQuery, hits };
         },
-        { query: deferredQuery, hits: [] as SearchHit[] },
+        { query: debouncedQuery, hits: [] as SearchHit[] },
       ),
-    [deferredQuery, allDates, branchId, today, can, mode, open],
+    [debouncedQuery, allDates, branchId, today, can, mode, open],
   );
-  const searchHits = searchResult?.query === query ? searchResult.hits : [];
+  // Keep previous hits visible while typing instead of flashing empty (`H9`).
+  const searchHits = query.trim() === '' ? [] : (searchResult?.hits ?? []);
 
   const commands = useMemo<Command[]>(() => {
     const go = (to: string) => () => {

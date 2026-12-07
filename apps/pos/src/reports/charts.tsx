@@ -20,26 +20,31 @@ const COLORS: Record<keyof PaymentMix, string> = {
  * SVG font sizes are in viewBox units, so compensate for the rendered width:
  * labels stay around 11–12 CSS px on a phone instead of shrinking to 4–5 px.
  */
+function chartFontSize(width: number, renderedWidth: number): number {
+  return Math.min(
+    24,
+    Math.max(8, Math.round((12 * width) / Math.max(1, renderedWidth))),
+  );
+}
+
 function useChartLabelFont(
   svgRef: RefObject<SVGSVGElement | null>,
   width: number,
   enabled: boolean,
 ): number {
-  const [renderedWidth, setRenderedWidth] = useState(width);
+  const [fontSize, setFontSize] = useState(() => chartFontSize(width, width));
   useEffect(() => {
     if (!enabled) return;
     const element = svgRef.current;
     if (!element || typeof ResizeObserver === 'undefined') return;
-    const update = () => setRenderedWidth(element.clientWidth || width);
+    const update = () =>
+      setFontSize(chartFontSize(width, element.clientWidth || width));
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
   }, [enabled, svgRef, width]);
-  return Math.min(
-    24,
-    Math.max(8, Math.round((12 * width) / Math.max(1, renderedWidth))),
-  );
+  return fontSize;
 }
 
 /**

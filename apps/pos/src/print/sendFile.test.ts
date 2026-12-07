@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { downloadBlob } from './receiptImage.ts';
+import { downloadBlob } from '../lib/download.ts';
 import { deliverFile, sendResultMessage } from './sendFile.ts';
 import { shareImage } from './shareImage.ts';
 import { navigateShareWindow } from './shareWindow.ts';
 
-vi.mock('./receiptImage.ts', () => ({ downloadBlob: vi.fn() }));
+vi.mock('../lib/download.ts', () => ({ downloadBlob: vi.fn() }));
 vi.mock('./shareImage.ts', () => ({ shareImage: vi.fn() }));
 vi.mock('./shareWindow.ts', () => ({
   closeShareWindow: vi.fn(),
@@ -32,10 +32,10 @@ describe('deliverFile', () => {
 
   it('sanitizes the filename on download and WhatsApp', async () => {
     await deliverFile({ ...base, delivery: 'download' });
-    expect(downloadBlob).toHaveBeenLastCalledWith(blob, 'statement-A-B.pdf');
+    expect(downloadBlob).toHaveBeenLastCalledWith('statement-A-B.pdf', blob);
 
     await deliverFile({ ...base, delivery: 'whatsapp' });
-    expect(downloadBlob).toHaveBeenLastCalledWith(blob, 'statement-A-B.pdf');
+    expect(downloadBlob).toHaveBeenLastCalledWith('statement-A-B.pdf', blob);
     expect(navigateShareWindow).toHaveBeenCalledWith(
       base.win,
       expect.any(String),

@@ -129,6 +129,17 @@ func main() {
 			os.Exit(1)
 		}
 	case <-ctx.Done():
+		// Stop intercepting signals once draining starts so a second Ctrl+C /
+		// SIGTERM forces immediate cancellation of wedged OS spool calls (M14).
+		stop()
+		forceCh := make(chan os.Signal, 1)
+		signal.Notify(forceCh, os.Interrupt, syscall.SIGTERM)
+		defer signal.Stop(forceCh)
+		go func() {
+			if _, ok := <-forceCh; ok {
+				cancelRequests()
+			}
+		}()
 		// A job handler can legitimately run for 30 s (and the HTTP write timeout is
 		// 45 s); a 5 s drain truncated active receipts on service restarts.
 		shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)

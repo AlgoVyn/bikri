@@ -129,9 +129,9 @@ function releaseDownload(): void {
 async function downloadRemoteFile(
   db: BikriDb,
   key: string,
-): Promise<Blob | null> {
+): Promise<{ blob: Blob | null; hasToken: boolean }> {
   const token = await deviceToken(db);
-  if (!token) return null;
+  if (!token) return { blob: null, hasToken: false };
   try {
     const res = await fetch(
       `${API_BASE}/files/${key.split('/').map(encodeURIComponent).join('/')}`,
@@ -141,13 +141,13 @@ async function downloadRemoteFile(
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       },
     );
-    if (!res.ok) return null;
+    if (!res.ok) return { blob: null, hasToken: true };
     const blob = await res.blob();
     // The download succeeded; a Cache Storage failure must not turn it into null.
     await putFile(db.tenantId, key, blob).catch(() => undefined);
-    return blob;
+    return { blob, hasToken: true };
   } catch {
-    return null;
+    return { blob: null, hasToken: true };
   }
 }
 
@@ -165,12 +165,9 @@ export function fetchRemoteFile(
   const promise = (async () => {
     await acquireDownload();
     try {
-      const blob = await downloadRemoteFile(db, key);
-      if (blob === null) {
-        // Do not remember "not enrolled" as a 404; the till can enrol seconds later.
-        const token = await deviceToken(db);
-        if (token) misses.set(cacheKey, Date.now());
-      }
+      const { blob, hasToken } = await downloadRemoteFile(db, key);
+      // Do not remember "not enrolled" as a 404; the till can enrol seconds later.
+      if (blob === null && hasToken) misses.set(cacheKey, Date.now());
       return blob;
     } finally {
       releaseDownload();

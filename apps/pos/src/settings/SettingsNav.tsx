@@ -65,6 +65,7 @@ function SettingsNavContent({
   onLeavingChange?: (leaving: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const { pathname } = useLocation();
   const { role, can, support } = useCurrentStaff();
   const [leaveError, setLeaveError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -354,6 +355,7 @@ function SettingsNavContent({
                   icon={row.icon}
                   title={row.title}
                   hint={row.hint}
+                  pathname={pathname}
                   activePath={activePath}
                 />
               ))}
@@ -429,6 +431,7 @@ function SettingsRow({
   title,
   hint,
   active,
+  pathname,
   activePath,
 }: {
   to: string;
@@ -436,9 +439,9 @@ function SettingsRow({
   title: string;
   hint: string;
   active?: boolean;
+  pathname: string;
   activePath?: string;
 }) {
-  const { pathname } = useLocation();
   const target = to.replace(/\/+$/u, '');
   const current =
     active ??

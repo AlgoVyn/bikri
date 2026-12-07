@@ -20,7 +20,7 @@ export async function prepareCanvasFonts(
   const fonts = (document as Document & { fonts?: FontFaceSet }).fonts;
   if (!fonts) return;
   await Promise.all([
-    fonts.load(`400 24px ${URDU_FONT}`),
-    fonts.load(`700 24px ${URDU_FONT}`),
+    fonts.load(`400 24px ${URDU_FONT}`, 'ب'),
+    fonts.load(`700 24px ${URDU_FONT}`, 'ب'),
   ]);
 }

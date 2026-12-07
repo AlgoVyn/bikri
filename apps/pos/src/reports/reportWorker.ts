@@ -131,6 +131,7 @@ async function compute(
 }
 
 let running = false;
+let lastWasBundle = false;
 /** Bundle and slow-mover requests have different response shapes; keep separate slots. */
 let pendingBundle: ReportWorkerRequest | null = null;
 let pendingSlow: ReportWorkerRequest | null = null;
@@ -147,9 +148,15 @@ async function pump(): Promise<void> {
   running = true;
   try {
     while (pendingBundle !== null || pendingSlow !== null) {
-      const request = pendingBundle ?? pendingSlow;
+      // Alternate if a slow-mover request waits behind rapid bundle updates so slow movers
+      // never starve (`H8`).
+      const request =
+        lastWasBundle && pendingSlow !== null
+          ? pendingSlow
+          : (pendingBundle ?? pendingSlow);
       if (request === null) break;
       const slow = isSlow(request);
+      lastWasBundle = !slow;
       if (slow) pendingSlow = null;
       else pendingBundle = null;
       const response = await compute(request);

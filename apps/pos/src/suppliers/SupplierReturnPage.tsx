@@ -43,8 +43,6 @@ import { supplierBalance } from '../data/suppliers.ts';
 import { ReadOnlyError } from '../data/write.ts';
 import { isLatinName } from '../lib/productFormat.ts';
 import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
-import { a4DocumentPdf, a4DocumentPngPages } from '../print/a4Document.ts';
-import { supplierReturnA4Document } from '../print/a4Documents.ts';
 import { kickDrawerForCash } from '../print/drawer.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 
@@ -114,12 +112,22 @@ export function SupplierReturnPage({
         params: { supplierId },
       }),
     build: async () => {
+      const [{ supplierReturnA4Document }, { a4DocumentPngPages }] =
+        await Promise.all([
+          import('../print/a4Documents.ts'),
+          import('../print/a4Document.ts'),
+        ]);
       const doc = await supplierReturnA4Document(getDb(), returnId);
       return doc ? a4DocumentPngPages(doc) : null;
     },
     share: can('export.data')
       ? {
           build: async () => {
+            const [{ supplierReturnA4Document }, { a4DocumentPdf }] =
+              await Promise.all([
+                import('../print/a4Documents.ts'),
+                import('../print/a4Document.ts'),
+              ]);
             const doc = await supplierReturnA4Document(getDb(), returnId);
             if (!doc) throw new Error('missing supplier return');
             return a4DocumentPdf(doc);

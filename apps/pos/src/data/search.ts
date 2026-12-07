@@ -1,4 +1,5 @@
 import type { BikriDb } from '@bikri/db';
+import { loadCatalogueMaster } from '../state/catalogue.ts';
 import { onLocalWrite } from './write.ts';
 
 export type SearchHit = {
@@ -118,7 +119,11 @@ type SearchCache = {
 };
 
 let cache: SearchCache | null = null;
+let cacheInFlight: { tenant: string; promise: Promise<SearchCache> } | null =
+  null;
 let invoiceCache: { tenant: string; at: number; rows: InvoiceRow[] } | null =
+  null;
+let invoiceInFlight: { tenant: string; promise: Promise<InvoiceRow[]> } | null =
   null;
 
 async function searchCache(db: BikriDb): Promise<SearchCache> {
@@ -128,17 +133,26 @@ async function searchCache(db: BikriDb): Promise<SearchCache> {
     Date.now() - cache.at < CACHE_TTL_MS
   )
     return cache;
-  const [products, customers] = await Promise.all([
-    db.products.toArray(),
-    db.customers.toArray(),
-  ]);
-  cache = {
-    tenant: db.tenantId,
-    at: Date.now(),
-    products: (products as RawProductRow[]).map(prepareProduct),
-    customers: (customers as RawCustomerRow[]).map(prepareCustomer),
-  };
-  return cache;
+  if (cacheInFlight?.tenant === db.tenantId) return cacheInFlight.promise;
+  let promise!: Promise<SearchCache>;
+  promise = (async () => {
+    const [master, customers] = await Promise.all([
+      loadCatalogueMaster(db),
+      db.customers.toArray(),
+    ]);
+    const next: SearchCache = {
+      tenant: db.tenantId,
+      at: Date.now(),
+      products: (master.products as RawProductRow[]).map(prepareProduct),
+      customers: (customers as RawCustomerRow[]).map(prepareCustomer),
+    };
+    cache = next;
+    return next;
+  })().finally(() => {
+    if (cacheInFlight?.promise === promise) cacheInFlight = null;
+  });
+  cacheInFlight = { tenant: db.tenantId, promise };
+  return promise;
 }
 
 /** A substring search falls back to this many recent bills, not the whole shop's history. */
@@ -151,29 +165,41 @@ async function invoicesFor(db: BikriDb): Promise<InvoiceRow[]> {
     Date.now() - invoiceCache.at < CACHE_TTL_MS
   )
     return invoiceCache.rows;
-  const rows = (
-    await db.sales
-      .orderBy('created_at')
-      .reverse()
-      .limit(INVOICE_FALLBACK_LIMIT)
-      .toArray()
-  ).map((row) => prepareInvoice(row as RawInvoiceRow));
-  invoiceCache = { tenant: db.tenantId, at: Date.now(), rows };
-  return rows;
+  if (invoiceInFlight?.tenant === db.tenantId) return invoiceInFlight.promise;
+  let promise!: Promise<InvoiceRow[]>;
+  promise = (async () => {
+    const rows = (
+      await db.sales
+        .orderBy('created_at')
+        .reverse()
+        .limit(INVOICE_FALLBACK_LIMIT)
+        .toArray()
+    ).map((row) => prepareInvoice(row as RawInvoiceRow));
+    invoiceCache = { tenant: db.tenantId, at: Date.now(), rows };
+    return rows;
+  })().finally(() => {
+    if (invoiceInFlight?.promise === promise) invoiceInFlight = null;
+  });
+  invoiceInFlight = { tenant: db.tenantId, promise };
+  return promise;
 }
 
 /** Tests and "leave shop" clear the session cache. */
 export function clearSearchCache(): void {
   cache = null;
+  cacheInFlight = null;
   invoiceCache = null;
+  invoiceInFlight = null;
 }
 
 export function clearCatalogueSearchCache(): void {
   cache = null;
+  cacheInFlight = null;
 }
 
 export function clearInvoiceSearchCache(): void {
   invoiceCache = null;
+  invoiceInFlight = null;
 }
 
 const CATALOGUE_TABLES = new Set(['products', 'product_barcodes', 'customers']);
@@ -231,11 +257,15 @@ export async function searchAll(
   const digits = q.replace(/\D/gu, '').replace(/^0/u, '');
   const words = q.split(/\s+/u);
   const data = await searchCache(db);
-  const barcodeHits = new Set(
-    (await db.product_barcodes.where('barcode').equals(raw.trim()).toArray())
-      .filter((b) => !b.deleted_at)
-      .map((b) => String(b.product_id)),
-  );
+  const trimmed = raw.trim();
+  const barcodeHits =
+    trimmed.length >= 3
+      ? new Set(
+          (await db.product_barcodes.where('barcode').equals(trimmed).toArray())
+            .filter((b) => !b.deleted_at)
+            .map((b) => String(b.product_id)),
+        )
+      : new Set<string>();
   const products: SearchHit[] = [];
   for (const p of data.products) {
     if (p.deleted) continue;
@@ -299,7 +329,7 @@ export async function searchAll(
       .toArray())
       addBill(prepareInvoice(row as RawInvoiceRow));
   }
-  if (matchedBills.length < PER_GROUP) {
+  if (matchedBills.length < PER_GROUP && /[\d-]/u.test(trimmed)) {
     for (const row of await invoicesFor(db)) addBill(row);
   }
   matchedBills.sort(

@@ -374,25 +374,35 @@ shop.delete('/enrolment-codes/:code', async (c) => {
   const raw = c.req.param('code');
   const plain = normaliseCode(raw);
   let match: { sql: string; value: string } | null = null;
+  let code: { device_name: string; grants_admin: number } | null = null;
   if (plain) {
     const newHash = await codeHash(ownerCodeKey(c.env), plain);
     // Codes issued before the keyed hash can still be cancelled by their plain code.
     const legacyHash = await sha256Hex(`enrol:${plain}`);
-    const found = await db.first<{ code_hash: string }>(
-      "SELECT code_hash FROM enrolment_codes WHERE tenant_id = ?1 AND (code_hash = ?2 OR code_hash = ?3) AND used_at IS NULL AND kind = 'till'",
+    const found = await db.first<{
+      code_hash: string;
+      device_name: string;
+      grants_admin: number;
+    }>(
+      "SELECT code_hash, device_name, grants_admin FROM enrolment_codes WHERE tenant_id = ?1 AND (code_hash = ?2 OR code_hash = ?3) AND used_at IS NULL AND kind = 'till'",
       newHash,
       legacyHash,
     );
-    if (found) match = { sql: 'code_hash = ?2', value: found.code_hash };
+    if (found) {
+      match = { sql: 'code_hash = ?2', value: found.code_hash };
+      code = {
+        device_name: found.device_name,
+        grants_admin: found.grants_admin,
+      };
+    }
   } else if (/^[0-9a-f]{16}$/.test(raw)) {
     match = { sql: 'substr(code_hash, 1, 16) = ?2', value: raw };
+    code = await db.first<{ device_name: string; grants_admin: number }>(
+      `SELECT device_name, grants_admin FROM enrolment_codes WHERE tenant_id = ?1 AND ${match.sql} AND used_at IS NULL AND kind = 'till'`,
+      match.value,
+    );
   }
-  if (!match) throw new ApiError('NOT_FOUND', 404, 'No such code');
-  const code = await db.first<{ device_name: string; grants_admin: number }>(
-    `SELECT device_name, grants_admin FROM enrolment_codes WHERE tenant_id = ?1 AND ${match.sql} AND used_at IS NULL AND kind = 'till'`,
-    match.value,
-  );
-  if (!code) throw new ApiError('NOT_FOUND', 404, 'No such code');
+  if (!match || !code) throw new ApiError('NOT_FOUND', 404, 'No such code');
   const [deleted] = await db.batch([
     db.prepare(
       `DELETE FROM enrolment_codes WHERE tenant_id = ?1 AND ${match.sql} AND used_at IS NULL AND kind = 'till'`,
