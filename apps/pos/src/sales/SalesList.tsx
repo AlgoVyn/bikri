@@ -283,7 +283,7 @@ function SalesListContent({
   // The full range is loaded and filtered in a worker; the page only receives one page
   // of rows plus the summary. These probes are the live-query dependency for writes.
   const dataVersionRef = useRef(0);
-  const dataVersion =
+  const rawDataVersion =
     useLiveQuery(async () => {
       if (rangeError) return 0;
       const db = getDb();
@@ -305,6 +305,21 @@ function SalesListContent({
       dataVersionRef.current += 1;
       return dataVersionRef.current;
     }, [rangeError]) ?? 0;
+  // Debounce live invalidations after initial load so multi-page pulls don't evict the
+  // worker's 50k-row cache mid-sync (`C4`).
+  const [dataVersion, setDataVersion] = useState(0);
+  useEffect(() => {
+    if (rawDataVersion === 0) {
+      setDataVersion(0);
+      return;
+    }
+    if (dataVersion === 0) {
+      setDataVersion(rawDataVersion);
+      return;
+    }
+    const timer = setTimeout(() => setDataVersion(rawDataVersion), 250);
+    return () => clearTimeout(timer);
+  }, [rawDataVersion, dataVersion]);
   const quotationCount =
     useLiveQuery(async () => {
       if (rangeError || !can('sale.create')) return 0;

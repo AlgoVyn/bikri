@@ -129,9 +129,11 @@ export async function pruneLocalHistoryIfDue(
   db: BikriDb,
   now = Date.now(),
 ): Promise<RetentionResult | null> {
-  const last = (await db.kv.get('local_prune_at'))?.value;
+  const last =
+    (await db.kv_runtime.get('local_prune_at'))?.value ??
+    (await db.kv.get('local_prune_at'))?.value;
   if (typeof last === 'number' && now - last < DAY) return null;
   const result = await pruneLocalHistory(db, now);
-  await db.kv.put({ key: 'local_prune_at', value: now });
+  await db.kv_runtime.put({ key: 'local_prune_at', value: now });
   return result;
 }

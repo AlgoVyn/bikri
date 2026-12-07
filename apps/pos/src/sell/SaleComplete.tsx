@@ -22,9 +22,6 @@ import { formatBusinessDate } from '../lib/date.ts';
 import { ignoresHotkey } from '../lib/hotkeys.ts';
 import { formatShopMoney } from '../lib/money';
 import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
-import { a4DocumentPdf, a4DocumentPngPages } from '../print/a4Document.ts';
-import { saleA4Document } from '../print/a4Documents.ts';
-import { salePreviewPng } from '../print/receiptFiles.ts';
 import { SendDialog } from '../print/SendDialog.tsx';
 import {
   deliverFile,
@@ -184,6 +181,10 @@ export function SaleComplete({
   const a4 = useA4PrintAction({
     onError: (message) => toast.push(message, 'error'),
     build: async () => {
+      const [{ saleA4Document }, { a4DocumentPngPages }] = await Promise.all([
+        import('../print/a4Documents.ts'),
+        import('../print/a4Document.ts'),
+      ]);
       const doc = await saleA4Document(getDb(), saleId, {
         words: printer?.a4?.amount_words !== false,
       });
@@ -192,7 +193,10 @@ export function SaleComplete({
   });
   const thermal = useThermalPrintAction({
     onError: (message) => toast.push(message, 'error'),
-    build: async () => salePreviewPng(getDb(), saleId, { reprint: true }),
+    build: async () => {
+      const { salePreviewPng } = await import('../print/receiptFiles.ts');
+      return salePreviewPng(getDb(), saleId, { reprint: true });
+    },
     onPrint: async () => {
       await queueSalePrint(getDb(), saleId, { reprint: true });
     },
@@ -231,6 +235,10 @@ export function SaleComplete({
       let blob: Blob;
       let filename: string;
       if (sendKind === 'a4') {
+        const [{ saleA4Document }, { a4DocumentPdf }] = await Promise.all([
+          import('../print/a4Documents.ts'),
+          import('../print/a4Document.ts'),
+        ]);
         const doc = await saleA4Document(getDb(), saleId, {
           words: printer?.a4?.amount_words !== false,
         });

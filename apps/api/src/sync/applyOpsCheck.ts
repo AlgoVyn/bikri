@@ -24,6 +24,7 @@ import {
   isBusinessDate,
   key,
   type Lookups,
+  linkedInGroup,
   MAX_ROW_OP_SKEW_MS,
   overrideFor,
   partyUsableAt,
@@ -61,6 +62,43 @@ import {
 } from './checks/suppliers.ts';
 import type { PushOp } from './opSchema.ts';
 import { columnsSet } from './tables.ts';
+
+const COSTED_RECEIPT_REASONS = new Set([
+  'purchase',
+  'received_godown',
+  'received_local',
+  'received_other',
+]);
+const EXPECTED_PAYMENT_DIRECTION: Record<string, 'in' | 'out'> = {
+  sale: 'in',
+  refund: 'out',
+  void: 'out',
+  customer_payment: 'in',
+  supplier_payment: 'out',
+  purchase_paid_now: 'out',
+  supplier_refund: 'in',
+};
+const PIN_FIELDS = [
+  'pin_hash',
+  'pin_salt',
+  'pin_iterations',
+  'pin_length',
+] as const;
+const PIN_VERIFIER_FIELDS = ['pin_hash', 'pin_salt', 'pin_iterations'] as const;
+const deviceCodeSets = new WeakMap<object, Set<string>>();
+
+function deviceCodes(device: ApplyContext['device']): Set<string> {
+  let cached = deviceCodeSets.get(device);
+  if (cached !== undefined) return cached;
+  cached = new Set([
+    device.device_code,
+    ...String(device.device_code_history ?? '')
+      .split(',')
+      .filter(Boolean),
+  ]);
+  deviceCodeSets.set(device, cached);
+  return cached;
+}
 
 /**
  * Short text columns keep the cap their screen enforces. The structural check below
@@ -314,12 +352,7 @@ export function checkOp(
         const invoice = /^[A-Z0-9]{1,6}-([A-Z]{1,3})-(\d+)$/u.exec(
           String(row.invoice_no),
         );
-        const codes = new Set([
-          ctx.device.device_code,
-          ...String(ctx.device.device_code_history ?? '')
-            .split(',')
-            .filter(Boolean),
-        ]);
+        const codes = deviceCodes(ctx.device);
         const branch = look.branches.get(String(row.branch_id));
         if (!branch) throw new Reject('CONSTRAINT_FAILED');
         // A till that was offline during a branch move still has to deliver the sales it
@@ -591,18 +624,9 @@ export function checkOp(
         if (!['cash', 'card', 'bank_wallet'].includes(String(row.method)))
           throw new Reject('CONSTRAINT_FAILED');
         const purpose = String(row.purpose);
-        const expectedDirection: Record<string, 'in' | 'out'> = {
-          sale: 'in',
-          refund: 'out',
-          void: 'out',
-          customer_payment: 'in',
-          supplier_payment: 'out',
-          purchase_paid_now: 'out',
-          supplier_refund: 'in',
-        };
         if (
-          expectedDirection[purpose] !== undefined &&
-          row.direction !== expectedDirection[purpose]
+          EXPECTED_PAYMENT_DIRECTION[purpose] !== undefined &&
+          row.direction !== EXPECTED_PAYMENT_DIRECTION[purpose]
         )
           throw new Reject('CONSTRAINT_FAILED');
         if (
@@ -652,13 +676,16 @@ export function checkOp(
                       )
                     : true;
         if (!ok) throw new Reject('FORBIDDEN');
-        const documentFor: Record<string, [string, unknown]> = {
-          sale: ['sales', row.sale_id],
-          refund: ['refunds', row.refund_id],
-          purchase_paid_now: ['purchases', row.purchase_id],
-          supplier_refund: ['supplier_returns', row.supplier_return_id],
-        };
-        const document = documentFor[purpose];
+        const document =
+          purpose === 'sale'
+            ? (['sales', row.sale_id] as const)
+            : purpose === 'refund'
+              ? (['refunds', row.refund_id] as const)
+              : purpose === 'purchase_paid_now'
+                ? (['purchases', row.purchase_id] as const)
+                : purpose === 'supplier_refund'
+                  ? (['supplier_returns', row.supplier_return_id] as const)
+                  : undefined;
         if (
           document &&
           (typeof document[1] !== 'string' ||
@@ -885,20 +912,19 @@ export function checkOp(
   )
     throw new Reject('CONSTRAINT_FAILED');
   if (op.tbl === 'staff') {
-    const pinFields = ['pin_hash', 'pin_salt', 'pin_iterations', 'pin_length'];
     const changed = new Set(op.changed_fields ?? []);
     if (look.current.has(key('staff', String(row.id)))) {
       // A partial verifier update would pair the new hash with the old salt/iterations.
-      const verifier = ['pin_hash', 'pin_salt', 'pin_iterations'];
-      const touched = verifier.filter((field) => changed.has(field));
+      const touched = PIN_VERIFIER_FIELDS.filter((field) => changed.has(field));
       if (
-        (touched.length > 0 && touched.length !== verifier.length) ||
-        (changed.has('pin_length') && touched.length !== verifier.length)
+        (touched.length > 0 && touched.length !== PIN_VERIFIER_FIELDS.length) ||
+        (changed.has('pin_length') &&
+          touched.length !== PIN_VERIFIER_FIELDS.length)
       )
         throw new Reject('CONSTRAINT_FAILED');
     }
     if (
-      pinFields.some((field) => writesColumn('staff', String(row.id), field))
+      PIN_FIELDS.some((field) => writesColumn('staff', String(row.id), field))
     ) {
       if (
         typeof row.pin_hash !== 'string' ||
@@ -931,61 +957,67 @@ export function checkOp(
     const changes = (op.changed_fields ?? []).filter(
       (field) => field !== 'avg_cost',
     );
-    // `avg_cost` is server-managed, so it must not make a costed delivery or stock-in
-    // look like a catalogue edit. The companion costed movement/purchase line is the
-    // authority for this consequence.
-    const hasCostSource =
-      op.tbl === 'products' &&
-      look.current.has(key('products', row.id)) &&
-      group.some(
-        (candidate) =>
-          candidate.kind === 'insert' &&
-          !existingLedgerInsert(candidate) &&
-          candidate.row?.product_id === row.id &&
-          ((candidate.tbl === 'purchase_lines' &&
-            typeof candidate.row?.purchase_id === 'string') ||
-            (candidate.tbl === 'stock_movements' &&
-              [
-                'purchase',
-                'received_godown',
-                'received_local',
-                'received_other',
-              ].includes(String(candidate.row?.reason_code)))),
+    // Only `products` writes touching `last_cost` inspect companion cost sources;
+    // skipping the group scan otherwise avoids O(K²) work on 200-product bulk edits (H15).
+    const existingById = (
+      tbl: 'purchase_lines' | 'stock_movements',
+      id: string,
+    ) => {
+      const insertOp = group.find(
+        (c) =>
+          c.kind === 'insert' &&
+          c.tbl === tbl &&
+          c.row?.id === id &&
+          existingLedgerInsert(c),
       );
+      return insertOp !== undefined;
+    };
+    const isProductCostEdit =
+      op.tbl === 'products' &&
+      changes.includes('last_cost') &&
+      typeof row.id === 'string' &&
+      look.current.has(key('products', row.id));
+    const companionPurchaseLines = isProductCostEdit
+      ? linkedInGroup(group, 'purchase_lines', 'product_id', String(row.id))
+      : [];
+    const companionMovements = isProductCostEdit
+      ? linkedInGroup(group, 'stock_movements', 'product_id', String(row.id))
+      : [];
+    const hasCostSource =
+      isProductCostEdit &&
+      (companionPurchaseLines.some(
+        (candidate) =>
+          typeof candidate.purchase_id === 'string' &&
+          (typeof candidate.id !== 'string' ||
+            !existingById('purchase_lines', candidate.id)),
+      ) ||
+        companionMovements.some(
+          (candidate) =>
+            COSTED_RECEIPT_REASONS.has(String(candidate.reason_code)) &&
+            (typeof candidate.id !== 'string' ||
+              !existingById('stock_movements', candidate.id)),
+        ));
     // The companion row's `last_cost` must be one of the costed sources in the same
     // group. Otherwise a purchase-permitted user could send `last_cost: 0` with a real
     // delivery and make a later same-push sale look free (API-M2).
     const costSourceMatches =
-      op.tbl === 'products' &&
-      look.current.has(key('products', row.id)) &&
+      isProductCostEdit &&
       row.last_cost !== undefined &&
-      group.some((candidate) => {
-        if (
-          candidate.kind !== 'insert' ||
-          !candidate.row ||
-          existingLedgerInsert(candidate) ||
-          candidate.row.product_id !== row.id ||
-          !Number.isFinite(Number(row.last_cost))
-        )
-          return false;
-        const cost = Number(row.last_cost);
-        if (
-          candidate.tbl === 'purchase_lines' &&
-          typeof candidate.row?.purchase_id === 'string'
-        )
-          return Number(candidate.row.landed_unit_cost) === cost;
-        if (
-          candidate.tbl === 'stock_movements' &&
-          [
-            'purchase',
-            'received_godown',
-            'received_local',
-            'received_other',
-          ].includes(String(candidate.row?.reason_code))
-        )
-          return Number(candidate.row.unit_cost) === cost;
-        return false;
-      });
+      Number.isFinite(Number(row.last_cost)) &&
+      (companionPurchaseLines.some(
+        (candidate) =>
+          typeof candidate.purchase_id === 'string' &&
+          Number(candidate.landed_unit_cost) === Number(row.last_cost) &&
+          (typeof candidate.id !== 'string' ||
+            !existingById('purchase_lines', candidate.id)),
+      ) ||
+        companionMovements.some(
+          (candidate) =>
+            COSTED_RECEIPT_REASONS.has(String(candidate.reason_code)) &&
+            Number(candidate.unit_cost) === Number(row.last_cost) &&
+            (typeof candidate.id !== 'string' ||
+              !existingById('stock_movements', candidate.id)),
+        ));
     const onlyCostChange =
       changes.length > 0 && changes.every((field) => field === 'last_cost');
     // A retried `last_cost`-only upsert (its sibling movement was already committed by a

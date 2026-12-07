@@ -90,6 +90,11 @@ export interface Writer {
   ): Promise<SyncedRow[]>;
   /** New master row (base_rev 0, changed_fields []). */
   create(tbl: MasterTable, row: NewMasterRow): Promise<MasterRow>;
+  /** Many new master rows in one `bulkAdd` + one outbox `bulkAdd` (`H11`). */
+  createMany(
+    tbl: MasterTable,
+    rows: readonly NewMasterRow[],
+  ): Promise<MasterRow[]>;
   /** Edit a master row; only fields that really change are sent as changed_fields. */
   update(
     tbl: MasterTable,
@@ -97,6 +102,15 @@ export interface Writer {
     patch: OpRow,
     options?: { force?: boolean; changedFields?: readonly string[] },
   ): Promise<MasterRow>;
+  /** Edit many master rows of one table in preloaded batches (`H11`). */
+  updateMany(
+    tbl: MasterTable,
+    updates: readonly {
+      id: string;
+      patch: OpRow;
+      options?: { force?: boolean; changedFields?: readonly string[] };
+    }[],
+  ): Promise<MasterRow[]>;
   /** Soft delete (deleted_at) of a master row. */
   remove(tbl: MasterTable, id: string): Promise<void>;
 }
@@ -126,6 +140,31 @@ export function auditLog(w: Writer, input: AuditLogInput): Promise<SyncedRow> {
     staff_id: input.staff_id === undefined ? '' : input.staff_id,
     created_at: at,
   });
+}
+
+/** Inserts many `audit_log` rows in one batched write (`H11`). */
+export function auditLogMany(
+  w: Writer,
+  inputs: readonly AuditLogInput[],
+): Promise<SyncedRow[]> {
+  if (inputs.length === 0) return Promise.resolve([]);
+  return w.insertMany(
+    'audit_log',
+    inputs.map((input) => {
+      const at = input.created_at ?? w.now;
+      return {
+        id: newId(at),
+        action: input.action,
+        entity: input.entity,
+        entity_id: input.entity_id,
+        before_json: input.before_json,
+        after_json: input.after_json,
+        device_id: input.device_id === undefined ? '' : input.device_id,
+        staff_id: input.staff_id === undefined ? '' : input.staff_id,
+        created_at: at,
+      };
+    }),
+  );
 }
 
 export type WriteOptions = {
@@ -310,6 +349,169 @@ export async function writeAction<T>(
           changed_fields: [],
         });
         return row;
+      },
+      async createMany(tbl, inputs) {
+        if (inputs.length === 0) return [];
+        opCount += inputs.length;
+        if (opCount > MAX_OPS_PER_TX) throw new TooManyOpsError(opCount);
+        const rows: MasterRow[] = inputs.map((input) => ({
+          ...input,
+          id: input.id ?? newId(now),
+          created_at: now,
+          updated_at: now,
+          updated_by: actor,
+          deleted_at: null,
+          rev: 0,
+        }));
+        await master(tbl).bulkAdd(rows);
+        await outbox.bulkAdd(
+          rows.map((row) => ({
+            tbl,
+            kind: 'upsert' as const,
+            row_id: row.id,
+            row: opRow(tbl, row),
+            base_rev: 0,
+            changed_fields: [],
+            op_id: newId(now),
+            tx_id: txId,
+            created_at: now,
+            status: 'pending' as const,
+            attempts: 0,
+          })),
+        );
+        return rows;
+      },
+      async updateMany(tbl, updates) {
+        if (updates.length === 0) return [];
+        const ids = updates.map((u) => u.id);
+        const [existingList, shadowList, existingOutbox] = await Promise.all([
+          master(tbl).bulkGet(ids),
+          shadows.bulkGet(ids.map((id) => [tbl, id] as [string, string])),
+          outbox
+            .where('[tbl+row_id]')
+            .anyOf(ids.map((id) => [tbl, id] as [string, string]))
+            .toArray(),
+        ]);
+        const latestPending = new Map<string, OutboxEntry>();
+        for (const entry of existingOutbox) {
+          if (
+            entry.kind === 'upsert' &&
+            entry.status === 'pending' &&
+            entry.sent_at === undefined &&
+            entry.tx_id === txId &&
+            entry.row?.updated_by === actor
+          ) {
+            latestPending.set(entry.row_id, entry);
+          } else if (latestPending.has(entry.row_id)) {
+            latestPending.delete(entry.row_id);
+          }
+        }
+        const shadowKnown = new Set<string>();
+        for (let i = 0; i < ids.length; i += 1) {
+          if (shadowList[i] !== undefined) shadowKnown.add(ids[i] as string);
+        }
+        const localCurrent = new Map<string, MasterRow>();
+        const results: MasterRow[] = [];
+        const putRows: MasterRow[] = [];
+        const newShadows: {
+          tbl: string;
+          id: string;
+          row: SyncedRow;
+          source: 'local';
+        }[] = [];
+        const queuedOps: OutboxEntry[] = [];
+        const coalescedUpdates: {
+          seq: number;
+          row: OpRow;
+          changed_fields: string[];
+        }[] = [];
+
+        for (let i = 0; i < updates.length; i += 1) {
+          const {
+            id,
+            patch,
+            options: uOpts,
+          } = updates[i] as (typeof updates)[number];
+          const existing = localCurrent.get(id) ?? existingList[i];
+          if (!existing) throw new RowNotFoundError(tbl, id);
+          const changed = Object.keys(patch).filter(
+            (k) => !SYSTEM_FIELDS.has(k) && !sameValue(existing[k], patch[k]),
+          );
+          for (const field of uOpts?.changedFields ?? []) {
+            if (field in patch && !changed.includes(field)) changed.push(field);
+          }
+          if (changed.length === 0 && uOpts?.force !== true) {
+            results.push(existing);
+            continue;
+          }
+          const pending = latestPending.get(id);
+          if (!pending && !shadowKnown.has(id)) {
+            shadowKnown.add(id);
+            newShadows.push({ tbl, id, row: existing, source: 'local' });
+          }
+          const row: MasterRow = {
+            ...existing,
+            ...patch,
+            id,
+            updated_at: now,
+            updated_by: actor,
+          };
+          for (const k of SYSTEM_FIELDS)
+            if (k !== 'updated_at' && k !== 'updated_by') row[k] = existing[k];
+          localCurrent.set(id, row);
+          putRows.push(row);
+          results.push(row);
+          if (pending?.seq !== undefined) {
+            const creating = pending.base_rev === 0;
+            const fields = creating
+              ? []
+              : [...new Set([...(pending.changed_fields ?? []), ...changed])];
+            const wireRow = opRow(tbl, row);
+            coalescedUpdates.push({
+              seq: pending.seq,
+              row: wireRow,
+              changed_fields: fields,
+            });
+            pending.row = wireRow;
+            pending.changed_fields = fields;
+            mutated = true;
+          } else {
+            const wireRow = opRow(tbl, row);
+            const entry: OutboxEntry = {
+              tbl,
+              kind: 'upsert',
+              row_id: id,
+              row: wireRow,
+              base_rev: existing.rev,
+              changed_fields: changed,
+              op_id: newId(now),
+              tx_id: txId,
+              created_at: now,
+              status: 'pending',
+              attempts: 0,
+            };
+            queuedOps.push(entry);
+            latestPending.set(id, entry);
+          }
+        }
+        if (queuedOps.length > 0) {
+          opCount += queuedOps.length;
+          if (opCount > MAX_OPS_PER_TX) throw new TooManyOpsError(opCount);
+        }
+        if (newShadows.length > 0) await shadows.bulkPut(newShadows);
+        if (putRows.length > 0) await master(tbl).bulkPut(putRows);
+        if (queuedOps.length > 0) await outbox.bulkAdd(queuedOps);
+        if (coalescedUpdates.length > 0) {
+          await Promise.all(
+            coalescedUpdates.map((u) =>
+              outbox.update(u.seq, {
+                row: u.row,
+                changed_fields: u.changed_fields,
+              }),
+            ),
+          );
+        }
+        return results;
       },
       async update(
         tbl,

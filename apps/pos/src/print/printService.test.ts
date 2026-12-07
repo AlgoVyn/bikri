@@ -787,6 +787,48 @@ describe('print agent transport (docs/14)', () => {
     expect(requests).toHaveLength(0);
   });
 
+  it('batches multi-page A4 jobs when the agent advertises multiPage', async () => {
+    const requests: AgentPrintRequest[] = [];
+    const seen: number[] = [];
+    const agent = fakeAgent(
+      {
+        health: async () => ({
+          app: 'bikri-print-agent',
+          version: '0.1.14',
+          protocol: 1,
+          platform: 'linux/amd64',
+          paired: true,
+          printers: 1,
+          multiPage: true,
+        }),
+      },
+      requests,
+    );
+    await printA4PagesWithAgent(
+      agentPrinter({
+        kind: 'a4',
+        agent: {
+          url: 'http://127.0.0.1:17890',
+          token: 'test-token',
+          agentId: 'agent-1',
+          printerName: 'Office',
+          mode: 'driver',
+        },
+      }),
+      [
+        new Blob([new Uint8Array([1])], { type: 'image/png' }),
+        new Blob([new Uint8Array([2])], { type: 'image/png' }),
+        new Blob([new Uint8Array([3])], { type: 'image/png' }),
+      ],
+      { usb: null, serial: null, agent },
+      { jobId: 'multi-1', onPage: (index) => seen.push(index) },
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.pages).toHaveLength(3);
+    expect(requests[0]?.data).toBeUndefined();
+    expect(seen).toEqual([0, 1, 2]);
+  });
+
   it('sends one raw ESC/POS job through the agent, with the drawer once', async () => {
     const { db } = await soldShop('psAgentRaw');
     await db.kv.put({ key: 'printer', value: agentPrinter() });

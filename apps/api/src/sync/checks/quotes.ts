@@ -26,6 +26,7 @@ import {
   overrideForLine,
   partyUsableAt,
   Reject,
+  rowInGroupAny,
   staffForHistory,
 } from '../applyOpsShared.ts';
 import type { PushOp } from '../opSchema.ts';
@@ -78,13 +79,19 @@ const anyField = (
   fields: ReadonlySet<string>,
 ): boolean => [...fields].some((field) => changed.has(field));
 
+const quoteCodeSets = new WeakMap<object, Set<string>>();
+
 function codeSet(ctx: ApplyContext): Set<string> {
-  return new Set([
+  let cached = quoteCodeSets.get(ctx.device);
+  if (cached !== undefined) return cached;
+  cached = new Set([
     ctx.device.device_code,
     ...String(ctx.device.device_code_history ?? '')
       .split(',')
       .filter(Boolean),
   ]);
+  quoteCodeSets.set(ctx.device, cached);
+  return cached;
 }
 
 function headerFrom(
@@ -194,6 +201,7 @@ export function effectiveQuoteLines(
 
 type QuoteMemo = {
   lines: QuoteLineInfo[];
+  lineById: Map<string, QuoteLineInfo>;
   /** `undefined` = not computed yet, `null` = no such quote header. */
   header: Record<string, unknown> | null | undefined;
   /** computeCart output per header shape (bill discount/tax/rounding). */
@@ -202,6 +210,19 @@ type QuoteMemo = {
   totalsVerified: Set<string>;
   /** Line shape and unique line_no were validated once for these effective lines. */
   shapesChecked: boolean;
+  /** Bundle structure/net checks passed once for these effective lines. */
+  bundleStructureChecked: boolean;
+  /** Product kind/existence verified for all lines, or per-line ids below. */
+  bundleAllProductsChecked: boolean;
+  bundleCheckedLineIds: Set<string>;
+  /** Quote-level discount limit verified once per (editor, entryAt, deviceSeenAt). */
+  discountPolicyChecked: Set<string>;
+  /** Line/bundle price floors verified for all lines, or per-line/group below. */
+  policyAllPricesChecked: Set<string>;
+  policyCheckedLineIds: Map<string, Set<string>>;
+  policyCheckedGroups: Map<string, Set<string>>;
+  bundleResidual: number;
+  bundleDiscountTotal: number;
 };
 
 /**
@@ -224,12 +245,40 @@ function quoteMemoFor(
   }
   let memo = byQuote.get(quoteId);
   if (memo === undefined) {
+    const lines = effectiveQuoteLines(look, group, quoteId);
+    const lineById = new Map<string, QuoteLineInfo>();
+    let bundleResidual = 0;
+    const seenGroups = new Set<string>();
+    let bundleDiscountTotal = 0;
+    for (const line of lines) {
+      lineById.set(line.id, line);
+      if (line.bundle_id) bundleResidual += n(line.discount);
+      if (
+        line.bundle_id &&
+        line.bundle_group &&
+        !seenGroups.has(line.bundle_group)
+      ) {
+        seenGroups.add(line.bundle_group);
+        bundleDiscountTotal +=
+          n(line.bundle_discount) * n(line.bundle_qty ?? 0);
+      }
+    }
     memo = {
-      lines: effectiveQuoteLines(look, group, quoteId),
+      lines,
+      lineById,
       header: undefined,
       totals: new Map(),
       totalsVerified: new Set(),
       shapesChecked: false,
+      bundleStructureChecked: false,
+      bundleAllProductsChecked: false,
+      bundleCheckedLineIds: new Set(),
+      discountPolicyChecked: new Set(),
+      policyAllPricesChecked: new Set(),
+      policyCheckedLineIds: new Map(),
+      policyCheckedGroups: new Map(),
+      bundleResidual,
+      bundleDiscountTotal,
     };
     byQuote.set(quoteId, memo);
   }
@@ -305,86 +354,105 @@ function bundleGroups(
 
 function assertBundleShape(
   look: Lookups,
-  lines: QuoteLineInfo[],
+  memo: QuoteMemo,
   productCheckLineIds?: ReadonlySet<string>,
 ): void {
-  const checkLine = (line: QuoteLineInfo) =>
-    productCheckLineIds === undefined || productCheckLineIds.has(line.id);
+  const lines = memo.lines;
   const groups = bundleGroups(lines);
-  for (const line of lines) {
-    if (line.bundle_group === null) {
-      if (
-        line.bundle_id !== null ||
-        line.bundle_name !== null ||
-        line.bundle_qty !== null ||
-        line.bundle_price !== null ||
-        line.bundle_component_qty_milli !== null ||
-        n(line.bundle_discount) !== 0
-      )
-        throw new Reject('CONSTRAINT_FAILED');
-      if (checkLine(line)) {
-        const product =
-          line.product_id === null
-            ? undefined
-            : look.products.get(String(line.product_id));
-        if (product && String(product.kind ?? 'simple') === 'bundle')
+  if (!memo.bundleStructureChecked) {
+    for (const line of lines) {
+      if (line.bundle_group === null) {
+        if (
+          line.bundle_id !== null ||
+          line.bundle_name !== null ||
+          line.bundle_qty !== null ||
+          line.bundle_price !== null ||
+          line.bundle_component_qty_milli !== null ||
+          n(line.bundle_discount) !== 0
+        )
           throw new Reject('CONSTRAINT_FAILED');
       }
     }
+    for (const group of groups.values()) {
+      const first = group[0];
+      if (!first) continue;
+      if (
+        first.bundle_id === null ||
+        first.bundle_name === null ||
+        first.bundle_name.length === 0 ||
+        first.bundle_qty === null ||
+        n(first.bundle_qty) <= 0 ||
+        first.bundle_price === null ||
+        n(first.bundle_price) < 0 ||
+        n(first.bundle_discount) < 0 ||
+        n(first.bundle_discount) > n(first.bundle_price)
+      )
+        throw new Reject('CONSTRAINT_FAILED');
+      const componentIds = new Set<string>();
+      let net = 0;
+      for (const line of group) {
+        if (
+          line.bundle_id !== first.bundle_id ||
+          line.bundle_name !== first.bundle_name ||
+          n(line.bundle_qty) !== n(first.bundle_qty) ||
+          n(line.bundle_price) !== n(first.bundle_price) ||
+          n(line.bundle_discount) !== n(first.bundle_discount) ||
+          line.bundle_component_qty_milli === null ||
+          n(line.bundle_component_qty_milli) <= 0 ||
+          line.product_id === null ||
+          String(line.product_id) === String(line.bundle_id) ||
+          n(line.qty_milli) !==
+            n(line.bundle_component_qty_milli) * n(first.bundle_qty)
+        )
+          throw new Reject('CONSTRAINT_FAILED');
+        if (componentIds.has(String(line.product_id)))
+          throw new Reject('CONSTRAINT_FAILED');
+        componentIds.add(String(line.product_id));
+        net += n(line.net);
+      }
+      if (
+        net !==
+        (n(first.bundle_price) - n(first.bundle_discount)) * n(first.bundle_qty)
+      )
+        throw new Reject('CONSTRAINT_FAILED');
+    }
+    memo.bundleStructureChecked = true;
   }
-  for (const group of groups.values()) {
-    const first = group[0];
-    if (!first) continue;
-    if (
-      first.bundle_id === null ||
-      first.bundle_name === null ||
-      first.bundle_name.length === 0 ||
-      first.bundle_qty === null ||
-      n(first.bundle_qty) <= 0 ||
-      first.bundle_price === null ||
-      n(first.bundle_price) < 0 ||
-      n(first.bundle_discount) < 0 ||
-      n(first.bundle_discount) > n(first.bundle_price)
-    )
-      throw new Reject('CONSTRAINT_FAILED');
-    const checkProducts = group.some(checkLine);
-    if (checkProducts) {
+
+  if (memo.bundleAllProductsChecked) return;
+  const checkSingleProduct = (line: QuoteLineInfo) => {
+    if (memo.bundleCheckedLineIds.has(line.id)) return;
+    if (line.bundle_group === null) {
+      const product =
+        line.product_id === null
+          ? undefined
+          : look.products.get(String(line.product_id));
+      if (product && String(product.kind ?? 'simple') === 'bundle')
+        throw new Reject('CONSTRAINT_FAILED');
+      memo.bundleCheckedLineIds.add(line.id);
+      return;
+    }
+    const group = groups.get(line.bundle_group);
+    const first = group?.[0];
+    if (first) {
       const bundle = look.products.get(String(first.bundle_id));
       if (!bundle || String(bundle.kind ?? 'simple') !== 'bundle')
         throw new Reject('CONSTRAINT_FAILED');
     }
-    const componentIds = new Set<string>();
-    let net = 0;
-    for (const line of group) {
-      if (
-        line.bundle_id !== first.bundle_id ||
-        line.bundle_name !== first.bundle_name ||
-        n(line.bundle_qty) !== n(first.bundle_qty) ||
-        n(line.bundle_price) !== n(first.bundle_price) ||
-        n(line.bundle_discount) !== n(first.bundle_discount) ||
-        line.bundle_component_qty_milli === null ||
-        n(line.bundle_component_qty_milli) <= 0 ||
-        line.product_id === null ||
-        String(line.product_id) === String(line.bundle_id) ||
-        n(line.qty_milli) !==
-          n(line.bundle_component_qty_milli) * n(first.bundle_qty)
-      )
-        throw new Reject('CONSTRAINT_FAILED');
-      if (componentIds.has(String(line.product_id)))
-        throw new Reject('CONSTRAINT_FAILED');
-      componentIds.add(String(line.product_id));
-      if (checkLine(line)) {
-        const component = look.products.get(String(line.product_id));
-        if (!component || String(component.kind ?? 'simple') === 'bundle')
-          throw new Reject('CONSTRAINT_FAILED');
-      }
-      net += n(line.net);
-    }
-    if (
-      net !==
-      (n(first.bundle_price) - n(first.bundle_discount)) * n(first.bundle_qty)
-    )
+    const component = look.products.get(String(line.product_id));
+    if (!component || String(component.kind ?? 'simple') === 'bundle')
       throw new Reject('CONSTRAINT_FAILED');
+    memo.bundleCheckedLineIds.add(line.id);
+  };
+
+  if (productCheckLineIds === undefined) {
+    for (const line of lines) checkSingleProduct(line);
+    memo.bundleAllProductsChecked = true;
+  } else {
+    for (const id of productCheckLineIds) {
+      const line = memo.lineById.get(id);
+      if (line) checkSingleProduct(line);
+    }
   }
 }
 
@@ -431,7 +499,7 @@ function assertTotals(
     }
     memo.shapesChecked = true;
   }
-  assertBundleShape(look, lines, productCheckLineIds);
+  assertBundleShape(look, memo, productCheckLineIds);
   const billType = header.bill_discount_type;
   const billValue = n(header.bill_discount_value);
   if (billType !== null && billType !== 'rs' && billType !== 'pct')
@@ -511,8 +579,8 @@ function assertTotals(
 function assertQuotePolicy(
   look: Lookups,
   group: PushOp[],
+  memo: QuoteMemo,
   header: Record<string, unknown>,
-  lines: QuoteLineInfo[],
   totals: ReturnType<typeof computeCart>,
   editor: StaffRow | null,
   entryAt: number,
@@ -522,75 +590,85 @@ function assertQuotePolicy(
   priceLineIds?: ReadonlySet<string>,
 ): void {
   const quoteId = str(header.id);
+  const lines = memo.lines;
   if (!editor || !can(editor.role, editor.permissions_json, 'sale.create'))
     throw new Reject('FORBIDDEN');
   const allowed = (permission: Parameters<typeof can>[2]) =>
     can(editor.role, editor.permissions_json, permission);
 
-  const bundleResidual = lines.reduce(
-    (sum, line) => sum + (line.bundle_id ? n(line.discount) : 0),
-    0,
-  );
-  const groups = new Set<string>();
-  let bundleDiscountTotal = 0;
-  for (const line of lines) {
-    if (!line.bundle_id || !line.bundle_group) continue;
-    if (groups.has(line.bundle_group)) continue;
-    groups.add(line.bundle_group);
-    bundleDiscountTotal += n(line.bundle_discount) * n(line.bundle_qty ?? 0);
-  }
-  const discount =
-    n(totals.item_discount_total) +
-    n(totals.bill_discount) -
-    bundleResidual +
-    bundleDiscountTotal;
-  if (discount > 0) {
-    if (!allowed('sale.discount')) throw new Reject('FORBIDDEN');
-    const base = n(header.gross_total) - bundleResidual + bundleDiscountTotal;
-    if (base < 0) throw new Reject('CONSTRAINT_FAILED');
-    const share = base === 0 ? 10_000 : mulDivRound(discount, 10_000, base);
-    const limitFresh =
-      !editor ||
-      deviceKnewAt(
-        Number(editor.updated_at ?? 0),
-        entryAt,
-        deviceSeenAt,
-        deviceEnrolledAt,
-        devicePrevSeenAt,
-      );
-    if (
-      limitFresh &&
-      share > Number(editor.max_discount_bp ?? 0) &&
-      !overrideFor(
-        group,
-        'quotations',
-        quoteId,
-        'sale.discount',
-        look.staff,
-        ['owner', 'manager'],
-        { excludeStaffId: editor.id, minDiscountBp: share },
+  const policyScope = `${editor.id}|${entryAt}|${deviceSeenAt}|${devicePrevSeenAt}|${deviceEnrolledAt}|${n(header.gross_total)}|${n(totals.item_discount_total)}|${n(totals.bill_discount)}`;
+  if (!memo.discountPolicyChecked.has(policyScope)) {
+    const bundleResidual = memo.bundleResidual;
+    const bundleDiscountTotal = memo.bundleDiscountTotal;
+    const discount =
+      n(totals.item_discount_total) +
+      n(totals.bill_discount) -
+      bundleResidual +
+      bundleDiscountTotal;
+    if (discount > 0) {
+      if (!allowed('sale.discount')) throw new Reject('FORBIDDEN');
+      const base = n(header.gross_total) - bundleResidual + bundleDiscountTotal;
+      if (base < 0) throw new Reject('CONSTRAINT_FAILED');
+      const share = base === 0 ? 10_000 : mulDivRound(discount, 10_000, base);
+      const limitFresh =
+        !editor ||
+        deviceKnewAt(
+          Number(editor.updated_at ?? 0),
+          entryAt,
+          deviceSeenAt,
+          deviceEnrolledAt,
+          devicePrevSeenAt,
+        );
+      if (
+        limitFresh &&
+        share > Number(editor.max_discount_bp ?? 0) &&
+        !overrideFor(
+          group,
+          'quotations',
+          quoteId,
+          'sale.discount',
+          look.staff,
+          ['owner', 'manager'],
+          { excludeStaffId: editor.id, minDiscountBp: share },
+        )
       )
-    )
-      throw new Reject('FORBIDDEN');
+        throw new Reject('FORBIDDEN');
+    }
+    memo.discountPolicyChecked.add(policyScope);
   }
 
+  const priceScope = `${editor.id}|${entryAt}|${deviceSeenAt}|${devicePrevSeenAt}|${deviceEnrolledAt}`;
+  if (memo.policyAllPricesChecked.has(priceScope)) return;
   const canEditPrice = allowed('catalog.edit');
-  const checkedGroups = new Set<string>();
-  for (const line of lines) {
-    const productId =
-      typeof line.product_id === 'string' ? line.product_id : null;
-    const product = productId ? look.products.get(productId) : undefined;
+  if (canEditPrice && priceLineIds === undefined) {
+    memo.policyAllPricesChecked.add(priceScope);
+    return;
+  }
+  let checkedLines = memo.policyCheckedLineIds.get(priceScope);
+  if (checkedLines === undefined) {
+    checkedLines = new Set();
+    memo.policyCheckedLineIds.set(priceScope, checkedLines);
+  }
+  let checkedGroups = memo.policyCheckedGroups.get(priceScope);
+  if (checkedGroups === undefined) {
+    checkedGroups = new Set();
+    memo.policyCheckedGroups.set(priceScope, checkedGroups);
+  }
+  const groupsMap = bundleGroups(lines);
+  const checkPriceForLine = (line: QuoteLineInfo) => {
+    if (checkedLines.has(line.id)) return;
     if (line.bundle_id && line.bundle_group) {
-      if (checkedGroups.has(line.bundle_group)) continue;
+      if (checkedGroups.has(line.bundle_group)) {
+        checkedLines.add(line.id);
+        return;
+      }
       checkedGroups.add(line.bundle_group);
-      const groupLines = bundleGroups(lines).get(line.bundle_group) ?? [];
-      if (
-        priceLineIds !== undefined &&
-        !groupLines.some((candidate) => priceLineIds.has(candidate.id))
-      )
-        continue;
+      const groupLines = groupsMap.get(line.bundle_group) ?? [];
       const bundle = look.products.get(line.bundle_id);
-      if (!bundle) continue;
+      if (!bundle) {
+        checkedLines.add(line.id);
+        return;
+      }
       const priceKnown =
         (bundle as { pushed?: boolean }).pushed === true ||
         deviceKnewAt(
@@ -600,12 +678,13 @@ function assertQuotePolicy(
           deviceEnrolledAt,
           devicePrevSeenAt,
         );
-      if (!priceKnown) continue;
+      if (!priceKnown) {
+        checkedLines.add(line.id);
+        return;
+      }
       const bundlePrice = n(line.bundle_price ?? 0);
-      if (bundlePrice >= Number(bundle.price ?? 0)) continue;
-      const approved = lines.some(
-        (candidate) =>
-          candidate.bundle_group === line.bundle_group &&
+      if (bundlePrice < Number(bundle.price ?? 0) && !canEditPrice) {
+        const approved = groupLines.some((candidate) =>
           overrideForLine(
             look,
             group,
@@ -614,12 +693,19 @@ function assertQuotePolicy(
             candidate.id,
             bundlePrice,
           ),
-      );
-      if (!canEditPrice && !approved) throw new Reject('FORBIDDEN');
-      continue;
+        );
+        if (!approved) throw new Reject('FORBIDDEN');
+      }
+      checkedLines.add(line.id);
+      return;
     }
-    if (!product || line.unit_price >= Number(product.price ?? 0)) continue;
-    if (priceLineIds !== undefined && !priceLineIds.has(line.id)) continue;
+    const productId =
+      typeof line.product_id === 'string' ? line.product_id : null;
+    const product = productId ? look.products.get(productId) : undefined;
+    if (!product || line.unit_price >= Number(product.price ?? 0)) {
+      checkedLines.add(line.id);
+      return;
+    }
     const priceKnown =
       (product as { pushed?: boolean }).pushed === true ||
       deviceKnewAt(
@@ -629,7 +715,10 @@ function assertQuotePolicy(
         deviceEnrolledAt,
         devicePrevSeenAt,
       );
-    if (!priceKnown) continue;
+    if (!priceKnown) {
+      checkedLines.add(line.id);
+      return;
+    }
     if (
       !canEditPrice &&
       !overrideForLine(
@@ -642,6 +731,17 @@ function assertQuotePolicy(
       )
     )
       throw new Reject('FORBIDDEN');
+    checkedLines.add(line.id);
+  };
+
+  if (priceLineIds === undefined) {
+    for (const line of lines) checkPriceForLine(line);
+    memo.policyAllPricesChecked.add(priceScope);
+  } else {
+    for (const id of priceLineIds) {
+      const line = memo.lineById.get(id);
+      if (line) checkPriceForLine(line);
+    }
   }
 }
 
@@ -918,7 +1018,7 @@ export function checkQuoteHeader(
     throw new Reject('CONSTRAINT_FAILED');
   }
 
-  const lines = quoteMemoFor(look, group, id).lines;
+  const memo = quoteMemoFor(look, group, id);
   const totals = assertTotals(
     look,
     group,
@@ -936,8 +1036,8 @@ export function checkQuoteHeader(
     assertQuotePolicy(
       look,
       group,
+      memo,
       header,
-      lines,
       totals,
       editor,
       entryAt,
@@ -955,12 +1055,15 @@ function headerEntryAtFor(
   group: PushOp[],
   quoteId: string,
 ): number {
-  const headerOp = group.find(
-    (candidate) =>
-      candidate.tbl === 'quotations' &&
-      candidate.kind !== 'delete' &&
-      candidate.row?.id === quoteId,
-  );
+  const headerOp =
+    rowInGroupAny(group, 'quotations', quoteId) === undefined
+      ? undefined
+      : group.find(
+          (candidate) =>
+            candidate.tbl === 'quotations' &&
+            candidate.kind !== 'delete' &&
+            candidate.row?.id === quoteId,
+        );
   if (!headerOp) throw new Reject('CONSTRAINT_FAILED');
   return typeof headerOp.created_at === 'number' &&
     Number.isSafeInteger(headerOp.created_at)
@@ -1015,7 +1118,7 @@ export function checkQuoteLine(
   );
   if (!editor || !can(editor.role, editor.permissions_json, 'sale.create'))
     throw new Reject('FORBIDDEN');
-  const lines = quoteMemoFor(look, group, quoteId).lines;
+  const memo = quoteMemoFor(look, group, quoteId);
   const changed = new Set(op.changed_fields ?? []);
   const productCheck =
     !stored || anyField(changed, LINE_PRODUCT_FIELDS)
@@ -1030,8 +1133,8 @@ export function checkQuoteLine(
     assertQuotePolicy(
       look,
       group,
+      memo,
       header,
-      lines,
       totals,
       editor,
       entryAt,

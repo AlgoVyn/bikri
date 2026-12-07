@@ -45,11 +45,16 @@ type Job struct {
 	Copies    int
 	Encoding  string // "escpos" or "png"
 	Data      []byte
+	// Pages holds decoded multi-page PNG payloads (driver/png mode) submitted
+	// as a single OS print document (H2). Single-page jobs use Data.
+	Pages [][]byte
 	// ImageWidth/ImageHeight are the PNG dimensions the agent already validated
 	// centrally. Driver backends use them instead of decoding the IHDR again
 	// (L11), and the backend may set Data to nil once it has read the document.
 	ImageWidth  int
 	ImageHeight int
+	// PageSizes holds the validated (width, height) dimensions for each entry in Pages.
+	PageSizes [][2]int
 }
 
 // Status is the OS-reported state of a submitted job.

@@ -26,9 +26,9 @@ type cupsBackend struct {
 	refreshErr  error
 }
 
-// CUPS enumeration is three fast local commands; a short TTL keeps a newly added
-// queue visible while singleflight prevents one refresh per waiter.
-const cupsPrinterTTL = 10 * time.Second
+// CUPS enumeration runs three lpstat commands; a 45 s TTL with
+// stale-while-revalidate prevents submit and health calls from stalling on lpstat.
+const cupsPrinterTTL = 45 * time.Second
 
 // cupsRefreshTimeout bounds a shared refresh. It runs independently of the
 // caller that started it (see ListPrinters): `/v1/health` leads with a 300 ms
@@ -60,14 +60,11 @@ func (b *cupsBackend) ListPrinters(ctx context.Context) ([]Printer, error) {
 		hasStale := b.printers != nil
 		stale := clonePrinters(b.printers)
 		b.printersMu.Unlock()
+		if hasStale {
+			return stale, nil
+		}
 		list, refreshErr, waitErr := b.wait(ctx, done)
 		if waitErr != nil {
-			// A short health probe can expire while a shared refresh is still
-			// running. The last known list is far more useful than reporting zero
-			// printers; the refresh keeps going for the next waiter (M17.4).
-			if hasStale {
-				return stale, nil
-			}
 			return nil, waitErr
 		}
 		if list == nil && refreshErr != nil {
@@ -92,17 +89,15 @@ func (b *cupsBackend) ListPrinters(ctx context.Context) ([]Printer, error) {
 		b.refresh(refreshCtx, done)
 	}()
 
+	// Stale-while-revalidate: once we have a prior snapshot, return it at once
+	// while the background refresh catches new queues (M15).
+	if hasStale {
+		return stale, nil
+	}
+
 	list, refreshErr, waitErr := b.wait(ctx, done)
 	if waitErr != nil {
-		// This caller gave up; the refresh keeps running for the next waiter. If
-		// there is a previous list, serve it instead of an empty health answer.
-		if hasStale {
-			return stale, nil
-		}
 		return nil, waitErr
-	}
-	if refreshErr != nil && hasStale {
-		return stale, nil
 	}
 	if refreshErr != nil {
 		return nil, refreshErr
@@ -201,38 +196,57 @@ func (b *cupsBackend) Print(ctx context.Context, job *Job) (string, error) {
 	if !ValidPrinterName(job.Printer) {
 		return "", &Error{Code: "UNKNOWN_PRINTER", Message: "no valid printer name"}
 	}
+	pages := job.Pages
+	sizes := job.PageSizes
+	if len(pages) == 0 {
+		pages = [][]byte{job.Data}
+		sizes = [][2]int{{job.ImageWidth, job.ImageHeight}}
+	}
+	job.Data = nil
+
 	ext := ".bin"
 	var imageHeight, imageWidth int
 	if job.Encoding == "png" {
 		ext = ".png"
-		// The manager validates the IHDR centrally and passes the dimensions;
-		// a direct backend caller still gets the guard here (L11).
-		width, height := job.ImageWidth, job.ImageHeight
-		if !validImageSize(width, height) {
-			var err error
-			width, height, err = ImageConfig(job.Data)
-			if err != nil {
-				return "", err
+		// The manager validates every page's IHDR centrally; direct backend
+		// callers still get the guard here before `lp` spawns filters (L11).
+		for i, page := range pages {
+			var width, height int
+			if i < len(sizes) {
+				width, height = sizes[i][0], sizes[i][1]
+			}
+			if !validImageSize(width, height) {
+				var err error
+				width, height, err = ImageConfig(page)
+				if err != nil {
+					return "", err
+				}
+			}
+			if i == 0 {
+				imageWidth, imageHeight = width, height
 			}
 		}
-		imageWidth, imageHeight = width, height
 	}
-	file, err := os.CreateTemp("", "bikri-print-*"+ext)
-	if err != nil {
-		return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}
+
+	paths := make([]string, 0, len(pages))
+	for i := range pages {
+		file, err := os.CreateTemp("", "bikri-print-*"+ext)
+		if err != nil {
+			return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}
+		}
+		path := file.Name()
+		defer os.Remove(path)
+		if _, err := file.Write(pages[i]); err != nil {
+			file.Close()
+			return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}
+		}
+		if err := file.Close(); err != nil {
+			return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}
+		}
+		// `lp` reads the temp file, not our byte slice; release each page as written.
+		pages[i] = nil
+		paths = append(paths, path)
 	}
-	path := file.Name()
-	defer os.Remove(path)
-	if _, err := file.Write(job.Data); err != nil {
-		file.Close()
-		return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}
-	}
-	if err := file.Close(); err != nil {
-		return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}
-	}
-	// `lp` reads the temp file, not the payload; release the encoded document
-	// before waiting on the subprocess.
-	job.Data = nil
 
 	copies := job.Copies
 	if copies < 1 {
@@ -252,8 +266,10 @@ func (b *cupsBackend) Print(ctx context.Context, job *Job) (string, error) {
 		args = append(args, cupsDriverArgs(*job, imageHeight)...)
 	}
 	// `--` ends options: a file name or queue that begins with `-` can never be
-	// interpreted as another lp flag.
-	args = append(args, "--", path)
+	// interpreted as another lp flag. Passing every page after `--` keeps a
+	// multi-page A4 document in one CUPS job.
+	args = append(args, "--")
+	args = append(args, paths...)
 	out, err := run(ctx, "lp", args...)
 	if err != nil {
 		return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}

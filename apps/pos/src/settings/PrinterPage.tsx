@@ -20,8 +20,6 @@ import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { formatTimestamp } from '../lib/date.ts';
 import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
-import { a4DocumentPngPages } from '../print/a4Document.ts';
-import { testA4Document } from '../print/a4Documents.ts';
 import {
   AGENT_URL,
   type AgentHealth,
@@ -29,8 +27,7 @@ import {
   agentSetupSupported,
   httpAgentClient,
 } from '../print/agent.ts';
-import { browserPrintDeps } from '../print/printDeps.ts';
-import { errorCode, openDrawer, printTestPage } from '../print/printService.ts';
+import { errorCode } from '../print/transports.ts';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -142,22 +139,26 @@ function PrinterPageContent() {
   // Cashiers' settings.device covers display and language only (05 §6).
   const canUse = can('settings.device');
   const editable = canUse && role !== 'cashier';
-  const deps = browserPrintDeps();
   const [agentHealth, setAgentHealth] = useState<AgentHealth | null>(null);
+
+  const agentEnabled = Boolean(printer?.agent);
+  const agentUrl = printer?.agent?.url ?? AGENT_URL;
+  const agentToken = printer?.agent?.token ?? '';
+  const agentId = printer?.agent?.agentId ?? '';
 
   useEffect(() => {
     // Keep the agent health even while the A4 transport is switched to system:
     // the "print via agent" toggle must be able to switch it back on.
-    if (!printer?.agent) {
+    if (!agentEnabled) {
       setAgentHealth(null);
       return;
     }
+    void agentToken;
+    void agentId;
     let cancelled = false;
     void (async () => {
       try {
-        const health = await (deps.agent ?? httpAgentClient).health(
-          printer.agent?.url ?? AGENT_URL,
-        );
+        const health = await httpAgentClient.health(agentUrl);
         if (!cancelled) setAgentHealth(health);
       } catch {
         if (!cancelled) setAgentHealth(null);
@@ -166,11 +167,15 @@ function PrinterPageContent() {
     return () => {
       cancelled = true;
     };
-  }, [deps.agent, printer?.agent?.url, printer?.agent]);
+  }, [agentEnabled, agentUrl, agentToken, agentId]);
 
   const a4 = useA4PrintAction({
     onError: (message) => toast.push(message, 'error'),
     build: async () => {
+      const [{ testA4Document }, { a4DocumentPngPages }] = await Promise.all([
+        import('../print/a4Documents.ts'),
+        import('../print/a4Document.ts'),
+      ]);
       const doc = await testA4Document(getDb());
       return a4DocumentPngPages(doc);
     },
@@ -186,6 +191,12 @@ function PrinterPageContent() {
         toast.push(t('tenant.readOnly.blocked'), 'error');
         return;
       }
+      const [{ browserPrintDeps }, { openDrawer, printTestPage }] =
+        await Promise.all([
+          import('../print/printDeps.ts'),
+          import('../print/printService.ts'),
+        ]);
+      const deps = browserPrintDeps();
       if (what === 'test')
         await printTestPage(getDb(), printer ?? {}, deps, {
           // Test print is available to cashiers, but a drawer kick is not.

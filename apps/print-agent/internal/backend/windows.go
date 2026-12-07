@@ -6,8 +6,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"image"
-	"image/draw"
 	"image/png"
 	"runtime"
 	"strconv"
@@ -37,10 +35,12 @@ const (
 	jobControlCancel       = 2
 )
 
-// windowsPrinterTTL is the same short cache CUPS uses: a newly installed queue
-// appears without a restart, and a burst of health/printers/diagnostics calls
-// does not enumerate the spooler each time.
-const windowsPrinterTTL = 10 * time.Second
+// windowsPrinterTTL avoids re-enumerating the spooler on every health/submit call.
+const windowsPrinterTTL = 45 * time.Second
+
+// rawWriteChunk feeds 64 KiB slices to WritePrinter so raw receipts spool in a
+// handful of Win32 syscalls instead of per-4 KiB loops.
+const rawWriteChunk = 65536
 
 // windowsRefreshTimeout bounds the shared enumeration work.
 const windowsRefreshTimeout = 10 * time.Second
@@ -429,11 +429,11 @@ func (b *windowsBackend) Print(ctx context.Context, job *Job) (string, error) {
 	}
 
 	for copyIndex := 0; copyIndex < max(1, job.Copies); copyIndex++ {
-		for at := 0; at < len(job.Data); at += 4096 {
+		for at := 0; at < len(job.Data); at += rawWriteChunk {
 			if err := ctx.Err(); err != nil {
 				return abortCtx(err)
 			}
-			end := min(at+4096, len(job.Data))
+			end := min(at+rawWriteChunk, len(job.Data))
 			chunk := job.Data[at:end]
 			// The spooler may accept fewer bytes than offered. Keep feeding the
 			// remainder; dropping it corrupts raster/QR streams mid-command.
@@ -603,48 +603,28 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// The manager already checked the IHDR centrally and passed the dimensions;
-	// only a direct backend caller pays for a second DecodeConfig (L11).
-	if !validImageSize(job.ImageWidth, job.ImageHeight) {
-		config, err := png.DecodeConfig(bytes.NewReader(job.Data))
-		if err != nil {
-			return &Error{Code: "SPOOL_ERROR", Message: "invalid PNG: " + err.Error()}
-		}
-		// Reject the header before Decode allocates the bitmap. A tiny PNG can
-		// describe a multi-gigabyte canvas; the agent must not OOM on it.
-		if !validImageSize(config.Width, config.Height) {
-			return &Error{Code: "SPOOL_ERROR", Message: "image dimensions are too large"}
-		}
+	pages := job.Pages
+	sizes := job.PageSizes
+	if len(pages) == 0 {
+		pages = [][]byte{job.Data}
+		sizes = [][2]int{{job.ImageWidth, job.ImageHeight}}
 	}
-	img, err := png.Decode(bytes.NewReader(job.Data))
-	if err != nil {
-		return &Error{Code: "SPOOL_ERROR", Message: "invalid PNG: " + err.Error()}
-	}
-	// Once decoded, the encoded PNG is dead weight. Drop it (and the image)
-	// before the GDI loop so only the composited RGBA buffer stays live during
-	// spooling: up to ~64 MiB each at the 16M-pixel limit (M17.3).
+	// Release the single-page reference on Job once we hold our slice.
 	job.Data = nil
-	// Composite over white: draw.Src kept transparent pixels at (0,0,0,0), so a
-	// logo or QR with an alpha channel printed a black box. An opaque RGBA image
-	// with the usual tight layout needs neither the copy nor the blend (M22).
-	var rgba *image.RGBA
-	if src, ok := img.(*image.RGBA); ok && src.Opaque() && src.Rect.Min == (image.Point{}) && src.Stride == src.Rect.Dx()*4 {
-		rgba = src
-	} else {
-		rgba = image.NewRGBA(img.Bounds())
-		draw.Draw(rgba, rgba.Bounds(), image.White, image.Point{}, draw.Src)
-		draw.Draw(rgba, rgba.Bounds(), img, img.Bounds().Min, draw.Over)
+	// Validate any unvalidated PNG IHDR headers before opening a printer DC so
+	// decompression bombs never reach GDI allocation.
+	for i, page := range pages {
+		var w, h int
+		if i < len(sizes) {
+			w, h = sizes[i][0], sizes[i][1]
+		}
+		if !validImageSize(w, h) {
+			var err error
+			if _, _, err = ImageConfig(page); err != nil {
+				return err
+			}
+		}
 	}
-	img = nil
-	width := rgba.Bounds().Dx()
-	height := rgba.Bounds().Dy()
-	// StretchDIBits reads 32-bit BGRA. Swap R and B in place and pass a top-down
-	// DIB (negative height), so the old bottom-up copy - a third full-size bitmap,
-	// up to 192 MB across the three - is not allocated.
-	for i := 0; i+3 < len(rgba.Pix); i += 4 {
-		rgba.Pix[i], rgba.Pix[i+2] = rgba.Pix[i+2], rgba.Pix[i]
-	}
-	bits := rgba.Pix
 	printerName, err := syscall.UTF16PtrFromString(job.Printer)
 	if err != nil {
 		return &Error{Code: "UNKNOWN_PRINTER", Message: err.Error()}
@@ -708,34 +688,91 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 		abort()
 		return err
 	}
-	// MM_TEXT coordinates are printer pixels, so a 1:1 StretchDIBits draw was a
-	// 24 mm strip on a 600 dpi driver and clipped on a 180 dpi head. Ask the
-	// driver for its resolution and printable width and fill the paper instead.
-	dpiX := deviceCaps(hdc, gdiLogPixelsX)
-	dpiY := deviceCaps(hdc, gdiLogPixelsY)
-	horzRes := deviceCaps(hdc, gdiHorzRes)
-	vertRes := deviceCaps(hdc, gdiVertRes)
-	destWidth, destHeight := gdiTargetSize(width, height, job.PaperMM, dpiX, dpiY, horzRes)
+	caps := gdiPageCaps{
+		dpiX:       deviceCaps(hdc, gdiLogPixelsX),
+		dpiY:       deviceCaps(hdc, gdiLogPixelsY),
+		horzRes:    deviceCaps(hdc, gdiHorzRes),
+		vertRes:    deviceCaps(hdc, gdiVertRes),
+		physWidth:  deviceCaps(hdc, gdiPhysicalWidth),
+		physHeight: deviceCaps(hdc, gdiPhysicalHeight),
+	}
+	copies := max(1, job.Copies)
+	if len(pages) == 1 {
+		pageData := pages[0]
+		pages[0] = nil
+		if err := renderGDIPage(ctx, hdc, caps, pageData, job.PaperMM, copies, abort); err != nil {
+			return err
+		}
+	} else {
+		for copyIndex := 0; copyIndex < copies; copyIndex++ {
+			for pageIdx := range pages {
+				pageData := pages[pageIdx]
+				if copyIndex == copies-1 {
+					pages[pageIdx] = nil
+				}
+				if err := renderGDIPage(ctx, hdc, caps, pageData, job.PaperMM, 1, abort); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	// EndDoc commits the document. Check the deadline before it: an abort after
+	// a successful EndDoc cannot un-spool the receipt, so a late cancellation
+	// must not turn an accepted document into a retry.
+	if err := ctx.Err(); err != nil {
+		abort()
+		return err
+	}
+	r1, _, callErr = procEndDoc.Call(hdc)
+	if !gdiSucceeded(r1) {
+		if err := ctx.Err(); err != nil {
+			abort()
+			return err
+		}
+		return &Error{Code: "SPOOL_ERROR", Message: lastError(callErr)}
+	}
+	return nil
+}
+
+type gdiPageCaps struct {
+	dpiX, dpiY            int
+	horzRes, vertRes      int
+	physWidth, physHeight int
+}
+
+// renderGDIPage decodes one PNG page, converts it in place to BGRA via
+// imageToBGRA, blits all destination bands for `copies`, and lets Go collect the
+// full-page bitmap before the caller moves on to the next page (H2, H3).
+func renderGDIPage(ctx context.Context, hdc uintptr, caps gdiPageCaps, pageData []byte, paperMM, copies int, abort func()) error {
+	img, err := png.Decode(bytes.NewReader(pageData))
+	if err != nil {
+		abort()
+		return &Error{Code: "SPOOL_ERROR", Message: "invalid PNG: " + err.Error()}
+	}
+	pageData = nil
+	bits, width, height := imageToBGRA(img)
+	img = nil
+	destWidth, destHeight := gdiTargetSize(width, height, paperMM, caps.dpiX, caps.dpiY, caps.horzRes)
 	var bands []gdiBand
 	destX, destY := 0, 0
-	if job.PaperMM == 210 {
+	if paperMM == 210 {
 		// The A4 builders already render exactly one sheet. Fit that sheet into
 		// the printable area (centred, aspect preserved) instead of splitting it
 		// at VERTRES, which produced a full page plus a thin strip.
-		areaWidth, areaHeight := horzRes, vertRes
+		areaWidth, areaHeight := caps.horzRes, caps.vertRes
 		if areaWidth <= 0 {
-			areaWidth = deviceCaps(hdc, gdiPhysicalWidth)
+			areaWidth = caps.physWidth
 		}
 		if areaHeight <= 0 {
-			areaHeight = deviceCaps(hdc, gdiPhysicalHeight)
+			areaHeight = caps.physHeight
 		}
 		if fit := gdiFitRect(
 			width,
 			height,
 			areaWidth,
 			areaHeight,
-			dpiX,
-			dpiY,
+			caps.dpiX,
+			caps.dpiY,
 		); fit.Height > 0 {
 			destWidth, destHeight = fit.Width, fit.Height
 			// GDI printer origins start at the printable area, so centring
@@ -748,8 +785,8 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 		// A fixed-length page queue clips anything taller than VERTRES. Split the
 		// bitmap into page-high source bands instead of one oversized blit.
 		pageHeight := destHeight
-		if vertRes > 0 && vertRes < pageHeight {
-			pageHeight = vertRes
+		if caps.vertRes > 0 && caps.vertRes < pageHeight {
+			pageHeight = caps.vertRes
 		}
 		bands = gdiBands(height, destHeight, pageHeight)
 	}
@@ -757,13 +794,13 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 		abort()
 		return &Error{Code: "SPOOL_ERROR", Message: "the image has no printable rows"}
 	}
-	for i := 0; i < max(1, job.Copies); i++ {
+	for i := 0; i < copies; i++ {
 		for _, band := range bands {
 			if err := ctx.Err(); err != nil {
 				abort()
 				return err
 			}
-			r1, _, callErr = procStartPage.Call(hdc)
+			r1, _, callErr := procStartPage.Call(hdc)
 			if !gdiSucceeded(r1) {
 				abort()
 				return &Error{Code: "SPOOL_ERROR", Message: lastError(callErr)}
@@ -777,11 +814,6 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 			_, _, _ = procSetStretchBltMode.Call(hdc, gdiHalftone)
 			// HALFTONE uses the brush origin; reset it so the first band is not offset.
 			_, _, _ = procSetBrushOrgEx.Call(hdc, 0, 0, 0)
-			// Slice the top-down BGRA buffer per band and describe just that band
-			// as a top-down DIB. GDI measures ySrc from the bottom of the DIB even
-			// for a negative biHeight when the blit stretches or crops, so passing
-			// a source offset reversed the page order and the double truncation
-			// dropped seam rows. A per-band DIB always starts at ySrc = 0.
 			bandBits := bits[band.SrcTop*width*4 : (band.SrcTop+band.SrcHeight)*width*4]
 			bmi := bitmapInfoHeader{
 				biSize:        uint32(unsafe.Sizeof(bitmapInfoHeader{})),
@@ -824,21 +856,6 @@ func (b *windowsBackend) printImage(ctx context.Context, job *Job) error {
 				return err
 			}
 		}
-	}
-	// EndDoc commits the document. Check the deadline before it: an abort after
-	// a successful EndDoc cannot un-spool the receipt, so a late cancellation
-	// must not turn an accepted document into a retry.
-	if err := ctx.Err(); err != nil {
-		abort()
-		return err
-	}
-	r1, _, callErr = procEndDoc.Call(hdc)
-	if !gdiSucceeded(r1) {
-		if err := ctx.Err(); err != nil {
-			abort()
-			return err
-		}
-		return &Error{Code: "SPOOL_ERROR", Message: lastError(callErr)}
 	}
 	runtime.KeepAlive(bits)
 	return nil
@@ -887,7 +904,7 @@ func a4DevMode(ctx context.Context, printerName string) *devModeW {
 	if int32(r1) != 1 {
 		return nil
 	}
-	dm.Fields = dmPaperSizeField | dmOrientationField
+	dm.Fields |= dmPaperSizeField | dmOrientationField
 	dm.PaperSize = dmPaperA4
 	dm.Orientation = dmOrientPortrait
 	r1, _, _ = procDocumentPropertiesW.Call(

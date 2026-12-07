@@ -14,6 +14,7 @@ import {
   manualVerifyShopRequestEmail,
   rejectShopRequest,
   reopenShopRequest,
+  useAdminQuery,
 } from './api.ts';
 import { adminHref, formatWhen } from './format.ts';
 import type { ApproveShopRequestResult } from './types.ts';
@@ -30,7 +31,6 @@ import {
   quietBtn,
   RefreshError,
 } from './ui.tsx';
-import { useAdminQuery } from './useAdminQuery.ts';
 
 const STATUS_TONE: Record<string, string> = {
   pending: 'bg-surface-2 text-text-muted',

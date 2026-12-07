@@ -5,10 +5,37 @@ import {
   getFile,
   releaseFileUrl,
   retainFileUrl,
-  subscribeFileReady,
+  subscribeFileReadyKey,
 } from '../data/fileCache.ts';
 import { TILE_BG, tileBg } from '../lib/tiles.ts';
 import { fetchRemoteFile, forgetRemoteFileMisses } from '../sync/files.ts';
+
+const ONLINE_RETRY = new Set<() => void>();
+let onlineListenerInstalled = false;
+
+function handleSharedOnline(): void {
+  forgetRemoteFileMisses();
+  for (const retry of ONLINE_RETRY) retry();
+}
+
+function subscribeOnlineRetry(fn: () => void): () => void {
+  ONLINE_RETRY.add(fn);
+  if (!onlineListenerInstalled && typeof window !== 'undefined') {
+    onlineListenerInstalled = true;
+    window.addEventListener('online', handleSharedOnline);
+  }
+  return () => {
+    ONLINE_RETRY.delete(fn);
+    if (
+      ONLINE_RETRY.size === 0 &&
+      onlineListenerInstalled &&
+      typeof window !== 'undefined'
+    ) {
+      onlineListenerInstalled = false;
+      window.removeEventListener('online', handleSharedOnline);
+    }
+  };
+}
 
 const SIZES = {
   sm: { box: 'size-8 rounded-control', text: '', px: 32 },
@@ -68,20 +95,14 @@ export function useFileUrl(key: string | null | undefined): string | null {
           if (alive) setResult({ key, url: null });
         });
     };
-    const unsubscribe = subscribeFileReady((tenantId, readyKey) => {
-      if (tenantId === db.tenantId && readyKey === key) run();
-    });
-    const online = () => {
-      forgetRemoteFileMisses();
-      run();
-    };
-    window.addEventListener('online', online);
+    const unsubscribeReady = subscribeFileReadyKey(db.tenantId, key, run);
+    const unsubscribeOnline = subscribeOnlineRetry(run);
     run();
     return () => {
       alive = false;
       releaseFileUrl(db.tenantId, key);
-      unsubscribe();
-      window.removeEventListener('online', online);
+      unsubscribeReady();
+      unsubscribeOnline();
     };
   }, [key]);
   return result !== null && result.key === key ? result.url : null;

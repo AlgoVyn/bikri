@@ -7,14 +7,7 @@ import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
-import {
-  buildServerExport,
-  clearServerExportSession,
-} from '../data/serverExport.ts';
-import {
-  buildShopExport,
-  type ShopExportProgress,
-} from '../data/shopExport.ts';
+import type { ShopExportProgress } from '../data/shopExport.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { downloadBlob } from '../lib/download.ts';
 import { rememberPersistentStorage } from '../pwa/persist.ts';
@@ -87,6 +80,7 @@ function BackupContent() {
     setDone(null);
     setProgress(null);
     try {
+      const { buildShopExport } = await import('../data/shopExport.ts');
       const result = await buildShopExport(getDb(), {
         onProgress: setProgress,
       });
@@ -108,6 +102,9 @@ function BackupContent() {
     setServerProgress(null);
     try {
       await run(async () => {
+        const { buildServerExport, clearServerExportSession } = await import(
+          '../data/serverExport.ts'
+        );
         const result = await buildServerExport(db, staff.id, {
           onProgress: (progress) =>
             setServerProgress(

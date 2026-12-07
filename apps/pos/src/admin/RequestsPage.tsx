@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ClockIcon, SearchIcon } from '../components/icons.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { searchInputClass, searchWrapperClass } from '../components/search.ts';
-import { listShopRequests } from './api.ts';
+import { listShopRequests, useAdminQuery } from './api.ts';
 import { adminHref, formatCount, formatWhen } from './format.ts';
 import type { ShopRequest, ShopRequestStatus } from './types.ts';
 import {
@@ -13,7 +13,6 @@ import {
   quietBtn,
   RefreshError,
 } from './ui.tsx';
-import { useAdminQuery } from './useAdminQuery.ts';
 
 const PAGE_SIZE = 20;
 

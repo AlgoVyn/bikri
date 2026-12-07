@@ -168,19 +168,35 @@ func (s *Server) validHost(r *http.Request) bool {
 	return port == expected
 }
 
+const (
+	maxJobsPerMin   = 180
+	maxJobBodyBytes = 32 << 20
+)
+
+type tokenHashKey struct{}
+
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		header := r.Header.Get("Authorization")
 		token, ok := strings.CutPrefix(header, "Bearer ")
-		if !ok || !s.auth.Verify(strings.TrimSpace(token)) {
+		trimmed := strings.TrimSpace(token)
+		if !ok || trimmed == "" {
 			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "a valid bearer token is required")
 			return
 		}
-		next(w, r)
+		sum := hashToken(trimmed)
+		if !s.auth.verifyHash(sum) {
+			writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "a valid bearer token is required")
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), tokenHashKey{}, sum)))
 	}
 }
 
 func requestToken(r *http.Request) string {
+	if sum, ok := r.Context().Value(tokenHashKey{}).(string); ok && sum != "" {
+		return sum
+	}
 	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	return hashToken(strings.TrimSpace(token))
 }
@@ -194,6 +210,7 @@ type healthResponse struct {
 	Printers int    `json:"printers"`
 	// Papers is the media widths this build accepts. Older agents omit it.
 	Papers      []int  `json:"papers"`
+	MultiPage   bool   `json:"multiPage,omitempty"`
 	PairingCode string `json:"pairingCode,omitempty"`
 }
 
@@ -214,6 +231,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		Paired:      s.auth.Paired(),
 		Printers:    printers,
 		Papers:      []int{58, 80, 210},
+		MultiPage:   true,
 		PairingCode: s.auth.PairingCode(),
 	})
 }
@@ -338,11 +356,11 @@ func (s *Server) printers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
-	if !s.limits.allow("jobs:"+requestToken(r), 60) {
+	if !s.limits.allow("jobs:"+requestToken(r), maxJobsPerMin) {
 		writeError(w, http.StatusTooManyRequests, "RATE_LIMITED", "too many print jobs; try again in a minute")
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 5<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, maxJobBodyBytes)
 	var req JobRequest
 	decoder := json.NewDecoder(r.Body)
 	if err := decoder.Decode(&req); err != nil {

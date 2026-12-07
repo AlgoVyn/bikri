@@ -3232,6 +3232,32 @@ The previous completed-pull watermark lets the push checks prove a till already 
 ALTER TABLE devices ADD COLUMN prev_seen_at INTEGER;
 ```
 
+### 2.50 Last-cost trigger freshness guard (migration `0050_last_cost_trigger_guard.sql`)
+
+Skips the redundant second `UPDATE products` inside `products_last_cost_after_update` when `applyOps` has already set `cost_changed_at` to at least `MAX(COALESCE(NEW.updated_at, NEW.created_at), COALESCE(OLD.updated_at, 0))` in the primary `UPDATE`. Trigger-only change; `SCHEMA_VERSION` and `CLIENT_SCHEMA_VERSION` stay **11**.
+
+```sql
+DROP TRIGGER IF EXISTS products_last_cost_after_update;
+CREATE TRIGGER products_last_cost_after_update
+AFTER UPDATE OF last_cost ON products
+FOR EACH ROW
+WHEN NEW.last_cost IS NOT OLD.last_cost
+  AND NEW.updated_at IS NOT OLD.updated_at
+  AND NEW.cost_changed_at < MAX(
+    COALESCE(NEW.updated_at, NEW.created_at),
+    COALESCE(OLD.updated_at, 0)
+  )
+BEGIN
+  UPDATE products
+  SET cost_changed_at = MAX(
+    cost_changed_at,
+    COALESCE(NEW.updated_at, NEW.created_at),
+    COALESCE(OLD.updated_at, 0)
+  )
+  WHERE tenant_id = NEW.tenant_id AND id = NEW.id;
+END;
+```
+
 ## 3. Dexie schema (till)
 
 `packages/db/src/dexie.ts`. Same table and column names as D1, **without `tenant_id`**: each tenant has its own Dexie database named **`bikri-<tenant_id>`**, so a till's local data can only ever be one shop's (D-073). `localStorage['bikri.active_tenant']` (non-secret) names the database to open; before enrolment there is none. Index strings list only indexed fields; Dexie stores every column.
@@ -3315,6 +3341,8 @@ export const DEXIE_SCHEMA_V21 = {
 
 **Dexie V21 (2 Dec review remediation, POS-H1–H3)** repairs `stock_levels` once from `stock_movements` (`on_hand_milli`) and clears `last_sold_date`. Tills that ran v1.2.13–v1.2.16 could have a stock balance clobbered by the report backfill, a `null` stamped on a legacy row by a non-sale movement, or a stale date left by a void-only pull; the first `slowMoversReport` then backfills dates from non-voided `sale_lines`. It is a data-only local upgrade (no index or wire change; `CLIENT_SCHEMA_VERSION` stays 11).
 
+**Dexie V22 (7 Dec performance review, H11/L5)** adds `payments.[purpose+created_at]`, `sales.[branch_id+business_date]`, and `sales.[device_id+business_date]` for promise/statement and branch/device scans, and drops seven unqueried small-table indexes (`branches.deleted_at`, `devices.branch_id`, `staff.active`, `staff.deleted_at`, `categories.deleted_at`, `expense_categories.code`, `expense_categories.sort_order`). It also moves `local_prune_at` into `kv_runtime`. Index-only local upgrade; D1, money rules, and the wire schema stay unchanged (`CLIENT_SCHEMA_VERSION` remains 11).
+
 ### 3.1 Local-only tables
 
 | Table | Shape | Purpose |
@@ -3325,7 +3353,7 @@ export const DEXIE_SCHEMA_V21 = {
 | `held_bills` | same as cart + `{ held_at, held_by, label }` | Parked bills |
 | `file_queue` | `{ id, kind: 'product_image'|'logo', target_id, blob, sha256, status, created_at? }` | Images waiting for upload; failed entries older than 30 days are trimmed |
 | `print_jobs` | `{ id, sale_id?, refund_id?, quotation_id?, day_close_id?, supplier_return_id?, kind: 'sale'|'refund'|'void'|'test'|'day_close'|'statement'|'supplier'|'quotation', status: 'queued'|'printing'|'done'|'failed', started_at?, error?, reprint?, created_at }` | Print history and retry; `done` jobs older than 90 days are trimmed |
-| `kv_runtime` | `{ key, value }` | Sync runtime only (V20): `last_sync_at`, `last_pull_at`, `last_push_at`, `clock_skew_ms`. Kept separate from `kv` so a sync tick does not invalidate user-setting live queries |
+| `kv_runtime` | `{ key, value }` | Sync and retention runtime keys (V20/V22): `last_sync_at`, `last_pull_at`, `last_push_at`, `clock_skew_ms`, `local_prune_at`. Kept separate from `kv` so background cycles do not invalidate user-setting live queries |
 | `stock_levels` | `{ product_id, on_hand_milli, last_sold_date? }` | Cache = Σ `stock_movements.qty_delta_milli`; updated in the same transaction as each movement; `last_sold_date` is a non-indexed slow-mover cache; rebuildable |
 | `party_balances` | `{ party_type, party_id, balance, last_activity_at, oldest_unpaid_at, last_payment_at?, last_delivery_date? }` | Cache = Σ `ledger_entries.amount`; rebuildable. `last_delivery_date` (supplier rows, V18) = latest `purchases.business_date`, maintained on write/pull/rebuild |
 

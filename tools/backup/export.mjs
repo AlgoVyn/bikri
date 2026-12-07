@@ -298,30 +298,59 @@ function unquoteSql(value) {
   return text;
 }
 
-/**
- * Counts tenant rows directly from the export dump. This replaces the second full-table
- * `COUNT(*)` pass over D1; the manifest still has exact per-tenant counts for a restore
- * drill. A backup INSERT for a known tenant table that cannot be parsed is an error, not a
- * silent zero.
- * @param {string} sql
- * @returns {{ tbl: string, tenant_id: string, n: number }[]}
- */
-export function countDumpRows(sql) {
-  const wanted = new Set(BACKUP_TABLES);
-  /** @type {Map<string, number>} */
-  const counts = new Map();
-  for (const statement of sqlStatements(sql)) {
-    const text = stripLeadingComments(statement);
-    if (!/^INSERT\s+INTO/iu.test(text)) continue;
-    const head = /^INSERT\s+INTO\s+["`[]?([A-Za-z0-9_]+)["`\]]?/iu.exec(text);
-    const table = head?.[1]?.toLowerCase();
-    if (!table || !wanted.has(table)) continue;
-    const parsed =
-      /^INSERT\s+INTO\s+["`[]?[A-Za-z0-9_]+["`\]]?\s*\(([^)]*)\)\s*VALUES\s*([\s\S]*)$/iu.exec(
+const BACKUP_TABLES_SET = new Set(BACKUP_TABLES);
+
+function parseInsertStatement(
+  text,
+  { wanted = BACKUP_TABLES_SET, headerCache = null, counts, tenants },
+) {
+  const head = /^INSERT\s+INTO\s+["`[]?([A-Za-z0-9_]+)["`\]]?/iu.exec(text);
+  const table = head?.[1]?.toLowerCase();
+  if (!table) return;
+  if (table === 'tenants' && tenants) {
+    const parsedTenants =
+      /^INSERT\s+INTO\s+["`[]?tenants["`\]]?\s*\(([^)]*)\)\s*VALUES\s*([\s\S]*)$/iu.exec(
         text,
       );
-    if (!parsed)
-      throw new Error(`backup dump: cannot parse INSERT for ${table}`);
+    if (!parsedTenants)
+      throw new Error('backup dump: unparseable tenants INSERT');
+    const columns = parsedTenants[1].split(',').map((column) =>
+      column
+        .trim()
+        .replace(/^["`[]/u, '')
+        .replace(/["`\]]$/u, '')
+        .toLowerCase(),
+    );
+    const idIndex = columns.indexOf('id');
+    const slugIndex = columns.indexOf('slug');
+    const statusIndex = columns.indexOf('status');
+    if (idIndex < 0)
+      throw new Error('backup dump: tenants INSERT has no id column');
+    const rows = parseSqlTuples(parsedTenants[2].replace(/;\s*$/u, ''));
+    for (const values of rows) {
+      if (values.length !== columns.length)
+        throw new Error(
+          `backup dump: tenants row has ${values.length} values for ${columns.length} columns`,
+        );
+      const id = unquoteSql(values[idIndex] ?? '');
+      if (!id) throw new Error('backup dump: tenants row has no id');
+      tenants.push({
+        id,
+        slug: slugIndex < 0 ? '' : unquoteSql(values[slugIndex] ?? ''),
+        status: statusIndex < 0 ? '' : unquoteSql(values[statusIndex] ?? ''),
+      });
+    }
+    return;
+  }
+  if (!wanted.has(table) || !counts) return;
+  const parsed =
+    /^INSERT\s+INTO\s+["`[]?[A-Za-z0-9_]+["`\]]?\s*\(([^)]*)\)\s*VALUES\s*([\s\S]*)$/iu.exec(
+      text,
+    );
+  if (!parsed) throw new Error(`backup dump: cannot parse INSERT for ${table}`);
+  const headerKey = `${table}\u0000${parsed[1]}`;
+  let cached = headerCache?.get(headerKey);
+  if (cached === undefined) {
     const columns = parsed[1].split(',').map((column) =>
       column
         .trim()
@@ -332,18 +361,39 @@ export function countDumpRows(sql) {
     const tenantIndex = columns.indexOf('tenant_id');
     if (tenantIndex < 0)
       throw new Error(`backup dump: ${table} INSERT has no tenant_id column`);
-    const rows = parseSqlTuples(parsed[2].replace(/;\s*$/u, ''));
-    for (const values of rows) {
-      if (values.length !== columns.length)
-        throw new Error(
-          `backup dump: ${table} row has ${values.length} values for ${columns.length} columns`,
-        );
-      const tenantId = unquoteSql(values[tenantIndex] ?? '');
-      if (!tenantId || tenantId === 'NULL')
-        throw new Error(`backup dump: ${table} row has no tenant_id`);
-      const key = `${table}\u0000${tenantId}`;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
+    cached = { colCount: columns.length, tenantIndex };
+    headerCache?.set(headerKey, cached);
+  }
+  const rows = parseSqlTuples(parsed[2].replace(/;\s*$/u, ''));
+  for (const values of rows) {
+    if (values.length !== cached.colCount)
+      throw new Error(
+        `backup dump: ${table} row has ${values.length} values for ${cached.colCount} columns`,
+      );
+    const tenantId = unquoteSql(values[cached.tenantIndex] ?? '');
+    if (!tenantId || tenantId === 'NULL')
+      throw new Error(`backup dump: ${table} row has no tenant_id`);
+    const key = `${table}\u0000${tenantId}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+}
+
+/**
+ * Counts tenant rows directly from the export dump. This replaces the second full-table
+ * `COUNT(*)` pass over D1; the manifest still has exact per-tenant counts for a restore
+ * drill. A backup INSERT for a known tenant table that cannot be parsed is an error, not a
+ * silent zero.
+ * @param {string} sql
+ * @returns {{ tbl: string, tenant_id: string, n: number }[]}
+ */
+export function countDumpRows(sql) {
+  const headerCache = new Map();
+  /** @type {Map<string, number>} */
+  const counts = new Map();
+  for (const statement of sqlStatements(sql)) {
+    const text = stripLeadingComments(statement);
+    if (!/^INSERT\s+INTO/iu.test(text)) continue;
+    parseInsertStatement(text, { headerCache, counts });
   }
   return [...counts].map(([key, n]) => {
     const [tbl, tenant_id] = key.split('\u0000');
@@ -362,41 +412,8 @@ export function parseDumpTenants(sql) {
   const tenants = [];
   for (const statement of sqlStatements(sql)) {
     const text = stripLeadingComments(statement);
-    const head =
-      /^INSERT\s+INTO\s+["`[]?tenants["`\]]?\s*\(([^)]*)\)\s*VALUES\s*([\s\S]*)$/iu.exec(
-        text,
-      );
-    if (!head) {
-      if (/^INSERT\s+INTO\s+["`[]?tenants\b/iu.test(text))
-        throw new Error('backup dump: unparseable tenants INSERT');
-      continue;
-    }
-    const columns = head[1].split(',').map((column) =>
-      column
-        .trim()
-        .replace(/^["`[]/u, '')
-        .replace(/["`\]]$/u, '')
-        .toLowerCase(),
-    );
-    const idIndex = columns.indexOf('id');
-    const slugIndex = columns.indexOf('slug');
-    const statusIndex = columns.indexOf('status');
-    if (idIndex < 0)
-      throw new Error('backup dump: tenants INSERT has no id column');
-    const rows = parseSqlTuples(head[2].replace(/;\s*$/u, ''));
-    for (const values of rows) {
-      if (values.length !== columns.length)
-        throw new Error(
-          `backup dump: tenants row has ${values.length} values for ${columns.length} columns`,
-        );
-      const id = unquoteSql(values[idIndex] ?? '');
-      if (!id) throw new Error('backup dump: tenants row has no id');
-      tenants.push({
-        id,
-        slug: slugIndex < 0 ? '' : unquoteSql(values[slugIndex] ?? ''),
-        status: statusIndex < 0 ? '' : unquoteSql(values[statusIndex] ?? ''),
-      });
-    }
+    if (!/^INSERT\s+INTO/iu.test(text)) continue;
+    parseInsertStatement(text, { tenants });
   }
   return tenants;
 }
@@ -509,15 +526,34 @@ export async function scanDumpFile(sqlPath, { strict = false } = {}) {
   const countMap = new Map();
   let dumpSchema = null;
 
+  const headerCache = new Map();
   const splitter = createStatementSplitter((statement) => {
-    for (const table of createdTables(statement)) created.add(table);
-    for (const name of parseAppliedMigrations(statement)) applied.add(name);
-    const schema = parseDumpSchemaVersion(statement);
-    if (schema !== null) dumpSchema = schema;
-    tenants.push(...parseDumpTenants(statement));
-    for (const row of countDumpRows(statement)) {
-      const key = `${row.tbl}\u0000${row.tenant_id}`;
-      countMap.set(key, (countMap.get(key) ?? 0) + row.n);
+    // Dispatch once per statement instead of rescanning the full SQL text per helper (M12).
+    const text = stripLeadingComments(statement);
+    if (text === '') return;
+    if (/CREATE\s+TABLE/iu.test(text)) {
+      for (const table of createdTables(text)) created.add(table);
+    }
+    if (/^UPDATE\s+["`[]?meta\b/iu.test(text)) {
+      const schema = parseDumpSchemaVersion(text);
+      if (schema !== null) dumpSchema = schema;
+      return;
+    }
+    if (/^INSERT\s+INTO/iu.test(text)) {
+      const head = /^INSERT\s+INTO\s+["`[]?([A-Za-z0-9_]+)["`\]]?/iu.exec(text);
+      const table = head?.[1]?.toLowerCase();
+      if (!table) return;
+      if (table === 'd1_migrations') {
+        for (const name of parseAppliedMigrations(text)) applied.add(name);
+        return;
+      }
+      if (table === 'meta') {
+        const schema = parseDumpSchemaVersion(text);
+        if (schema !== null) dumpSchema = schema;
+        return;
+      }
+      if (table === 'tenants' || BACKUP_TABLES_SET.has(table))
+        parseInsertStatement(text, { headerCache, counts: countMap, tenants });
     }
   });
 

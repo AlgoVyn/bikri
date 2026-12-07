@@ -8,7 +8,9 @@ import {
 import { useNavigate } from '@tanstack/react-router';
 import {
   type FormEvent,
+  lazy,
   type ReactNode,
+  Suspense,
   useEffect,
   useId,
   useRef,
@@ -53,9 +55,14 @@ import {
   type ProcessedLogo,
   processLogo,
 } from '../lib/logo.ts';
-import { ReceiptPreview } from '../print/ReceiptPreview.tsx';
 import { useSession } from '../state/session.ts';
 import { PinBoxes } from './PinBoxes.tsx';
+
+const ReceiptPreview = lazy(() =>
+  import('../print/ReceiptPreview.tsx').then((m) => ({
+    default: m.ReceiptPreview,
+  })),
+);
 
 type Step = 0 | 1 | 2 | 3 | 4;
 type Errors = Record<string, string>;
@@ -826,16 +833,18 @@ function SetupWizardContent() {
                   </select>
                 </Field>
               </div>
-              <ReceiptPreview
-                logoUrl={logo?.previewUrl ?? null}
-                shop={{
-                  ...shop,
-                  header: receipt.header,
-                  footer: receipt.footer,
-                  tax_rate_bp: receipt.tax_rate_bp,
-                  inclusive: receipt.inclusive,
-                }}
-              />
+              <Suspense fallback={null}>
+                <ReceiptPreview
+                  logoUrl={logo?.previewUrl ?? null}
+                  shop={{
+                    ...shop,
+                    header: receipt.header,
+                    footer: receipt.footer,
+                    tax_rate_bp: receipt.tax_rate_bp,
+                    inclusive: receipt.inclusive,
+                  }}
+                />
+              </Suspense>
             </section>
           ) : null}
 

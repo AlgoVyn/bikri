@@ -10,7 +10,11 @@ import { CANVAS } from '../lib/palette.ts';
 import { fitText, wrapCanvasText } from './canvasText.ts';
 import { logoOnlyHeader } from './headerLayout.ts';
 import { A4_HEIGHT } from './paginate.ts';
-import { canvasBlob, canvasesToPdfBlob } from './receiptImage.ts';
+import {
+  canvasBlob,
+  jpegPagesToPdfBlob,
+  type PdfJpegPage,
+} from './receiptImage.ts';
 
 export type A4Party = {
   heading: string;
@@ -114,6 +118,36 @@ function rounded(
   ctx.closePath();
 }
 
+function rasterizeLogoCanvas(source: RasterSource): HTMLCanvasElement | null {
+  const off = document.createElement('canvas');
+  off.width = source.width;
+  off.height = source.height;
+  const offCtx = off.getContext('2d');
+  if (!offCtx) {
+    off.width = 0;
+    off.height = 0;
+    return null;
+  }
+  const image = offCtx.createImageData(source.width, source.height);
+  if (source.format === 'gray') {
+    const total = source.width * source.height;
+    const src = source.data;
+    const dst = image.data;
+    for (let i = 0; i < total; i += 1) {
+      const value = src[i] ?? 255;
+      const out = i * 4;
+      dst[out] = value;
+      dst[out + 1] = value;
+      dst[out + 2] = value;
+      dst[out + 3] = 255;
+    }
+  } else {
+    image.data.set(source.data.subarray(0, source.width * source.height * 4));
+  }
+  offCtx.putImageData(image, 0, 0);
+  return off;
+}
+
 function drawBitmap(
   ctx: CanvasRenderingContext2D,
   source: RasterSource,
@@ -121,47 +155,31 @@ function drawBitmap(
   y: number,
   maxWidth: number,
   maxHeight: number,
+  prepared?: HTMLCanvasElement | null,
 ): void {
   const scale = Math.min(maxWidth / source.width, maxHeight / source.height, 1);
   const width = Math.max(1, Math.round(source.width * scale));
   const height = Math.max(1, Math.round(source.height * scale));
-  const off = document.createElement('canvas');
-  off.width = source.width;
-  off.height = source.height;
-  const offCtx = off.getContext('2d');
-  if (!offCtx) return;
-  const image = offCtx.createImageData(source.width, source.height);
-  const gray = source.format === 'gray';
-  for (let py = 0; py < source.height; py += 1) {
-    for (let px = 0; px < source.width; px += 1) {
-      const out = (py * source.width + px) * 4;
-      if (gray) {
-        const value = source.data[py * source.width + px] ?? 255;
-        image.data[out] = value;
-        image.data[out + 1] = value;
-        image.data[out + 2] = value;
-        image.data[out + 3] = 255;
-      } else {
-        const at = (py * source.width + px) * 4;
-        image.data[out] = source.data[at] ?? 255;
-        image.data[out + 1] = source.data[at + 1] ?? 255;
-        image.data[out + 2] = source.data[at + 2] ?? 255;
-        image.data[out + 3] = source.data[at + 3] ?? 255;
-      }
+  const off = prepared ?? rasterizeLogoCanvas(source);
+  if (!off) return;
+  try {
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(
+      off,
+      Math.round(x + (maxWidth - width) / 2),
+      Math.round(y + (maxHeight - height) / 2),
+      width,
+      height,
+    );
+    ctx.restore();
+  } finally {
+    if (!prepared) {
+      off.width = 0;
+      off.height = 0;
     }
   }
-  offCtx.putImageData(image, 0, 0);
-  ctx.save();
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(
-    off,
-    Math.round(x + (maxWidth - width) / 2),
-    Math.round(y + (maxHeight - height) / 2),
-    width,
-    height,
-  );
-  ctx.restore();
 }
 
 function text(
@@ -317,8 +335,10 @@ export function a4IdentityLayout(
   };
 }
 
-function computeLayout(doc: A4Document): Layout {
-  const headerShift = a4HeaderSpec(doc).shift;
+function computeLayout(
+  doc: A4Document,
+  headerShift = a4HeaderSpec(doc).shift,
+): Layout {
   const detailsHeight = 30 + doc.details.length * 28 + 18;
   const partyLines = doc.party?.lines?.length ?? 0;
   const partyHeight = 28 + partyLines * 24;
@@ -358,12 +378,28 @@ function computeLayout(doc: A4Document): Layout {
   };
 }
 
+type A4RenderState = {
+  fontsReady?: boolean;
+  preparedLogo?: HTMLCanvasElement | null;
+  identity?: A4IdentityLayout;
+};
+
 export async function renderA4Document(
   doc: A4Document,
   dpiScale = 1,
+  renderState?: A4RenderState,
 ): Promise<HTMLCanvasElement> {
-  await prepareCanvasFonts(doc.lang);
-  const layout = computeLayout(doc);
+  return (await renderA4DocumentWithLayout(doc, dpiScale, renderState)).canvas;
+}
+
+async function renderA4DocumentWithLayout(
+  doc: A4Document,
+  dpiScale = 1,
+  renderState?: A4RenderState,
+): Promise<{ canvas: HTMLCanvasElement; layout: Layout }> {
+  if (!renderState?.fontsReady) await prepareCanvasFonts(doc.lang);
+  const identity = renderState?.identity ?? a4IdentityLayout(doc);
+  const layout = computeLayout(doc, identity.shift);
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH * dpiScale;
   canvas.height = layout.height * dpiScale;
@@ -382,18 +418,17 @@ export async function renderA4Document(
   const font = (weight: number, px: number) => canvasFont(doc.lang, weight, px);
 
   // Header: shop at the start, document title at the end. No band; one navy rule.
-  const header = a4HeaderSpec(doc);
-  const identity = a4IdentityLayout(doc);
-  const headerY = header.logoY;
-  const logoX = rtl ? WIDTH - MARGIN - header.logoWidth : MARGIN;
+  const headerY = identity.logoY;
+  const logoX = rtl ? WIDTH - MARGIN - identity.logoWidth : MARGIN;
   if (identity.hasLogo && doc.logo) {
     drawBitmap(
       ctx,
       doc.logo,
       logoX,
       headerY,
-      header.logoWidth,
-      header.logoHeight,
+      identity.logoWidth,
+      identity.logoHeight,
+      renderState?.preparedLogo,
     );
   } else if (identity.hasMark) {
     const markX = rtl ? WIDTH - MARGIN - 84 : MARGIN;
@@ -465,10 +500,10 @@ export async function renderA4Document(
     rtl,
   });
   ctx.fillStyle = NAVY;
-  ctx.fillRect(MARGIN, header.ruleY, CONTENT, 4);
+  ctx.fillRect(MARGIN, identity.ruleY, CONTENT, 4);
 
   // Billed-to block and invoice details box.
-  const metaTop = 218 + header.shift;
+  const metaTop = 218 + identity.shift;
   const partyX = edge(MARGIN);
   if (doc.party) {
     text(ctx, doc.party.heading.toUpperCase(), partyX, metaTop, {
@@ -927,7 +962,7 @@ export async function renderA4Document(
     });
   }
   ctx.restore();
-  return canvas;
+  return { canvas, layout };
 }
 
 /** Row-aware page breaks: a table row is never cut between A4 sheets. */
@@ -1027,23 +1062,15 @@ function paintPageNumber(
   );
 }
 
-/** True multi-page render: long invoices become A4 sheets without cutting rows. */
-export async function renderA4Pages(
-  doc: A4Document,
-): Promise<HTMLCanvasElement[]> {
+function pageDocuments(doc: A4Document): A4Document[] {
   const groups = pageLineGroups(doc);
-  if (!groups) {
-    const page = await renderA4Document(doc);
-    const ctx = page.getContext('2d');
-    if (ctx) paintPageNumber(ctx, doc, 1, 1, computeLayout(doc).footerTop);
-    return [page];
-  }
-  const pages: HTMLCanvasElement[] = [];
+  if (!groups) return [doc];
+  const docs: A4Document[] = [];
   let lineStart = 0;
   for (let index = 0; index < groups.length; index += 1) {
     const last = index === groups.length - 1;
     const lines = groups[index] ?? [];
-    const pageDoc: A4Document = {
+    docs.push({
       ...doc,
       lineStart,
       lines,
@@ -1060,31 +1087,101 @@ export async function renderA4Pages(
             poweredBy: undefined,
             note: undefined,
           }),
-    };
-    const page = await renderA4Document(pageDoc);
-    const ctx = page.getContext('2d');
-    if (ctx)
-      paintPageNumber(
-        ctx,
-        doc,
-        index + 1,
-        groups.length,
-        computeLayout(pageDoc).footerTop,
-      );
-    pages.push(page);
+    });
     lineStart += lines.length;
   }
-  return pages;
+  return docs;
+}
+
+async function streamA4Pages<T>(
+  doc: A4Document,
+  encodePage: (canvas: HTMLCanvasElement, index: number) => Promise<T>,
+): Promise<T[]> {
+  await prepareCanvasFonts(doc.lang);
+  const identity = a4IdentityLayout(doc);
+  const docs = pageDocuments(doc);
+  const preparedLogo =
+    docs.length > 1 && identity.hasLogo && doc.logo
+      ? rasterizeLogoCanvas(doc.logo)
+      : null;
+  const results: T[] = [];
+  try {
+    for (let index = 0; index < docs.length; index += 1) {
+      const pageDoc = docs[index] as A4Document;
+      const { canvas, layout } = await renderA4DocumentWithLayout(pageDoc, 1, {
+        fontsReady: true,
+        preparedLogo,
+        identity,
+      });
+      try {
+        const ctx = canvas.getContext('2d');
+        if (ctx)
+          paintPageNumber(ctx, doc, index + 1, docs.length, layout.footerTop);
+        results.push(await encodePage(canvas, index));
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      if (index % 4 === 3 && index + 1 < docs.length)
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+    return results;
+  } finally {
+    if (preparedLogo) {
+      preparedLogo.width = 0;
+      preparedLogo.height = 0;
+    }
+  }
+}
+
+/** True multi-page render: long invoices become A4 sheets without cutting rows. */
+export async function renderA4Pages(
+  doc: A4Document,
+): Promise<HTMLCanvasElement[]> {
+  await prepareCanvasFonts(doc.lang);
+  const identity = a4IdentityLayout(doc);
+  const docs = pageDocuments(doc);
+  const preparedLogo =
+    docs.length > 1 && identity.hasLogo && doc.logo
+      ? rasterizeLogoCanvas(doc.logo)
+      : null;
+  const pages: HTMLCanvasElement[] = [];
+  try {
+    for (let index = 0; index < docs.length; index += 1) {
+      const pageDoc = docs[index] as A4Document;
+      const { canvas, layout } = await renderA4DocumentWithLayout(pageDoc, 1, {
+        fontsReady: true,
+        preparedLogo,
+        identity,
+      });
+      const ctx = canvas.getContext('2d');
+      if (ctx)
+        paintPageNumber(ctx, doc, index + 1, docs.length, layout.footerTop);
+      pages.push(canvas);
+    }
+    return pages;
+  } finally {
+    if (preparedLogo) {
+      preparedLogo.width = 0;
+      preparedLogo.height = 0;
+    }
+  }
 }
 
 export async function a4DocumentPngPages(doc: A4Document): Promise<Blob[]> {
-  return Promise.all(
-    (await renderA4Pages(doc)).map((canvas) => canvasBlob(canvas, 'image/png')),
-  );
+  return streamA4Pages(doc, (canvas) => canvasBlob(canvas, 'image/png'));
 }
 
 export async function a4DocumentPdf(doc: A4Document): Promise<Blob> {
-  return canvasesToPdfBlob(await renderA4Pages(doc), 210);
+  const jpegs: PdfJpegPage[] = await streamA4Pages(doc, async (canvas) => {
+    const blob = await canvasBlob(canvas, 'image/jpeg', 0.92);
+    return {
+      jpeg: new Uint8Array(await blob.arrayBuffer()),
+      width: canvas.width,
+      height: canvas.height,
+    };
+  });
+  return jpegPagesToPdfBlob(jpegs, 210);
 }
 
 function a4ImageSrc(url: string): string {

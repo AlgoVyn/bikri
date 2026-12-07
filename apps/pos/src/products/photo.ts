@@ -93,17 +93,37 @@ export async function processPhoto(
   const canvas = document.createElement('canvas');
   canvas.width = PHOTO_SIZE;
   canvas.height = PHOTO_SIZE;
+  let source: ImageBitmap = bitmap;
+  let resized: ImageBitmap | null = null;
   try {
+    // Prefer browser sub-rect resize decode so a 12–48 MP camera bitmap can be
+    // closed before GPU upload when supported (`H5`).
+    try {
+      resized = await createImageBitmap(file, sx, sy, side, side, {
+        resizeWidth: PHOTO_SIZE,
+        resizeHeight: PHOTO_SIZE,
+        resizeQuality: 'high',
+      });
+      bitmap.close();
+      source = resized;
+    } catch {
+      source = bitmap;
+    }
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new PhotoError();
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, PHOTO_SIZE, PHOTO_SIZE);
+    if (source === resized) {
+      ctx.drawImage(source, 0, 0, PHOTO_SIZE, PHOTO_SIZE);
+    } else {
+      ctx.drawImage(source, sx, sy, side, side, 0, 0, PHOTO_SIZE, PHOTO_SIZE);
+    }
     const { blob, ext } = await encodeUnderLimit(
       (type, q) => new Promise((resolve) => canvas.toBlob(resolve, type, q)),
     );
     return { blob, ext, sha256: await sha256Hex(blob) };
   } finally {
     bitmap.close();
+    resized?.close();
     // Release the full-size backing store; a 12–48 MP camera bitmap otherwise keeps
     // its RGBA buffer alive until GC (M6).
     canvas.width = 0;

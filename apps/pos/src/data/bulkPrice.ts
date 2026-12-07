@@ -1,8 +1,13 @@
 import { mulDivRound, roundTo } from '@bikri/core';
 import type { BikriDb, MasterRow } from '@bikri/db';
-import { productAudit } from './catalog.ts';
 import type { LedgerContext } from './products.ts';
-import { type WriteOptions, writeAction, writeScope } from './write.ts';
+import {
+  type AuditLogInput,
+  auditLogMany,
+  type WriteOptions,
+  writeAction,
+  writeScope,
+} from './write.ts';
 
 // Update prices (bulk), screens/08.
 
@@ -91,20 +96,30 @@ export async function applyPrices(
     await writeAction(
       db,
       async (w) => {
-        for (const r of chunk) {
-          const before = await w.table<MasterRow>('products').get(r.product.id);
-          if (!before || before.deleted_at) continue;
+        const beforeRows = await w
+          .table<MasterRow>('products')
+          .bulkGet(chunk.map((r) => r.product.id));
+        const updates: { id: string; patch: { price: number } }[] = [];
+        const audits: AuditLogInput[] = [];
+        for (let i = 0; i < chunk.length; i += 1) {
+          const r = chunk[i];
+          const before = beforeRows[i];
+          if (!r || !before || before.deleted_at) continue;
           if (Number(before.price) === r.next) continue;
-          await w.update('products', r.product.id, { price: r.next });
-          await productAudit(
-            w,
-            ctx,
-            'price_change',
-            r.product.id,
-            { price: before.price },
-            { price: r.next },
-          );
+          updates.push({ id: r.product.id, patch: { price: r.next } });
+          audits.push({
+            action: 'price_change',
+            entity: 'products',
+            entity_id: r.product.id,
+            before_json: JSON.stringify({ price: before.price }),
+            after_json: JSON.stringify({ price: r.next }),
+            device_id: ctx.device_id,
+            staff_id: ctx.staff_id,
+            created_at: w.now,
+          });
         }
+        await w.updateMany('products', updates);
+        await auditLogMany(w, audits);
       },
       {
         actor: ctx.staff_id,

@@ -124,10 +124,14 @@ export async function push(c: Context<AppEnv>): Promise<Response> {
   } catch {
     throw new ApiError('VALIDATION_FAILED', 400, 'Body is not JSON');
   }
-  const version = z.object({ schema_version: z.number().int() }).safeParse(raw);
+  const schemaVersion =
+    typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+      ? (raw as { schema_version?: unknown }).schema_version
+      : undefined;
   if (
-    version.success &&
-    version.data.schema_version < Number(c.env.MIN_CLIENT_SCHEMA)
+    typeof schemaVersion === 'number' &&
+    Number.isInteger(schemaVersion) &&
+    schemaVersion < Number(c.env.MIN_CLIENT_SCHEMA)
   ) {
     throw new ApiError(
       'SCHEMA_OUTDATED',

@@ -115,19 +115,36 @@ export async function dayCloseData(
   now = Date.now(),
   openingOverride?: number,
 ): Promise<DayCloseData> {
-  const last =
-    (await (src.table('day_closes') as Table<SyncedRow>)
+  const [lastRow, deviceRow] = await Promise.all([
+    (src.table('day_closes') as Table<SyncedRow>)
       .where('[device_id+period_end]')
       .between([deviceId, 0], [deviceId, Number.MAX_SAFE_INTEGER])
-      .last()) ?? null;
-  const deviceRow = await (src.table('devices') as Table<SyncedRow>).get(
-    deviceId,
-  );
+      .last(),
+    (src.table('devices') as Table<SyncedRow>).get(deviceId),
+  ]);
+  const last = lastRow ?? null;
   const periodStart = last ? n(last.period_end) : n(deviceRow?.created_at);
   // A close recorded while the clock was ahead may be later than `now` after a
   // correction. Keep the period valid instead of hiding that close and double-counting.
   const periodEnd = Math.max(now, periodStart + 1);
-  const payments = await sumPayments(src, deviceId, periodStart, periodEnd);
+  const [payments, rawMoves, rawExpenses] = await Promise.all([
+    sumPayments(src, deviceId, periodStart, periodEnd),
+    (src.table('cash_moves') as Table<SyncedRow>)
+      .where('[device_id+created_at]')
+      .between([deviceId, periodStart], [deviceId, periodEnd], false, true)
+      .toArray(),
+    (src.table('expenses') as Table<SyncedRow>)
+      .where('[device_id+created_at]')
+      .between([deviceId, periodStart], [deviceId, periodEnd], false, true)
+      .toArray(),
+  ]);
+  const info = await dayCloseInfo(
+    src,
+    deviceId,
+    periodStart,
+    periodEnd,
+    payments,
+  );
   const cash = payments.filter((p) => p.method === 'cash');
   const pick = (direction: string, purposes: string[], rows = cash) =>
     rows
@@ -137,28 +154,13 @@ export async function dayCloseData(
       )
       .reduce((sum, p) => sum + n(p.amount), 0);
 
-  const moves = (
-    await (src.table('cash_moves') as Table<SyncedRow>)
-      .where('[device_id+created_at]')
-      .between([deviceId, periodStart], [deviceId, periodEnd], false, true)
-      .toArray()
-  ).filter((m) => m.kind === 'pay_in' || m.kind === 'pay_out');
-  const expenses = (
-    await (src.table('expenses') as Table<SyncedRow>)
-      .where('[device_id+created_at]')
-      .between([deviceId, periodStart], [deviceId, periodEnd], false, true)
-      .toArray()
-  ).filter((e) => e.method === 'cash');
+  const moves = rawMoves.filter(
+    (m) => m.kind === 'pay_in' || m.kind === 'pay_out',
+  );
+  const expenses = rawExpenses.filter((e) => e.method === 'cash');
   const cashExpenses = expenses.reduce(
     (sum, row) => sum + n(row.amount) * (row.reverses_id ? -1 : 1),
     0,
-  );
-  const info = await dayCloseInfo(
-    src,
-    deviceId,
-    periodStart,
-    periodEnd,
-    payments,
   );
   const components: DayCloseComponents = {
     opening_cash: last ? n(last.counted_cash) : (openingOverride ?? 0),

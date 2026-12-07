@@ -5,13 +5,25 @@ export function fitText(
   maxWidth: number,
 ): string {
   if (ctx.measureText(text).width <= maxWidth) return text;
-  let end = text.length;
-  while (end > 0) {
-    const candidate = `${text.slice(0, end).trimEnd()}…`;
-    if (ctx.measureText(candidate).width <= maxWidth) return candidate;
-    end -= 1;
+  if (maxWidth <= 0 || text.length === 0) return '…';
+  let lo = 0;
+  let hi = text.length;
+  let best = '…';
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (mid === 0) {
+      lo = 1;
+      continue;
+    }
+    const candidate = `${text.slice(0, mid).trimEnd()}…`;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      best = candidate;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
   }
-  return '…';
+  return best;
 }
 
 /** Greedy word wrap for a short footer note; the last line is ellipsized. */

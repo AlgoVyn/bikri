@@ -1,8 +1,9 @@
 import { type LocaleCode, loadCatalog } from '@bikri/i18n';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { ensureLoadedAreas, languageKeys } from './areaLoader.ts';
 
-export { i18n };
+export { i18n, languageKeys };
 
 export const LANGUAGE_KEY = 'bikri.language';
 export const LOCALES = ['en', 'ur', 'roman-ur'] as const;
@@ -20,9 +21,7 @@ export function readStoredLanguage(): LocaleCode {
 }
 
 /** i18next canonicalises `roman-ur` to `roman-UR`; keep both keys so lookups work. */
-export function languageKeys(locale: LocaleCode): string[] {
-  return locale === 'roman-ur' ? ['roman-ur', 'roman-UR'] : [locale];
-}
+// languageKeys is re-exported from ./areaLoader.ts
 
 export function applyDocumentLanguage(locale: LocaleCode): void {
   document.documentElement.lang = locale;
@@ -68,11 +67,10 @@ export async function setLanguage(locale: LocaleCode): Promise<void> {
   localStorage.setItem(LANGUAGE_KEY, locale);
   await ensureLanguage(locale);
   // Load the areas used by the current page before changing the language, so a
-  // switch inside a form does not flash raw keys or unmount the page tree. Dynamic
-  // import avoids a static `i18n -> areas -> i18n` cycle. A failed preload must not
-  // block the switch: `AreaStrings` shows its retry state for the missing area.
+  // switch inside a form does not flash raw keys or unmount the page tree.
+  // `areaLoader.ts` keeps the cache out of React/UI so there is no import cycle.
+  // A failed preload must not block the switch: `AreaStrings` retries it.
   try {
-    const { ensureLoadedAreas } = await import('./areas.tsx');
     await ensureLoadedAreas(locale);
   } catch {
     // The area's own `AreaStrings` retry handles a failed chunk.

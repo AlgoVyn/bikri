@@ -275,21 +275,37 @@ export function canvasBlob(
   });
 }
 
-/** Wrap canvases as a JPEG-backed multi-page PDF at `widthMm`. */
+const PDF_TEXT_ENCODER = new TextEncoder();
+
+export type PdfJpegPage = {
+  jpeg: Uint8Array;
+  width: number;
+  height: number;
+};
+
+/** Wrap canvases as a JPEG-backed multi-page PDF at `widthMm`, encoding 1 page at a time. */
 export async function canvasesToPdfBlob(
   canvases: readonly HTMLCanvasElement[],
   widthMm: number,
 ): Promise<Blob> {
-  const pages = await Promise.all(
-    canvases.map(async (canvas) => ({
-      jpeg: new Uint8Array(
-        await (await canvasBlob(canvas, 'image/jpeg', 0.92)).arrayBuffer(),
-      ),
+  const pages: PdfJpegPage[] = [];
+  for (const canvas of canvases) {
+    const blob = await canvasBlob(canvas, 'image/jpeg', 0.92);
+    pages.push({
+      jpeg: new Uint8Array(await blob.arrayBuffer()),
       width: canvas.width,
       height: canvas.height,
-    })),
-  );
-  return new Blob([jpegsToPdf(pages, widthMm) as BlobPart], {
+    });
+  }
+  return jpegPagesToPdfBlob(pages, widthMm);
+}
+
+/** Build a PDF Blob directly from JPEG parts without copying the full PDF into one buffer (`C2`). */
+export function jpegPagesToPdfBlob(
+  pages: readonly PdfJpegPage[],
+  widthMm: number,
+): Blob {
+  return new Blob(jpegsToPdfParts(pages, widthMm) as BlobPart[], {
     type: 'application/pdf',
   });
 }
@@ -302,16 +318,13 @@ export async function canvasToPdfBlob(
   return canvasesToPdfBlob([canvas], widthMm);
 }
 
-/**
- * Minimal multi-page PDF that shows JPEGs at the document width (no PDF library:
- * catalog, page tree, one content stream and one DCT image per page).
- */
-export function jpegsToPdf(
-  pages: readonly { jpeg: Uint8Array; width: number; height: number }[],
+/** Build PDF byte chunks for `pages` at `widthMm` without assembling one flat copy. */
+export function jpegsToPdfParts(
+  pages: readonly PdfJpegPage[],
   widthMm: number,
-): Uint8Array {
+): Uint8Array[] {
   if (pages.length === 0) throw new Error('a PDF needs at least one page');
-  const enc = new TextEncoder();
+  const enc = PDF_TEXT_ENCODER;
   const wPt = (widthMm / 25.4) * 72;
   const f = (n: number) => n.toFixed(2);
   const parts: Uint8Array[] = [];
@@ -364,6 +377,20 @@ export function jpegsToPdf(
   push(
     `xref\n0 ${maxObject + 1}\n0000000000 65535 f \n${rows.join('')}trailer\n<< /Size ${maxObject + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`,
   );
+  return parts;
+}
+
+/**
+ * Minimal multi-page PDF that shows JPEGs at the document width (no PDF library:
+ * catalog, page tree, one content stream and one DCT image per page).
+ */
+export function jpegsToPdf(
+  pages: readonly PdfJpegPage[],
+  widthMm: number,
+): Uint8Array {
+  const parts = jpegsToPdfParts(pages, widthMm);
+  let length = 0;
+  for (const part of parts) length += part.length;
   const out = new Uint8Array(length);
   let at = 0;
   for (const part of parts) {
@@ -408,8 +435,13 @@ export function bitmapDataUrl(
   const canvas = doc.createElement('canvas');
   canvas.width = source.width;
   canvas.height = source.height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  ctx.putImageData(toImageData(ctx, source), 0, 0);
-  return canvas.toDataURL('image/png');
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.putImageData(toImageData(ctx, source), 0, 0);
+    return canvas.toDataURL('image/png');
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }

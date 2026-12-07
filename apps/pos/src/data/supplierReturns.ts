@@ -6,6 +6,7 @@ import {
 } from '@bikri/core';
 import type { BikriDb, MasterRow, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
+import { loadCatalogueMaster } from '../state/catalogue.ts';
 import { byIds, rowsAnyOfChunked } from './bulk.ts';
 import type { TableSource } from './caches.ts';
 import type { LedgerContext } from './products.ts';
@@ -123,10 +124,13 @@ export async function supplierReturnData(
     });
     byPurchase.set(String(line.purchase_id), list);
   }
-  const allProducts = (await db.products.toArray()).filter(
+  const [master, balance] = await Promise.all([
+    loadCatalogueMaster(db),
+    db.party_balances.get(['supplier', supplierId]),
+  ]);
+  const allProducts = master.products.filter(
     (product) => !product.deleted_at && product.kind !== 'bundle',
   );
-  const balance = await db.party_balances.get(['supplier', supplierId]);
   return {
     supplier,
     balance: balance?.balance ?? 0,
@@ -213,6 +217,66 @@ export async function planSupplierReturn(
       .filter((row): row is MasterRow => row !== undefined)
       .map((row) => [row.id, row]),
   );
+  const purchaseLineIds = [
+    ...new Set(
+      input.lines
+        .map((line) => line.purchaseLineId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const [preloadedPurchaseLines, existingReturnLines, balance] =
+    await Promise.all([
+      purchaseLineIds.length > 0
+        ? (src.table('purchase_lines') as Table<SyncedRow, string>).bulkGet(
+            purchaseLineIds,
+          )
+        : Promise.resolve([]),
+      purchaseLineIds.length > 0
+        ? rowsAnyOfChunked<SyncedRow>(
+            src.table('supplier_return_lines') as Table<SyncedRow>,
+            'purchase_line_id',
+            purchaseLineIds,
+          )
+        : Promise.resolve([]),
+      (
+        src.table('party_balances') as Table<
+          { balance: number },
+          [string, string]
+        >
+      ).get(['supplier', input.supplierId]),
+    ]);
+  const purchaseLineLookup = new Map<string, SyncedRow>();
+  for (const row of preloadedPurchaseLines) {
+    if (row) purchaseLineLookup.set(String(row.id), row);
+  }
+  const parentPurchaseIds = !purchase
+    ? [
+        ...new Set(
+          [...purchaseLineLookup.values()].map((row) =>
+            String(row.purchase_id),
+          ),
+        ),
+      ]
+    : [];
+  const parentPurchasesById = new Map<string, SyncedRow>();
+  if (parentPurchaseIds.length > 0) {
+    const parents = await (
+      src.table('purchases') as Table<SyncedRow, string>
+    ).bulkGet(parentPurchaseIds);
+    for (const row of parents) {
+      if (row) parentPurchasesById.set(String(row.id), row);
+    }
+  }
+  const alreadyReturnedByLine = new Map<string, number>();
+  for (const row of existingReturnLines) {
+    const key = String(row.purchase_line_id ?? '');
+    if (!key) continue;
+    alreadyReturnedByLine.set(
+      key,
+      (alreadyReturnedByLine.get(key) ?? 0) + n(row.qty_milli),
+    );
+  }
+
   const resolved: Array<{
     product: MasterRow;
     purchaseLineId: string | null;
@@ -234,9 +298,7 @@ export async function planSupplierReturn(
       throw new SupplierReturnError('qty');
     let linkedCost: number | null = null;
     if (line.purchaseLineId) {
-      const purchaseLine = await (
-        src.table('purchase_lines') as Table<SyncedRow, string>
-      ).get(line.purchaseLineId);
+      const purchaseLine = purchaseLineLookup.get(line.purchaseLineId);
       if (
         !purchaseLine ||
         purchaseLine.product_id !== line.productId ||
@@ -251,9 +313,9 @@ export async function planSupplierReturn(
       // A line linked without an explicit delivery must still belong to this supplier;
       // the Worker checks the same rule when the return is pushed.
       if (!purchase) {
-        const parent = await (
-          src.table('purchases') as Table<SyncedRow, string>
-        ).get(String(purchaseLine.purchase_id));
+        const parent = parentPurchasesById.get(
+          String(purchaseLine.purchase_id),
+        );
         if (!parent || parent.supplier_id !== input.supplierId)
           throw new SupplierReturnError('purchase');
       }
@@ -281,18 +343,10 @@ export async function planSupplierReturn(
   for (const [purchaseLineId, requested] of requestedByLine) {
     const purchaseLine = purchaseLineById.get(purchaseLineId);
     if (!purchaseLine) continue;
-    const alreadyReturned = (
-      (await (src.table('supplier_return_lines') as Table<SyncedRow>)
-        .where('purchase_line_id')
-        .equals(purchaseLineId)
-        .toArray()) as SyncedRow[]
-    ).reduce((sum, row) => sum + n(row.qty_milli), 0);
+    const alreadyReturned = alreadyReturnedByLine.get(purchaseLineId) ?? 0;
     if (alreadyReturned + requested > n(purchaseLine.qty_milli))
       throw new SupplierReturnError('qty');
   }
-  const balance = await (
-    src.table('party_balances') as Table<{ balance: number }, [string, string]>
-  ).get(['supplier', input.supplierId]);
   const balanceBefore = balance?.balance ?? 0;
   const refundReceived = refundValue(input.refundReceived);
   let priced: ReturnType<typeof computeSupplierReturn>;

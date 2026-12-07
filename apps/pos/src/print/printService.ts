@@ -36,6 +36,7 @@ import { A4_WIDTH } from './paginate.ts';
 import { canvasBlob, renderReceiptCanvas } from './receiptImage.ts';
 import { printHtmlViaSystem, type SystemPrintResult } from './systemPrint.ts';
 import {
+  errorCode,
   findSerial,
   findUsb,
   PrintError,
@@ -45,6 +46,8 @@ import {
   sendUsb,
   type UsbLike,
 } from './transports.ts';
+
+export { errorCode, printHtmlViaSystem };
 
 export type PrintDeps = {
   usb: UsbLike | null;
@@ -150,8 +153,16 @@ export async function printBlocks(
       logo: printer.print_logo === false ? null : logo,
       padding: 0,
     });
-    const blob = await canvasBlob(canvas, 'image/png');
-    const png = toBase64(new Uint8Array(await blob.arrayBuffer()));
+    let png = '';
+    let widthDots = 0;
+    try {
+      widthDots = canvas.width;
+      const blob = await canvasBlob(canvas, 'image/png');
+      png = toBase64(new Uint8Array(await blob.arrayBuffer()));
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
     if (!png) throw new PrintError('FAILED', 'receipt image is empty');
     await sendAgentJob(
       printer,
@@ -161,7 +172,7 @@ export async function printBlocks(
         data: png,
         copies: Math.min(3, Math.max(1, copies)),
         paperMm: paper.paperMm,
-        widthDots: canvas.width,
+        widthDots,
       },
       deps,
       jobId,
@@ -233,13 +244,18 @@ export async function printBlocks(
         language,
       }),
     );
-  const bytes = new Uint8Array(
-    parts.reduce((length, part) => length + part.length, 0),
-  );
-  let at = 0;
-  for (const part of parts) {
-    bytes.set(part, at);
-    at += part.length;
+  let bytes: Uint8Array;
+  if (parts.length === 1) {
+    bytes = parts[0] as Uint8Array;
+  } else {
+    let total = 0;
+    for (const part of parts) total += part.length;
+    bytes = new Uint8Array(total);
+    let at = 0;
+    for (const part of parts) {
+      bytes.set(part, at);
+      at += part.length;
+    }
   }
   if (printer.transport === 'agent') {
     await sendAgentJob(
@@ -298,6 +314,9 @@ function printAbortError(): Error {
   return error;
 }
 
+const MAX_AGENT_BATCH_PAGES = 200;
+const MAX_AGENT_BATCH_BYTES = 20 * 1024 * 1024;
+
 export async function printA4PagesWithAgent(
   printer: PrinterKv,
   pages: readonly Blob[],
@@ -307,27 +326,103 @@ export async function printA4PagesWithAgent(
   if (printer.transport !== 'agent' || printer.agent?.mode !== 'driver')
     throw new PrintError('NO_PRINTER');
   const start = Math.max(0, options.startPage ?? 0);
+  if (start >= pages.length) return;
+  const config = printer.agent;
+  const client = deps.agent ?? httpAgentClient;
+  const remainingCount = pages.length - start;
+  let supportsMultiPage = false;
+  if (remainingCount > 1) {
+    const health = await client.health(config.url).catch(() => null);
+    supportsMultiPage = health?.multiPage === true;
+  }
+
+  if (!supportsMultiPage) {
+    for (let index = start; index < pages.length; index += 1) {
+      if (options.signal?.aborted) throw printAbortError();
+      const png = toBase64(
+        new Uint8Array(await (pages[index] as Blob).arrayBuffer()),
+      );
+      if (!png) throw new PrintError('FAILED', 'A4 page is empty');
+      await sendAgentJob(
+        printer,
+        {
+          mode: 'driver',
+          encoding: 'png',
+          data: png,
+          copies: 1,
+          paperMm: 210,
+          widthDots: A4_WIDTH,
+        },
+        deps,
+        options.jobId ? `${options.jobId}-p${index + 1}` : undefined,
+      );
+      options.onPage?.(index);
+    }
+    return;
+  }
+
+  let batch: string[] = [];
+  let batchBytes = 0;
+  let batchStart = start;
+  let batchIndex = 0;
+
+  const flushBatch = async (): Promise<void> => {
+    if (batch.length === 0) return;
+    if (options.signal?.aborted) throw printAbortError();
+    const jobSuffix =
+      batchStart === 0 && batch.length === remainingCount
+        ? ''
+        : `-b${batchIndex + 1}-p${batchStart + 1}`;
+    const payload: AgentPayload =
+      batch.length === 1
+        ? {
+            mode: 'driver',
+            encoding: 'png',
+            data: batch[0] as string,
+            copies: 1,
+            paperMm: 210,
+            widthDots: A4_WIDTH,
+          }
+        : {
+            mode: 'driver',
+            encoding: 'png',
+            pages: batch,
+            copies: 1,
+            paperMm: 210,
+            widthDots: A4_WIDTH,
+          };
+    await sendAgentJob(
+      printer,
+      payload,
+      deps,
+      options.jobId ? `${options.jobId}${jobSuffix}` : undefined,
+    );
+    for (let idx = batchStart; idx < batchStart + batch.length; idx += 1) {
+      options.onPage?.(idx);
+    }
+    batchStart += batch.length;
+    batchIndex += 1;
+    batch = [];
+    batchBytes = 0;
+  };
+
   for (let index = start; index < pages.length; index += 1) {
     if (options.signal?.aborted) throw printAbortError();
     const png = toBase64(
       new Uint8Array(await (pages[index] as Blob).arrayBuffer()),
     );
     if (!png) throw new PrintError('FAILED', 'A4 page is empty');
-    await sendAgentJob(
-      printer,
-      {
-        mode: 'driver',
-        encoding: 'png',
-        data: png,
-        copies: 1,
-        paperMm: 210,
-        widthDots: A4_WIDTH,
-      },
-      deps,
-      options.jobId ? `${options.jobId}-p${index + 1}` : undefined,
-    );
-    options.onPage?.(index);
+    if (
+      batch.length > 0 &&
+      (batch.length >= MAX_AGENT_BATCH_PAGES ||
+        batchBytes + png.length > MAX_AGENT_BATCH_BYTES)
+    ) {
+      await flushBatch();
+    }
+    batch.push(png);
+    batchBytes += png.length;
   }
+  await flushBatch();
 }
 
 type AgentPayload = Omit<AgentPrintRequest, 'jobId' | 'printer'>;
@@ -439,9 +534,7 @@ function mapAgentError(err: unknown): PrintError {
   return new PrintError('DISCONNECTED', (err as Error)?.message);
 }
 
-export function errorCode(err: unknown): PrintErrorCode {
-  return err instanceof PrintError ? err.code : 'FAILED';
-}
+export type { PrintErrorCode };
 
 /** Runs one job: printing → done, or failed with a code. */
 export async function runJob(

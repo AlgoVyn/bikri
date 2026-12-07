@@ -49,7 +49,18 @@ type Cache = {
   lineText?: Map<string, string>;
 };
 
+const IDLE_CACHE_MS = 60_000;
 let cache: Cache | null = null;
+let cacheExpiry: ReturnType<typeof setTimeout> | null = null;
+
+function refreshIdleExpiry(): void {
+  if (cacheExpiry !== null) clearTimeout(cacheExpiry);
+  cacheExpiry = setTimeout(() => {
+    cache = null;
+    cacheExpiry = null;
+  }, IDLE_CACHE_MS);
+}
+
 async function compute(
   request: SalesWorkerRequest,
 ): Promise<SalesWorkerResponse> {
@@ -71,8 +82,13 @@ async function compute(
       };
     }
     const query = (filter.query ?? '').trim();
-    if (query !== '' && cache.lineText === undefined)
+    if (query === '') {
+      // Release the line-text index when the search box clears to keep worker RAM flat.
+      cache.lineText = undefined;
+    } else if (cache.lineText === undefined) {
       cache.lineText = await loadSalesLineText(db, range);
+    }
+    refreshIdleExpiry();
     const history = filterSalesHistory(
       cache.data,
       filter,

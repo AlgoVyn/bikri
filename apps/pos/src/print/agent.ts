@@ -74,6 +74,8 @@ export type AgentHealth = {
   printers: number;
   /** Media widths this agent accepts; absent on agents older than 0.1.11. */
   papers?: number[];
+  /** True when `/v1/jobs` accepts a multi-page `pages: string[]` batch. */
+  multiPage?: boolean;
   /** Present only while unpaired; short-lived, shown inside Bikri. */
   pairingCode?: string;
 };
@@ -95,8 +97,10 @@ export type AgentPrintRequest = {
   widthDots?: number;
   copies?: number;
   encoding: 'escpos' | 'png';
-  /** Base64; no data-URL prefix. */
-  data: string;
+  /** Single-payload Base64; no data-URL prefix. */
+  data?: string;
+  /** Multi-page Base64 PNG payloads (for agents advertising `multiPage: true`). */
+  pages?: string[];
 };
 
 export type AgentJob = {

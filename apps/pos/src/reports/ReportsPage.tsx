@@ -47,7 +47,7 @@ import {
   useShopTimeZoneReady,
 } from '../data/useShopTimeZone.ts';
 import { readDateFilter, rememberDateFilter } from '../lib/dateFilter.ts';
-import { downloadText } from '../lib/download.ts';
+import { downloadBlob, downloadText } from '../lib/download.ts';
 import {
   bucketLabel,
   categoryName,
@@ -57,7 +57,6 @@ import {
   percentText,
   qtyText,
 } from '../lib/reportFormat.ts';
-import { downloadBlob } from '../print/receiptImage.ts';
 import { shareImage } from '../print/shareImage.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { DailyChart, HourlyChart, PaymentMixBar } from './charts.tsx';
@@ -436,10 +435,11 @@ function ReportsPageContent() {
 
   // Products is the only tab that needs the expensive slow-mover scan. Ask for just
   // that list, so switching tabs never structured-clones the whole report bundle.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new range/device/data version invalidates the slow-mover list even when the values are not read here
+  // `slowMoversReport` is shop-wide and range/device independent (`H8`).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: dataVersion is the invalidation trigger
   useEffect(() => {
     setSlowMovers(null);
-  }, [preset, custom.from, custom.to, deviceId, dataVersion]);
+  }, [dataVersion]);
 
   useEffect(() => {
     if (tab !== 'products' || slowMovers !== null || !data) return;
@@ -607,8 +607,8 @@ function ReportsPageContent() {
   const exportPdf = async () => {
     try {
       downloadBlob(
-        await (await import('./reportFile.ts')).reportPdf(meta),
         `bikri-report-${bundle.range.from}-${bundle.range.to}.pdf`,
+        await (await import('./reportFile.ts')).reportPdf(meta),
       );
     } catch {
       toast.push(t('errors.generic'), 'error');
@@ -1458,13 +1458,14 @@ function StockTab({
           t('office.reports.out_qty'),
           t('office.reports.net_qty'),
         ]}
-        rows={stock.movements.map((row) => [
+        rows={stock.movements}
+        renderRow={(row) => [
           t(`stock.reason.${row.reason}`),
           row.count,
           qtyText(row.inQty),
           qtyText(row.outQty),
           qtyText(row.netQty),
-        ])}
+        ]}
         rowKeys={stock.movements.map((row) => row.reason)}
         empty={t('office.reports.no_movements')}
       />
@@ -1518,7 +1519,8 @@ function StockTab({
             rowKeys={stock.supplierReturns.rows.map(
               (row, index) => `${row.date}-${row.supplierId}-${index}`,
             )}
-            rows={stock.supplierReturns.rows.map((row) => [
+            rows={stock.supplierReturns.rows}
+            renderRow={(row) => [
               longDate(row.date, lang),
               row.supplierName,
               ...(cost
@@ -1527,7 +1529,7 @@ function StockTab({
                     <MoneyText key="difference" paisa={row.difference} />,
                   ]
                 : []),
-            ])}
+            ]}
             empty={t('office.reports.no_returns')}
           />
         ) : null}
@@ -1567,11 +1569,12 @@ function UdhaarTab({ bundle, lang }: { bundle: ReportBundle; lang: string }) {
           t('office.reports.balance'),
         ]}
         rowKeys={udhaar.buckets.map((bucket) => bucket.key)}
-        rows={udhaar.buckets.map((bucket) => [
+        rows={udhaar.buckets}
+        renderRow={(bucket) => [
           bucketLabel(t, bucket.key),
           bucket.count,
           <MoneyText key="balance" paisa={bucket.total} />,
-        ])}
+        ]}
         empty={t('office.reports.no_udhaar')}
       />
       <ReportTable
@@ -1585,7 +1588,8 @@ function UdhaarTab({ bundle, lang }: { bundle: ReportBundle; lang: string }) {
           t('office.reports.promise_date'),
         ]}
         rowKeys={udhaar.top.map((row) => String(row.customer.id))}
-        rows={udhaar.top.map((row) => [
+        rows={udhaar.top}
+        renderRow={(row) => [
           String(row.customer.name),
           <span key="phone" dir="ltr">
             {String(row.customer.phone ?? '')}
@@ -1593,7 +1597,7 @@ function UdhaarTab({ bundle, lang }: { bundle: ReportBundle; lang: string }) {
           <MoneyText key="balance" paisa={row.balance} />,
           row.ageDays,
           row.promiseDate ? longDate(row.promiseDate, lang) : '—',
-        ])}
+        ]}
         empty={t('office.reports.no_udhaar')}
       />
     </>
@@ -1618,7 +1622,8 @@ function StaffTab({ bundle }: { bundle: ReportBundle }) {
         t('office.reports.net_sold'),
       ]}
       rowKeys={bundle.staff.map((row) => row.staffId)}
-      rows={bundle.staff.map((row) => [
+      rows={bundle.staff}
+      renderRow={(row) => [
         row.name,
         row.bills,
         <MoneyText key="sold" paisa={row.sold} />,
@@ -1628,7 +1633,7 @@ function StaffTab({ bundle }: { bundle: ReportBundle }) {
         row.voids,
         <MoneyText key="voided" paisa={row.voided} />,
         <MoneyText key="net" paisa={row.netSold} />,
-      ])}
+      ]}
       empty={t('office.reports.no_staff')}
     />
   );
@@ -1710,7 +1715,8 @@ function DayCloseTab({
           t('office.reports.note'),
         ]}
         rowKeys={closes.rows.map((row) => String(row.close.id))}
-        rows={closes.rows.map((row) => [
+        rows={closes.rows}
+        renderRow={(row) => [
           longDate(String(row.close.business_date), lang),
           row.deviceName,
           row.staffName,
@@ -1739,7 +1745,7 @@ function DayCloseTab({
               ]
             : []),
           String(row.close.note ?? '') || '—',
-        ])}
+        ]}
         empty={t('office.reports.no_closes')}
       />
     </>
@@ -1770,7 +1776,8 @@ function ExpensesTab({ bundle, lang }: { bundle: ReportBundle; lang: string }) {
         rowKeys={bundle.expenses.rows.map((row) =>
           String(row.category?.id ?? 'none'),
         )}
-        rows={bundle.expenses.rows.map((row) => [
+        rows={bundle.expenses.rows}
+        renderRow={(row) => [
           row.category
             ? categoryName(row.category, lang)
             : t('office.reports.uncategorized'),
@@ -1778,7 +1785,7 @@ function ExpensesTab({ bundle, lang }: { bundle: ReportBundle; lang: string }) {
           <PrivacyValue key="share" mask="••%">
             {percentText(row.shareBp)}
           </PrivacyValue>,
-        ])}
+        ]}
         empty={t('office.reports.no_expenses')}
       />
     </>

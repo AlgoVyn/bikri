@@ -10,6 +10,7 @@ import {
   linkedInGroup,
   onePayment,
   Reject,
+  rowInGroup,
   saleOf,
 } from '../applyOpsShared.ts';
 import type { PushOp } from '../opSchema.ts';
@@ -36,23 +37,13 @@ export function checkRefund(
       Number(row.exact_amount ?? 0)
   )
     throw new Reject('CONSTRAINT_FAILED');
-  const saleLineInfo = (id: string) => {
-    const pushed = group.find(
-      (candidate) =>
-        candidate.tbl === 'sale_lines' &&
-        candidate.kind === 'insert' &&
-        candidate.row?.id === id,
-    )?.row;
-    return pushed ?? look.saleLineById.get(id);
-  };
+  const saleLineInfo = (lineId: string) =>
+    rowInGroup(group, 'sale_lines', lineId) ?? look.saleLineById.get(lineId);
   for (const line of lines) {
-    const pushedLine = group.find(
-      (candidate) =>
-        candidate.tbl === 'sale_lines' &&
-        candidate.row?.id === line.sale_line_id,
-    )?.row?.sale_id;
+    const lineId = String(line.sale_line_id);
+    const pushedLine = rowInGroup(group, 'sale_lines', lineId)?.sale_id;
     const lineSale =
-      look.saleLineSale.get(String(line.sale_line_id)) ??
+      look.saleLineSale.get(lineId) ??
       (typeof pushedLine === 'string' ? pushedLine : undefined);
     if (lineSale !== undefined && lineSale !== saleId)
       throw new Reject('CONSTRAINT_FAILED');

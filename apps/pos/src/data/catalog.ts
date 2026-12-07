@@ -13,6 +13,7 @@ import { categoryName } from '../lib/category.ts';
 import { csvCell, qtyCsv, rupeesCsv } from '../lib/csv.ts';
 import { parseJsonObject } from '../lib/jsonObject.ts';
 import type { SortDirection } from '../lib/sort.ts';
+import { loadCatalogueMaster } from '../state/catalogue.ts';
 import { putFile } from './fileCache.ts';
 import { defaultBranch, deviceInfo } from './localTenant.ts';
 import { type Photo, photoKey } from './photo.ts';
@@ -913,9 +914,11 @@ export async function productDetail(
       ? new Map<string, SyncedRow>()
       : new Map(
           (
-            await db.sale_lines.bulkGet(
-              windowRefundLines.map((line) => String(line.sale_line_id)),
-            )
+            await db.sale_lines.bulkGet([
+              ...new Set(
+                windowRefundLines.map((line) => String(line.sale_line_id)),
+              ),
+            ])
           )
             .filter((line): line is SyncedRow => line !== undefined)
             .map((line) => [String(line.id), line]),
@@ -1756,11 +1759,15 @@ export async function listCategories(
   db: BikriDb,
 ): Promise<(MasterRow & { productCount: number })[]> {
   const counts = new Map<string, number>();
-  for (const product of live(await db.products.toArray())) {
+  const [master, rawCategories] = await Promise.all([
+    loadCatalogueMaster(db),
+    db.categories.orderBy('sort_order').toArray(),
+  ]);
+  for (const product of master.products) {
     const id = product.category_id ? String(product.category_id) : '';
     if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
-  return live(await db.categories.orderBy('sort_order').toArray()).map((c) => ({
+  return live(rawCategories).map((c) => ({
     ...c,
     productCount: counts.get(c.id) ?? 0,
   }));

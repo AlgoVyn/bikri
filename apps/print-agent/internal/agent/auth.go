@@ -120,9 +120,15 @@ func (a *Auth) Verify(token string) bool {
 	if token == "" {
 		return false
 	}
-	// Hash before taking the lock; SHA-256 on a 43-char token is pure CPU and was
-	// serialised with every other verifier.
-	got := hashToken(token)
+	return a.verifyHash(hashToken(token))
+}
+
+// verifyHash checks an already-hashed bearer token so middleware can compute
+// SHA-256 once per request and reuse it for rate-limiting keys (L10).
+func (a *Auth) verifyHash(got string) bool {
+	if got == "" {
+		return false
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.cfg.TokenHash == "" {

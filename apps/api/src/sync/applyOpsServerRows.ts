@@ -449,9 +449,9 @@ export function stockRepairStatements(
   const businessDate = String(row.business_date);
   const createdAt = number(row.created_at);
   const movements = (reason: string, refId: string, productId: string) =>
-    linkedInGroup(group, 'stock_movements', 'ref_id', refId).filter(
+    linkedInGroup(group, 'stock_movements', 'product_id', productId).filter(
       (movement) =>
-        movement.reason_code === reason && movement.product_id === productId,
+        movement.ref_id === refId && movement.reason_code === reason,
     );
   const addMovement = (
     productId: string,

@@ -1,7 +1,7 @@
 /** Reads a CSV or XLSX file into a grid of strings; parsing runs in a worker when possible. */
 import { runWorker } from '../lib/runWorker.ts';
 
-const WORKER_TIMEOUT_MS = 30_000;
+const WORKER_TIMEOUT_MS = 90_000;
 let nextId = 1;
 
 /** The file itself is unreadable; retrying the same bytes is useless. */

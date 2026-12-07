@@ -87,6 +87,8 @@ export class SyncEngine {
   /** Consecutive pulls that returned no rows; drives the idle back-off. */
   private emptyPolls = 0;
   private stopped = false;
+  /** Throttle `last_sync_at` IDB writes on empty idle polls (`M7`). */
+  private lastSyncKvAt = 0;
   /** A cycle was skipped because the till was hidden; flush it when the till returns. */
   private deferredCycle = false;
   private readonly onOnline = () => {
@@ -247,13 +249,28 @@ export class SyncEngine {
     state.set({ phase: 'syncing', error: null });
     try {
       let serverTime: number | null = null;
+      let pushedOps = 0;
+      let uploaded = 0;
+      let pulledRows = 0;
       if (kind === 'first') serverTime = (await refreshMe(this.db)).server_time;
       if (kind !== 'pull') {
         const pushed = await pushAll(this.db);
+        pushedOps = pushed.sent;
         serverTime = pushed.serverTime ?? serverTime;
         // A read-only shop rejects every upload with 403; the queue stays pending and
         // resumes once the shop is active again (13 §7.2).
-        if (!(await isReadOnly(this.db))) await uploadQueued(this.db);
+        if (!(await isReadOnly(this.db))) {
+          uploaded = await uploadQueued(this.db);
+          if (
+            uploaded > 0 &&
+            (await this.db.file_queue
+              .where('status')
+              .equals('pending')
+              .count()) > 0
+          ) {
+            this.queued = mergeRun(this.queued, 'push');
+          }
+        }
       }
       if (kind !== 'push') {
         let received = 0;
@@ -267,11 +284,15 @@ export class SyncEngine {
             received += count;
           },
         );
+        pulledRows = received;
         this.emptyPolls = received > 0 ? 0 : this.emptyPolls + 1;
         serverTime = pulled ?? serverTime;
       }
       this.failures = 0;
-      const sync = await this.recordSyncTime(serverTime);
+      const sync = await this.recordSyncTime(
+        serverTime,
+        kind === 'first' || pushedOps > 0 || uploaded > 0 || pulledRows > 0,
+      );
       useSyncState.getState().set({
         phase: 'idle',
         progress: null,
@@ -290,9 +311,17 @@ export class SyncEngine {
   /** Stores "last synced" and the learned clock skew shared by every cycle path. */
   private async recordSyncTime(
     serverTime: number | null,
+    persistNow: boolean,
   ): Promise<{ lastSyncAt: number; clockSkewMs: number }> {
     const now = Date.now();
-    await setRuntimeKv(this.db, 'last_sync_at', now);
+    if (
+      persistNow ||
+      this.lastSyncKvAt === 0 ||
+      now - this.lastSyncKvAt >= IDLE_POLL_MAX_MS
+    ) {
+      await setRuntimeKv(this.db, 'last_sync_at', now);
+      this.lastSyncKvAt = now;
+    }
     if (serverTime !== null) {
       const skew = now - serverTime;
       const prev = await getRuntimeKv<number>(this.db, 'clock_skew_ms', 0);
@@ -349,7 +378,7 @@ export class SyncEngine {
           });
           this.emptyPolls = received > 0 ? 0 : this.emptyPolls + 1;
           this.failures = 0;
-          set(await this.recordSyncTime(serverTime));
+          set(await this.recordSyncTime(serverTime, received > 0));
         } catch {
           /* next tick */
         }

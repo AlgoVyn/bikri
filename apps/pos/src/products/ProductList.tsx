@@ -50,7 +50,13 @@ import { rememberListScroll } from '../lib/listScroll.ts';
 import { isLatinName, marginText, qtyWithUnit } from '../lib/productFormat.ts';
 import type { SortDirection } from '../lib/sort.ts';
 import { useSearchHotkey } from '../lib/useSearchHotkey.ts';
-import { useCatalogueRows, useSold30 } from '../state/catalogue.ts';
+import {
+  getCachedCostMethod,
+  getWarmCatalogue,
+  setCachedCostMethod,
+  useCatalogueRows,
+  useSold30,
+} from '../state/catalogue.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 
@@ -115,7 +121,22 @@ export function ProductList({
   const deferredQuery = useDeferredValue(query);
   const sold = useSold30();
   const shop = useLiveQuery(() => getDb().shop.get('shop'), []);
-  const costMethod = shop?.cost_method === 'last' ? 'last' : 'avg';
+  const tenantId = getDb().tenantId;
+  const resolvedCostMethod =
+    shop?.cost_method === 'last'
+      ? 'last'
+      : shop?.cost_method === 'avg'
+        ? 'avg'
+        : undefined;
+  useEffect(() => {
+    if (resolvedCostMethod !== undefined)
+      setCachedCostMethod(tenantId, resolvedCostMethod);
+  }, [tenantId, resolvedCostMethod]);
+  const costMethod =
+    resolvedCostMethod ??
+    getCachedCostMethod(tenantId) ??
+    getWarmCatalogue(tenantId)?.costMethod ??
+    'avg';
   // The hook patches only the rows whose stock changed after a sale; a keystroke
   // then just filters and sorts (D-231).
   const baseRows = useCatalogueRows(sold ?? EMPTY_SOLD, costMethod);
@@ -603,7 +624,9 @@ function VirtualRows({
     // fixed two-column layout. Re-evaluate on every update so opening a detail does not
     // leave the virtual window listening to the wrong scroll container.
     const pane = el.closest<HTMLElement>('[data-list-scroll]');
-    const update = () => {
+    let rafId: number | null = null;
+    const measure = () => {
+      rafId = null;
       const top = el.getBoundingClientRect().top;
       const active =
         pane && pane.scrollHeight > pane.clientHeight + 1 ? pane : null;
@@ -626,18 +649,25 @@ function VirtualRows({
           : { start, end: Math.max(end, start) },
       );
     };
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update);
-    pane?.addEventListener('scroll', update, { passive: true });
+    const schedule = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(measure);
+    };
+    measure();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    pane?.addEventListener('scroll', schedule, { passive: true });
     const observer =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(schedule);
     observer?.observe(el);
     if (pane) observer?.observe(pane);
     return () => {
-      window.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
-      pane?.removeEventListener('scroll', update);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      pane?.removeEventListener('scroll', schedule);
       observer?.disconnect();
     };
   }, [rows.length]);
@@ -695,7 +725,7 @@ function VirtualRows({
           current={row.product.id === selectedId}
           embedded={embedded}
           hasCategories={hasCategories}
-          onToggle={() => onToggle(row.product.id)}
+          onToggle={onToggle}
         />
       ))}
     </ul>

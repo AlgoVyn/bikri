@@ -64,6 +64,7 @@ import { categoryName } from '../lib/category.ts';
 import { composing, useHotkey } from '../lib/hotkeys.ts';
 import { qtyWithUnit } from '../lib/productFormat.ts';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
+import { useCatalogueMaster, useStockLevels } from '../state/catalogue.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { bundleComponentsFromProducts } from './bundlePrice.ts';
@@ -219,30 +220,23 @@ function ProductFormPageContent({
   // On edit the draft is fetched after mount; do not read all 5,000 products once for
   // `undefined` and again when `draft.kind` resolves (M7).
   const draftReady = draft !== null;
-  const catalogue = useLiveQuery(async () => {
-    if (!draftReady)
+  const master = useCatalogueMaster();
+  const stockLevels = useStockLevels();
+  const catalogue = useMemo(() => {
+    if (!draftReady || !master)
       return {
         all: [] as MasterRow[],
         levels: new Map<string, number>(),
         brands: [] as string[],
         names: new Map<string, string>(),
       };
-    const db = getDb();
-    const all = await db.products.toArray();
-    // The stock map and bundle component list are only needed when the draft is a
-    // bundle; a simple product form no longer reads all 5,000 stock levels.
     const levels =
-      draft?.kind === 'bundle'
-        ? new Map(
-            (await db.stock_levels.toArray()).map((level) => [
-              level.product_id,
-              level.on_hand_milli,
-            ]),
-          )
+      draft?.kind === 'bundle' && stockLevels
+        ? stockLevels
         : new Map<string, number>();
     const simple =
       draft?.kind === 'bundle'
-        ? all.filter(
+        ? master.products.filter(
             (product) =>
               !product.deleted_at &&
               product.kind !== 'bundle' &&
@@ -251,7 +245,7 @@ function ProductFormPageContent({
         : [];
     const brands = new Set<string>();
     const names = new Map<string, string>();
-    for (const product of all) {
+    for (const product of master.products) {
       if (product.deleted_at) continue;
       const name = String(product.name_en ?? '')
         .trim()
@@ -266,12 +260,7 @@ function ProductFormPageContent({
       brands: [...brands].sort((a, b) => a.localeCompare(b)),
       names,
     };
-  }, [editId, draft?.kind, draftReady]) ?? {
-    all: [],
-    levels: new Map<string, number>(),
-    brands: [] as string[],
-    names: new Map<string, string>(),
-  };
+  }, [draftReady, master, draft?.kind, stockLevels, editId]);
   const onHand =
     useLiveQuery(async () => {
       if (!editId) return 0;

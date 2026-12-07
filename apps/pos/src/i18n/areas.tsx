@@ -1,61 +1,19 @@
 /** Strings of a lazily loaded feature area (D-112), merged into the active language on demand. */
-import {
-  type CatalogArea,
-  type LocaleCode,
-  loadAreaCatalog,
-} from '@bikri/i18n';
+import { type CatalogArea, loadAreaCatalog } from '@bikri/i18n';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buttonPrimary } from '../components/classes.ts';
-import { i18n, languageKeys } from './i18n.ts';
+import {
+  activeAreas,
+  canonicalLanguage,
+  ensureLoadedAreas,
+  inFlight,
+  languageKeys,
+  loaded,
+  preloadArea,
+} from './areaLoader.ts';
 
-const loaded = new Set<string>();
-/** Several components can mount the same area at once; download its catalog once. */
-const inFlight = new Map<string, Promise<Record<string, unknown>>>();
-/** Areas currently mounted by a page; a language switch preloads them before changing. */
-const activeAreas = new Map<CatalogArea, number>();
-
-function canonicalLanguage(language: string): LocaleCode {
-  if (language === 'ur') return 'ur';
-  if (language === 'roman-ur' || language === 'roman-UR') return 'roman-ur';
-  return 'en';
-}
-
-async function loadArea(area: CatalogArea, lang: LocaleCode): Promise<void> {
-  const id = `${area}:${lang}`;
-  if (loaded.has(id)) return;
-  let pending = inFlight.get(id);
-  if (pending === undefined) {
-    pending = loadAreaCatalog(area, lang);
-    inFlight.set(id, pending);
-  }
-  try {
-    const bundle = await pending;
-    for (const key of languageKeys(lang))
-      i18n.addResourceBundle(key, 'translation', bundle, true, false);
-    loaded.add(id);
-  } finally {
-    if (inFlight.get(id) === pending) inFlight.delete(id);
-  }
-}
-
-/** Loads one area and registers its strings (used for idle warm-up). */
-export async function preloadArea(
-  area: CatalogArea,
-  locale: LocaleCode,
-): Promise<void> {
-  await loadArea(area, canonicalLanguage(locale));
-}
-
-/** Loads every area a mounted page uses before the language changes. */
-export async function ensureLoadedAreas(locale: LocaleCode): Promise<void> {
-  const lang = canonicalLanguage(locale);
-  // One failed area must not reject before the others (including the cached office
-  // chunk) finish; each area shows its own retry state.
-  await Promise.allSettled(
-    [...activeAreas.keys()].map((area) => loadArea(area, lang)),
-  );
-}
+export { ensureLoadedAreas, preloadArea };
 
 type AreaStringsStatus = {
   ready: boolean;

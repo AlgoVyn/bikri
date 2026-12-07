@@ -45,10 +45,7 @@ import {
   reasonLabel,
 } from '../lib/salesFormat.ts';
 import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
-import { a4DocumentPngPages } from '../print/a4Document.ts';
-import { refundA4Document } from '../print/a4Documents.ts';
 import { kickDrawerForCash } from '../print/drawer.ts';
-import { refundPreviewPng } from '../print/receiptFiles.ts';
 import { useThermalPrintAction } from '../print/ThermalPrintDialog.tsx';
 import { useSellStore } from '../sell/sellStore.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
@@ -206,14 +203,21 @@ export function RefundDialog({
     onError: (message) => toast.push(message, 'error'),
     build: async () => {
       if (!done) return null;
+      const [{ refundA4Document }, { a4DocumentPngPages }] = await Promise.all([
+        import('../print/a4Documents.ts'),
+        import('../print/a4Document.ts'),
+      ]);
       const doc = await refundA4Document(getDb(), done);
       return doc ? a4DocumentPngPages(doc) : null;
     },
   });
   const thermal = useThermalPrintAction({
     onError: (message) => toast.push(message, 'error'),
-    build: async () =>
-      done ? refundPreviewPng(getDb(), done, { reprint: true }) : null,
+    build: async () => {
+      if (!done) return null;
+      const { refundPreviewPng } = await import('../print/receiptFiles.ts');
+      return refundPreviewPng(getDb(), done, { reprint: true });
+    },
     onPrint: async () => {
       if (!done) return;
       await queueRefundPrint(getDb(), done, { reprint: true });

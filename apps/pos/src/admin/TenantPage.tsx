@@ -2,7 +2,12 @@ import { type KeyboardEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeftIcon, StoreIcon } from '../components/icons.tsx';
 import { useToast } from '../components/Toast.tsx';
-import { adminErrorMessage, getTenant, setMaintenance } from './api.ts';
+import {
+  adminErrorMessage,
+  getTenant,
+  setMaintenance,
+  useAdminQuery,
+} from './api.ts';
 import { DeleteTab } from './DeleteTab.tsx';
 import { DevicesTab } from './DevicesTab.tsx';
 import { ExportTab } from './ExportTab.tsx';
@@ -22,7 +27,6 @@ import {
   RefreshError,
   StatusBadge,
 } from './ui.tsx';
-import { useAdminQuery } from './useAdminQuery.ts';
 
 type Tab = 'summary' | 'devices' | 'pin' | 'export' | 'restore' | 'delete';
 

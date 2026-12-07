@@ -40,7 +40,9 @@ export const ProductGrid = memo(function ProductGrid({
     const scroller = scrollRef.current;
     const list = ref.current;
     if (!scroller || !list) return;
-    const update = () => {
+    let rafId: number | null = null;
+    const measure = () => {
+      rafId = null;
       const width = list.clientWidth;
       const cols = Math.max(1, Math.floor((width + GAP) / (tileMin + GAP)));
       const offset = list.offsetTop - scroller.offsetTop;
@@ -55,14 +57,21 @@ export const ProductGrid = memo(function ProductGrid({
           : { cols, start, end },
       );
     };
-    update();
-    scroller.addEventListener('scroll', update, { passive: true });
+    const schedule = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(measure);
+    };
+    measure();
+    scroller.addEventListener('scroll', schedule, { passive: true });
     const observer =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(schedule);
     observer?.observe(scroller);
     observer?.observe(list);
     return () => {
-      scroller.removeEventListener('scroll', update);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      scroller.removeEventListener('scroll', schedule);
       observer?.disconnect();
     };
   }, [scrollRef, tileH, tileMin]);

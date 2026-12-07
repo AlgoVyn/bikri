@@ -6,6 +6,7 @@ import {
   formatQtyFromMilli,
   type NumberGrouping,
   newId,
+  type OpRow,
   priceBundle,
 } from '@bikri/core';
 import type { BikriDb, Cart, CartLine, MasterRow, SyncedRow } from '@bikri/db';
@@ -24,7 +25,12 @@ import { deviceInfo } from './localTenant.ts';
 import { queuePrintJob } from './printJobs.ts';
 import { belowCataloguePrices } from './sale.ts';
 import { shopTimeZoneValue } from './shopTimeZone.ts';
-import { auditLog, WRITE_SCOPE_BASE, writeAction } from './write.ts';
+import {
+  auditLog,
+  auditLogMany,
+  WRITE_SCOPE_BASE,
+  writeAction,
+} from './write.ts';
 
 export const QUOTE_PREFIX = 'QTN';
 export const QUOTE_NOTE_MAX = 500;
@@ -202,6 +208,8 @@ export async function saveQuote(
       const kept = new Set<string>();
       const lineRows: SyncedRow[] = [];
       const lineIdByKey = new Map<string, string>();
+      const updatesToApply: { id: string; patch: OpRow }[] = [];
+      const createsToApply: SyncedRow[] = [];
       for (const { line, result } of ordered) {
         const existingLine = existingById.get(line.key);
         if (existingLine) {
@@ -217,15 +225,17 @@ export async function saveQuote(
           const patch = { ...row, id: existingLine.id };
           delete (patch as { created_at?: number }).created_at;
           delete (patch as { rev?: number }).rev;
-          await w.update('quotation_lines', String(existingLine.id), patch);
+          updatesToApply.push({ id: String(existingLine.id), patch });
           continue;
         }
         const row = quoteLineRow(quoteId, line, result, nextLineNo, now);
         nextLineNo += 1;
         lineIdByKey.set(line.key, row.id);
-        await w.create('quotation_lines', row);
+        createsToApply.push(row);
         lineRows.push(row);
       }
+      await w.updateMany('quotation_lines', updatesToApply);
+      await w.createMany('quotation_lines', createsToApply);
       for (const line of existingLines) {
         if (!kept.has(String(line.id)))
           await w.remove('quotation_lines', String(line.id));
@@ -318,27 +328,29 @@ export async function saveQuote(
       });
       // Approvals live on the quote document, not on a sale that does not exist yet.
       // The Worker validates these `override` audit rows with the same rules as a sale.
-      for (const override of cart.overrides ?? []) {
-        if (override.permission === 'sale.void') continue;
-        const { bound_cart: _boundCart, ...approval } = override;
-        const boundLine =
-          typeof approval.bound_line === 'string'
-            ? lineIdByKey.get(approval.bound_line)
-            : undefined;
-        await auditLog(w, {
-          action: 'override',
-          entity: 'quotations',
-          entity_id: quoteId,
-          before_json: null,
-          after_json: JSON.stringify({
-            ...approval,
-            ...(boundLine === undefined ? {} : { bound_line: boundLine }),
-          }),
-          device_id: device.id,
-          staff_id: input.staffId,
-          created_at: now,
+      const overrideAudits = (cart.overrides ?? [])
+        .filter((override) => override.permission !== 'sale.void')
+        .map((override) => {
+          const { bound_cart: _boundCart, ...approval } = override;
+          const boundLine =
+            typeof approval.bound_line === 'string'
+              ? lineIdByKey.get(approval.bound_line)
+              : undefined;
+          return {
+            action: 'override',
+            entity: 'quotations',
+            entity_id: quoteId,
+            before_json: null,
+            after_json: JSON.stringify({
+              ...approval,
+              ...(boundLine === undefined ? {} : { bound_line: boundLine }),
+            }),
+            device_id: device.id,
+            staff_id: input.staffId,
+            created_at: now,
+          };
         });
-      }
+      await auditLogMany(w, overrideAudits);
       await w.table<Cart, string>('carts').put(emptyCart(input.cartId, now));
       return row;
     },

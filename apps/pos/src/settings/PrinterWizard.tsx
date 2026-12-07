@@ -21,13 +21,14 @@ import {
   agentSetupSupported,
   httpAgentClient,
 } from '../print/agent.ts';
-import { browserPrintDeps } from '../print/printDeps.ts';
-import { errorCode, printTestPage } from '../print/printService.ts';
 import {
+  errorCode,
   type PrintErrorCode,
   SERIAL_BAUD_RATES,
   type SerialPortLike,
   type UsbDeviceLike,
+  webSerial,
+  webUsb,
 } from '../print/transports.ts';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
@@ -111,8 +112,9 @@ export function PrinterWizard({
   const toast = useToast();
   const { can, support } = useCurrentStaff();
   const readOnly = useReadOnly();
-  const deps = browserPrintDeps();
-  const agent = deps.agent ?? httpAgentClient;
+  const usb = webUsb();
+  const serial = webSerial();
+  const agent = httpAgentClient;
   const platform = agentPlatform();
   const primaryDownload =
     platform === 'windows'
@@ -151,7 +153,7 @@ export function PrinterWizard({
       dots: current?.dots ?? (paperMm === 58 ? 384 : 576),
       transport:
         (a4 ? 'agent' : current?.transport) ??
-        (deps.usb ? 'usb' : deps.serial ? 'serial' : 'system'),
+        (usb ? 'usb' : serial ? 'serial' : 'system'),
     };
   });
   const [error, setError] = useState<PrintErrorCode | null>(null);
@@ -273,7 +275,7 @@ export function PrinterWizard({
     return () => {
       cancelled = true;
     };
-  }, [agent, current, desktop, a4]);
+  }, [current, desktop, a4]);
 
   const checkAgent = async () => {
     setAgentBusy(true);
@@ -463,7 +465,7 @@ export function PrinterWizard({
   const connectUsb = async (all: boolean) => {
     setError(null);
     try {
-      const device = (await deps.usb?.requestDevice({
+      const device = (await usb?.requestDevice({
         filters: all ? [] : [{ classCode: 7 }],
       })) as UsbDeviceLike;
       patch({
@@ -483,7 +485,7 @@ export function PrinterWizard({
   const choosePort = async () => {
     setError(null);
     try {
-      const port = (await deps.serial?.requestPort()) as SerialPortLike;
+      const port = (await serial?.requestPort()) as SerialPortLike;
       const info = port.getInfo();
       patch({
         transport: 'serial',
@@ -505,9 +507,13 @@ export function PrinterWizard({
     setBusy(true);
     setError(null);
     try {
+      const [{ browserPrintDeps }, { printTestPage }] = await Promise.all([
+        import('../print/printDeps.ts'),
+        import('../print/printService.ts'),
+      ]);
       // A drawer kick is a separate permission-gated action (UI-M5): the wizard may be
       // open on a read-only/support device, or for a cashier without drawer.open.
-      await printTestPage(getDb(), draft, deps, {
+      await printTestPage(getDb(), draft, browserPrintDeps(), {
         drawer:
           can('drawer.open') && !readOnly && !support && draft.drawer !== false,
       });
@@ -646,7 +652,7 @@ export function PrinterWizard({
                         tr === 'agent'
                           ? desktop
                           : tr === 'system' ||
-                            (tr === 'usb' ? deps.usb : deps.serial) !== null;
+                            (tr === 'usb' ? usb : serial) !== null;
                       return (
                         <label
                           key={tr}
@@ -681,7 +687,7 @@ export function PrinterWizard({
                     })}
                 </div>
               </fieldset>
-              {draft.transport === 'usb' && deps.usb ? (
+              {draft.transport === 'usb' && usb ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -708,7 +714,7 @@ export function PrinterWizard({
                   ) : null}
                 </div>
               ) : null}
-              {draft.transport === 'serial' && deps.serial ? (
+              {draft.transport === 'serial' && serial ? (
                 <div className="flex flex-wrap items-end gap-2">
                   <button
                     type="button"

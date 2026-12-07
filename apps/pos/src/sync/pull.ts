@@ -1090,6 +1090,11 @@ async function restoreRecoveryUnlocked(
         }
       }
 
+      const masterByKey = new Map<string, RecoveredMaster>();
+      for (const item of masterRows) {
+        masterByKey.set(`${item.tbl}:${item.row.id}`, item);
+      }
+
       // A tracked product's last_cost will be recomputed by the recovered costed
       // movement; sending the old value in a separate transaction would need the
       // delivery in the same group and could be rejected (POS-H5).
@@ -1108,33 +1113,73 @@ async function restoreRecoveryUnlocked(
           continue;
         const row = { ...item.row };
         delete row.last_cost;
-        masterRows[index] = { ...item, row };
+        const updated = { ...item, row };
+        masterRows[index] = updated;
+        masterByKey.set(`${updated.tbl}:${updated.row.id}`, updated);
       }
 
       const openingRows = recoveredRows.filter(
         ({ row }) => row.source_type === 'opening',
       );
       const openingKeys = new Set<string>();
+      const missingParties: { table: 'customers' | 'suppliers'; id: string }[] =
+        [];
       for (const { row } of openingRows) {
         const partyTable =
           row.party_type === 'customer' ? 'customers' : 'suppliers';
         const partyId = String(row.party_id);
         openingKeys.add(`${partyTable}:${partyId}`);
-        if (
-          masterRows.some(
-            (item) => item.tbl === partyTable && item.row.id === partyId,
-          )
-        )
-          continue;
-        const party = (await db
-          .table(partyTable as 'customers' | 'suppliers')
-          .get(partyId)) as SyncedRow | undefined;
-        if (party)
-          masterRows.push({
-            tbl: partyTable,
+        if (!masterByKey.has(`${partyTable}:${partyId}`)) {
+          missingParties.push({ table: partyTable, id: partyId });
+        }
+      }
+      if (missingParties.length > 0) {
+        const custIds = [
+          ...new Set(
+            missingParties
+              .filter((p) => p.table === 'customers')
+              .map((p) => p.id),
+          ),
+        ];
+        const supIds = [
+          ...new Set(
+            missingParties
+              .filter((p) => p.table === 'suppliers')
+              .map((p) => p.id),
+          ),
+        ];
+        const [custRows, supRows] = await Promise.all([
+          custIds.length > 0
+            ? (db.customers.bulkGet(custIds) as Promise<
+                (SyncedRow | undefined)[]
+              >)
+            : Promise.resolve([]),
+          supIds.length > 0
+            ? (db.suppliers.bulkGet(supIds) as Promise<
+                (SyncedRow | undefined)[]
+              >)
+            : Promise.resolve([]),
+        ]);
+        for (const party of custRows) {
+          if (!party) continue;
+          const item: RecoveredMaster = {
+            tbl: 'customers',
             row: party,
             deleted: party.deleted_at != null,
-          });
+          };
+          masterRows.push(item);
+          masterByKey.set(`customers:${party.id}`, item);
+        }
+        for (const party of supRows) {
+          if (!party) continue;
+          const item: RecoveredMaster = {
+            tbl: 'suppliers',
+            row: party,
+            deleted: party.deleted_at != null,
+          };
+          masterRows.push(item);
+          masterByKey.set(`suppliers:${party.id}`, item);
+        }
       }
 
       const newStaff = new Map(
@@ -1169,10 +1214,7 @@ async function restoreRecoveryUnlocked(
       for (const { row } of openingRows) {
         const partyTable =
           row.party_type === 'customer' ? 'customers' : 'suppliers';
-        const party = masterRows.find(
-          (item) =>
-            item.tbl === partyTable && item.row.id === String(row.party_id),
-        );
+        const party = masterByKey.get(`${partyTable}:${row.party_id}`);
         const drafts = party ? [masterDraft(party, now)] : [];
         drafts.push(ledgerDraft(row, 'ledger_entries', now));
         addUnit(drafts, [party?.row, row]);
@@ -1182,10 +1224,12 @@ async function restoreRecoveryUnlocked(
       for (const item of masterRows) {
         if (item.tbl !== 'bundle_items') continue;
         const bundleId = String(item.row.bundle_id ?? '');
-        recipeByBundle.set(bundleId, [
-          ...(recipeByBundle.get(bundleId) ?? []),
-          item,
-        ]);
+        let list = recipeByBundle.get(bundleId);
+        if (!list) {
+          list = [];
+          recipeByBundle.set(bundleId, list);
+        }
+        list.push(item);
       }
       const usedRecipe = new Set<string>();
       for (const item of masterRows) {
@@ -1224,6 +1268,16 @@ async function restoreRecoveryUnlocked(
       const quoteLineItems = masterRows.filter(
         (item) => item.tbl === 'quotation_lines',
       );
+      const quoteLinesByQuote = new Map<string, RecoveredMaster[]>();
+      for (const item of quoteLineItems) {
+        const qid = String(item.row.quote_id ?? '');
+        let list = quoteLinesByQuote.get(qid);
+        if (!list) {
+          list = [];
+          quoteLinesByQuote.set(qid, list);
+        }
+        list.push(item);
+      }
       // Quote overrides are part of the quote document: the Worker's header check reads
       // them from the same transaction. Pull them out of the generic audit group and
       // attach them to the quote unit (POS-H3).
@@ -1243,8 +1297,56 @@ async function restoreRecoveryUnlocked(
         }
         return true;
       });
+      const recoveredQuotes = new Set(
+        quoteItems.map((item) => String(item.row.id)),
+      );
+      const orphanQuoteIds = [
+        ...new Set(
+          quoteLineItems
+            .map((item) => String(item.row.quote_id ?? ''))
+            .filter(
+              (id) =>
+                id !== '' &&
+                !recoveredQuotes.has(id) &&
+                !queued.has(`quotations:${id}`) &&
+                !failedKeys.has(`quotations:${id}`),
+            ),
+        ),
+      ];
+      const orphanHeaders =
+        orphanQuoteIds.length > 0
+          ? ((await db.quotations.bulkGet(orphanQuoteIds)) as (
+              | SyncedRow
+              | undefined
+            )[])
+          : [];
+      const activeLinesByQuote = new Map<string, SyncedRow[]>();
+      const allQuoteIdsToLoad = [
+        ...quoteItems.map((item) => String(item.row.id)),
+        ...orphanHeaders
+          .filter((h): h is SyncedRow => h !== undefined)
+          .map((h) => String(h.id)),
+      ];
+      for (let at = 0; at < allQuoteIdsToLoad.length; at += 100) {
+        const chunk = allQuoteIdsToLoad.slice(at, at + 100);
+        const rows = (await db.quotation_lines
+          .where('quote_id')
+          .anyOf(chunk)
+          .toArray()) as SyncedRow[];
+        for (const line of rows) {
+          if (line.deleted_at !== null && line.deleted_at !== undefined)
+            continue;
+          const qid = String(line.quote_id ?? '');
+          let list = activeLinesByQuote.get(qid);
+          if (!list) {
+            list = [];
+            activeLinesByQuote.set(qid, list);
+          }
+          list.push(line);
+        }
+      }
       const quoteTransitions: RecoveredMaster[] = [];
-      const addQuoteDocument = async (
+      const addQuoteDocument = (
         quote: SyncedRow,
         transition: RecoveredMaster | null,
       ) => {
@@ -1267,14 +1369,9 @@ async function restoreRecoveryUnlocked(
           quoteAuditByQuote.delete(quoteId);
           return;
         }
-        const activeLines = (
-          await db.quotation_lines.where('quote_id').equals(quoteId).toArray()
-        ).filter(
-          (line) => line.deleted_at === null || line.deleted_at === undefined,
-        );
-        const deletedLines = quoteLineItems.filter(
+        const activeLines = activeLinesByQuote.get(quoteId) ?? [];
+        const deletedLines = (quoteLinesByQuote.get(quoteId) ?? []).filter(
           (line) =>
-            String(line.row.quote_id ?? '') === quoteId &&
             line.deleted &&
             // A line created after the restore point does not exist in the restored
             // snapshot. Re-sending its delete rejects the quote (POS-H3).
@@ -1313,28 +1410,12 @@ async function restoreRecoveryUnlocked(
         ]);
         if (status !== 'open' && transition) quoteTransitions.push(transition);
       };
-      for (const item of quoteItems) await addQuoteDocument(item.row, item);
+      for (const item of quoteItems) addQuoteDocument(item.row, item);
       // A line can be newer than its parent quote (a line-only edit from an older
       // client). Recover it with the local header instead of dropping the line.
-      const recoveredQuotes = new Set(
-        quoteItems.map((item) => String(item.row.id)),
-      );
-      const orphanQuotes = new Set(
-        quoteLineItems
-          .map((item) => String(item.row.quote_id ?? ''))
-          .filter((id) => id !== '' && !recoveredQuotes.has(id)),
-      );
-      for (const quoteId of orphanQuotes) {
-        if (
-          queued.has(`quotations:${quoteId}`) ||
-          failedKeys.has(`quotations:${quoteId}`)
-        )
-          continue;
-        const header = (await db.quotations.get(quoteId)) as
-          | SyncedRow
-          | undefined;
+      for (const header of orphanHeaders) {
         if (!header) continue;
-        await addQuoteDocument(header, {
+        addQuoteDocument(header, {
           tbl: 'quotations',
           row: header,
           deleted: false,
@@ -1403,14 +1484,21 @@ async function restoreRecoveryUnlocked(
       const preservedShadows = (await db.pull_shadow.toArray()).filter(
         (shadow) => failedKeys.has(`${shadow.tbl}:${shadow.id}`),
       );
-      for (const tbl of PULLED_TABLES) await db.table(tbl).clear();
-      await db.stock_levels.clear();
-      await db.party_balances.clear();
-      await db.pull_shadow.clear();
+      await Promise.all([
+        ...PULLED_TABLES.map((tbl) => db.table(tbl).clear()),
+        db.stock_levels.clear(),
+        db.party_balances.clear(),
+        db.pull_shadow.clear(),
+      ]);
       // A failed action stays visible and discardable after the restore, instead of being
       // silently deleted from the till while its outbox entry survives.
-      for (const { tbl, row } of preserved) await db.table(tbl).put(row);
-      for (const shadow of preservedShadows) await db.pull_shadow.put(shadow);
+      if (preserved.length > 0) {
+        await Promise.all(
+          preserved.map(({ tbl, row }) => db.table(tbl).put(row)),
+        );
+      }
+      if (preservedShadows.length > 0)
+        await db.pull_shadow.bulkPut(preservedShadows);
       await db.kv.put({ key: 'pull_cursor', value: 0 });
       await db.kv.put({ key: 'restore_epoch', value: restoreEpoch });
     });

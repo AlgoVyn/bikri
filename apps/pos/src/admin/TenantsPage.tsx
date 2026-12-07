@@ -4,7 +4,7 @@ import { SearchIcon, StoreIcon } from '../components/icons.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { searchInputClass, searchWrapperClass } from '../components/search.ts';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
-import { listTenants } from './api.ts';
+import { listTenants, useAdminQuery } from './api.ts';
 import {
   adminHref,
   formatCount,
@@ -22,7 +22,6 @@ import {
   RefreshError,
   StatusBadge,
 } from './ui.tsx';
-import { useAdminQuery } from './useAdminQuery.ts';
 
 const PAGE_SIZE = 20;
 

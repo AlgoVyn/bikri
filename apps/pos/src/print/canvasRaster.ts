@@ -23,8 +23,8 @@ export async function prepareRasterFonts(
   // canvas falls back to the OS monospace and the glyph grid stops matching the
   // 48/32-column layout. The woff2 ships with the app (styles/fonts.css).
   await Promise.allSettled([
-    fonts.load('400 24px "Noto Naskh Arabic UI"'),
-    fonts.load('700 24px "Noto Naskh Arabic UI"'),
+    fonts.load('400 24px "Noto Naskh Arabic UI"', 'ب'),
+    fonts.load('700 24px "Noto Naskh Arabic UI"', 'ب'),
     fonts.load('400 24px Inter'),
     fonts.load('700 24px Inter'),
     fonts.load('400 24px "JetBrains Mono"'),

@@ -7,7 +7,7 @@ import {
   refundedRevenue,
   refundedTax,
 } from '@bikri/core';
-import type { BikriDb, MasterRow, SyncedRow } from '@bikri/db';
+import type { BikriDb, MasterRow, StockLevel, SyncedRow } from '@bikri/db';
 import { byIds, rowsAnyOfChunked } from './bulk.ts';
 import {
   clampReportRange,
@@ -18,6 +18,24 @@ import { lineRevenue, type ReportRange } from './reports.ts';
 
 const DAY = 86_400_000;
 const n = (v: unknown): number => Number(v ?? 0);
+
+function projectReportProduct(product: MasterRow): MasterRow {
+  return {
+    id: product.id,
+    name_en: product.name_en,
+    name_ur: product.name_ur,
+    sku: product.sku,
+    unit: product.unit,
+    min_stock_milli: product.min_stock_milli,
+    avg_cost: product.avg_cost,
+    track_stock: product.track_stock,
+    created_at: product.created_at,
+    updated_at: product.updated_at,
+    deleted_at: product.deleted_at,
+    updated_by: product.updated_by,
+    rev: product.rev,
+  };
+}
 
 export type PaymentMix = {
   cash: number;
@@ -688,13 +706,30 @@ export async function reportBundle(
       ...emptySections(),
       taxEnabled,
     };
+  const [productRows, trackedProducts, allStockLevels] = await Promise.all([
+    byIds(
+      db.products,
+      [...productAgg.values()]
+        .map((row) => row.productId)
+        .filter((id): id is string => id !== null),
+    ),
+    db.products
+      .where('track_stock')
+      .equals(1)
+      .filter((product) => !product.deleted_at)
+      .toArray(),
+    db.stock_levels.toArray(),
+  ]);
   const [products, stock] = await Promise.all([
     productReports(db, {
       agg: productAgg,
       today,
       withSlowMovers: options.slowMovers !== false,
+      productRows,
+      trackedProducts,
+      allStockLevels,
     }),
-    stockReport(db, range),
+    stockReport(db, range, trackedProducts, allStockLevels),
   ]);
   const [udhaar, staff, dayCloses, expenseReport] = await Promise.all([
     udhaarReport(db, { now, today }),
@@ -721,13 +756,17 @@ async function productReports(
     agg: Map<string, ProductAgg>;
     today: string;
     withSlowMovers: boolean;
+    productRows?: Map<string, MasterRow>;
+    trackedProducts?: MasterRow[];
+    allStockLevels?: StockLevel[];
   },
 ): Promise<ProductReports> {
   const agg = input.agg;
   const productIds = [...agg.values()]
     .map((row) => row.productId)
     .filter((id): id is string => id !== null);
-  const productRows = await byIds(db.products, productIds);
+  const productRows =
+    input.productRows ?? (await byIds(db.products, productIds));
   const categories = (await db.categories.toArray()).filter(
     (category) => !category.deleted_at,
   );
@@ -789,7 +828,10 @@ async function productReports(
   }
 
   const slowMovers = input.withSlowMovers
-    ? await slowMoversReport(db, input.today)
+    ? await slowMoversReport(db, input.today, {
+        trackedProducts: input.trackedProducts,
+        allStockLevels: input.allStockLevels,
+      })
     : [];
 
   const byQty = [...rows]
@@ -821,27 +863,35 @@ async function productReports(
  * that bill as the product's `lastSale` (SYNC-L8). Voids are rare, so a cache refreshed
  * only when the newest void changes avoids scanning the table on every report.
  */
-type VoidCache = { latest: number; count: number; ids: Set<string> };
+type VoidCache = {
+  latest: number;
+  latestId: string;
+  count: number;
+  ids: Set<string>;
+};
 const voidCache = new WeakMap<BikriDb, VoidCache>();
 
 async function voidedSaleIds(db: BikriDb): Promise<Set<string>> {
-  const latest = Number(
-    (await db.sale_voids.orderBy('created_at').last())?.created_at ?? 0,
-  );
-  // `latest` alone misses an older void pulled from another till; the count changes
-  // even when the newest row is not the one that arrived.
-  const count = await db.sale_voids.count();
+  const [latestRow, count] = await Promise.all([
+    db.sale_voids.orderBy('created_at').last(),
+    db.sale_voids.count(),
+  ]);
+  const latest = Number(latestRow?.created_at ?? 0);
+  const latestId = String(latestRow?.id ?? '');
+  // `latest` alone misses an older void pulled from another till or same-ms collision;
+  // check `(latest, latestId, count)` before reusing the cache (`H8`).
   const cached = voidCache.get(db);
   if (
     cached !== undefined &&
     cached.latest === latest &&
+    cached.latestId === latestId &&
     cached.count === count
   )
     return cached.ids;
   const ids = new Set(
     (await db.sale_voids.toArray()).map((row) => String(row.sale_id)),
   );
-  voidCache.set(db, { latest, count, ids });
+  voidCache.set(db, { latest, latestId, count, ids });
   return ids;
 }
 
@@ -853,27 +903,50 @@ async function voidedSaleIds(db: BikriDb): Promise<Set<string>> {
 export async function slowMoversReport(
   db: BikriDb,
   today: string,
+  preloaded?: { trackedProducts?: MasterRow[]; allStockLevels?: StockLevel[] },
 ): Promise<SlowMover[]> {
   const slowCutoff = addDays(today, -30);
-  const products = (
-    await db.products.where('track_stock').equals(1).toArray()
-  ).filter((product) => !product.deleted_at);
+  const products =
+    preloaded?.trackedProducts ??
+    (await db.products
+      .where('track_stock')
+      .equals(1)
+      .filter((product) => !product.deleted_at)
+      .toArray());
   const ids = products.map((product) => String(product.id));
-  const levelRows = await db.stock_levels.bulkGet(ids);
+  const loadLevelsById = async (): Promise<Map<string, StockLevel>> => {
+    if (ids.length <= 500) {
+      const fetched = await db.stock_levels.bulkGet(ids);
+      const map = new Map<string, StockLevel>();
+      for (const row of fetched) {
+        if (row !== undefined) map.set(row.product_id, row);
+      }
+      return map;
+    }
+    const all = await db.stock_levels.toArray();
+    return new Map(all.map((row) => [row.product_id, row]));
+  };
+  const levelById = preloaded?.allStockLevels
+    ? new Map(
+        preloaded.allStockLevels.map((level) => [level.product_id, level]),
+      )
+    : await loadLevelsById();
   const dates = new Map<string, string | null>();
   let missing = false;
-  for (let index = 0; index < ids.length; index += 1) {
-    const level = levelRows[index];
+  for (const id of ids) {
+    const level = levelById.get(id);
     const value = level?.last_sold_date;
     if (level !== undefined && value === undefined) missing = true;
-    dates.set(ids[index] as string, value ?? null);
+    dates.set(id, value ?? null);
   }
   // A till upgraded from an older build has levels without the date. Backfill once
   // from the sale history, excluding voided sales, then persist it so the next report
   // is a pure cache scan.
+  let finalLevelById = levelById;
   if (missing) {
     const voided = await voidedSaleIds(db);
-    await db.sale_lines.orderBy('business_date').each((line) => {
+    // Primary-key traversal avoids 150k random PK seeks from the secondary `business_date` index (`C5`).
+    await db.sale_lines.each((line) => {
       if (!line.product_id || voided.has(String(line.sale_id))) return;
       const date = String(line.business_date ?? '');
       if (date === '') return;
@@ -884,50 +957,62 @@ export async function slowMoversReport(
     });
     // Re-read inside a short write transaction: the scan above can take seconds and a
     // concurrent sale/delivery/pull may have changed on_hand_milli (or already set the
-    // date) since `levelRows` was read.
-    await db.transaction('rw', [db.stock_levels], async () => {
-      const fresh = await db.stock_levels.bulkGet(ids);
-      const updates = products.flatMap((product, index) => {
-        const level = fresh[index];
-        if (level === undefined) return [];
-        const date = dates.get(String(product.id)) ?? null;
-        // Fill a missing legacy date. A `null` written during this scan by a
-        // concurrent void is authoritative; only a null that was already there
-        // when the scan started is the old corrupt-cache value we repair (POS-L1).
-        if (level.last_sold_date === undefined)
-          return [{ ...level, last_sold_date: date }];
-        if (
-          level.last_sold_date === null &&
-          levelRows[index]?.last_sold_date === null &&
-          date !== null
-        )
-          return [{ ...level, last_sold_date: date }];
-        return [];
-      });
-      if (updates.length > 0) await db.stock_levels.bulkPut(updates);
-    });
+    // date) since `levelById` was read.
+    const freshById = await db.transaction(
+      'rw',
+      [db.stock_levels],
+      async () => {
+        const map = await loadLevelsById();
+        const updates: StockLevel[] = [];
+        for (const product of products) {
+          const id = String(product.id);
+          const level = map.get(id);
+          if (level === undefined) continue;
+          const date = dates.get(id) ?? null;
+          // Fill a missing legacy date. A `null` written during this scan by a
+          // concurrent void is authoritative; only a null that was already there
+          // when the scan started is the old corrupt-cache value we repair (POS-L1).
+          if (level.last_sold_date === undefined) {
+            const updated = { ...level, last_sold_date: date };
+            updates.push(updated);
+            map.set(id, updated);
+          } else if (
+            level.last_sold_date === null &&
+            levelById.get(id)?.last_sold_date === null &&
+            date !== null
+          ) {
+            const updated = { ...level, last_sold_date: date };
+            updates.push(updated);
+            map.set(id, updated);
+          }
+        }
+        if (updates.length > 0) await db.stock_levels.bulkPut(updates);
+        return map;
+      },
+    );
+    finalLevelById = freshById;
   }
-  // The report itself should use the post-backfill balances, not the pre-scan snapshot.
-  const finalLevels = missing ? await db.stock_levels.bulkGet(ids) : levelRows;
   const rows: SlowMover[] = [];
-  for (let index = 0; index < products.length; index += 1) {
-    const product = products[index];
-    if (product === undefined) continue;
+  for (const product of products) {
     const id = String(product.id);
-    const onHand = finalLevels[index]?.on_hand_milli ?? 0;
+    const finalLevel = finalLevelById.get(id);
+    const onHand = finalLevel?.on_hand_milli ?? 0;
     if (onHand <= 0) continue;
-    // Use the newest of the stored cache and the date computed by this scan. A
-    // legacy/corrupt `null` is not authoritative when the scan found a sale.
-    const storedDate = finalLevels[index]?.last_sold_date ?? null;
+    // If a concurrent void updated `last_sold_date` while our backfill ran, trust that
+    // authoritative post-scan value instead of overwriting it with pre-void `computedDate` (`C5`).
+    const preScanDate = levelById.get(id)?.last_sold_date;
+    const storedDate = finalLevel?.last_sold_date ?? null;
+    const changedDuringScan = missing && storedDate !== (preScanDate ?? null);
     const computedDate = dates.get(id) ?? null;
-    const lastSale =
-      storedDate === null
+    const lastSale = changedDuringScan
+      ? storedDate
+      : storedDate === null
         ? computedDate
         : computedDate === null || storedDate >= computedDate
           ? storedDate
           : computedDate;
     if (lastSale !== null && lastSale > slowCutoff) continue;
-    rows.push({ product, onHand, lastSale });
+    rows.push({ product: projectReportProduct(product), onHand, lastSale });
   }
   return rows.sort(
     (a, b) =>
@@ -939,21 +1024,19 @@ export async function slowMoversReport(
 async function stockReport(
   db: BikriDb,
   range: ReportRange,
+  preloadedProducts?: MasterRow[],
+  preloadedLevels?: StockLevel[],
 ): Promise<StockReport> {
-  const products = (
-    await db.products.where('track_stock').equals(1).toArray()
-  ).filter((product) => !product.deleted_at);
+  const products =
+    preloadedProducts ??
+    (await db.products
+      .where('track_stock')
+      .equals(1)
+      .filter((product) => !product.deleted_at)
+      .toArray());
+  const rawLevels = preloadedLevels ?? (await db.stock_levels.toArray());
   const levels = new Map(
-    (
-      await db.stock_levels.bulkGet(
-        products.map((product) => String(product.id)),
-      )
-    )
-      .filter(
-        (level): level is { product_id: string; on_hand_milli: number } =>
-          level !== undefined,
-      )
-      .map((level) => [level.product_id, level.on_hand_milli]),
+    rawLevels.map((level) => [level.product_id, level.on_hand_milli]),
   );
   const items: StockItem[] = [];
   for (const product of products) {
@@ -969,7 +1052,7 @@ async function stockReport(
             ? 'low'
             : 'ok';
     items.push({
-      product,
+      product: projectReportProduct(product),
       onHand,
       value: onHand > 0 ? mulDivRound(onHand, n(product.avg_cost), 1000) : 0,
       status,

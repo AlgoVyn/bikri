@@ -13,6 +13,7 @@ import {
   type ReceiptLine,
   type ReceiptShop,
 } from '@bikri/printer';
+import { loadDayCloseReceipt } from '../data/dayCloseReceipt.ts';
 import { loadQuotationReceipt } from '../data/quotationReceipt.ts';
 import {
   loadSaleReceipt,
@@ -32,13 +33,20 @@ type A4Context = {
   amountWords: boolean;
 };
 
-async function context(db: BikriDb): Promise<A4Context> {
-  const { receiptLanguage } = await receiptShop(db);
-  const lang = resolveReceiptLanguage(receiptLanguage);
-  const logo = ((await db.kv.get('logo_bitmap'))?.value ??
-    null) as RasterSource | null;
-  const printer = ((await db.kv.get('printer'))?.value ??
-    null) as PrinterKv | null;
+async function context(
+  db: BikriDb,
+  preloadedReceiptLanguage?: string,
+): Promise<A4Context> {
+  const [shopResult, logoRow, printerRow] = await Promise.all([
+    preloadedReceiptLanguage !== undefined
+      ? Promise.resolve({ receiptLanguage: preloadedReceiptLanguage })
+      : receiptShop(db),
+    db.kv.get('logo_bitmap'),
+    db.kv.get('printer'),
+  ]);
+  const lang = resolveReceiptLanguage(shopResult.receiptLanguage);
+  const logo = (logoRow?.value ?? null) as RasterSource | null;
+  const printer = (printerRow?.value ?? null) as PrinterKv | null;
   return {
     lang,
     labels: a4LabelsFor(lang),
@@ -185,19 +193,17 @@ export async function saleA4Document(
   saleId: string,
   options: { words?: boolean } = {},
 ): Promise<A4Document | null> {
-  const input = await loadSaleReceipt(db, saleId);
+  const [input, sale] = await Promise.all([
+    loadSaleReceipt(db, saleId),
+    db.sales.get(saleId),
+  ]);
   if (!input) return null;
-  const ctx = await context(db);
-  const sale = await db.sales.get(saleId);
-  const customer = sale?.customer_id
-    ? await db.customers.get(String(sale.customer_id))
-    : undefined;
-  const device = sale?.device_id
-    ? await db.devices.get(String(sale.device_id))
-    : undefined;
-  const branch = sale?.branch_id
-    ? await db.branches.get(String(sale.branch_id))
-    : undefined;
+  const [ctx, customer, device, branch] = await Promise.all([
+    context(db),
+    sale?.customer_id ? db.customers.get(String(sale.customer_id)) : undefined,
+    sale?.device_id ? db.devices.get(String(sale.device_id)) : undefined,
+    sale?.branch_id ? db.branches.get(String(sale.branch_id)) : undefined,
+  ]);
   const labels = ctx.labels;
   const receiptDate =
     input.sale.late === true
@@ -396,13 +402,15 @@ export async function refundA4Document(
   db: BikriDb,
   refundId: string,
 ): Promise<A4Document | null> {
-  const input = await loadRefundReceipt(db, refundId);
+  const [input, refund] = await Promise.all([
+    loadRefundReceipt(db, refundId),
+    db.refunds.get(refundId),
+  ]);
   if (!input) return null;
-  const ctx = await context(db);
-  const refund = await db.refunds.get(refundId);
-  const sale = refund?.sale_id
-    ? await db.sales.get(String(refund.sale_id))
-    : undefined;
+  const [ctx, sale] = await Promise.all([
+    context(db),
+    refund?.sale_id ? db.sales.get(String(refund.sale_id)) : undefined,
+  ]);
   const customer = sale?.customer_id
     ? await db.customers.get(String(sale.customer_id))
     : undefined;
@@ -581,20 +589,21 @@ export async function voidA4Document(
   db: BikriDb,
   saleId: string,
 ): Promise<A4Document | null> {
-  const voidRow = await db.sale_voids.where('sale_id').equals(saleId).first();
-  const sale = await db.sales.get(saleId);
+  const [voidRow, sale, shopInfo] = await Promise.all([
+    db.sale_voids.where('sale_id').equals(saleId).first(),
+    db.sales.get(saleId),
+    receiptShop(db),
+  ]);
   if (!voidRow || !sale) return null;
-  const ctx = await context(db);
-  const { shop } = await receiptShop(db);
-  const customer = sale.customer_id
-    ? await db.customers.get(String(sale.customer_id))
-    : undefined;
-  const replacement = voidRow.replacement_sale_id
-    ? await db.sales.get(String(voidRow.replacement_sale_id))
-    : undefined;
-  const staff = voidRow.staff_id
-    ? await db.staff.get(String(voidRow.staff_id))
-    : undefined;
+  const { shop, receiptLanguage } = shopInfo;
+  const [ctx, customer, replacement, staff] = await Promise.all([
+    context(db, receiptLanguage),
+    sale.customer_id ? db.customers.get(String(sale.customer_id)) : undefined,
+    voidRow.replacement_sale_id
+      ? db.sales.get(String(voidRow.replacement_sale_id))
+      : undefined,
+    voidRow.staff_id ? db.staff.get(String(voidRow.staff_id)) : undefined,
+  ]);
   const labels = ctx.labels;
   const notice = [
     `${labels.reason}: ${String(voidRow.reason)}`,
@@ -711,7 +720,6 @@ export async function dayCloseA4Document(
   db: BikriDb,
   dayCloseId: string,
 ): Promise<A4Document | null> {
-  const { loadDayCloseReceipt } = await import('../data/dayCloseReceipt.ts');
   const input = await loadDayCloseReceipt(db, dayCloseId);
   if (!input) return null;
   const ctx = await context(db);

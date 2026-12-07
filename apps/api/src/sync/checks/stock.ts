@@ -58,6 +58,14 @@ const COSTED_STOCK_REASONS = new Set([
   'received_other',
 ]);
 
+const SOURCE_TABLES: Record<string, string> = {
+  sale: 'sales',
+  refund_return: 'refunds',
+  void_return: 'sale_voids',
+  purchase: 'purchases',
+  supplier_return: 'supplier_returns',
+};
+
 /** Stock adjustments/counts need stock.adjust; source movements need their document. */
 export function checkStockMovement(
   group: PushOp[],
@@ -114,25 +122,18 @@ export function checkStockMovement(
     )
   )
     throw new Reject('FORBIDDEN');
-  const sourceTable: Record<string, string> = {
-    sale: 'sales',
-    refund_return: 'refunds',
-    void_return: 'sale_voids',
-    purchase: 'purchases',
-    supplier_return: 'supplier_returns',
-  };
-  const table = sourceTable[reason];
+  const table = SOURCE_TABLES[reason];
   if (
     table !== undefined &&
     (typeof row.ref_id !== 'string' || !rowInGroup(group, table, row.ref_id))
   )
     throw new Reject('CONSTRAINT_FAILED');
   // A source movement must move the document's own goods, not an arbitrary product.
-  // Index the group once per transaction; the old per-row `group.filter` was O(n²).
+  // Index the group once per transaction via `linkedInGroup` (H15).
   const movementsFor = (refId: string, productId: string) =>
-    linkedInGroup(group, 'stock_movements', 'ref_id', refId).filter(
+    linkedInGroup(group, 'stock_movements', 'product_id', productId).filter(
       (movement) =>
-        movement.reason_code === reason && movement.product_id === productId,
+        movement.ref_id === refId && movement.reason_code === reason,
     );
   const assertWithinSource = (
     sourceQty: number,
@@ -222,20 +223,25 @@ export function checkStockMovement(
     const productId = String(row.product_id);
     const voidRow = rowInGroup(group, 'sale_voids', ref);
     const saleId = typeof voidRow?.sale_id === 'string' ? voidRow.sale_id : '';
-    // A same-transaction sale+void has the same lines in both sources; count each id once.
-    const saleLines = [
-      ...new Map([
-        ...(look.saleLinesBySale.get(saleId) ?? []).map(
-          (line) => [String(line.id), line] as const,
-        ),
-        ...linkedInGroup(group, 'sale_lines', 'sale_id', saleId).map(
-          (line) => [String(line.id), line] as const,
-        ),
-      ]).values(),
-    ];
-    const sold = saleLines
-      .filter((line) => line.product_id === productId)
-      .reduce((sum, line) => sum + Number(line.qty_milli ?? 0), 0);
+    const soldLines = look.saleLinesBySale.get(saleId) ?? [];
+    const groupSaleLines = linkedInGroup(
+      group,
+      'sale_lines',
+      'sale_id',
+      saleId,
+    );
+    let sold = 0;
+    const seenLineIds = new Set<string>();
+    for (const line of groupSaleLines) {
+      const id = String(line.id ?? '');
+      if (id !== '') seenLineIds.add(id);
+      if (line.product_id === productId) sold += Number(line.qty_milli ?? 0);
+    }
+    for (const line of soldLines) {
+      const id = String(line.id ?? '');
+      if (id !== '' && seenLineIds.has(id)) continue;
+      if (line.product_id === productId) sold += Number(line.qty_milli ?? 0);
+    }
     const moved = movementsFor(ref, productId).reduce(
       (sum, movement) => sum + Number(movement.qty_delta_milli ?? 0),
       0,

@@ -506,3 +506,48 @@ func TestListPrintersRefreshOutlivesTheFirstCaller(t *testing.T) {
 		t.Fatalf("printers = %#v", list)
 	}
 }
+
+func TestCupsPrintMultiPagePassesAllFilesInOneCommand(t *testing.T) {
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "lp-args")
+	script := filepath.Join(dir, "lp")
+	body := "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > " + argsFile +
+		"\necho 'request id is Office-88 (2 file(s))'\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	cupsEnvOnce = sync.Once{}
+	cupsEnvCache = nil
+
+	job := &Job{
+		ID:        "job-a4-2p",
+		Printer:   "Office",
+		Mode:      "driver",
+		Encoding:  "png",
+		PaperMM:   210,
+		WidthDots: 1240,
+		Pages:     [][]byte{[]byte("page1"), []byte("page2")},
+		PageSizes: [][2]int{{1240, 1754}, {1240, 1754}},
+	}
+	spoolID, err := (&cupsBackend{}).Print(context.Background(), job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spoolID != "Office-88" {
+		t.Fatalf("spool id = %q", spoolID)
+	}
+	for i, p := range job.Pages {
+		if p != nil {
+			t.Fatalf("page %d stayed referenced after spooling", i)
+		}
+	}
+	raw, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) < 3 || lines[len(lines)-3] != "--" || !strings.HasSuffix(lines[len(lines)-2], ".png") || !strings.HasSuffix(lines[len(lines)-1], ".png") {
+		t.Fatalf("expected '-- page1.png page2.png' at tail of lp args, got %#v", lines)
+	}
+}

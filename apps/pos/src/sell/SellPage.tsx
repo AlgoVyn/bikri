@@ -70,6 +70,10 @@ import { beep } from '../lib/beep.ts';
 import { formatBusinessDate } from '../lib/date.ts';
 import { composing, flushFocusedField, useHotkey } from '../lib/hotkeys.ts';
 import { loadDevicePrefs } from '../shell/devicePrefs.ts';
+import {
+  getLoadedCatalogueMaster,
+  useStockLevels,
+} from '../state/catalogue.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { CartPanel } from './CartPanel.tsx';
@@ -110,6 +114,8 @@ type OverrideRequest = {
   onApproved: (approvedBy: string) => void;
 };
 
+const EMPTY_STOCK: ReadonlyMap<string, number> = new Map();
+
 const fKey = (key: string) => (e: KeyboardEvent) =>
   e.key === key && !e.altKey && !e.ctrlKey && !e.metaKey;
 
@@ -127,7 +133,7 @@ export function SellPage() {
   const device = useLiveQuery(() => deviceInfo(getDb()), []);
   const prefs = useLiveQuery(() => loadDevicePrefs(getDb()), []);
   const heldCount = useLiveQuery(() => getDb().held_bills.count(), []) ?? 0;
-  const allStaff = useLiveQuery(() => getDb().staff.toArray(), []) ?? [];
+  const stockLevels = useStockLevels();
   const active = useSellStore((s) => s.active);
   const setActive = useSellStore((s) => s.setActive);
   const [query, setQuery] = useState('');
@@ -199,10 +205,21 @@ export function SellPage() {
     () => (rows ? filterRows(rows, deferredTerm) : []),
     [rows, deferredTerm],
   );
-  const stock = useMemo(
-    () => new Map((rows ?? []).map((r) => [r.product.id, r.onHand])),
-    [rows],
-  );
+  const { byCode, productById } = useMemo(() => {
+    const codes = new Map<string, MasterRow>();
+    const byId = new Map<string, MasterRow>();
+    if (!rows) return { byCode: codes, productById: byId };
+    for (const row of rows) {
+      byId.set(row.product.id, row.product);
+      const sku = String(row.product.sku ?? '');
+      if (sku && !codes.has(sku)) codes.set(sku, row.product);
+      for (const barcode of row.barcodes) {
+        if (barcode && !codes.has(barcode)) codes.set(barcode, row.product);
+      }
+    }
+    return { byCode: codes, productById: byId };
+  }, [rows]);
+  const stock = stockLevels ?? EMPTY_STOCK;
   const searching = term.trim() !== '';
 
   useEffect(() => {
@@ -250,16 +267,42 @@ export function SellPage() {
     if (product.kind === 'bundle') {
       void (async () => {
         const db = getDb();
-        const items = await loadBundleRecipe(db, product.id);
-        const products = await db.products.bulkGet(
-          items.map((row) => String(row.component_product_id)),
-        );
-        const recipe = items.flatMap((row, index) => {
-          const component = products[index];
-          return component && !component.deleted_at
-            ? [{ product: component, qty_milli: Number(row.qty_milli) }]
-            : [];
-        });
+        const master = getLoadedCatalogueMaster(db.tenantId);
+        let recipe: { product: MasterRow; qty_milli: number }[] | null = null;
+        if (master) {
+          const items = master.bundleItems.filter(
+            (row) => String(row.bundle_id) === product.id && !row.deleted_at,
+          );
+          if (items.length > 0) {
+            const missingIds: string[] = [];
+            for (const row of items) {
+              const cid = String(row.component_product_id);
+              if (!productById.has(cid)) missingIds.push(cid);
+            }
+            if (missingIds.length === 0) {
+              recipe = items.flatMap((row) => {
+                const component = productById.get(
+                  String(row.component_product_id),
+                );
+                return component && !component.deleted_at
+                  ? [{ product: component, qty_milli: Number(row.qty_milli) }]
+                  : [];
+              });
+            }
+          }
+        }
+        if (recipe === null) {
+          const items = await loadBundleRecipe(db, product.id);
+          const products = await db.products.bulkGet(
+            items.map((row) => String(row.component_product_id)),
+          );
+          recipe = items.flatMap((row, index) => {
+            const component = products[index];
+            return component && !component.deleted_at
+              ? [{ product: component, qty_milli: Number(row.qty_milli) }]
+              : [];
+          });
+        }
         const bundles = Math.max(1, Math.floor(qtyMilli / 1000));
         try {
           const next = await mutate((c) =>
@@ -346,13 +389,10 @@ export function SellPage() {
     if (scanLike) consumed(value);
     // The catalogue snapshot already holds every active barcode and SKU; a scan
     // should not open an IndexedDB transaction while the cashier waits (L6).
-    const inMemory = rows?.find(
-      (row) => row.barcodes.includes(code) || String(row.product.sku) === code,
-    );
-    const byCode = inMemory?.product ?? (await findByCode(getDb(), code));
-    if (byCode) {
+    const hitByCode = byCode.get(code) ?? (await findByCode(getDb(), code));
+    if (hitByCode) {
       if (!scanLike) consumed(value);
-      add(byCode, qty);
+      add(hitByCode, qty);
       return;
     }
     const list = rows ? filterRows(rows, code) : [];
@@ -371,32 +411,6 @@ export function SellPage() {
       consumed(value);
       unknownBarcode(code);
     }
-  };
-
-  // --- overrides (05 §4.1) ---
-  // The sale's permission checks run against the attributed seller (the cashier on a
-  // backdated bill), so the approver list excludes that seller — not the recorder. An
-  // owner may approve their own hard-limit override, or a single-owner shop deadlocks
-  // (UI-H7).
-  const approvers = (permission: OverridePermission, roles?: Role[]) =>
-    saleApprovers(allStaff, {
-      permission,
-      roles,
-      sellerId: cart.backdate?.staff_id ?? staff?.id ?? null,
-      manualDiscountBp: manualDiscountBp(cart, totals),
-    });
-
-  const verify = async (pin: string, profileId: string) => {
-    const s = allStaff.find((x) => x.id === profileId);
-    if (!s || !override) return false;
-    const { verifyPinWithLockout } = await import('../data/pinLock.ts');
-    const result = await verifyPinWithLockout(getDb(), s.id, pin);
-    const ok = result.kind === 'ok';
-    if (ok) {
-      const request = override;
-      setTimeout(() => request.onApproved(s.id), 0);
-    }
-    return ok;
   };
 
   const takePayment = async () => {
@@ -563,15 +577,30 @@ export function SellPage() {
     });
   };
 
+  const resolveBundleProducts = async (
+    ids: string[],
+  ): Promise<Map<string, MasterRow>> => {
+    const out = new Map<string, MasterRow>();
+    const missing: string[] = [];
+    for (const id of ids) {
+      const hit = productById.get(id);
+      if (hit) out.set(id, hit);
+      else missing.push(id);
+    }
+    if (missing.length > 0) {
+      const fetched = await getDb().products.bulkGet(missing);
+      for (const row of fetched) {
+        if (row) out.set(row.id, row);
+      }
+    }
+    return out;
+  };
+
   const changeBundleQty = async (group: string, qty: number) => {
     const ids = cart.lines
       .filter((line) => line.bundle_group === group && line.product_id)
       .map((line) => String(line.product_id));
-    const products = new Map(
-      (await getDb().products.bulkGet(ids))
-        .filter((row): row is MasterRow => row !== undefined)
-        .map((row) => [row.id, row]),
-    );
+    const products = await resolveBundleProducts(ids);
     await mutate((c) =>
       updateBundleQty(c, group, qty, products, money.cost_method),
     );
@@ -597,11 +626,7 @@ export function SellPage() {
       const ids = cart.lines
         .filter((line) => line.bundle_group === group && line.product_id)
         .map((line) => String(line.product_id));
-      const products = new Map(
-        (await getDb().products.bulkGet(ids))
-          .filter((row): row is MasterRow => row !== undefined)
-          .map((row) => [row.id, row]),
-      );
+      const products = await resolveBundleProducts(ids);
       await mutate((c) =>
         setBundleDiscount(c, group, type, value, products, money.cost_method),
       );
@@ -616,11 +641,7 @@ export function SellPage() {
       const ids = cart.lines
         .filter((line) => line.bundle_group === group && line.product_id)
         .map((line) => String(line.product_id));
-      return new Map(
-        (await getDb().products.bulkGet(ids))
-          .filter((row): row is MasterRow => row !== undefined)
-          .map((row) => [row.id, row]),
-      );
+      return resolveBundleProducts(ids);
     };
     const apply = (approved?: { by: string }) =>
       void (async () => {
@@ -1410,129 +1431,195 @@ export function SellPage() {
           />
         </Suspense>
       ) : null}
-      <QuickSaleDialog
-        open={dialog === 'quick'}
-        onOpenChange={(o) => setDialog(o ? 'quick' : null)}
-        initialName={quickName}
-        onAdd={(input) => {
-          void mutate((c) => addQuickSale(c, input)).then((next) => {
-            const line = next?.lines[0];
-            if (line) {
-              setSelected(line.key);
-              setExpanded(line.key);
-            }
-          });
-          setQuery('');
-          setTimeout(focusSearch, 0);
-        }}
-      />
-      <BillDiscountDialog
-        open={dialog === 'discount'}
-        onOpenChange={(o) => setDialog(o ? 'discount' : null)}
-        current={cart.bill_discount}
-        onSave={(d) => void mutate((c) => ({ ...c, bill_discount: d }))}
-      />
-      <RemarksDialog
-        open={dialog === 'remarks'}
-        onOpenChange={(o) => setDialog(o ? 'remarks' : null)}
-        current={cart.note}
-        onSave={(note) => void mutate((c) => ({ ...c, note }))}
-      />
-      <HoldDialog
-        open={dialog === 'hold'}
-        onOpenChange={(o) => setDialog(o ? 'hold' : null)}
-        defaultLabel={holdLabel}
-        onHold={(l) => void onHold(l)}
-      />
-      <HeldBillsDialog
-        open={dialog === 'held'}
-        onOpenChange={(o) => setDialog(o ? 'held' : null)}
-        money={money}
-        activeEmpty={isEmptyCart(cart)}
-        emptyTabs={emptyTabs}
-        timeZone={timeZone}
-        onResume={(h, into) => void onResume(h, into)}
-        onDelete={(h) => void deleteHeld(getDb(), h.id)}
-      />
-      <CustomerDialog
-        open={dialog === 'customer'}
-        onOpenChange={(o) => setDialog(o ? 'customer' : null)}
-        onPick={(id) => void mutate((c) => ({ ...c, customer_id: id }))}
-        actor={staff?.id ?? null}
-        canCreate={can('party.edit') && !readOnly}
-      />
-      <ConfirmDialog
-        open={dialog === 'clear'}
-        onOpenChange={(o) => setDialog(o ? 'clear' : null)}
-        title={t('sell.clear_title')}
-        body={t('sell.clear_body', { count: cartItemCount(cart.lines) })}
-        confirmLabel={t('sell.clear')}
-        onConfirm={() => {
-          setDialog(null);
-          clearCart();
-        }}
-      />
-      <ConfirmDialog
-        open={dialog === 'cancel-quote'}
-        onOpenChange={(o) => setDialog(o ? 'cancel-quote' : null)}
-        title={t('sell.quote_cancel_title')}
-        body={t('sell.quote_cancel_body')}
-        confirmLabel={t('sell.quote_cancel_confirm')}
-        onConfirm={() => {
-          setDialog(null);
-          clearQuoteMode();
-        }}
-      />
-      <PayDialog
-        open={dialog === 'pay'}
-        onOpenChange={(o) => {
-          setDialog(o ? 'pay' : null);
-          if (!o) setTimeout(focusSearch, 0);
-        }}
-        cartId={active}
-        cart={cart}
-        totals={totals}
-        money={money}
-        requestOverride={(permission, onApproved) =>
-          setOverride({ permission, onApproved })
-        }
-        onScan={(code) => {
-          setDialog(null);
-          setTimeout(() => {
-            focusSearch();
-            void onEnter(code, true);
-          }, 0);
-        }}
-        onOpenBill={(bill) => {
-          setDialog(null);
-          void navigate({ to: '/sales/$id', params: { id: bill } });
-        }}
-      />
-      <OverrideDialog
-        open={override !== null}
-        onOpenChange={(o) => {
-          if (o) return;
-          setOverride(null);
-          // The dialog was cancelled (or approved): drop a typed-but-rejected price
-          // from the line's inline field.
-          setPriceReset((value) => value + 1);
-        }}
-        body={
-          override
-            ? t(`sell.override_${override.permission.replace('.', '_')}`)
-            : undefined
-        }
-        profiles={
-          override
-            ? approvers(override.permission, override.roles).map((s) => ({
-                id: s.id,
-                label: String(s.name),
-              }))
-            : []
-        }
-        verify={verify}
-      />
+      {dialog === 'quick' ? (
+        <QuickSaleDialog
+          open
+          onOpenChange={(o) => setDialog(o ? 'quick' : null)}
+          initialName={quickName}
+          onAdd={(input) => {
+            void mutate((c) => addQuickSale(c, input)).then((next) => {
+              const line = next?.lines[0];
+              if (line) {
+                setSelected(line.key);
+                setExpanded(line.key);
+              }
+            });
+            setQuery('');
+            setTimeout(focusSearch, 0);
+          }}
+        />
+      ) : null}
+      {dialog === 'discount' ? (
+        <BillDiscountDialog
+          open
+          onOpenChange={(o) => setDialog(o ? 'discount' : null)}
+          current={cart.bill_discount}
+          onSave={(d) => void mutate((c) => ({ ...c, bill_discount: d }))}
+        />
+      ) : null}
+      {dialog === 'remarks' ? (
+        <RemarksDialog
+          open
+          onOpenChange={(o) => setDialog(o ? 'remarks' : null)}
+          current={cart.note}
+          onSave={(note) => void mutate((c) => ({ ...c, note }))}
+        />
+      ) : null}
+      {dialog === 'hold' ? (
+        <HoldDialog
+          open
+          onOpenChange={(o) => setDialog(o ? 'hold' : null)}
+          defaultLabel={holdLabel}
+          onHold={(l) => void onHold(l)}
+        />
+      ) : null}
+      {dialog === 'held' ? (
+        <HeldBillsDialog
+          open
+          onOpenChange={(o) => setDialog(o ? 'held' : null)}
+          money={money}
+          activeEmpty={isEmptyCart(cart)}
+          emptyTabs={emptyTabs}
+          timeZone={timeZone}
+          onResume={(h, into) => void onResume(h, into)}
+          onDelete={(h) => void deleteHeld(getDb(), h.id)}
+        />
+      ) : null}
+      {dialog === 'customer' ? (
+        <CustomerDialog
+          open
+          onOpenChange={(o) => setDialog(o ? 'customer' : null)}
+          onPick={(id) => void mutate((c) => ({ ...c, customer_id: id }))}
+          actor={staff?.id ?? null}
+          canCreate={can('party.edit') && !readOnly}
+        />
+      ) : null}
+      {dialog === 'clear' ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => setDialog(o ? 'clear' : null)}
+          title={t('sell.clear_title')}
+          body={t('sell.clear_body', { count: cartItemCount(cart.lines) })}
+          confirmLabel={t('sell.clear')}
+          onConfirm={() => {
+            setDialog(null);
+            clearCart();
+          }}
+        />
+      ) : null}
+      {dialog === 'cancel-quote' ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => setDialog(o ? 'cancel-quote' : null)}
+          title={t('sell.quote_cancel_title')}
+          body={t('sell.quote_cancel_body')}
+          confirmLabel={t('sell.quote_cancel_confirm')}
+          onConfirm={() => {
+            setDialog(null);
+            clearQuoteMode();
+          }}
+        />
+      ) : null}
+      {dialog === 'pay' ? (
+        <PayDialog
+          open
+          onOpenChange={(o) => {
+            setDialog(o ? 'pay' : null);
+            if (!o) setTimeout(focusSearch, 0);
+          }}
+          cartId={active}
+          cart={cart}
+          totals={totals}
+          money={money}
+          requestOverride={(permission, onApproved) =>
+            setOverride({ permission, onApproved })
+          }
+          onScan={(code) => {
+            setDialog(null);
+            setTimeout(() => {
+              focusSearch();
+              void onEnter(code, true);
+            }, 0);
+          }}
+          onOpenBill={(bill) => {
+            setDialog(null);
+            void navigate({ to: '/sales/$id', params: { id: bill } });
+          }}
+        />
+      ) : null}
+      {override !== null ? (
+        <SellOverrideDialog
+          override={override}
+          sellerId={cart.backdate?.staff_id ?? staff?.id ?? null}
+          manualDiscountBpValue={manualDiscountBp(cart, totals)}
+          body={t(`sell.override_${override.permission.replace('.', '_')}`)}
+          onClose={() => {
+            setOverride(null);
+            // The dialog was cancelled (or approved): drop a typed-but-rejected price
+            // from the line's inline field.
+            setPriceReset((value) => value + 1);
+          }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function SellOverrideDialog({
+  override,
+  sellerId,
+  manualDiscountBpValue,
+  body,
+  onClose,
+}: {
+  override: OverrideRequest;
+  sellerId: string | null;
+  manualDiscountBpValue: number;
+  body: string;
+  onClose: () => void;
+}) {
+  const allStaff = useLiveQuery(() => getDb().staff.toArray(), []) ?? [];
+  const profiles = useMemo(
+    () =>
+      saleApprovers(allStaff, {
+        permission: override.permission,
+        roles: override.roles,
+        sellerId,
+        manualDiscountBp: manualDiscountBpValue,
+      }).map((s) => ({
+        id: s.id,
+        label: String(s.name),
+      })),
+    [
+      allStaff,
+      manualDiscountBpValue,
+      override.permission,
+      override.roles,
+      sellerId,
+    ],
+  );
+  const verify = async (pin: string, profileId: string) => {
+    const s = allStaff.find((x) => x.id === profileId);
+    if (!s) return false;
+    const { verifyPinWithLockout } = await import('../data/pinLock.ts');
+    const result = await verifyPinWithLockout(getDb(), s.id, pin);
+    const ok = result.kind === 'ok';
+    if (ok) {
+      const request = override;
+      setTimeout(() => request.onApproved(s.id), 0);
+    }
+    return ok;
+  };
+  return (
+    <OverrideDialog
+      open
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+      body={body}
+      profiles={profiles}
+      verify={verify}
+    />
   );
 }
 

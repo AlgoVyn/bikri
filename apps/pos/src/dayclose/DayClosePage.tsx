@@ -27,18 +27,15 @@ import {
   dayCloseData,
   queueDayClosePrint,
 } from '../data/dayClose.ts';
+import { loadDayCloseReceipt } from '../data/dayCloseReceipt.ts';
 import { getDb } from '../data/db.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { type PrinterKv, printerKind } from '../data/receipt.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { ReadOnlyError } from '../data/write.ts';
 import { formatTimestamp } from '../lib/date.ts';
-import { downloadText } from '../lib/download.ts';
+import { downloadBlob, downloadText } from '../lib/download.ts';
 import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
-import { a4DocumentPdf, a4DocumentPngPages } from '../print/a4Document.ts';
-import { dayCloseA4Document } from '../print/a4Documents.ts';
-import { dayClosePreviewPng } from '../print/receiptFiles.ts';
-import { downloadBlob } from '../print/receiptImage.ts';
 import { useThermalPrintAction } from '../print/ThermalPrintDialog.tsx';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -86,14 +83,22 @@ export function DayClosePage() {
     onError: (message) => toast.push(message, 'error'),
     build: async () => {
       if (!closed) return null;
+      const [{ dayCloseA4Document }, { a4DocumentPngPages }] =
+        await Promise.all([
+          import('../print/a4Documents.ts'),
+          import('../print/a4Document.ts'),
+        ]);
       const doc = await dayCloseA4Document(getDb(), String(closed.id));
       return doc ? a4DocumentPngPages(doc) : null;
     },
   });
   const thermal = useThermalPrintAction({
     onError: (message) => toast.push(message, 'error'),
-    build: async () =>
-      closed ? dayClosePreviewPng(getDb(), String(closed.id)) : null,
+    build: async () => {
+      if (!closed) return null;
+      const { dayClosePreviewPng } = await import('../print/receiptFiles.ts');
+      return dayClosePreviewPng(getDb(), String(closed.id));
+    },
     onPrint: async () => {
       if (!closed) return;
       await queueDayClosePrint(getDb(), String(closed.id));
@@ -221,9 +226,6 @@ export function DayClosePage() {
     if (!closed || exportBusyRef.current) return;
     exportBusyRef.current = true;
     try {
-      const { loadDayCloseReceipt } = await import(
-        '../data/dayCloseReceipt.ts'
-      );
       const receipt = await loadDayCloseReceipt(getDb(), String(closed.id));
       if (!receipt) return;
       downloadText(
@@ -240,11 +242,15 @@ export function DayClosePage() {
     if (!closed || exportBusyRef.current) return;
     exportBusyRef.current = true;
     try {
+      const [{ dayCloseA4Document }, { a4DocumentPdf }] = await Promise.all([
+        import('../print/a4Documents.ts'),
+        import('../print/a4Document.ts'),
+      ]);
       const doc = await dayCloseA4Document(getDb(), String(closed.id));
       if (!doc) return;
       downloadBlob(
-        await a4DocumentPdf(doc),
         `day-close-${String(closed.business_date)}.pdf`,
+        await a4DocumentPdf(doc),
       );
     } catch {
       toast.push(t('errors.generic'), 'error');

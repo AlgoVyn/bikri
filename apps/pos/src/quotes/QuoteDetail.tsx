@@ -45,9 +45,6 @@ import { plainKey, useHotkey } from '../lib/hotkeys.ts';
 import { useRecordBack } from '../peek/recordBack.ts';
 import { useOpenPeek } from '../peek/usePeekNavigation.ts';
 import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
-import { a4DocumentPdf, a4DocumentPngPages } from '../print/a4Document.ts';
-import { quotationA4Document } from '../print/a4Documents.ts';
-import { quotationPreviewPng } from '../print/receiptFiles.ts';
 import { SendDialog } from '../print/SendDialog.tsx';
 import {
   deliverFile,
@@ -247,6 +244,11 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
     title: t('ui.a4_quote_title'),
     onError: (message) => toast.push(message, 'error'),
     build: async () => {
+      const [{ quotationA4Document }, { a4DocumentPngPages }] =
+        await Promise.all([
+          import('../print/a4Documents.ts'),
+          import('../print/a4Document.ts'),
+        ]);
       const doc = await quotationA4Document(getDb(), quoteId, {
         words: printer?.a4?.amount_words !== false,
       });
@@ -255,7 +257,10 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
   });
   const thermal = useThermalPrintAction({
     onError: (message) => toast.push(message, 'error'),
-    build: async () => quotationPreviewPng(getDb(), quoteId),
+    build: async () => {
+      const { quotationPreviewPng } = await import('../print/receiptFiles.ts');
+      return quotationPreviewPng(getDb(), quoteId);
+    },
     onPrint: async () => {
       await queueQuotePrint(getDb(), quoteId);
       toast.push(t('office.quotations.print_queued'));
@@ -273,6 +278,10 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
     const win = delivery === 'whatsapp' ? openShareWindow() : null;
     setSending(true);
     try {
+      const [{ quotationA4Document }, { a4DocumentPdf }] = await Promise.all([
+        import('../print/a4Documents.ts'),
+        import('../print/a4Document.ts'),
+      ]);
       const doc = await quotationA4Document(getDb(), quoteId, {
         words: printer?.a4?.amount_words !== false,
       });
@@ -841,34 +850,38 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
         </DialogFooter>
       </Modal>
 
-      <OverrideDialog
-        open={overrideOpen}
-        onOpenChange={setOverrideOpen}
-        body={t('office.quotations.quoted_approval_body')}
-        profiles={approvers.map((row) => ({
-          id: row.id,
-          label: String(row.name),
-        }))}
-        verify={verifyQuotePrice}
-      />
-      <SendDialog
-        open={sendOpen}
-        onClose={() => setSendOpen(false)}
-        title={t('ui.send')}
-        subtitle={String(quote.quote_no)}
-        options={[
-          {
-            id: 'quote',
-            label: t('ui.send_quote'),
-            hint: t('ui.send_quote_hint'),
-          },
-        ]}
-        selected="quote"
-        onSelect={() => undefined}
-        phone={quote.customer_phone ? String(quote.customer_phone) : null}
-        busy={sending}
-        onSend={(delivery) => void doSend(delivery)}
-      />
+      {overrideOpen ? (
+        <OverrideDialog
+          open
+          onOpenChange={setOverrideOpen}
+          body={t('office.quotations.quoted_approval_body')}
+          profiles={approvers.map((row) => ({
+            id: row.id,
+            label: String(row.name),
+          }))}
+          verify={verifyQuotePrice}
+        />
+      ) : null}
+      {sendOpen ? (
+        <SendDialog
+          open
+          onClose={() => setSendOpen(false)}
+          title={t('ui.send')}
+          subtitle={String(quote.quote_no)}
+          options={[
+            {
+              id: 'quote',
+              label: t('ui.send_quote'),
+              hint: t('ui.send_quote_hint'),
+            },
+          ]}
+          selected="quote"
+          onSelect={() => undefined}
+          phone={quote.customer_phone ? String(quote.customer_phone) : null}
+          busy={sending}
+          onSend={(delivery) => void doSend(delivery)}
+        />
+      ) : null}
       {a4.dialog}
       {thermal.dialog}
     </div>

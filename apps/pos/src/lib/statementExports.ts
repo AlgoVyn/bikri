@@ -1,7 +1,6 @@
 import type { TFunction } from 'i18next';
-import { downloadBlob } from '../print/receiptImage.ts';
 import type { StatementFileMeta } from '../udhaar/statementFile.ts';
-import { downloadText } from './download.ts';
+import { downloadBlob, downloadText } from './download.ts';
 
 type Toast = {
   push: (message: string, tone?: 'info' | 'error') => void;
@@ -62,8 +61,8 @@ export function createStatementExports<
         const full = await loadFull();
         const { statementPdf } = await import('../udhaar/statementFile.ts');
         downloadBlob(
-          await statementPdf(buildMeta(mapRows(full), full.openingBalance)),
           `${fileBase}.pdf`,
+          await statementPdf(buildMeta(mapRows(full), full.openingBalance)),
         );
       } catch {
         toast.push(t('errors.generic'), 'error');

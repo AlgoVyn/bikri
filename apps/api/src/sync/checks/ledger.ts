@@ -33,6 +33,15 @@ function partyInGroup(
   )?.row;
 }
 
+const SOURCE_TABLES: Record<string, string> = {
+  sale: 'sales',
+  refund: 'refunds',
+  void: 'sale_voids',
+  payment: 'payments',
+  purchase: 'purchases',
+  supplier_return: 'supplier_returns',
+};
+
 /** Ledger rows must be backed by the document/payment that created them (07 §5). */
 export function checkLedgerEntry(
   group: PushOp[],
@@ -50,14 +59,7 @@ export function checkLedgerEntry(
   if (!Number.isInteger(amount) || amount === 0)
     throw new Reject('CONSTRAINT_FAILED');
   if (!staff) throw new Reject('FORBIDDEN');
-  const sourceTable: Record<string, string> = {
-    sale: 'sales',
-    refund: 'refunds',
-    void: 'sale_voids',
-    payment: 'payments',
-    purchase: 'purchases',
-    supplier_return: 'supplier_returns',
-  };
+  const sourceTable = SOURCE_TABLES;
   if (source === 'adjustment') {
     if (staff.role === 'cashier') throw new Reject('FORBIDDEN');
     if (

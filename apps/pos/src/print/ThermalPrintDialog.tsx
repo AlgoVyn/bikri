@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { buttonPrimary, buttonQuiet } from '../components/classes.ts';
 import { DialogFooter } from '../components/DialogFooter.tsx';
 import { Modal } from '../components/Modal.tsx';
-import { errorCode } from './printService.ts';
+import { errorCode } from './transports.ts';
 
 export type ThermalPrintLabels = {
   title: string;

@@ -132,10 +132,15 @@ export async function mergeRows(
   const ids = rows.map((r) => [r.tbl, r.row.id] as [string, string]);
   let pending: { tbl: string; row_id: string; status?: string }[];
   if (ids.length <= 200) {
-    // A normal pull page touches a few rows; an empty outbox is the common case and
-    // must not open one index probe per row.
+    // A normal pull page touches a few rows; check pending+sending via the `status` index
+    // rather than `outbox.count()` so retained `failed` rows don't force 200 `anyOf`
+    // probes on every pull page (`H12`).
+    const [pendingCount, sendingCount] = await Promise.all([
+      outbox.where('status').equals('pending').count(),
+      outbox.where('status').equals('sending').count(),
+    ]);
     pending =
-      (await outbox.count()) === 0
+      pendingCount + sendingCount === 0
         ? []
         : await outbox.where('[tbl+row_id]').anyOf(ids).toArray();
   } else {
@@ -226,10 +231,14 @@ export async function mergeRows(
     }
     if (tbl === 'sales') {
       // A sale is fetched even during a snapshot because its status is derived locally.
-      const locals = await table.bulkGet(list.map((row) => row.id));
-      await write(
-        list.map((row, index) => keepLocalSaleStatus(row, locals[index])),
-      );
+      if ((await table.count()) === 0) {
+        await write(list);
+      } else {
+        const locals = await table.bulkGet(list.map((row) => row.id));
+        await write(
+          list.map((row, index) => keepLocalSaleStatus(row, locals[index])),
+        );
+      }
     } else {
       await write(list);
     }
@@ -241,7 +250,7 @@ export async function mergeRows(
     >;
     // Ledger rows are never edited locally, so they never populate pull_shadow; deleting
     // a key per applied row was pure write traffic on every pull page (H11).
-    if (!isLedgerTable(tbl)) {
+    if (!isLedgerTable(tbl) && (await shadowTable.count()) > 0) {
       await shadowTable.bulkDelete(
         list.map((row) => [tbl, row.id] as [string, string]),
       );

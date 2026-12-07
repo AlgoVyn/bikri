@@ -17,12 +17,15 @@ import { Modal } from './Modal.tsx';
 
 export type { CropArea } from '../lib/crop.ts';
 
+type CropRect = { left: number; top: number; width: number; height: number };
+
 type Drag = {
   pointerId: number;
   mode: 'new' | 'move' | CropHandle;
   startX: number;
   startY: number;
   initial: CropSelection;
+  rect: CropRect;
 };
 
 const KEY_STEP = 0.02;
@@ -74,6 +77,8 @@ export function ImageCropDialog({
   const sizeId = useId();
   const imageRef = useRef<HTMLImageElement>(null);
   const drag = useRef<Drag | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const pendingSelectionRef = useRef<CropSelection | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [natural, setNatural] = useState({ width: 0, height: 0 });
   const [selection, setSelection] = useState<CropSelection>(FULL);
@@ -83,6 +88,11 @@ export function ImageCropDialog({
 
   useEffect(() => {
     drag.current = null;
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    pendingSelectionRef.current = null;
     if (!open || !file) {
       setUrl(null);
       return;
@@ -92,8 +102,25 @@ export function ImageCropDialog({
     setSelection(FULL);
     setNatural({ width: 0, height: 0 });
     setFailed(false);
+    const onResize = () => {
+      if (!drag.current || !imageRef.current) return;
+      const r = imageRef.current.getBoundingClientRect();
+      drag.current.rect = {
+        left: r.left,
+        top: r.top,
+        width: r.width,
+        height: r.height,
+      };
+    };
+    window.addEventListener('resize', onResize, { passive: true });
     return () => {
       drag.current = null;
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      pendingSelectionRef.current = null;
+      window.removeEventListener('resize', onResize);
       URL.revokeObjectURL(next);
     };
   }, [file, open]);
@@ -111,11 +138,24 @@ export function ImageCropDialog({
     y >= selection.y &&
     y <= selection.y + selection.height;
 
-  const point = (event: React.PointerEvent<HTMLElement>) => {
+  const readRect = (): CropRect | null => {
     const image = imageRef.current;
-    if (!image) return { x: 0, y: 0 };
+    if (!image) return null;
     const rect = image.getBoundingClientRect();
-    if (rect.width < 1 || rect.height < 1) return { x: 0, y: 0 };
+    if (rect.width < 1 || rect.height < 1) return null;
+    return {
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
+  };
+
+  const pointIn = (
+    event: React.PointerEvent<HTMLElement>,
+    rect: CropRect | null,
+  ) => {
+    if (!rect || rect.width < 1 || rect.height < 1) return { x: 0, y: 0 };
     return {
       x: clamp((event.clientX - rect.left) / rect.width),
       y: clamp((event.clientY - rect.top) / rect.height),
@@ -126,11 +166,9 @@ export function ImageCropDialog({
   const handleAt = (
     at: { x: number; y: number },
     current: CropSelection,
+    rect: CropRect | null,
   ): CropHandle | undefined => {
-    const image = imageRef.current;
-    if (!image) return undefined;
-    const rect = image.getBoundingClientRect();
-    if (rect.width < 1 || rect.height < 1) return undefined;
+    if (!rect || rect.width < 1 || rect.height < 1) return undefined;
     const left = current.x * rect.width;
     const right = (current.x + current.width) * rect.width;
     const top = current.y * rect.height;
@@ -161,6 +199,17 @@ export function ImageCropDialog({
     return horizontal ?? vertical;
   };
 
+  const scheduleSelection = (next: CropSelection) => {
+    pendingSelectionRef.current = next;
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const pending = pendingSelectionRef.current;
+      pendingSelectionRef.current = null;
+      if (pending) setSelection(pending);
+    });
+  };
+
   const onDown = (event: React.PointerEvent<HTMLElement>) => {
     if (
       !event.isPrimary ||
@@ -170,8 +219,10 @@ export function ImageCropDialog({
       natural.height < 1
     )
       return;
-    const at = point(event);
-    const handle = handleAt(at, selection);
+    const rect = readRect();
+    if (!rect) return;
+    const at = pointIn(event, rect);
+    const handle = handleAt(at, selection, rect);
     const mode = handle ?? (!isFull && inside(at.x, at.y) ? 'move' : 'new');
     drag.current = {
       pointerId: event.pointerId,
@@ -179,6 +230,7 @@ export function ImageCropDialog({
       startX: at.x,
       startY: at.y,
       initial: selection,
+      rect,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -193,9 +245,9 @@ export function ImageCropDialog({
       natural.height < 1
     )
       return;
-    const at = point(event);
+    const at = pointIn(event, active.rect);
     if (active.mode === 'new') {
-      setSelection(
+      scheduleSelection(
         drawSelection(
           { x: active.startX, y: active.startY },
           at,
@@ -207,7 +259,7 @@ export function ImageCropDialog({
       return;
     }
     if (active.mode === 'move') {
-      setSelection(
+      scheduleSelection(
         moveSelection(
           active.initial,
           at.x - active.startX,
@@ -216,7 +268,7 @@ export function ImageCropDialog({
       );
       return;
     }
-    setSelection(
+    scheduleSelection(
       resizeSelection(
         active.initial,
         active.mode,
@@ -231,6 +283,14 @@ export function ImageCropDialog({
   const onUp = (event: React.PointerEvent<HTMLElement>) => {
     if (!drag.current || drag.current.pointerId !== event.pointerId) return;
     drag.current = null;
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (pendingSelectionRef.current) {
+      setSelection(pendingSelectionRef.current);
+      pendingSelectionRef.current = null;
+    }
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
   };
@@ -348,6 +408,7 @@ export function ImageCropDialog({
             ref={imageRef}
             src={url ?? undefined}
             alt={t(copy.image)}
+            decoding="async"
             draggable={false}
             onLoad={(event) => {
               const width = event.currentTarget.naturalWidth;

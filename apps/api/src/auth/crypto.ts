@@ -1,6 +1,7 @@
 /** Tokens, codes and hashes (05 §2, 04 §3.8). WebCrypto only: no CPU-heavy work in the Worker. */
 
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 export function hex(bytes: ArrayBuffer | Uint8Array): string {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -140,7 +141,7 @@ export async function verifyToken<T>(
       encoder.encode(body),
     );
     if (!ok) return null;
-    return JSON.parse(new TextDecoder().decode(fromBase64url(body))) as T;
+    return JSON.parse(decoder.decode(fromBase64url(body))) as T;
   } catch {
     return null;
   }

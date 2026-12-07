@@ -782,3 +782,41 @@ func TestManagerGetErrorDoesNotOverwriteARetriedRecord(t *testing.T) {
 		t.Fatalf("stored job = %+v, want spooled without detail", status)
 	}
 }
+
+func TestManagerSubmitsMultiPageDriverJob(t *testing.T) {
+	fake := &fakeBackend{spoolID: "101"}
+	manager := NewManager(fake)
+
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 12, 16))); err != nil {
+		t.Fatal(err)
+	}
+	encoded := base64.StdEncoding.EncodeToString(buf.Bytes())
+
+	req := JobRequest{
+		JobID:     "job-multipage",
+		Printer:   "Bixolon",
+		Mode:      "driver",
+		PaperMM:   210,
+		WidthDots: 12,
+		Copies:    1,
+		Encoding:  "png",
+		Pages:     []string{encoded, encoded},
+	}
+	job, err := submitJob(manager, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.Status != "spooled" {
+		t.Fatalf("job status = %+v", job)
+	}
+	if len(fake.lastJob.PageSizes) != 2 || fake.lastJob.PageSizes[0] != [2]int{12, 16} || fake.lastJob.PageSizes[1] != [2]int{12, 16} {
+		t.Fatalf("lastJob.PageSizes = %#v", fake.lastJob.PageSizes)
+	}
+	rawMismatch := req
+	rawMismatch.Mode = "raw"
+	rawMismatch.Encoding = "escpos"
+	if err := validateRequest(rawMismatch); err == nil {
+		t.Fatal("expected validateRequest to reject pages in raw mode")
+	}
+}

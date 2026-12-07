@@ -8,7 +8,6 @@
  * Use --local when the scratch DB is the local `wrangler dev` one.
  */
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -23,11 +22,56 @@ import {
 } from '../../packages/core/src/exportFields.ts';
 import { APP_VERSION as CORE_APP_VERSION } from '../../packages/core/src/version.ts';
 import { EXPORT_TABLES } from './tables.mjs';
-import { zipStore } from './zip.mjs';
+import { createStreamingZip } from './zip.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const PAGE = 500;
+const PAGE = 2_000;
 export const APP_VERSION = process.env.APP_VERSION ?? CORE_APP_VERSION;
+
+const JSON_KEEP_SETS = new Map(
+  Object.entries(EXPORT_JSON_SERVER_COLUMNS).map(([table, cols]) => [
+    table,
+    new Set(cols),
+  ]),
+);
+const HIDDEN_SETS = new Map(
+  Object.entries(EXPORT_HIDDEN_COLUMNS).map(([table, cols]) => [
+    table,
+    new Set(cols),
+  ]),
+);
+const OFFSET_FORMATTERS = new Map();
+const DATE_FORMATTERS = new Map();
+
+function offsetFormat(timeZone) {
+  let formatter = OFFSET_FORMATTERS.get(timeZone);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      timeZoneName: 'longOffset',
+    });
+    OFFSET_FORMATTERS.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function dateFormat(timeZone) {
+  let formatter = DATE_FORMATTERS.get(timeZone);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    DATE_FORMATTERS.set(timeZone, formatter);
+  }
+  return formatter;
+}
 
 /** The backup's restore point: the nightly dump starts at 05:05 Asia/Karachi. */
 export function backupExportedAt(date) {
@@ -48,36 +92,37 @@ export function backupExportedAt(date) {
 export function stripRow(table, row) {
   const copy = { ...row };
   delete copy.tenant_id;
-  const keep = new Set(EXPORT_JSON_SERVER_COLUMNS[table] ?? []);
+  const keep = JSON_KEEP_SETS.get(table);
   for (const field of EXPORT_HIDDEN_COLUMNS[table] ?? []) {
-    if (!keep.has(field)) delete copy[field];
+    if (!keep?.has(field)) delete copy[field];
   }
   return copy;
 }
 
 function zoneOffset(at, timeZone) {
-  const part = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    timeZoneName: 'longOffset',
-  })
+  const part = offsetFormat(timeZone)
     .formatToParts(new Date(at))
     .find((entry) => entry.type === 'timeZoneName')?.value;
   return /^GMT([+-]\d{2}:\d{2})$/u.exec(part ?? '')?.[1] ?? '+00:00';
 }
 
 function localIso(at, timeZone) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(at));
-  const get = (type) => parts.find((part) => part.type === type)?.value ?? '00';
-  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}:${get('second')}${zoneOffset(at, timeZone)}`;
+  const parts = dateFormat(timeZone).formatToParts(new Date(at));
+  let year = '00';
+  let month = '00';
+  let day = '00';
+  let hour = '00';
+  let minute = '00';
+  let second = '00';
+  for (const part of parts) {
+    if (part.type === 'year') year = part.value;
+    else if (part.type === 'month') month = part.value;
+    else if (part.type === 'day') day = part.value;
+    else if (part.type === 'hour') hour = part.value;
+    else if (part.type === 'minute') minute = part.value;
+    else if (part.type === 'second') second = part.value;
+  }
+  return `${year}-${month}-${day}T${hour}:${minute}:${second}${zoneOffset(at, timeZone)}`;
 }
 
 function csvValue(field, value, row, timeZone) {
@@ -110,11 +155,15 @@ function csvCell(value) {
 export function tableCsv(rows, timeZone = DEFAULT_TIME_ZONE, table = '') {
   const zone = isTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
   if (rows.length === 0) return '\uFEFF';
-  const hidden = new Set(EXPORT_HIDDEN_COLUMNS[table] ?? []);
+  const hidden = HIDDEN_SETS.get(table);
   const fields = [];
+  const fieldSet = new Set();
   for (const row of rows)
     for (const field of Object.keys(row))
-      if (!hidden.has(field) && !fields.includes(field)) fields.push(field);
+      if (!hidden?.has(field) && !fieldSet.has(field)) {
+        fieldSet.add(field);
+        fields.push(field);
+      }
   const lines = [fields.map(csvCell).join(',')];
   for (const row of rows)
     lines.push(
@@ -173,7 +222,57 @@ function rows(stdout) {
   return first.results;
 }
 
-function query({ db, local, sql }) {
+const d1DbCache = new Map();
+
+async function resolveD1DatabaseId(dbName) {
+  let id = d1DbCache.get(dbName);
+  if (id !== undefined) return id;
+  const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+  if (!account || !token) return null;
+  const res = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${account}/d1/database?name=${encodeURIComponent(dbName)}`,
+    { headers: { authorization: `Bearer ${token}` } },
+  );
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body?.success) {
+    const message = body?.errors?.[0]?.message ?? res.statusText;
+    throw new Error(`Cloudflare D1 API ${res.status}: ${message}`);
+  }
+  const match = (body.result ?? []).find((entry) => entry.name === dbName);
+  id = match?.uuid ?? null;
+  if (id) d1DbCache.set(dbName, id);
+  return id;
+}
+
+async function query({ db, local, sql }) {
+  if (
+    !local &&
+    process.env.CLOUDFLARE_ACCOUNT_ID &&
+    process.env.CLOUDFLARE_API_TOKEN
+  ) {
+    const dbId = await resolveD1DatabaseId(db);
+    if (dbId) {
+      const res = await fetch(
+        `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/d1/database/${dbId}/query`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ sql }),
+        },
+      );
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body?.success) {
+        const message = body?.errors?.[0]?.message ?? res.statusText;
+        throw new Error(`Cloudflare D1 query ${res.status}: ${message}`);
+      }
+      const first = Array.isArray(body.result) ? body.result[0] : undefined;
+      if (first && Array.isArray(first.results)) return first.results;
+    }
+  }
   return rows(
     wrangler([
       'd1',
@@ -193,11 +292,13 @@ async function pageTable({ db, local, tenantId, table }) {
   for (let guard = 0; guard < 1_000_000; guard += 1) {
     const where = [`tenant_id = ${sqlString(tenantId)}`];
     if (after) where.push(`id > ${sqlString(after)}`);
-    const rowsPage = query({
-      db,
-      local,
-      sql: `SELECT * FROM "${table}" WHERE ${where.join(' AND ')} ORDER BY id LIMIT ${PAGE}`,
-    }).map((row) => stripRow(table, row));
+    const rowsPage = (
+      await query({
+        db,
+        local,
+        sql: `SELECT * FROM "${table}" WHERE ${where.join(' AND ')} ORDER BY id LIMIT ${PAGE}`,
+      })
+    ).map((row) => stripRow(table, row));
     out.push(...rowsPage);
     if (rowsPage.length < PAGE) break;
     after = String(rowsPage.at(-1)?.id ?? '');
@@ -216,13 +317,13 @@ export async function main(argv = process.argv.slice(2)) {
   if (!backupDate) throw new Error('--backup-date YYYY-MM-DD is required');
   const exportedAt = backupExportedAt(backupDate);
   const local = args.local === true;
-  const [tenant] = query({
+  const [tenant] = await query({
     db,
     local,
     sql: `SELECT id, slug, display_name FROM tenants WHERE id = ${sqlString(tenantId)}`,
   });
   if (!tenant) throw new Error(`tenant ${tenantId} not found in ${db}`);
-  const [shop] = query({
+  const [shop] = await query({
     db,
     local,
     sql: `SELECT timezone FROM shop WHERE tenant_id = ${sqlString(tenantId)}`,
@@ -234,42 +335,41 @@ export async function main(argv = process.argv.slice(2)) {
     : DEFAULT_TIME_ZONE;
 
   const encoder = new TextEncoder();
-  const files = [];
   const counts = {};
-  for (const table of EXPORT_TABLES) {
-    const rowsPage = await pageTable({ db, local, tenantId, table });
-    counts[table] = rowsPage.length;
-    files.push({
-      name: `json/${table}.json`,
-      data: encoder.encode(JSON.stringify(rowsPage)),
-    });
-    files.push({
-      name: `csv/${table}.csv`,
-      data: encoder.encode(tableCsv(rowsPage, timeZone, table)),
-    });
-  }
   const now = Date.now();
-  const manifest = {
-    format: 'bikri-export',
-    version: 2,
-    exported_at: exportedAt,
-    app_version: APP_VERSION,
-    tenant: {
-      id: String(tenant.id),
-      display_name: String(tenant.display_name),
-    },
-    tables: counts,
-    source: 'server',
-  };
-  files.unshift({
-    name: 'manifest.json',
-    data: encoder.encode(JSON.stringify(manifest, null, 2)),
-  });
-  writeFileSync(outPath, zipStore(files, now));
-  console.log(
-    JSON.stringify({ out: outPath, tenant: tenant.id, tables: counts }),
-  );
-  return manifest;
+  const zip = createStreamingZip(outPath, now);
+  try {
+    for (const table of EXPORT_TABLES) {
+      const rowsPage = await pageTable({ db, local, tenantId, table });
+      counts[table] = rowsPage.length;
+      zip.add(`json/${table}.json`, encoder.encode(JSON.stringify(rowsPage)));
+      zip.add(
+        `csv/${table}.csv`,
+        encoder.encode(tableCsv(rowsPage, timeZone, table)),
+      );
+    }
+    const manifest = {
+      format: 'bikri-export',
+      version: 2,
+      exported_at: exportedAt,
+      app_version: APP_VERSION,
+      tenant: {
+        id: String(tenant.id),
+        display_name: String(tenant.display_name),
+      },
+      tables: counts,
+      source: 'server',
+    };
+    zip.add('manifest.json', encoder.encode(JSON.stringify(manifest, null, 2)));
+    zip.finish();
+    console.log(
+      JSON.stringify({ out: outPath, tenant: tenant.id, tables: counts }),
+    );
+    return manifest;
+  } catch (error) {
+    zip.abort();
+    throw error;
+  }
 }
 
 if (

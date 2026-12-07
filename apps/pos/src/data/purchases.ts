@@ -302,8 +302,10 @@ export async function saveDelivery(
       if (movementRows.length > 0)
         await w.insertMany('stock_movements', movementRows);
       if (auditRows.length > 0) await w.insertMany('audit_log', auditRows);
-      for (const [productId, patch] of patches)
-        await w.update('products', productId, patch);
+      await w.updateMany(
+        'products',
+        [...patches].map(([id, patch]) => ({ id, patch })),
+      );
       // A free-of-charge delivery must not write the zero amount the ledger CHECK forbids.
       if (result.total > 0)
         await w.insert('ledger_entries', {

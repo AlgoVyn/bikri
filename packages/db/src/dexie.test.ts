@@ -12,7 +12,7 @@ import {
   DEXIE_SCHEMA_V17,
   DEXIE_SCHEMA_V19,
   DEXIE_SCHEMA_V20,
-  DEXIE_SCHEMA_V21,
+  DEXIE_SCHEMA_V22,
   DEXIE_SCHEMA_VERSION,
   deleteTenantDb,
   LOCAL_ONLY_TABLES,
@@ -45,7 +45,7 @@ describe('Dexie schema (02 §3)', () => {
   });
 
   it('has every synced table plus devices, sync_conflicts and the local-only tables', () => {
-    const tables = Object.keys(DEXIE_SCHEMA_V21).sort();
+    const tables = Object.keys(DEXIE_SCHEMA_V22).sort();
     expect(tables).toEqual(
       [
         ...MASTER_TABLES,
@@ -351,6 +351,15 @@ describe('Dexie schema (02 §3)', () => {
     expect(quoteIndexes).not.toContain('customer_id');
     expect(db.quotation_lines.schema.indexes.map((i) => i.name)).not.toContain(
       'product_id',
+    );
+    expect(db.sales.schema.indexes.map((i) => i.name)).toEqual(
+      expect.arrayContaining([
+        '[branch_id+business_date]',
+        '[device_id+business_date]',
+      ]),
+    );
+    expect(db.payments.schema.indexes.map((i) => i.name)).toContain(
+      '[purpose+created_at]',
     );
     for (const t of db.tables) {
       expect(

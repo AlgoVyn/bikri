@@ -61,14 +61,7 @@ import {
 import { useRecordBack } from '../peek/recordBack.ts';
 import { useOpenPeek } from '../peek/usePeekNavigation.ts';
 import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
-import { a4DocumentPdf, a4DocumentPngPages } from '../print/a4Document.ts';
-import {
-  refundA4Document,
-  saleA4Document,
-  voidA4Document,
-} from '../print/a4Documents.ts';
 import { kickDrawerForCash } from '../print/drawer.ts';
-import { refundPreviewPng, salePreviewPng } from '../print/receiptFiles.ts';
 import { SendDialog } from '../print/SendDialog.tsx';
 import {
   deliverFile,
@@ -165,6 +158,10 @@ export function BillDetail({
   const a4 = useA4PrintAction({
     onError: (message) => toast.push(message, 'error'),
     build: async () => {
+      const [{ saleA4Document }, { a4DocumentPngPages }] = await Promise.all([
+        import('../print/a4Documents.ts'),
+        import('../print/a4Document.ts'),
+      ]);
       const doc = await saleA4Document(getDb(), saleId, {
         words: printer?.a4?.amount_words !== false,
       });
@@ -177,6 +174,10 @@ export function BillDetail({
     build: async () => {
       const id = refundPrintRef.current;
       if (!id) return null;
+      const [{ refundA4Document }, { a4DocumentPngPages }] = await Promise.all([
+        import('../print/a4Documents.ts'),
+        import('../print/a4Document.ts'),
+      ]);
       const doc = await refundA4Document(getDb(), id);
       return doc ? a4DocumentPngPages(doc) : null;
     },
@@ -185,16 +186,22 @@ export function BillDetail({
     title: t('ui.a4_void_title'),
     onError: (message) => toast.push(message, 'error'),
     build: async () => {
+      const [{ voidA4Document }, { a4DocumentPngPages }] = await Promise.all([
+        import('../print/a4Documents.ts'),
+        import('../print/a4Document.ts'),
+      ]);
       const doc = await voidA4Document(getDb(), saleId);
       return doc ? a4DocumentPngPages(doc) : null;
     },
   });
   const thermal = useThermalPrintAction({
     onError: (message) => toast.push(message, 'error'),
-    build: async () =>
-      salePreviewPng(getDb(), saleId, {
+    build: async () => {
+      const { salePreviewPng } = await import('../print/receiptFiles.ts');
+      return salePreviewPng(getDb(), saleId, {
         reprint: data?.detail.latestJob?.status === 'done',
-      }),
+      });
+    },
     onPrint: async () => {
       await queueSalePrint(getDb(), saleId, {
         reprint: data?.detail.latestJob?.status === 'done',
@@ -206,7 +213,9 @@ export function BillDetail({
     onError: (message) => toast.push(message, 'error'),
     build: async () => {
       const id = refundPrintRef.current;
-      return id ? refundPreviewPng(getDb(), id, { reprint: true }) : null;
+      if (!id) return null;
+      const { refundPreviewPng } = await import('../print/receiptFiles.ts');
+      return refundPreviewPng(getDb(), id, { reprint: true });
     },
     onPrint: async () => {
       const id = refundPrintRef.current;
@@ -240,6 +249,10 @@ export function BillDetail({
       let blob: Blob;
       let filename: string;
       if (sendKind === 'a4') {
+        const [{ saleA4Document }, { a4DocumentPdf }] = await Promise.all([
+          import('../print/a4Documents.ts'),
+          import('../print/a4Document.ts'),
+        ]);
         const doc = await saleA4Document(getDb(), saleId, {
           words: printer?.a4?.amount_words !== false,
         });
@@ -1211,87 +1224,97 @@ export function BillDetail({
         </section>
       ) : null}
 
-      <VoidDialog
-        summary={voidSummary}
-        open={voidOpen}
-        onOpenChange={(open) => {
-          setVoidOpen(open);
-          if (!open) setPendingApproval(null);
-        }}
-        onConfirm={(reason) => {
-          setVoidOpen(false);
-          const approvedBy =
-            pendingApproval?.mode === 'void'
-              ? pendingApproval.approvedBy
-              : null;
-          setPendingApproval(null);
-          void runVoid(reason, approvedBy);
-        }}
-        title={t('office.void.title')}
-        body={t('office.void.body')}
-        confirm={t('office.void.confirm')}
-      />
-      <VoidDialog
-        open={reissueOpen}
-        onOpenChange={(open) => {
-          setReissueOpen(open);
-          if (!open) setPendingApproval(null);
-        }}
-        onConfirm={(reason) => {
-          setReissueOpen(false);
-          const approvedBy =
-            pendingApproval?.mode === 'reissue'
-              ? pendingApproval.approvedBy
-              : null;
-          setPendingApproval(null);
-          void openReissue(reason, approvedBy);
-        }}
-        title={t('office.void.reissue_title')}
-        body={t('office.void.reissue_body')}
-        confirm={t('office.void.reissue_confirm')}
-      />
-      <ApprovalDialog
-        open={approving !== null}
-        onOpenChange={(o) => {
-          if (!o) setApproving(null);
-        }}
-        permission="sale.void"
-        roles={
-          String(sale.business_date) !== data.today ? ['owner'] : undefined
-        }
-        body={t('sell.override_sale_void')}
-        onApproved={onApproved}
-      />
-      <AuditDialog
-        open={auditOpen}
-        onOpenChange={setAuditOpen}
-        audit={detail.audit}
-        timeZone={timeZone}
-      />
+      {voidOpen ? (
+        <VoidDialog
+          summary={voidSummary}
+          open
+          onOpenChange={(open) => {
+            setVoidOpen(open);
+            if (!open) setPendingApproval(null);
+          }}
+          onConfirm={(reason) => {
+            setVoidOpen(false);
+            const approvedBy =
+              pendingApproval?.mode === 'void'
+                ? pendingApproval.approvedBy
+                : null;
+            setPendingApproval(null);
+            void runVoid(reason, approvedBy);
+          }}
+          title={t('office.void.title')}
+          body={t('office.void.body')}
+          confirm={t('office.void.confirm')}
+        />
+      ) : null}
+      {reissueOpen ? (
+        <VoidDialog
+          open
+          onOpenChange={(open) => {
+            setReissueOpen(open);
+            if (!open) setPendingApproval(null);
+          }}
+          onConfirm={(reason) => {
+            setReissueOpen(false);
+            const approvedBy =
+              pendingApproval?.mode === 'reissue'
+                ? pendingApproval.approvedBy
+                : null;
+            setPendingApproval(null);
+            void openReissue(reason, approvedBy);
+          }}
+          title={t('office.void.reissue_title')}
+          body={t('office.void.reissue_body')}
+          confirm={t('office.void.reissue_confirm')}
+        />
+      ) : null}
+      {approving !== null ? (
+        <ApprovalDialog
+          open
+          onOpenChange={(o) => {
+            if (!o) setApproving(null);
+          }}
+          permission="sale.void"
+          roles={
+            String(sale.business_date) !== data.today ? ['owner'] : undefined
+          }
+          body={t('sell.override_sale_void')}
+          onApproved={onApproved}
+        />
+      ) : null}
+      {auditOpen ? (
+        <AuditDialog
+          open
+          onOpenChange={setAuditOpen}
+          audit={detail.audit}
+          timeZone={timeZone}
+        />
+      ) : null}
       {a4.dialog}
       {refundA4.dialog}
       {voidA4.dialog}
       {thermal.dialog}
       {refundThermal.dialog}
-      <SendDialog
-        open={sendOpen}
-        onClose={() => setSendOpen(false)}
-        title={t('ui.send')}
-        subtitle={`${String(sale.invoice_no)} · ${String(detail.customer?.name ?? t('office.sales.walk_in'))}`}
-        options={[
-          {
-            id: 'receipt',
-            label: t('ui.send_receipt'),
-            hint: t('ui.send_receipt_hint'),
-          },
-          { id: 'a4', label: t('ui.send_a4'), hint: t('ui.send_a4_hint') },
-        ]}
-        selected={sendKind}
-        onSelect={(id) => setSendKind(id === 'a4' ? 'a4' : 'receipt')}
-        phone={detail.customer?.phone ? String(detail.customer.phone) : null}
-        busy={sending}
-        onSend={(delivery) => void send(delivery)}
-      />
+      {sendOpen ? (
+        <SendDialog
+          open
+          onClose={() => setSendOpen(false)}
+          title={t('ui.send')}
+          subtitle={`${String(sale.invoice_no)} · ${String(detail.customer?.name ?? t('office.sales.walk_in'))}`}
+          options={[
+            {
+              id: 'receipt',
+              label: t('ui.send_receipt'),
+              hint: t('ui.send_receipt_hint'),
+            },
+            { id: 'a4', label: t('ui.send_a4'), hint: t('ui.send_a4_hint') },
+          ]}
+          selected={sendKind}
+          onSelect={(id) => setSendKind(id === 'a4' ? 'a4' : 'receipt')}
+          phone={detail.customer?.phone ? String(detail.customer.phone) : null}
+          busy={sending}
+          onSend={(delivery) => void send(delivery)}
+        />
+      ) : null}
     </div>
   );
 }

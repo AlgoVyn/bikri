@@ -356,16 +356,7 @@ function QuotesListContent({
         search.set(quoteId, extra === '' ? current : `${current} ${extra}`);
       }
     }
-    const staff = new Map(
-      (await db.staff.toArray()).map((row) => [row.id, String(row.name)]),
-    );
-    const devices = new Map(
-      (await db.devices.toArray()).map((row) => [
-        row.id,
-        String(row.name ?? row.device_code ?? ''),
-      ]),
-    );
-    return { quotes, search, staff, devices };
+    return { quotes, search };
   }, [
     range.from,
     range.to,
@@ -500,11 +491,25 @@ function QuotesListContent({
     },
   );
 
-  const exportCsv = () => {
+  const exportCsv = async () => {
     if (!data) return;
+    const db = getDb();
+    const [staffRows, deviceRows] = await Promise.all([
+      db.staff.toArray(),
+      db.devices.toArray(),
+    ]);
+    const staffMap = new Map(
+      staffRows.map((row) => [row.id, String(row.name)]),
+    );
+    const devicesMap = new Map(
+      deviceRows.map((row) => [
+        row.id,
+        String(row.name ?? row.device_code ?? ''),
+      ]),
+    );
     downloadText(
       'bikri-quotations.csv',
-      quotesCsv(rows, data.staff, data.devices, today),
+      quotesCsv(rows, staffMap, devicesMap, today),
     );
   };
 

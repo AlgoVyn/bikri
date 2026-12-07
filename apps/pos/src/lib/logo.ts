@@ -1,4 +1,4 @@
-import { packMono, prepareLogo } from '@bikri/printer';
+import { packMono, prepareLogo } from '@bikri/printer/raster';
 import type { LogoData } from '../data/setup.ts';
 import { type CropArea, clampCropArea } from './crop.ts';
 
@@ -18,8 +18,6 @@ export class LogoError extends Error {
 export type LogoArea = CropArea;
 
 export type ProcessedLogo = LogoData & {
-  /** Resized logo (data URL), ≤ 576 px wide. */
-  url: string;
   /** 1-bit dithered thermal look at 80 mm (data URL). */
   previewUrl: string;
 };
@@ -93,39 +91,43 @@ export async function processLogo(
     width = Math.max(1, Math.round((crop.width * height) / crop.height));
   }
   const [c, ctx] = canvas(width, height);
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, width, height);
-  ctx.drawImage(
-    img,
-    crop.x,
-    crop.y,
-    crop.width,
-    crop.height,
-    0,
-    0,
-    width,
-    height,
-  );
-  const png = await new Promise<Blob>((resolve, reject) => {
-    c.toBlob((b) => (b ? resolve(b) : reject(new LogoError())), 'image/png');
-  });
-  const rgba = ctx.getImageData(0, 0, width, height).data;
-  const gray = new Uint8Array(width * height);
-  for (let i = 0; i < gray.length; i += 1) {
-    gray[i] = Math.round(
-      0.299 * (rgba[i * 4] ?? 255) +
-        0.587 * (rgba[i * 4 + 1] ?? 255) +
-        0.114 * (rgba[i * 4 + 2] ?? 255),
+  try {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(
+      img,
+      crop.x,
+      crop.y,
+      crop.width,
+      crop.height,
+      0,
+      0,
+      width,
+      height,
     );
+    const png = await new Promise<Blob>((resolve, reject) => {
+      c.toBlob((b) => (b ? resolve(b) : reject(new LogoError())), 'image/png');
+    });
+    const rgba = ctx.getImageData(0, 0, width, height).data;
+    const gray = new Uint8Array(width * height);
+    for (let i = 0; i < gray.length; i += 1) {
+      gray[i] = Math.round(
+        0.299 * (rgba[i * 4] ?? 255) +
+          0.587 * (rgba[i * 4 + 1] ?? 255) +
+          0.114 * (rgba[i * 4 + 2] ?? 255),
+      );
+    }
+    const bitmap = { width, height, data: gray, format: 'gray' as const };
+    return {
+      png,
+      sha256: await sha256Hex(png),
+      bitmap,
+      previewUrl: ditheredPreview(bitmap),
+    };
+  } finally {
+    c.width = 0;
+    c.height = 0;
   }
-  const bitmap = { width, height, data: gray, format: 'gray' as const };
-  return {
-    png,
-    sha256: await sha256Hex(png),
-    bitmap,
-    url: c.toDataURL('image/png'),
-    previewUrl: ditheredPreview(bitmap),
-  };
 }
 
 /** What the printer will print: prepareLogo at 576 dots, Floyd–Steinberg to 1 bit. */
@@ -133,18 +135,23 @@ export function ditheredPreview(bitmap: LogoData['bitmap']): string {
   const fitted = prepareLogo(bitmap, 576);
   const packed = packMono(fitted, 'dither');
   const [c, ctx] = canvas(fitted.width, fitted.height);
-  const image = ctx.createImageData(fitted.width, fitted.height);
-  for (let y = 0; y < fitted.height; y += 1) {
-    for (let x = 0; x < fitted.width; x += 1) {
-      const byte = packed.data[y * packed.widthBytes + (x >> 3)] ?? 0;
-      const v = byte & (1 << (7 - (x & 7))) ? 0 : 255;
-      const o = (y * fitted.width + x) * 4;
-      image.data[o] = v;
-      image.data[o + 1] = v;
-      image.data[o + 2] = v;
-      image.data[o + 3] = 255;
+  try {
+    const image = ctx.createImageData(fitted.width, fitted.height);
+    for (let y = 0; y < fitted.height; y += 1) {
+      for (let x = 0; x < fitted.width; x += 1) {
+        const byte = packed.data[y * packed.widthBytes + (x >> 3)] ?? 0;
+        const v = byte & (1 << (7 - (x & 7))) ? 0 : 255;
+        const o = (y * fitted.width + x) * 4;
+        image.data[o] = v;
+        image.data[o + 1] = v;
+        image.data[o + 2] = v;
+        image.data[o + 3] = 255;
+      }
     }
+    ctx.putImageData(image, 0, 0);
+    return c.toDataURL('image/png');
+  } finally {
+    c.width = 0;
+    c.height = 0;
   }
-  ctx.putImageData(image, 0, 0);
-  return c.toDataURL('image/png');
 }

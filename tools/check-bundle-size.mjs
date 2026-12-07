@@ -227,7 +227,37 @@ for (const rel of files) {
   importGraph.set(rel, targets);
 }
 let largestClosure = { rel: '', size: 0 };
+let largestAdminClosure = { rel: '', size: 0 };
+let largestPublicClosure = { rel: '', size: 0 };
 const largestLocaleSize = largestLocale === null ? 0 : gz(largestLocale);
+const rootLocaleSet = new Set(localeChunks);
+const officeLocale = files
+  .filter(
+    (rel) =>
+      /^assets\/(?:en|ur|roman-ur)-[^/]+\.js$/u.test(rel) &&
+      !rootLocaleSet.has(rel),
+  )
+  .reduce(
+    (best, rel) => (best === null || gz(rel) > gz(best) ? rel : best),
+    null,
+  );
+const officeLocaleSize = officeLocale === null ? 0 : gz(officeLocale);
+const OFFICE_AREAS = new Set([
+  'dayclose',
+  'reports',
+  'sales',
+  'udhaar',
+  'suppliers',
+  'expenses',
+  'labels',
+  'settings',
+  'setup',
+  'products',
+  'quotes',
+  'enrol',
+]);
+const SHOP_ONLY_CHUNK =
+  /^assets\/app-(?:lock|dayclose|data-core|data-office|sell|settings|print|sync)-/u;
 const largestAreaLocale = (area) => {
   const chunks = files.filter(
     (rel) =>
@@ -258,22 +288,51 @@ for (const rel of files) {
     stack.push(...(importGraph.get(current) ?? []));
   }
   let size = 0;
+  const leakedShop = [];
   for (const dependency of seen) {
+    if (
+      (rel.startsWith('assets/admin/') || rel.startsWith('assets/public/')) &&
+      SHOP_ONLY_CHUNK.test(dependency)
+    ) {
+      leakedShop.push(dependency);
+    }
     try {
       size += gz(dependency);
     } catch {
       // A chunk outside the dist (manual precache entry) is not counted.
     }
   }
+  if (leakedShop.length > 0) {
+    problems.push(
+      `${rel} statically imports shop-only chunk(s): ${leakedShop.join(', ')}`,
+    );
+  }
   // The active locale is awaited before the first render, so the first route pays
-  // for it too (M4). Admin/public areas load their own catalog the same way.
-  if (rel.startsWith('assets/app-')) size += largestLocaleSize;
-  else if (rel.startsWith('assets/admin/'))
+  // for it too (M4). Admin/public/office areas load their own catalog the same way.
+  const appArea = /^assets\/app-([a-z0-9]+)-/u.exec(rel)?.[1];
+  if (rel.startsWith('assets/app-')) {
+    size += largestLocaleSize;
+    if (appArea !== undefined && OFFICE_AREAS.has(appArea)) {
+      size += officeLocaleSize;
+    }
+  } else if (rel.startsWith('assets/admin/')) {
     size += largestLocaleSize + (rel === adminLocale ? 0 : adminLocaleSize);
-  else if (rel.startsWith('assets/public/'))
+  } else if (rel.startsWith('assets/public/')) {
     size += largestLocaleSize + (rel === publicLocale ? 0 : publicLocaleSize);
-  if (rel.startsWith('assets/app-') && size > largestClosure.size)
+  }
+  if (rel.startsWith('assets/app-') && size > largestClosure.size) {
     largestClosure = { rel, size };
+  } else if (
+    rel.startsWith('assets/admin/') &&
+    size > largestAdminClosure.size
+  ) {
+    largestAdminClosure = { rel, size };
+  } else if (
+    rel.startsWith('assets/public/') &&
+    size > largestPublicClosure.size
+  ) {
+    largestPublicClosure = { rel, size };
+  }
   if (size > budget && budget > 0) {
     problems.push(
       `${rel} first-route closure is ${kb(size)} gz (budget ${kb(budget)})`,
@@ -282,6 +341,9 @@ for (const rel of files) {
 }
 console.log(
   `largest first-route closure: ${largestClosure.rel || 'none'} ${kb(largestClosure.size)} gz (budget ${kb(ROUTE_CLOSURE_BUDGET)})`,
+);
+console.log(
+  `largest admin closure: ${largestAdminClosure.rel || 'none'} ${kb(largestAdminClosure.size)} gz (budget ${kb(ADMIN_CLOSURE_BUDGET)}); largest public closure: ${largestPublicClosure.rel || 'none'} ${kb(largestPublicClosure.size)} gz (budget ${kb(PUBLIC_CLOSURE_BUDGET)})`,
 );
 let precacheTotal = 0;
 for (const rel of precache) {

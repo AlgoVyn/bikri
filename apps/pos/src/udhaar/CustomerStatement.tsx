@@ -63,7 +63,6 @@ import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { billVisible } from '../state/reportScope.ts';
 import { CustomerDialog } from './CustomerDialog.tsx';
-import { printCustomerStatement, statementPreviewPng } from './creditPrint.ts';
 import { PromiseDialog } from './PromiseDialog.tsx';
 import { ReceivePaymentDialog } from './ReceivePaymentDialog.tsx';
 import {
@@ -115,8 +114,12 @@ export function CustomerStatement({
   });
   const thermal = useThermalPrintAction({
     onError: (message) => toast.push(message, 'error'),
-    build: async () => statementPreviewPng(getDb(), await fullMeta()),
+    build: async () => {
+      const { statementPreviewPng } = await import('./creditPrint.ts');
+      return statementPreviewPng(getDb(), await fullMeta());
+    },
     onPrint: async () => {
+      const { printCustomerStatement } = await import('./creditPrint.ts');
       await printCustomerStatement(getDb(), await fullMeta());
     },
   });
@@ -175,8 +178,6 @@ export function CustomerStatement({
       shopPhone: String(shop?.phone ?? ''),
       showLogo: Number(shop?.show_logo_on_receipt ?? 1) !== 0,
       showShopName: Number(shop?.show_shop_name_on_receipt ?? 1) !== 0,
-      logo: ((await db.kv.get('logo_bitmap'))?.value ??
-        null) as RasterSource | null,
     };
   }, [customerId, from, to, visibleRows]);
 
@@ -227,7 +228,6 @@ export function CustomerStatement({
     shopPhone,
     showLogo,
     showShopName,
-    logo,
   } = data;
   const phone = String(customer.phone ?? '');
   const address = String(customer.address ?? '');
@@ -264,11 +264,11 @@ export function CustomerStatement({
         }`
       : t('office.udhaar.all_time');
   const effectiveShowLogo = showLogo && printer?.print_logo !== false;
-  const meta = {
+  const statementMetaHeader = () => ({
     shopName,
     shopAddress,
     shopPhone,
-    logo: effectiveShowLogo ? logo : null,
+    logo: null as RasterSource | null,
     showLogo: effectiveShowLogo,
     showShopName,
     customerName: name,
@@ -277,8 +277,6 @@ export function CustomerStatement({
     balance,
     from: from || null,
     to: to || null,
-    rows,
-    openingBalance: statement.openingBalance,
     lang: i18n.language,
     labels: {
       title: t('office.udhaar.statement'),
@@ -302,7 +300,7 @@ export function CustomerStatement({
         date: dateText(today, i18n.language, tz),
       }),
     },
-  };
+  });
   // Every export carries the bill's item lines and leaves out voided bills and
   // their reversing rows; only the screen shows the full history.
   const fullStatement = () =>
@@ -315,9 +313,15 @@ export function CustomerStatement({
       false,
     );
   const fullMeta = async () => {
-    const full = await fullStatement();
+    const [full, logoRow] = await Promise.all([
+      fullStatement(),
+      effectiveShowLogo
+        ? getDb().kv.get('logo_bitmap')
+        : Promise.resolve(undefined),
+    ]);
     return {
-      ...meta,
+      ...statementMetaHeader(),
+      logo: (logoRow?.value ?? null) as RasterSource | null,
       rows: mapRows(full),
       openingBalance: full.openingBalance,
     };
@@ -334,7 +338,7 @@ export function CustomerStatement({
     mapRows,
     csv: statementCsv,
     buildMeta: (fullRows, openingBalance) => ({
-      ...meta,
+      ...statementMetaHeader(),
       rows: fullRows,
       openingBalance,
     }),
@@ -820,41 +824,45 @@ export function CustomerStatement({
         {dateText(today, i18n.language, tz)}
       </p>
 
-      <ReceivePaymentDialog
-        open={receiveOpen}
-        onOpenChange={setReceiveOpen}
-        customerId={customerId}
-        customerName={name}
-        balance={balance}
-      />
-      <PromiseDialog
-        open={promiseOpen}
-        onOpenChange={setPromiseOpen}
-        customerId={customerId}
-        customerName={name}
-        balance={balance}
-      />
-      <CustomerDialog
-        open={editOpen}
-        onOpenChange={setEditOpen}
-        customer={customer}
-      />
+      {receiveOpen ? (
+        <ReceivePaymentDialog
+          open
+          onOpenChange={setReceiveOpen}
+          customerId={customerId}
+          customerName={name}
+          balance={balance}
+        />
+      ) : null}
+      {promiseOpen ? (
+        <PromiseDialog
+          open
+          onOpenChange={setPromiseOpen}
+          customerId={customerId}
+          customerName={name}
+          balance={balance}
+        />
+      ) : null}
+      {editOpen ? (
+        <CustomerDialog open onOpenChange={setEditOpen} customer={customer} />
+      ) : null}
       {a4.dialog}
       {thermal.dialog}
-      <SendDialog
-        open={sendOpen}
-        onClose={() => setSendOpen(false)}
-        title={t('ui.send')}
-        subtitle={name}
-        options={sendOptions}
-        selected={activeSendKind ?? 'reminder'}
-        onSelect={(id) =>
-          setSendKind(id === 'statement' ? 'statement' : 'reminder')
-        }
-        phone={phone || null}
-        busy={sending}
-        onSend={(delivery) => void send(delivery)}
-      />
+      {sendOpen ? (
+        <SendDialog
+          open
+          onClose={() => setSendOpen(false)}
+          title={t('ui.send')}
+          subtitle={name}
+          options={sendOptions}
+          selected={activeSendKind ?? 'reminder'}
+          onSelect={(id) =>
+            setSendKind(id === 'statement' ? 'statement' : 'reminder')
+          }
+          phone={phone || null}
+          busy={sending}
+          onSend={(delivery) => void send(delivery)}
+        />
+      ) : null}
     </div>
   );
 }
