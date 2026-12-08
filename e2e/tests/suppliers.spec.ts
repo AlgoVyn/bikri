@@ -169,24 +169,10 @@ test.describe('Suppliers and deliveries (T-045)', () => {
       '%PDF-1.4',
     );
     await expect(send).toHaveCount(0);
-    await delivery.getByRole('button', { name: 'Export', exact: true }).click();
-    const [deliveryCsv] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('menuitem', { name: 'CSV' }).click(),
-    ]);
-    const deliveryText = await readFile(
-      (await deliveryCsv.path()) ?? '',
-      'utf8',
-    );
-    expect(deliveryText).toContain('invoice_no,date,supplier,product');
-    expect(deliveryText).toContain('Phone X');
-    await delivery.getByRole('button', { name: 'Export', exact: true }).click();
-    const [deliveryPdf] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('menuitem', { name: 'PDF' }).click(),
-    ]);
-    const deliveryPdfBytes = await readFile((await deliveryPdf.path()) ?? '');
-    expect(deliveryPdfBytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4');
+    // Only Share is offered for a delivery; the CSV/PDF export menu is gone.
+    await expect(
+      delivery.getByRole('button', { name: 'Export', exact: true }),
+    ).toHaveCount(0);
     await delivery.getByRole('button', { name: 'Close', exact: true }).click();
 
     // The product's stock history opens the same delivery through the deep link.
@@ -194,6 +180,8 @@ test.describe('Suppliers and deliveries (T-045)', () => {
       (id) => window.__bikriTest?.navigate(`/products/${id}`),
       productId,
     );
+    // The saved delivery already moved this till's stock; no sync round trip needed.
+    await expect(page.getByTestId('detail-on-hand')).toContainText('25 pc');
     const deliveryLink = page
       .getByTestId('history-ref')
       .filter({ hasText: /^Delivery SUP-552/u })
@@ -396,6 +384,9 @@ test.describe('Suppliers and deliveries (T-045)', () => {
         .first()
         .click();
     }
+    // Newest added item stays at the top of the list, directly below the search box.
+    await expect(page.getByTestId('delivery-line').first()).toContainText('B');
+    await expect(page.getByTestId('delivery-line').nth(1)).toContainText('A');
     await page.getByLabel('Qty').nth(0).fill('6');
     await page.getByLabel('Qty').nth(1).fill('3');
     await page.getByLabel('Unit cost').nth(0).fill('1000');

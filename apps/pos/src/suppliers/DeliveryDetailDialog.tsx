@@ -3,7 +3,6 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buttonQuiet } from '../components/classes.ts';
-import { ExportMenu } from '../components/ExportMenu.tsx';
 import { Modal } from '../components/Modal.tsx';
 import { MoneyText } from '../components/MoneyText.tsx';
 import { PageLoading } from '../components/PageLoading';
@@ -16,7 +15,6 @@ import {
 import { waNumber } from '../data/receipt.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { qtyCsv } from '../lib/csv.ts';
-import { downloadBlob, downloadText } from '../lib/download.ts';
 import { SendDialog } from '../print/SendDialog.tsx';
 import {
   deliverFile,
@@ -42,7 +40,6 @@ export function DeliveryDetailDialog({
   const toast = useToast();
   const { can } = useCurrentStaff();
   const readOnly = useReadOnly();
-  const [busy, setBusy] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [sending, setSending] = useState(false);
   // Defence in depth for the deep link: the dialog itself never loads a delivery for a
@@ -50,22 +47,14 @@ export function DeliveryDetailDialog({
   const canSeeCost = can('purchase.create') || can('cost.view');
   const canReturn = can('purchase.create') && !readOnly;
   const canLabels = can('catalog.edit') || can('purchase.create');
-  const canExport = can('export.data');
+  const canShare = can('export.data');
 
   const data = useLiveQuery(async () => {
     if (!open || !purchaseId || !canSeeCost) return null;
     const db = getDb();
     const detail = await loadDeliveryDetail(db, purchaseId);
     if (!detail) return null;
-    const shop = await db.shop.get('shop');
-    const tz = await shopTimeZone(db);
-    return {
-      detail,
-      tz,
-      shopName: String(shop?.name ?? ''),
-      shopAddress: String(shop?.address ?? ''),
-      shopPhone: String(shop?.phone ?? ''),
-    };
+    return { detail, tz: await shopTimeZone(db) };
   }, [open, purchaseId, canSeeCost]);
 
   const close = () => onOpenChange(false);
@@ -88,97 +77,19 @@ export function DeliveryDetailDialog({
   const canPrintLabels =
     canLabels && lines.some((line) => line.qtyMilli > line.returnedMilli);
 
-  const fileMeta = (detail: DeliveryDetail, tz: string) => ({
-    shopName: String(data?.shopName ?? ''),
-    shopAddress: String(data?.shopAddress ?? ''),
-    shopPhone: String(data?.shopPhone ?? ''),
-    supplierName: String(detail.supplier.name),
-    invoiceNo: String(
-      detail.purchase.supplier_invoice_no || detail.purchase.id,
-    ),
-    date: dateText(String(detail.purchase.business_date), i18n.language, tz),
-    lines: detail.lines.map((line) => ({
-      name: line.name,
-      qtyMilli: line.qtyMilli,
-      unitCost: line.unitCost,
-      lineTotal: line.lineTotal,
-      returnedMilli: line.returnedMilli,
-    })),
-    otherCharges: Number(detail.purchase.other_charges),
-    total: Number(detail.purchase.total),
-    paidNow: Number(detail.purchase.paid_now),
-    paidMethod,
-    balance: detail.balance,
-    note: String(detail.purchase.note ?? ''),
-    returns: detail.returns.map((row) => ({
-      date: dateText(String(row.business_date), i18n.language, tz),
-      reason: String(row.reason ?? ''),
-      total: Number(row.total),
-      refundReceived: Number(row.refund_received),
-    })),
-    lang: i18n.language,
-    labels: {
-      title: t('office.suppliers.delivery_detail'),
-      supplier: t('office.suppliers.statement_supplier'),
-      invoice: t('office.suppliers.supplier_invoice'),
-      date: t('office.suppliers.delivery_date'),
-      product: t('office.suppliers.product'),
-      qty: t('office.suppliers.qty'),
-      returned: t('office.suppliers.returned'),
-      unitCost: t('office.suppliers.unit_cost'),
-      lineTotal: t('office.suppliers.line_total'),
-      itemsTotal: t('office.suppliers.delivery_items_total'),
-      otherCharges: t('office.suppliers.other_charges'),
-      total: t('office.suppliers.total'),
-      paidNow: t('office.suppliers.paid_now'),
-      balanceNow: t('office.suppliers.delivery_balance_now'),
-      note: t('office.suppliers.note'),
-      returns: t('office.suppliers.delivery_returns'),
-      returnTotal: t('office.suppliers.total'),
-      refundReceived: t('office.suppliers.delivery_refund_received'),
-      generatedBy: t('office.suppliers.generated_by'),
-    },
-  });
-
-  const exportCsv = async () => {
-    if (!data || !detail || busy) return;
-    setBusy(true);
-    try {
-      const { deliveryDetailCsv } = await import('./deliveryFile.ts');
-      downloadText(
-        `delivery-${invoiceNo.replace(/[^a-z0-9-]+/giu, '-')}.csv`,
-        deliveryDetailCsv(fileMeta(detail, data.tz)),
-      );
-    } catch {
-      toast.push(t('done.share_failed'), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-  const exportPdf = async () => {
-    if (!data || !detail || busy) return;
-    setBusy(true);
-    try {
-      downloadBlob(
-        `delivery-${invoiceNo.replace(/[^a-z0-9-]+/giu, '-')}.pdf`,
-        await (await import('./deliveryFile.ts')).deliveryPdf(
-          fileMeta(detail, data.tz),
-        ),
-      );
-    } catch {
-      toast.push(t('done.share_failed'), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
   const sendDelivery = async (delivery: SendDelivery) => {
-    if (!data || !detail || sending) return;
+    if (!detail || !purchaseId || sending) return;
     const win = delivery === 'whatsapp' ? openShareWindow() : null;
     const phone = detail.supplier.phone ? String(detail.supplier.phone) : null;
     setSending(true);
     try {
-      const { deliveryPdf } = await import('./deliveryFile.ts');
-      const blob = await deliveryPdf(fileMeta(detail, data.tz));
+      const [{ deliveryA4Document }, { a4DocumentPdf }] = await Promise.all([
+        import('../print/a4Documents.ts'),
+        import('../print/a4Document.ts'),
+      ]);
+      const doc = await deliveryA4Document(getDb(), purchaseId);
+      if (!doc) throw new Error('missing delivery');
+      const blob = await a4DocumentPdf(doc);
       const result = await deliverFile({
         blob,
         filename: `delivery-${invoiceNo.replace(/[^a-z0-9-]+/giu, '-')}.pdf`,
@@ -455,33 +366,19 @@ export function DeliveryDetailDialog({
                   {t('office.suppliers.print_labels')}
                 </button>
               ) : null}
-              {canExport ? (
-                <>
-                  <button
-                    type="button"
-                    className={buttonQuiet}
-                    onClick={() => setSendOpen(true)}
-                  >
-                    {t('ui.send')}
-                  </button>
-                  <ExportMenu
-                    onCsv={() => void exportCsv()}
-                    onPdf={() => void exportPdf()}
-                  />
-                </>
+              {canShare ? (
+                <button
+                  type="button"
+                  className={buttonQuiet}
+                  onClick={() => setSendOpen(true)}
+                >
+                  {t('ui.send')}
+                </button>
               ) : null}
               <button type="button" className={buttonQuiet} onClick={close}>
                 {t('common.close')}
               </button>
             </div>
-            {busy ? (
-              <p
-                className="text-end text-small text-text-muted"
-                aria-live="polite"
-              >
-                {t('office.suppliers.exporting')}
-              </p>
-            ) : null}
           </div>
         )}
       </Modal>

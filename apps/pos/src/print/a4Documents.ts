@@ -1,4 +1,4 @@
-/** Builds the Option B A4 documents (sale, quote, refund, void, return, Z-report and test). */
+/** Builds the Option B A4 documents (sale, quote, refund, void, return, delivery, Z-report and test). */
 import { amountInWords, formatMoney } from '@bikri/core';
 import type { BikriDb } from '@bikri/db';
 import {
@@ -14,6 +14,7 @@ import {
   type ReceiptShop,
 } from '@bikri/printer';
 import { loadDayCloseReceipt } from '../data/dayCloseReceipt.ts';
+import { deliveryDetail } from '../data/purchases.ts';
 import { loadQuotationReceipt } from '../data/quotationReceipt.ts';
 import {
   loadSaleReceipt,
@@ -582,6 +583,121 @@ export async function supplierReturnA4Document(
     note: input.note.trim()
       ? `${labels.note}: ${input.note.trim()} · ${labels.reason}: ${input.reason}`
       : `${labels.reason}: ${input.reason}`,
+  };
+}
+
+/**
+ * Option B A4 delivery slip: the same white-paper layout as invoices and statements.
+ * Returned quantities stay on their line; linked returns are listed under a bold
+ * "Returns" row so the slip matches the delivery-detail dialog without a second layout.
+ */
+export async function deliveryA4Document(
+  db: BikriDb,
+  purchaseId: string,
+): Promise<A4Document | null> {
+  const input = await deliveryDetail(db, purchaseId);
+  if (!input) return null;
+  const { shop, receiptLanguage } = await receiptShop(db);
+  const ctx = await context(db, receiptLanguage);
+  const labels = ctx.labels;
+  const invoiceNo = String(
+    input.purchase.supplier_invoice_no || input.purchase.id,
+  );
+  const date = formatIsoDate(String(input.purchase.business_date));
+  const paidNow = Number(input.purchase.paid_now);
+  const method = input.purchase.paid_method;
+  const methodLabel =
+    method === 'cash'
+      ? labels.cash
+      : method === 'card'
+        ? labels.card
+        : method === 'bank_wallet'
+          ? labels.bankWallet
+          : '';
+  const otherCharges = Number(input.purchase.other_charges);
+  const balance = input.balance;
+  const lines: A4Line[] = input.lines.map((line) => ({
+    name: line.name,
+    qty: formatItemCount(line.qtyMilli),
+    rate: money(line.unitCost, shop),
+    amount: money(line.lineTotal, shop),
+    detail:
+      line.returnedMilli > 0
+        ? `${labels.returnedQty}: ${formatItemCount(line.returnedMilli)}`
+        : undefined,
+  }));
+  if (input.returns.length > 0) {
+    lines.push({ name: labels.returnsHeading, bold: true });
+    for (const row of input.returns) {
+      lines.push({
+        name: [
+          formatIsoDate(String(row.business_date)),
+          String(row.reason ?? '').trim(),
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        muted: true,
+        detail: `${labels.moneyReceived}: ${money(Number(row.refund_received), shop)}`,
+        amount: money(Number(row.total), shop),
+      });
+    }
+  }
+  const settlement: A4Detail[] = [];
+  if (paidNow > 0)
+    settlement.push({
+      label: methodLabel
+        ? `${labels.paidNow} · ${methodLabel}`
+        : labels.paidNow,
+      value: money(paidNow, shop),
+    });
+  settlement.push({
+    label: balance < 0 ? labels.advanceWithSupplier : labels.youOweNow,
+    value: money(Math.abs(balance), shop),
+  });
+  const note = String(input.purchase.note ?? '').trim();
+  return {
+    lang: ctx.lang,
+    labels,
+    ...effectiveShop(shop, ctx),
+    title: labels.deliverySlipTitle,
+    number: invoiceNo,
+    date,
+    detailsHeading: labels.details,
+    party: {
+      heading: labels.supplier,
+      name: String(input.supplier.name),
+      lines: [
+        input.supplier.phone ? String(input.supplier.phone) : '',
+        input.supplier.address ? String(input.supplier.address) : '',
+      ].filter(Boolean),
+    },
+    details: [
+      { label: labels.bill, value: invoiceNo },
+      { label: labels.date, value: date },
+      ...(methodLabel && paidNow > 0
+        ? [{ label: labels.payment, value: methodLabel }]
+        : []),
+    ],
+    showRate: true,
+    showDiscount: false,
+    showQty: true,
+    lines,
+    totals: [
+      {
+        label: labels.subtotal,
+        value: money(Number(input.purchase.total) - otherCharges, shop),
+      },
+      ...(otherCharges !== 0
+        ? [{ label: labels.otherCharges, value: money(otherCharges, shop) }]
+        : []),
+    ],
+    totalLabel: labels.total,
+    total: money(Number(input.purchase.total), shop),
+    box: { heading: labels.payment, rows: settlement },
+    words: ctx.amountWords
+      ? amountInWords(Number(input.purchase.total), ctx.lang)
+      : undefined,
+    note: note ? `${labels.note}: ${note}` : undefined,
   };
 }
 

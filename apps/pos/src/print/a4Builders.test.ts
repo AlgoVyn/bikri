@@ -2,15 +2,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { addBundle, emptyCart, shopMoney } from '../data/cart.ts';
 import { ledgerContext, saveNewProduct } from '../data/catalog.ts';
 import { closeDay } from '../data/dayClose.ts';
+import { saveDelivery } from '../data/purchases.ts';
 import { saveQuote } from '../data/quotes.ts';
 import { refundSale } from '../data/refunds.ts';
 import { completeSale } from '../data/sale.ts';
+import { createSupplier } from '../data/suppliers.ts';
 import { dropTestDbs } from '../data/testDb.ts';
 import { addShop, NOW, sale, shopWithStock, t2Cart } from '../data/testShop.ts';
 import { voidSale } from '../data/voids.ts';
 import { a4HeaderSpec, a4IdentityLayout } from './a4Document.ts';
 import {
   dayCloseA4Document,
+  deliveryA4Document,
   quotationA4Document,
   refundA4Document,
   saleA4Document,
@@ -189,6 +192,110 @@ describe('Option B A4 builders', () => {
       total: 'Rs 2,000',
     });
     expect(doc?.lines[0]?.name).toBe('Earbuds');
+  });
+
+  it('builds a delivery slip in the Option B layout', async () => {
+    const fx = await shopWithStock('a4-delivery');
+    await addShop(fx.db);
+    const supplier = await createSupplier(
+      fx.db,
+      { name: 'Ali Traders', phone: '0300 1234567' },
+      fx.ctx,
+      'st-1',
+      NOW,
+    );
+    await saveDelivery(
+      fx.db,
+      {
+        purchaseId: 'delivery-a4',
+        supplierId: supplier.id,
+        invoiceNo: 'SUP-9',
+        date: '2026-10-27',
+        lines: [
+          {
+            productId: String(fx.buds.id),
+            qtyMilli: 2000,
+            unitCost: 200000,
+          },
+        ],
+        otherCharges: 50000,
+        paidNow: 100000,
+        paidMethod: 'cash',
+      },
+      fx.ctx,
+      { today: '2026-10-27', now: NOW },
+    );
+    const doc = await deliveryA4Document(fx.db, 'delivery-a4');
+    expect(doc).toMatchObject({
+      title: 'DELIVERY SLIP',
+      number: 'SUP-9',
+      date: '27-10-2026',
+      totalLabel: 'TOTAL',
+      total: 'Rs 4,500',
+    });
+    expect(doc?.party).toMatchObject({
+      heading: 'Supplier',
+      name: 'Ali Traders',
+    });
+    expect(doc?.lines[0]).toMatchObject({
+      name: 'Earbuds',
+      qty: '2',
+      rate: 'Rs 2,000',
+      amount: 'Rs 4,000',
+    });
+    expect(doc?.totals.map((row) => row.label)).toEqual([
+      'Subtotal',
+      'Other charges',
+    ]);
+    expect(doc?.box?.rows.map((row) => row.value)).toEqual([
+      'Rs 1,000',
+      'Rs 3,500',
+    ]);
+
+    // Linked returns appear under a bold heading and keep their refund amount.
+    await fx.db.supplier_returns.put({
+      id: 'delivery-return-a4',
+      supplier_id: supplier.id,
+      purchase_id: 'delivery-a4',
+      reason: 'Damaged',
+      total: 100000,
+      refund_received: 100000,
+      refund_method: 'cash',
+      line_count: 1,
+      note: '',
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: '2026-10-28',
+      created_at: NOW,
+    } as never);
+    const withReturn = await deliveryA4Document(fx.db, 'delivery-a4');
+    expect(withReturn?.lines.at(-2)?.name).toBe('Returns');
+    expect(withReturn?.lines.at(-1)).toMatchObject({
+      name: '28-10-2026 · Damaged',
+      muted: true,
+      amount: 'Rs 1,000',
+    });
+
+    // Blank return reasons do not leave a trailing middot.
+    await fx.db.supplier_returns.put({
+      id: 'delivery-return-a4-blank',
+      supplier_id: supplier.id,
+      purchase_id: 'delivery-a4',
+      reason: '   ',
+      total: 50000,
+      refund_received: 0,
+      refund_method: 'cash',
+      line_count: 1,
+      note: '',
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: '2026-10-29',
+      created_at: NOW + 1,
+    } as never);
+    const withBlankReason = await deliveryA4Document(fx.db, 'delivery-a4');
+    expect(withBlankReason?.lines.at(-1)?.name).toBe('29-10-2026');
   });
 
   it('prints bundle components without component prices', async () => {
@@ -488,5 +595,37 @@ describe('A4 header option matrix', () => {
     const closeDoc = await dayCloseA4Document(fx.db, String(close.id));
     expect(closeDoc?.lang).toBe('ur');
     expect(closeDoc?.title).toBe('ڈے کلوز');
+
+    const supplier = await createSupplier(
+      fx.db,
+      { name: 'Ali Traders' },
+      fx.ctx,
+      'st-1',
+      NOW,
+    );
+    await saveDelivery(
+      fx.db,
+      {
+        purchaseId: 'delivery-ur',
+        supplierId: supplier.id,
+        invoiceNo: 'SUP-UR',
+        date: '2026-10-27',
+        lines: [
+          {
+            productId: String(fx.buds.id),
+            qtyMilli: 1000,
+            unitCost: 200000,
+          },
+        ],
+        otherCharges: 0,
+        paidNow: 0,
+        paidMethod: null,
+      },
+      fx.ctx,
+      { today: '2026-10-27', now: NOW },
+    );
+    const deliveryDoc = await deliveryA4Document(fx.db, 'delivery-ur');
+    expect(deliveryDoc?.lang).toBe('ur');
+    expect(deliveryDoc?.title).toBe('ڈیلیوری سلپ');
   });
 });
