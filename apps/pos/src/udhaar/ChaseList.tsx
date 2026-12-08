@@ -154,7 +154,7 @@ export function ChaseList() {
               {visible.map((row, rowIndex) => (
                 <li
                   key={row.customer.customer.id}
-                  className="flex flex-wrap items-center gap-2 border-b border-divider p-2 last:border-0"
+                  className="flex min-h-11 flex-wrap items-center gap-2 border-b border-divider p-2 last:border-0"
                 >
                   <Link
                     to="/udhaar/$customerId"

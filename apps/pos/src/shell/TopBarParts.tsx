@@ -257,6 +257,9 @@ export function staffStatusDotClass(
 ): string {
   const warning = variant === 'rail' ? 'bg-warning-rail' : 'bg-warning';
   const success = variant === 'rail' ? 'bg-success-rail' : 'bg-success';
+  // Fresh pending ops are normal (the 5 s debounce); only a stale backlog is amber.
+  // The top bar has an info tone; the always-navy rail falls back to the neutral dot.
+  const pending = variant === 'rail' ? 'bg-rail-muted' : 'bg-info';
   if (sync?.state === 'error' || printerState === 'failed') return 'bg-danger';
   if (
     sync?.state === 'offline' ||
@@ -265,6 +268,7 @@ export function staffStatusDotClass(
     (sync?.state === 'pending' && sync.stale)
   )
     return warning;
+  if (sync?.state === 'pending') return pending;
   return success;
 }
 
@@ -425,7 +429,7 @@ export function StaffMenu({
           setStatusOpen((value) => !value);
           if (!statusOpen) setLanguageOpen(false);
         }}
-        className={`flex w-full items-center gap-2 rounded-control border border-divider bg-surface-2 px-2 text-start text-small hover:bg-surface ${
+        className={`flex w-full items-center gap-2 rounded-control border border-border bg-surface-2 px-2 text-start text-small hover:bg-surface ${
           rail ? 'min-h-11' : 'min-h-12'
         }`}
       >

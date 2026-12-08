@@ -402,7 +402,7 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
             <ChevronLeftIcon className="size-5 rtl:rotate-180" />
           </Link>
         ) : null}
-        <h1 className="me-auto font-sans tabular-nums text-h1 font-semibold">
+        <h1 className="me-auto font-sans text-h1 font-semibold">
           {String(quote.quote_no)}
         </h1>
         <span
@@ -682,9 +682,7 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
 
       <div className="grid gap-3 sm:grid-cols-2">
         <section className="rounded-card border border-divider bg-surface p-3 text-small">
-          <h2 className="mb-2 text-title font-semibold">
-            {t('office.quotations.total')}
-          </h2>
+          <h2 className="sr-only">{t('office.quotations.total')}</h2>
           <Row
             label={t('office.quotations.subtotal')}
             value={<MoneyText paisa={Number(quote.subtotal ?? 0)} />}
@@ -715,15 +713,17 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
               value={<MoneyText paisa={Number(quote.rounding)} />}
             />
           ) : null}
-          <Row
-            label={t('office.quotations.total')}
-            value={
-              <span data-testid="quote-total">
-                <MoneyText paisa={Number(quote.total ?? 0)} />
-              </span>
-            }
-            strong
-          />
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-divider pt-1">
+            <span className="font-semibold">
+              {t('office.quotations.total')}
+            </span>
+            <span
+              className="text-h2 font-semibold tabular-nums"
+              data-testid="quote-total"
+            >
+              <MoneyText paisa={Number(quote.total ?? 0)} />
+            </span>
+          </div>
           {Number(quote.tax ?? 0) > 0 && Number(quote.tax_inclusive) === 1 ? (
             <Row
               label={t('office.quotations.includes_tax', {

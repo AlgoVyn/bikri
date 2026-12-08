@@ -199,7 +199,7 @@ const Tile = memo(function Tile({
       data-testid="sell-tile"
       title={name}
       aria-current={active || undefined}
-      className={`relative flex size-full flex-col items-start gap-2 overflow-hidden rounded-card border bg-surface p-3 text-start shadow-card transition-[border-color,box-shadow] duration-150 hover:border-border-strong active:scale-[0.995] ${active ? 'border-primary ring-2 ring-primary' : 'border-divider'}`}
+      className={`relative flex size-full flex-col items-start gap-2 overflow-hidden rounded-card border bg-surface p-3 text-start shadow-card transition-[border-color,box-shadow] duration-150 hover:border-border-strong active:scale-[0.995] ${active ? 'border-primary ring-2 ring-primary' : 'border-border'}`}
       onClick={() => onAdd(row)}
     >
       {cartQty > 0 ? (

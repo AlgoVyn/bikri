@@ -599,7 +599,7 @@ function SetupWizardContent() {
               <button
                 type="button"
                 aria-expanded={showMore}
-                className="inline-flex min-h-11 items-center self-start text-small text-primary"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center self-start text-small text-primary"
                 onClick={() => setShowMore(!showMore)}
               >
                 {t('setup.more')}

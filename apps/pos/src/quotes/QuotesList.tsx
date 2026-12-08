@@ -146,11 +146,11 @@ const QuoteListItem = memo(function QuoteListItem({
       >
         <span className="min-w-0">
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate font-sans tabular-nums text-small font-semibold">
+            <span className="truncate font-sans text-small font-semibold">
               {quote.quote_no}
             </span>
             <span
-              className={`shrink-0 rounded-full px-1.5 text-caption font-medium lg:hidden ${statusTone(display)}`}
+              className={`shrink-0 rounded-full px-1.5 text-caption font-medium lg:hidden ${statusTone(display)} ${current ? 'ring-1 ring-inset ring-primary/50' : ''}`}
             >
               {t(`office.quotations.status_${display}`)}
             </span>
@@ -189,7 +189,7 @@ const QuoteListItem = memo(function QuoteListItem({
           <MoneyText paisa={quote.total} />
         </span>
         <span
-          className={`hidden whitespace-nowrap justify-self-start rounded-full px-2 text-small font-medium lg:block ${statusTone(display)}`}
+          className={`hidden whitespace-nowrap justify-self-start rounded-full px-2 text-small font-medium lg:block ${statusTone(display)} ${current ? 'ring-1 ring-inset ring-primary/50' : ''}`}
         >
           {t(`office.quotations.status_${display}`)}
         </span>

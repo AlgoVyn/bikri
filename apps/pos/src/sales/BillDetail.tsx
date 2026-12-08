@@ -537,7 +537,7 @@ export function BillDetail({
             <ChevronLeftIcon className="size-5 rtl:rotate-180" />
           </Link>
         ) : null}
-        <h1 className="me-auto font-sans tabular-nums text-h1 font-semibold">
+        <h1 className="me-auto font-sans text-h1 font-semibold">
           {String(sale.invoice_no)}
         </h1>
         <span
@@ -574,9 +574,7 @@ export function BillDetail({
         primary={
           <button
             type="button"
-            className={
-              embedded && masterDetailWide ? buttonQuiet : buttonPrimary
-            }
+            className={buttonPrimary}
             onClick={() => void print()}
           >
             {t('office.bill.print')}
@@ -592,7 +590,6 @@ export function BillDetail({
           </button>
         }
         more={moreActions}
-        primaryLast={!(embedded && masterDetailWide)}
       />
 
       {linkedQuote ? (
@@ -730,7 +727,7 @@ export function BillDetail({
                 <Link
                   to="/udhaar/$customerId"
                   params={{ customerId: String(detail.customer.id) }}
-                  className="underline"
+                  className="inline-flex min-h-11 items-center underline"
                   onClick={(event) =>
                     openPeek(
                       event,
@@ -834,11 +831,33 @@ export function BillDetail({
                   detail.lines.findIndex(
                     (row) => String(row.line.bundle_group ?? '') === group,
                   ) === lineIndex;
+                const bundleTotal = firstOfGroup
+                  ? detail.lines
+                      .filter(
+                        (row) => String(row.line.bundle_group ?? '') === group,
+                      )
+                      .reduce(
+                        (sum, row) =>
+                          sum +
+                          saleLineFinal(
+                            {
+                              net: Number(row.line.net),
+                              bill_discount_alloc: Number(
+                                row.line.bill_discount_alloc,
+                              ),
+                              tax_alloc: Number(row.line.tax_alloc),
+                              rounding_alloc: Number(row.line.rounding_alloc),
+                            },
+                            inclusive,
+                          ),
+                        0,
+                      )
+                  : 0;
                 return (
                   <Fragment key={line.id}>
                     {firstOfGroup ? (
                       <tr className="border-b border-divider bg-surface-2/60">
-                        <td colSpan={7} className="p-2">
+                        <td className="p-2">
                           <span className="flex flex-wrap items-center gap-2 font-medium">
                             <span>
                               {t('office.bill.bundle_label')}{' '}
@@ -854,17 +873,51 @@ export function BillDetail({
                             <span className="rounded-full bg-surface px-1.5 text-caption font-medium text-text-muted">
                               {t('sell.bundle_pill')}
                             </span>
-                            <span className="ms-auto text-small text-text-muted">
-                              {Number(line.bundle_qty)} ×{' '}
-                              <MoneyText
-                                paisa={
-                                  Number(line.bundle_price) -
-                                  Number(line.bundle_discount ?? 0)
-                                }
-                              />
-                            </span>
                           </span>
                         </td>
+                        <td className="whitespace-nowrap p-2 text-start tabular-nums">
+                          {Number(line.bundle_qty)} {t('unit.pc')}
+                        </td>
+                        <td
+                          className={
+                            embedded
+                              ? 'hidden'
+                              : 'hidden p-2 text-start sm:table-cell'
+                          }
+                        >
+                          <MoneyText paisa={Number(line.bundle_price)} />
+                        </td>
+                        <td
+                          className={
+                            embedded
+                              ? 'hidden'
+                              : 'hidden p-2 text-start sm:table-cell'
+                          }
+                        >
+                          <MoneyText
+                            paisa={
+                              Number(line.bundle_discount ?? 0) *
+                              Number(line.bundle_qty)
+                            }
+                          />
+                        </td>
+                        <td className="p-2 text-start">
+                          <MoneyText paisa={bundleTotal} />
+                        </td>
+                        <td
+                          className={
+                            embedded
+                              ? 'hidden'
+                              : 'hidden p-2 text-start sm:table-cell'
+                          }
+                        />
+                        <td
+                          className={
+                            embedded
+                              ? 'hidden'
+                              : 'hidden p-2 text-start sm:table-cell'
+                          }
+                        />
                       </tr>
                     ) : null}
                     <tr className="border-b border-divider last:border-0">
@@ -889,7 +942,7 @@ export function BillDetail({
                             </bdi>
                           </span>
                         ) : null}
-                        {embedded ? null : (
+                        {embedded || group ? null : (
                           <span className="block text-text-muted sm:hidden">
                             {t('office.bill.qty_price', {
                               qty: `${formatQtyFromMilli(qty, unit)} ${t(`unit.${unit}`)}`,
@@ -912,7 +965,7 @@ export function BillDetail({
                           </span>
                         ) : null}
                       </td>
-                      <td className="p-2 text-start tabular-nums">
+                      <td className="whitespace-nowrap p-2 text-start tabular-nums">
                         <bdi dir="ltr">{formatQtyFromMilli(qty, unit)}</bdi>{' '}
                         {t(`unit.${unit}`)}
                       </td>
@@ -923,7 +976,9 @@ export function BillDetail({
                             : 'hidden p-2 text-start sm:table-cell'
                         }
                       >
-                        <MoneyText paisa={Number(line.unit_price)} />
+                        {group ? null : (
+                          <MoneyText paisa={Number(line.unit_price)} />
+                        )}
                       </td>
                       <td
                         className={
@@ -932,22 +987,26 @@ export function BillDetail({
                             : 'hidden p-2 text-start sm:table-cell'
                         }
                       >
-                        <MoneyText paisa={Number(line.discount ?? 0)} />
+                        {group ? null : (
+                          <MoneyText paisa={Number(line.discount ?? 0)} />
+                        )}
                       </td>
                       <td className="p-2 text-start">
-                        <MoneyText
-                          paisa={saleLineFinal(
-                            {
-                              net: Number(line.net),
-                              bill_discount_alloc: Number(
-                                line.bill_discount_alloc,
-                              ),
-                              tax_alloc: Number(line.tax_alloc),
-                              rounding_alloc: Number(line.rounding_alloc),
-                            },
-                            inclusive,
-                          )}
-                        />
+                        {group ? null : (
+                          <MoneyText
+                            paisa={saleLineFinal(
+                              {
+                                net: Number(line.net),
+                                bill_discount_alloc: Number(
+                                  line.bill_discount_alloc,
+                                ),
+                                tax_alloc: Number(line.tax_alloc),
+                                rounding_alloc: Number(line.rounding_alloc),
+                              },
+                              inclusive,
+                            )}
+                          />
+                        )}
                       </td>
                       <td
                         className={
@@ -997,7 +1056,7 @@ export function BillDetail({
 
       <div className="grid gap-3 sm:grid-cols-2">
         <section className="rounded-card border border-divider bg-surface p-3 text-small">
-          <h2 className="mb-2 text-title font-semibold">
+          <h2 className="mb-2 text-caption font-semibold uppercase tracking-wide text-text-muted">
             {t('office.bill.totals')}
           </h2>
           <Row
@@ -1034,11 +1093,14 @@ export function BillDetail({
               value={<MoneyText paisa={Number(sale.rounding)} />}
             />
           ) : null}
-          <Row
-            label={t('office.bill.totals_total')}
-            value={<MoneyText paisa={Number(sale.total)} />}
-            strong
-          />
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-divider pt-1">
+            <span className="font-semibold">
+              {t('office.bill.totals_total')}
+            </span>
+            <span className="text-h2 font-semibold tabular-nums">
+              <MoneyText paisa={Number(sale.total)} />
+            </span>
+          </div>
           {inclusive && Number(sale.tax) > 0 ? (
             <Row
               label={t('office.bill.totals_includes', {

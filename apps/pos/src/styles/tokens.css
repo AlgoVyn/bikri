@@ -362,6 +362,17 @@ progress {
   accent-color: var(--color-primary);
 }
 
+/* Native 13 px checkboxes are below the 20 px visual / 44 px row target (docs/08 §8).
+   Layered as base so a size-* utility on a specific control still wins. */
+@layer base {
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+  }
+}
+
 /* Pressed toggles must not animate through a low-contrast intermediate colour. */
 [aria-pressed="true"],
 [aria-selected="true"] {

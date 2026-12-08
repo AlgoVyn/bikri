@@ -6,22 +6,35 @@ import { renderA4Document } from './a4Document.ts';
 import { saleA4Document } from './a4Documents.ts';
 
 vi.mock('../lib/canvasFont.ts', () => ({
+  LATIN_FONT: 'Inter, sans-serif',
+  URDU_FONT: "'Noto Naskh Arabic UI', Inter, sans-serif",
   prepareCanvasFonts: async () => undefined,
-  canvasFont: (_lang: string, _weight: number, size: number) =>
-    `${size}px sans-serif`,
+  canvasFont: (lang: string, weight: number, size: number) =>
+    `${weight} ${size}px ${
+      lang === 'ur'
+        ? "'Noto Naskh Arabic UI', Inter, sans-serif"
+        : 'Inter, sans-serif'
+    }`,
+  latinCanvasFont: (weight: number, size: number) =>
+    `${weight} ${size}px Inter, sans-serif`,
+  latinFontFace: (font: string) =>
+    font.replace(/^(\d+ \d+px)\s+.+$/u, '$1 Inter, sans-serif'),
 }));
 
 type DrawnText = {
   text: string;
   x: number;
+  y: number;
   align: string;
   direction: string;
+  font: string;
 };
 
 function fakeCanvas() {
   const calls: DrawnText[] = [];
   let align = 'left';
   let direction = 'ltr';
+  let font = '10px sans-serif';
   const ctx = new Proxy(
     {},
     {
@@ -30,13 +43,16 @@ function fakeCanvas() {
           return (value: unknown) => ({ width: String(value).length * 8 });
         if (prop === 'textAlign') return align;
         if (prop === 'direction') return direction;
+        if (prop === 'font') return font;
         if (prop === 'fillText')
-          return (text: unknown, x: unknown) => {
+          return (text: unknown, x: unknown, y: unknown) => {
             calls.push({
               text: String(text),
               x: Number(x),
+              y: Number(y),
               align,
               direction,
+              font,
             });
           };
         if (
@@ -69,6 +85,7 @@ function fakeCanvas() {
       set(target, prop, value) {
         if (prop === 'textAlign') align = String(value);
         if (prop === 'direction') direction = String(value);
+        if (prop === 'font') font = String(value);
         (target as Record<PropertyKey, unknown>)[prop] = value;
         return true;
       },
@@ -82,18 +99,35 @@ function fakeCanvas() {
   return { canvas, calls };
 }
 
+const LRI = '\u2066';
+const PDI = '\u2069';
+
 afterEach(() => {
   vi.restoreAllMocks();
   dropTestDbs();
 });
 
 describe('A4 Urdu layout', () => {
-  it('mirrors start/end coordinates and text direction vs English while keeping numbers LTR', async () => {
+  it('keeps Urdu labels RTL while drawing Latin data LTR in Inter', async () => {
     const urFx = await shopWithStock('a4-rtl-ur');
     await addShop(urFx.db, { receipt_language: 'ur' });
-    const urInput = sale(t2Cart(urFx.phone, urFx.buds), [
-      { method: 'cash', amount: 5000000 },
-    ]);
+    await urFx.db.customers.put({
+      id: 'cust-a4',
+      name: 'Ali Raza',
+      phone: '+923009998877',
+      address: '12-A Gulberg III, Lahore',
+      note: '',
+      credit_limit: 0,
+      hard_limit: 0,
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      rev: 1,
+    } as never);
+    const urInput = sale(
+      { ...t2Cart(urFx.phone, urFx.buds), customer_id: 'cust-a4' },
+      [{ method: 'cash', amount: 5000000 }],
+    );
     await completeSale(urFx.db, urInput, urFx.ctx, NOW);
     const urDoc = await saleA4Document(urFx.db, urInput.saleId);
     expect(urDoc?.lang).toBe('ur');
@@ -102,16 +136,60 @@ describe('A4 Urdu layout', () => {
     vi.spyOn(document, 'createElement').mockReturnValueOnce(urCanvas.canvas);
     await renderA4Document(urDoc as NonNullable<typeof urDoc>);
 
-    const urShop = urCanvas.calls.find((c) => c.text === urDoc?.shop.name);
-    const urTitle = urCanvas.calls.find((c) => c.text === urDoc?.title);
-    const urNumber = urCanvas.calls.find((c) => c.text === urDoc?.number);
+    const drawn = (value: string | undefined) =>
+      urCanvas.calls.find((c) => c.text === value);
+
+    const urShop = drawn(urDoc?.shop.name);
+    const urTitle = drawn(urDoc?.title);
+    const urNumber = drawn(urDoc?.number);
     expect(urShop?.x).toBeGreaterThan(620);
     expect(urShop?.align).toBe('right');
-    expect(urShop?.direction).toBe('rtl');
+    // A Latin shop name is laid out LTR in the Latin face inside an Urdu doc.
+    expect(urShop?.direction).toBe('ltr');
+    expect(urShop?.font).toContain('Inter');
     expect(urTitle?.x).toBeLessThan(620);
     expect(urTitle?.align).toBe('left');
+    expect(urTitle?.direction).toBe('rtl');
+    expect(urTitle?.font).toContain('Naskh');
     expect(urNumber?.direction).toBe('ltr');
     expect(urNumber?.align).toBe('left');
+
+    // Pure Latin values: phone, address and date.
+    const urDate = drawn(urDoc?.date);
+    expect(urDate?.direction).toBe('ltr');
+    expect(urDate?.font).toContain('Inter');
+
+    const urPartyName = drawn(urDoc?.party?.name);
+    expect(urPartyName?.direction).toBe('ltr');
+    expect(urPartyName?.font).toContain('Inter');
+
+    const urCustomerPhone = drawn('+923009998877');
+    expect(urCustomerPhone?.direction).toBe('ltr');
+    expect(urCustomerPhone?.font).toContain('Inter');
+
+    const urCustomerAddress = drawn('12-A Gulberg III, Lahore');
+    expect(urCustomerAddress?.direction).toBe('ltr');
+    expect(urCustomerAddress?.font).toContain('Inter');
+
+    // The shop contact line mixes an Urdu label with the phone: the line stays
+    // RTL and the phone run is isolated so it renders 923001234567+ -> +923001234567.
+    const urContact = urCanvas.calls.find((c) =>
+      c.text.includes('+923001234567'),
+    );
+    expect(urContact?.direction).toBe('rtl');
+    expect(urContact?.text).toContain(`${LRI}+923001234567${PDI}`);
+
+    // Urdu labels stay RTL in the Urdu face.
+    const urPartyHeading = drawn(urDoc?.party?.heading.toUpperCase());
+    expect(urPartyHeading?.direction).toBe('rtl');
+    expect(urPartyHeading?.font).toContain('Naskh');
+
+    // Amount in words flows directly under the totals on a short bill.
+    const urWords = drawn(urDoc?.words);
+    const urTotal = drawn(urDoc?.total);
+    expect(urWords).toBeDefined();
+    expect(urTotal).toBeDefined();
+    expect((urWords?.y ?? 0) - (urTotal?.y ?? 0)).toBeLessThan(200);
 
     const enFx = await shopWithStock('a4-rtl-en');
     await addShop(enFx.db, { receipt_language: 'en' });
@@ -133,5 +211,13 @@ describe('A4 Urdu layout', () => {
     expect(enShop?.direction).toBe('ltr');
     expect(enTitle?.x).toBeGreaterThan(620);
     expect(enTitle?.align).toBe('right');
+
+    // No billed-to block: the invoice details box moves to the start (left) side.
+    expect(enDoc?.party).toBeUndefined();
+    const enDetails = enCanvas.calls.find(
+      (c) =>
+        c.text === (enDoc?.detailsHeading ?? 'INVOICE DETAILS').toUpperCase(),
+    );
+    expect(enDetails?.x).toBeLessThan(620);
   });
 });

@@ -1,36 +1,31 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal } from '../components/Modal.tsx';
 import { usePriceCheck } from './priceCheckStore.ts';
 
+type PriceCheckBodyComponent =
+  typeof import('./PriceCheckBody.tsx')['PriceCheckBody'];
+
 /**
  * The card, catalogue search and bundle recipe pull the catalogue/report graph. Keep
  * that out of the shell chunk; a shop that never presses Ctrl+Shift+P never downloads it.
+ * Keep the resolved component in state: React.lazy suspends even after the module is in
+ * memory, which made the dialog pop from title-only to full height on first open.
  */
-const PriceCheckBody = lazy(() =>
-  import('./PriceCheckBody.tsx').then((module) => ({
-    default: module.PriceCheckBody,
-  })),
-);
-
-/** Price check (screens/18): look up a price by scan or name; reads only. */
 export function PriceCheck() {
   const open = usePriceCheck((s) => s.open);
   const setOpen = usePriceCheck((s) => s.setOpen);
   const { t } = useTranslation();
-  const [ready, setReady] = useState(false);
+  const [Body, setBody] = useState<PriceCheckBodyComponent | null>(null);
 
-  // Open the dialog only after the lazy body is in memory. Radix focuses the first
-  // field on open; if the body arrived afterwards, its input would lose that focus.
+  // Load the body before opening. Radix focuses the first field on open; if the body
+  // arrived afterwards, its input would lose that focus.
   useEffect(() => {
-    if (!open) {
-      setReady(false);
-      return;
-    }
+    if (!open) return;
     let alive = true;
     void import('./PriceCheckBody.tsx')
-      .then(() => {
-        if (alive) setReady(true);
+      .then((module) => {
+        if (alive) setBody(() => module.PriceCheckBody);
       })
       .catch(() => {
         if (alive) setOpen(false);
@@ -42,16 +37,14 @@ export function PriceCheck() {
 
   return (
     <Modal
-      open={open && ready}
+      open={open && Body !== null}
       onOpenChange={setOpen}
       title={t('pricecheck.title')}
       wide
     >
-      {ready ? (
-        <Suspense fallback={null}>
-          <PriceCheckBody onClose={() => setOpen(false)} />
-        </Suspense>
-      ) : null}
+      <div className="min-h-40">
+        {Body ? <Body onClose={() => setOpen(false)} /> : null}
+      </div>
     </Modal>
   );
 }

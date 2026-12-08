@@ -405,7 +405,7 @@ export function DayClosePage() {
                     index === 0 ? '' : 'sm:border-s sm:border-divider sm:ps-3'
                   }
                 >
-                  <div className="grid grid-cols-[3.5rem_5rem_minmax(0,1fr)] gap-2 text-small text-text-muted">
+                  <div className="grid grid-cols-[3.5rem_5rem_6rem] gap-2 text-small text-text-muted">
                     <span>
                       {t(
                         index === 0
@@ -423,7 +423,7 @@ export function DayClosePage() {
                   <ul className="mt-2 flex flex-col gap-2">
                     {values.map((value) => (
                       <li key={value}>
-                        <label className="grid grid-cols-[3.5rem_5rem_minmax(0,1fr)] items-center gap-2 text-small">
+                        <label className="grid grid-cols-[3.5rem_5rem_6rem] items-center gap-2 text-small">
                           <span className="text-end">{value}</span>
                           <input
                             type="text"

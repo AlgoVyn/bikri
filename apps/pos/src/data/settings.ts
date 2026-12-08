@@ -476,29 +476,101 @@ for (const action of [
 
 export const AUDIT_ACTIONS = Object.keys(ACTION_LABELS);
 
-function displayValue(value: unknown): string {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Ids and foreign keys are noise in the Activity summary, never a change to show. */
+function isHiddenKey(key: string): boolean {
+  return key === 'id' || key.endsWith('_id');
+}
+
+function trimmedQty(qtyMilli: unknown): string {
+  const milli = Number(qtyMilli);
+  if (!Number.isFinite(milli)) return '1';
+  const qty = milli / 1000;
+  return Number.isInteger(qty) ? String(qty) : String(Number(qty.toFixed(3)));
+}
+
+function isBundleItem(
+  value: unknown,
+): value is { component_product_id: unknown; qty_milli?: unknown } {
+  return isPlainObject(value) && 'component_product_id' in value;
+}
+
+function countItems(count: number): string {
+  return count === 1 ? '1 item' : `${count} items`;
+}
+
+function formatItems(
+  items: readonly unknown[],
+  names?: ReadonlyMap<string, string>,
+): string {
+  if (!names || !items.every(isBundleItem)) return countItems(items.length);
+  const parts = items.map((item) => {
+    const name = names.get(String(item.component_product_id));
+    return name ? `${name} ×${trimmedQty(item.qty_milli)}` : null;
+  });
+  if (parts.some((part) => part === null)) return countItems(items.length);
+  const shown = parts.slice(0, 3) as string[];
+  const hidden = parts.length - shown.length;
+  return `${shown.join(', ')}${hidden > 0 ? ` +${hidden}` : ''}`;
+}
+
+function formatObject(
+  value: Record<string, unknown>,
+  names?: ReadonlyMap<string, string>,
+): string {
+  return Object.entries(value)
+    .filter(([key]) => !isHiddenKey(key))
+    .map(([key, entry]) => `${key}: ${formatValue(entry, names)}`)
+    .join(', ');
+}
+
+function formatValue(
+  value: unknown,
+  names?: ReadonlyMap<string, string>,
+): string {
   if (value === null || value === undefined) return '—';
-  if (typeof value === 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return formatItems(value, names);
+  if (isPlainObject(value)) return formatObject(value, names);
   return String(value);
 }
 
 /** Short human summary of the before/after JSON (screens/17 Activity). */
-export function auditSummary(row: SyncedRow): string {
+export function auditSummary(
+  row: SyncedRow,
+  names?: ReadonlyMap<string, string>,
+): string {
   const before = parseJsonObject(row.before_json);
   const after = parseJsonObject(row.after_json);
   if (after) {
-    const keys = Object.keys(after);
+    const keys = Object.keys(after).filter((key) => !isHiddenKey(key));
     const parts = keys
       .filter((key) => !before || before[key] !== after[key])
       .slice(0, 4)
       .map(
         (key) =>
-          `${key}: ${displayValue(before?.[key])} → ${displayValue(after[key])}`,
+          `${key}: ${formatValue(before?.[key], names)} → ${formatValue(after[key], names)}`,
       );
     if (parts.length > 0) return parts.join(' · ').slice(0, 240);
   }
-  if (before) return JSON.stringify(before).slice(0, 240);
+  if (before) return formatObject(before, names).slice(0, 240);
   return '';
+}
+
+/** Component product ids referenced by a bundle_change row's recipe snapshots. */
+function bundleComponentIds(row: SyncedRow): string[] {
+  if (row.action !== 'bundle_change') return [];
+  const ids: string[] = [];
+  for (const json of [row.before_json, row.after_json]) {
+    const items = parseJsonObject(json)?.items;
+    if (!Array.isArray(items)) continue;
+    for (const item of items) {
+      if (isBundleItem(item)) ids.push(String(item.component_product_id));
+    }
+  }
+  return ids;
 }
 
 function zoneOffsetMs(at: number, timeZone: string): number {
@@ -562,6 +634,24 @@ export async function loadAuditRows(
       .filter((row): row is SyncedRow => row !== undefined)
       .map((row) => [row.id, row]),
   );
+  const nameIds = new Set<string>();
+  for (const row of rows) {
+    for (const id of bundleComponentIds(row)) nameIds.add(id);
+    if (
+      row.action === 'bundle_change' &&
+      row.entity === 'product' &&
+      row.entity_id
+    ) {
+      nameIds.add(String(row.entity_id));
+    }
+  }
+  const products =
+    nameIds.size > 0 ? await db.products.bulkGet([...nameIds]) : [];
+  const names = new Map(
+    products
+      .filter((row): row is MasterRow => row !== undefined)
+      .map((row) => [String(row.id), String(row.name_en ?? row.name ?? '')]),
+  );
   const localDevice = await deviceInfo(db);
   return rows
     .sort((a, b) => n(b.created_at) - n(a.created_at))
@@ -576,7 +666,7 @@ export async function loadAuditRows(
             : '') ??
           '',
       ),
-      summary: auditSummary(row),
+      summary: auditSummary(row, names),
     }));
 }
 

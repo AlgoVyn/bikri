@@ -1,9 +1,13 @@
 import type { RasterSource } from '@bikri/printer';
 import { type StatementItem, statementItemLabel } from '../data/statement.ts';
-import { canvasFont, prepareCanvasFonts } from '../lib/canvasFont.ts';
+import {
+  canvasFont,
+  latinFontFace,
+  prepareCanvasFonts,
+} from '../lib/canvasFont.ts';
 import { formatShopMoney } from '../lib/money';
 import { CANVAS } from '../lib/palette.ts';
-import { fitText } from '../print/canvasText.ts';
+import { bidiText, fitText } from '../print/canvasText.ts';
 import { logoOnlyHeader } from '../print/headerLayout.ts';
 import { A4_HEIGHT } from '../print/paginate.ts';
 import {
@@ -233,6 +237,29 @@ async function draw(
   const edge = (x: number) => (rtl ? WIDTH - x : x);
   const boxLeft = (x: number, width: number) => (rtl ? WIDTH - x - width : x);
   ctx.direction = rtl ? 'rtl' : 'ltr';
+  /**
+   * Draws one statement value through the bidi rules: pure Latin data (phones,
+   * dates, amounts) is laid out LTR in the Latin face, while a mixed value with
+   * Urdu text isolates its Latin/digit runs. Uses the caller's current font and
+   * textAlign (left/right stay physical).
+   */
+  const fill = (
+    value: string,
+    x: number,
+    y: number,
+    maxWidth?: number,
+  ): void => {
+    if (value.length === 0) return;
+    const bidi = bidiText(value, rtl);
+    ctx.save();
+    if (rtl && bidi.latin) ctx.font = latinFontFace(ctx.font);
+    ctx.direction = bidi.direction;
+    const out =
+      maxWidth !== undefined ? fitText(ctx, bidi.text, maxWidth) : bidi.text;
+    ctx.fillText(out, x, y, maxWidth);
+    ctx.restore();
+  };
+  const headPx = rtl ? 16 : 13;
   ctx.fillStyle = CANVAS.paper;
   ctx.fillRect(0, 0, WIDTH, height);
 
@@ -262,7 +289,7 @@ async function draw(
     ctx.fillStyle = CANVAS.paper;
     ctx.font = canvasFont(meta.lang, 700, 38);
     ctx.textAlign = 'center';
-    ctx.fillText(
+    fill(
       (meta.shopName.trim()[0] ?? 'B').toUpperCase(),
       markX + 42,
       cardY + 53,
@@ -287,33 +314,25 @@ async function draw(
   ctx.textAlign = startSide;
   ctx.fillStyle = NAVY;
   ctx.font = canvasFont(meta.lang, 700, 34);
-  if (hasName)
-    ctx.fillText(fitText(ctx, meta.shopName, shopMax), shopTextX, 102);
+  if (hasName) fill(meta.shopName, shopTextX, 102, shopMax);
   ctx.fillStyle = CANVAS.muted;
   ctx.font = canvasFont(meta.lang, 400, 17);
   if (meta.shopAddress.trim())
-    ctx.fillText(
-      fitText(ctx, meta.shopAddress.trim(), shopMax),
-      shopTextX,
-      addressY,
-    );
+    fill(meta.shopAddress.trim(), shopTextX, addressY, shopMax);
   if (meta.shopPhone.trim())
-    ctx.fillText(
-      fitText(ctx, `${meta.labels.phone}: ${meta.shopPhone.trim()}`, shopMax),
+    fill(
+      `${meta.labels.phone}: ${meta.shopPhone.trim()}`,
       shopTextX,
       contactY,
+      shopMax,
     );
   ctx.textAlign = endSide;
   ctx.fillStyle = NAVY;
   ctx.font = canvasFont(meta.lang, 700, 40);
-  ctx.fillText(
-    fitText(ctx, meta.labels.title, 400),
-    rtl ? MARGIN : WIDTH - MARGIN,
-    102,
-  );
+  fill(meta.labels.title, rtl ? MARGIN : WIDTH - MARGIN, 102, 400);
   ctx.fillStyle = CANVAS.muted;
   ctx.font = canvasFont(meta.lang, 400, 16);
-  ctx.fillText(meta.labels.asOf, rtl ? MARGIN : WIDTH - MARGIN, 132);
+  fill(meta.labels.asOf, rtl ? MARGIN : WIDTH - MARGIN, 132);
   ctx.textAlign = startSide;
   ctx.fillStyle = NAVY;
   ctx.fillRect(MARGIN, logoOnly ? header.ruleY : 190, WIDTH - MARGIN * 2, 4);
@@ -330,22 +349,19 @@ async function draw(
   ctx.textAlign = startSide;
   ctx.fillStyle = CANVAS.muted;
   ctx.font = canvasFont(meta.lang, 400, 15);
-  ctx.fillText(meta.labels.customer, customerX, 234 + headerShift);
+  fill(meta.labels.customer, customerX, 234 + headerShift);
   ctx.fillStyle = CANVAS.ink;
   ctx.font = canvasFont(meta.lang, 700, 24);
-  ctx.fillText(
-    fitText(
-      ctx,
-      [meta.customerName, meta.contactName].filter(Boolean).join(' · '),
-      560,
-    ),
+  fill(
+    [meta.customerName, meta.contactName].filter(Boolean).join(' · '),
     customerX,
     268 + headerShift,
+    560,
   );
   if (meta.phone.trim()) {
     ctx.fillStyle = CANVAS.muted;
     ctx.font = canvasFont(meta.lang, 400, 17);
-    ctx.fillText(
+    fill(
       `${meta.labels.phone}: ${meta.phone.trim()}`,
       customerX,
       292 + headerShift,
@@ -354,10 +370,10 @@ async function draw(
   ctx.textAlign = endSide;
   ctx.fillStyle = CANVAS.muted;
   ctx.font = canvasFont(meta.lang, 400, 15);
-  ctx.fillText(meta.labels.period, periodX, 234 + headerShift);
+  fill(meta.labels.period, periodX, 234 + headerShift);
   ctx.fillStyle = CANVAS.ink;
   ctx.font = canvasFont(meta.lang, 700, 19);
-  ctx.fillText(meta.labels.periodValue, periodX, 268 + headerShift);
+  fill(meta.labels.periodValue, periodX, 268 + headerShift);
   ctx.textAlign = startSide;
 
   // Summary cards.
@@ -382,18 +398,10 @@ async function draw(
     ctx.textAlign = startSide;
     ctx.fillStyle = CANVAS.muted;
     ctx.font = canvasFont(meta.lang, 400, 15);
-    ctx.fillText(
-      fitText(ctx, card.label, cardWidth - 32),
-      textX,
-      366 + headerShift,
-    );
+    fill(card.label, textX, 366 + headerShift, cardWidth - 32);
     ctx.fillStyle = index === 3 ? NAVY : CANVAS.ink;
     ctx.font = canvasFont(meta.lang, 700, 23);
-    ctx.fillText(
-      fitText(ctx, formatShopMoney(card.value), cardWidth - 32),
-      textX,
-      402 + headerShift,
-    );
+    fill(formatShopMoney(card.value), textX, 402 + headerShift, cardWidth - 32);
   });
 
   // Ledger table.
@@ -416,18 +424,14 @@ async function draw(
   ctx.fillStyle = CANVAS.paper;
   ctx.fillRect(MARGIN, tableY, WIDTH - MARGIN * 2, 48);
   ctx.fillStyle = CANVAS.muted;
-  ctx.font = canvasFont(meta.lang, 700, 13);
+  ctx.font = canvasFont(meta.lang, 700, headPx);
   ctx.textAlign = startSide;
-  ctx.fillText(meta.labels.date.toUpperCase(), dateX, tableY + 30);
-  ctx.fillText(
-    meta.labels.description.toUpperCase(),
-    descriptionX,
-    tableY + 30,
-  );
+  fill(meta.labels.date.toUpperCase(), dateX, tableY + 30);
+  fill(meta.labels.description.toUpperCase(), descriptionX, tableY + 30);
   ctx.textAlign = endSide;
-  ctx.fillText(meta.labels.debit.toUpperCase(), debitX, tableY + 30);
-  ctx.fillText(meta.labels.credit.toUpperCase(), creditX, tableY + 30);
-  ctx.fillText(meta.labels.balance.toUpperCase(), balanceX, tableY + 30);
+  fill(meta.labels.debit.toUpperCase(), debitX, tableY + 30);
+  fill(meta.labels.credit.toUpperCase(), creditX, tableY + 30);
+  fill(meta.labels.balance.toUpperCase(), balanceX, tableY + 30);
   ctx.textAlign = startSide;
   ctx.strokeStyle = NAVY;
   ctx.lineWidth = 3;
@@ -451,9 +455,9 @@ async function draw(
     if (!values) {
       const baseline = rowTop + 28;
       ctx.textAlign = startSide;
-      ctx.fillText(meta.labels.opening, descriptionX, baseline);
+      fill(meta.labels.opening, descriptionX, baseline);
       ctx.textAlign = endSide;
-      ctx.fillText(formatShopMoney(meta.openingBalance), balanceX, baseline);
+      fill(formatShopMoney(meta.openingBalance), balanceX, baseline);
       ctx.textAlign = startSide;
     } else if (continuation) {
       // No date, amount or balance on a continuation; only the item lines.
@@ -462,26 +466,18 @@ async function draw(
       ctx.fillStyle = CANVAS.muted;
       ctx.font = canvasFont(meta.lang, 400, 16);
       ctx.textAlign = startSide;
-      ctx.fillText(values.date, dateX, baseline);
+      fill(values.date, dateX, baseline);
       ctx.fillStyle = CANVAS.ink;
       ctx.font = canvasFont(meta.lang, 400, 18);
-      ctx.fillText(
-        fitText(ctx, values.description, descriptionWidth),
-        descriptionX,
-        baseline,
-      );
+      fill(values.description, descriptionX, baseline, descriptionWidth);
       ctx.textAlign = endSide;
-      ctx.fillText(
-        values.debit ? formatShopMoney(values.debit) : '',
-        debitX,
-        baseline,
-      );
-      ctx.fillText(
+      fill(values.debit ? formatShopMoney(values.debit) : '', debitX, baseline);
+      fill(
         values.credit ? formatShopMoney(values.credit) : '',
         creditX,
         baseline,
       );
-      ctx.fillText(formatShopMoney(values.balance), balanceX, baseline);
+      fill(formatShopMoney(values.balance), balanceX, baseline);
       ctx.textAlign = startSide;
     }
     const items = values?.items ?? [];
@@ -492,10 +488,11 @@ async function draw(
       let itemY = rowStart + (continuation ? CONTINUATION_TOP : ROW + ITEM_TOP);
       for (const item of items) {
         const detail = statementItemLabel(item);
-        ctx.fillText(
-          fitText(ctx, detail, itemWidth),
+        fill(
+          detail,
           rtl ? descriptionX - 18 : cols.description + 18,
           itemY,
+          itemWidth,
         );
         itemY += ITEM_ROW;
       }
@@ -522,11 +519,11 @@ async function draw(
     ctx.fillStyle = CANVAS.ink;
     ctx.font = canvasFont(meta.lang, 700, 18);
     ctx.textAlign = startSide;
-    ctx.fillText(meta.labels.closing, descriptionX, closingY);
+    fill(meta.labels.closing, descriptionX, closingY);
     ctx.fillStyle = NAVY;
     ctx.font = canvasFont(meta.lang, 700, 26);
     ctx.textAlign = endSide;
-    ctx.fillText(formatShopMoney(closingBalance), balanceX, closingY + 2);
+    fill(formatShopMoney(closingBalance), balanceX, closingY + 2);
     ctx.textAlign = startSide;
 
     const footerY = Math.max(closingY + 100, height - 52);
@@ -538,9 +535,9 @@ async function draw(
     ctx.fillStyle = CANVAS.muted;
     ctx.font = canvasFont(meta.lang, 400, 14);
     ctx.textAlign = startSide;
-    ctx.fillText(meta.labels.generatedBy, edge(MARGIN), footerY);
+    fill(meta.labels.generatedBy, edge(MARGIN), footerY);
     ctx.textAlign = endSide;
-    ctx.fillText(meta.labels.asOf, edge(WIDTH - MARGIN), footerY);
+    fill(meta.labels.asOf, edge(WIDTH - MARGIN), footerY);
     ctx.textAlign = startSide;
   }
   return canvas;
@@ -649,18 +646,20 @@ function paintStatementPageNumber(
   pages: number,
 ): void {
   if (!meta.labels.pageOf || pages <= 1) return;
+  const rtl = meta.lang === 'ur';
   ctx.save();
   ctx.fillStyle = CANVAS.muted;
   ctx.font = canvasFont(meta.lang, 400, 13);
-  ctx.direction = meta.lang === 'ur' ? 'rtl' : 'ltr';
-  ctx.textAlign = 'center';
-  ctx.fillText(
+  const bidi = bidiText(
     meta.labels.pageOf
       .replace('{page}', String(page))
       .replace('{pages}', String(pages)),
-    WIDTH / 2,
-    A4_HEIGHT - 88,
+    rtl,
   );
+  if (rtl && bidi.latin) ctx.font = latinFontFace(ctx.font);
+  ctx.direction = bidi.direction;
+  ctx.textAlign = 'center';
+  ctx.fillText(bidi.text, WIDTH / 2, A4_HEIGHT - 88);
   ctx.restore();
 }
 
