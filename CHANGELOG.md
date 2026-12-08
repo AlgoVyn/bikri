@@ -2,6 +2,14 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.29] — 2026-12-08
+
+### Delivery details, slip layout and stock visibility
+- **Delivery details:** the dialog no longer offers the `Export` menu; `Share` is the only document action (still gated by `export.data`), because the delivery slip is the document a supplier needs. `Return items`, `Print labels` and `Close` are unchanged.
+- **Delivery slip PDF:** the bespoke navy-band canvas module (`suppliers/deliveryFile.ts`) is replaced by `deliveryA4Document` + the shared Option B A4 renderer, so the slip matches invoices, statements and supplier returns: white paper, thin navy rules, shop logo/address, supplier box, line table with qty/rate/amount, totals, paid-now/balance box and amount in words when the till enables it. Returned quantities stay on their line, and linked returns are listed under a bold `Returns` row with their refund received.
+- **Record delivery ordering:** a newly added product is inserted at the top of the lines list, directly under the search box, like the Sell cart. The qty and unit-cost fields of the newest line no longer require scrolling past a long delivery.
+- **Stock latency:** the delivery recipe already applies `stock_movements` to `stock_levels` in the same Dexie transaction, so the recording till shows the new quantities immediately and offline. Other tills can only change after the outbox is pushed (5 s write debounce) and their next pull (60 s base, doubling to 5 min when idle); on a slow connection, pending `file_queue` photo uploads also used to run before `pullAll` and block up to 30 uploads per cycle, delaying pulls and later writes. `SyncEngine` now runs `pullAll` before `uploadQueued` and yields photo uploads between 3-file waves when a new write queues a push. The screen spec states the local-vs-sync timing explicitly, and the suppliers e2e asserts the new on-hand on the product detail immediately after saving, before any sync.
+
 ## [1.2.28] — 2026-12-08
 
 ### 8 Dec visual design review remediation (H1, M1–M6, L1–L4, L6–L11, N1–N7)

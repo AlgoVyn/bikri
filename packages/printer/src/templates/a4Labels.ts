@@ -28,10 +28,14 @@ export type A4Labels = ReceiptLabels & {
   supplierReturnTitle: string;
   supplier: string;
   delivery: string;
+  deliverySlipTitle: string;
   supplierReturnTotal: string;
   moneyReceived: string;
   youOweNow: string;
   advanceWithSupplier: string;
+  otherCharges: string;
+  returnsHeading: string;
+  returnedQty: string;
 };
 
 export const englishA4Labels: A4Labels = {
@@ -65,10 +69,14 @@ export const englishA4Labels: A4Labels = {
   supplierReturnTitle: 'RETURN TO SUPPLIER',
   supplier: 'Supplier',
   delivery: 'Delivery',
+  deliverySlipTitle: 'DELIVERY SLIP',
   supplierReturnTotal: 'Total credit',
   moneyReceived: 'Money received',
   youOweNow: 'You owe now',
   advanceWithSupplier: 'Advance with supplier',
+  otherCharges: 'Other charges',
+  returnsHeading: 'Returns',
+  returnedQty: 'Returned',
 };
 
 export const urduA4Labels: A4Labels = {
@@ -99,10 +107,14 @@ export const urduA4Labels: A4Labels = {
   supplierReturnTitle: 'سپلائر کو واپسی',
   supplier: 'سپلائر',
   delivery: 'ڈیلیوری',
+  deliverySlipTitle: 'ڈیلیوری سلپ',
   supplierReturnTotal: 'کل کریڈٹ',
   moneyReceived: 'موصول رقم',
   youOweNow: 'اب آپ کے واجب الادا',
   advanceWithSupplier: 'سپلائر کے پاس پیشگی',
+  otherCharges: 'دیگر اخراجات',
+  returnsHeading: 'واپسیاں',
+  returnedQty: 'واپس شدہ',
 };
 
 export function a4LabelsFor(language: string | null | undefined): A4Labels {

@@ -257,20 +257,6 @@ export class SyncEngine {
         const pushed = await pushAll(this.db);
         pushedOps = pushed.sent;
         serverTime = pushed.serverTime ?? serverTime;
-        // A read-only shop rejects every upload with 403; the queue stays pending and
-        // resumes once the shop is active again (13 §7.2).
-        if (!(await isReadOnly(this.db))) {
-          uploaded = await uploadQueued(this.db);
-          if (
-            uploaded > 0 &&
-            (await this.db.file_queue
-              .where('status')
-              .equals('pending')
-              .count()) > 0
-          ) {
-            this.queued = mergeRun(this.queued, 'push');
-          }
-        }
       }
       if (kind !== 'push') {
         let received = 0;
@@ -287,6 +273,20 @@ export class SyncEngine {
         pulledRows = received;
         this.emptyPolls = received > 0 ? 0 : this.emptyPolls + 1;
         serverTime = pulled ?? serverTime;
+      }
+      // Run media uploads after data push and pull so slow image transfers cannot
+      // delay stock/delivery sync or fail the cycle before pullAll runs.
+      if (kind !== 'pull' && !(await isReadOnly(this.db))) {
+        // A read-only shop rejects every upload with 403; the queue stays pending and
+        // resumes once the shop is active again (13 §7.2).
+        uploaded = await uploadQueued(this.db, 30, () => this.queued !== null);
+        if (
+          uploaded > 0 &&
+          (await this.db.file_queue.where('status').equals('pending').count()) >
+            0
+        ) {
+          this.queued = mergeRun(this.queued, 'push');
+        }
       }
       this.failures = 0;
       const sync = await this.recordSyncTime(

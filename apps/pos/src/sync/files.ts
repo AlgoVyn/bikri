@@ -10,18 +10,26 @@ import {
 } from './client.ts';
 
 /** Uploads pending photos/logos; a 4xx marks the entry failed, network errors leave it pending. */
-export async function uploadQueued(db: BikriDb, max = 30): Promise<number> {
+export async function uploadQueued(
+  db: BikriDb,
+  max = 30,
+  shouldYield?: () => boolean,
+): Promise<number> {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
-  if (!locks) return uploadQueuedUnlocked(db, max);
+  if (!locks) return uploadQueuedUnlocked(db, max, shouldYield);
   // Two tabs must not upload the same blob and charge file_bytes twice (POS-M6).
   return locks.request(
     `bikri-files-${db.tenantId}`,
     { ifAvailable: true },
-    async (lock) => (lock ? uploadQueuedUnlocked(db, max) : 0),
+    async (lock) => (lock ? uploadQueuedUnlocked(db, max, shouldYield) : 0),
   );
 }
 
-async function uploadQueuedUnlocked(db: BikriDb, max: number): Promise<number> {
+async function uploadQueuedUnlocked(
+  db: BikriDb,
+  max: number,
+  shouldYield?: () => boolean,
+): Promise<number> {
   const token = await deviceToken(db);
   if (!token) return 0;
   const pending = await db.file_queue
@@ -88,6 +96,9 @@ async function uploadQueuedUnlocked(db: BikriDb, max: number): Promise<number> {
   // uploads cannot overrun the per-shop cap.
   let done = 0;
   for (let at = 0; at < pending.length; at += 3) {
+    // Yield between 3-file waves when a local write queues a fresh outbox push so
+    // stock movements and deliveries are not starved behind slow media uploads.
+    if (at > 0 && shouldYield?.()) break;
     const batch = pending.slice(at, at + 3);
     const results = await Promise.all(batch.map((entry) => uploadOne(entry)));
     done += results.filter(Boolean).length;

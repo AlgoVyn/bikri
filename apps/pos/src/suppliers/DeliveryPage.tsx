@@ -122,7 +122,6 @@ export function DeliveryPage({ supplierId }: { supplierId: string }) {
 
   const add = (product: MasterRow) => {
     setLines((current) => [
-      ...current,
       {
         key: newId(),
         product,
@@ -131,6 +130,10 @@ export function DeliveryPage({ supplierId }: { supplierId: string }) {
         updatePrice: false,
         price: Number(product.price ?? 0),
       },
+      // Newest first, like the Sell cart: the line the user just picked sits directly
+      // under the search box, so its qty/cost fields never require scrolling past a
+      // long delivery list.
+      ...current,
     ]);
     setQuery('');
   };

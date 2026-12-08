@@ -9,7 +9,7 @@ interface __BaseEnv_Env {
 	REGISTER_LIMIT: RateLimit;
 	ENROL_LIMIT: RateLimit;
 	ASSETS: Fetcher;
-	APP_VERSION: "1.2.28";
+	APP_VERSION: "1.2.29";
 	SCHEMA_VERSION: "11";
 	MIN_CLIENT_SCHEMA: "1";
 	MAINTENANCE: "0";

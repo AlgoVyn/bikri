@@ -260,6 +260,46 @@ describe('file upload queue (SYNC-M2)', () => {
       1,
     );
   });
+
+  it('yields between 3-file waves when a new write needs to sync', async () => {
+    const db = await enrolled('files-yield');
+    for (let i = 0; i < 5; i += 1) {
+      await db.file_queue.add({
+        kind: 'product_image',
+        target_id: `p${i}`,
+        blob: new Blob([`photo-${i}`]),
+        sha256: String(i).repeat(64),
+        staff_id: 'st-1',
+        status: 'pending',
+        created_at: i + 1,
+      } as never);
+    }
+    server.override = ({ method, path }) =>
+      method === 'PUT' && path.startsWith('/files/')
+        ? { status: 200, json: { key: 'x', size: 7 } }
+        : undefined;
+    let queuedWork = false;
+    const uploaded = await uploadQueued(db, 30, () => queuedWork);
+    expect(uploaded).toBe(5);
+
+    for (let i = 5; i < 10; i += 1) {
+      await db.file_queue.add({
+        kind: 'product_image',
+        target_id: `p${i}`,
+        blob: new Blob([`photo-${i}`]),
+        sha256: String(i).repeat(64),
+        staff_id: 'st-1',
+        status: 'pending',
+        created_at: i + 1,
+      } as never);
+    }
+    queuedWork = true;
+    const partial = await uploadQueued(db, 30, () => queuedWork);
+    expect(partial).toBe(3);
+    expect(await db.file_queue.where('status').equals('pending').count()).toBe(
+      2,
+    );
+  });
 });
 
 describe('push (03 §3, §4.1)', () => {
@@ -3293,6 +3333,61 @@ describe('status, me and engine (03 §6–7)', () => {
     // must still fire even though pushes keep happening. Before D-231 each push
     // moved it further out, so it never fired.
     expect(server.log.some((entry) => entry.path === '/sync/pull')).toBe(true);
+    engine.stop();
+  });
+
+  it('pulls stock changes before uploading pending files and keeps pulling even if uploads fail', async () => {
+    const db = await enrolled('pull-before-files');
+    await db.file_queue.add({
+      kind: 'product_image',
+      target_id: 'p1',
+      blob: new Blob(['photo']),
+      sha256: 'b'.repeat(64),
+      staff_id: 'st-1',
+      status: 'pending',
+      created_at: 1,
+    } as never);
+    server.changes = [
+      {
+        seq: 1,
+        tbl: 'stock_movements',
+        op: 'upsert',
+        row: {
+          id: 'sm-1',
+          product_id: 'p1',
+          qty_delta_milli: 5000,
+          reason_code: 'purchase',
+          ref_type: 'purchase',
+          ref_id: 'pur-1',
+          unit_cost: 10000,
+          note: '',
+          branch_id: 'br-1',
+          device_id: 'dev-other',
+          staff_id: 'st-1',
+          business_date: '2026-10-27',
+          created_at: 100,
+        },
+      },
+    ];
+    server.override = ({ method, path }) =>
+      method === 'PUT' && path.startsWith('/files/')
+        ? {
+            status: 503,
+            json: { error: { code: 'INTERNAL', message: 'slow media' } },
+          }
+        : undefined;
+    server.log = [];
+    const engine = new SyncEngine(db);
+    await engine.run('full');
+    const pullIdx = server.log.findIndex(
+      (entry) => entry.path === '/sync/pull',
+    );
+    const fileIdx = server.log.findIndex((entry) =>
+      entry.path.startsWith('/files/'),
+    );
+    expect(pullIdx).toBeGreaterThanOrEqual(0);
+    expect(fileIdx).toBeGreaterThan(pullIdx);
+    expect((await db.stock_levels.get('p1'))?.on_hand_milli).toBe(5000);
     engine.stop();
   });
 });
