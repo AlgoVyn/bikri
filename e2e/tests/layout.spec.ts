@@ -233,14 +233,15 @@ test.describe('design layout invariants', () => {
       await page.evaluate(() => window.__bikriTest?.navigate('/sell'));
       await page.waitForTimeout(300);
       await page.getByTestId('sell-tile').first().click();
+      // Below lg the cart is a sheet behind the "View cart" bar; open it once it renders.
       const bar = page.getByTestId('cart-bar');
-      if (
-        (await bar.isVisible()) &&
-        (await bar.getAttribute('aria-expanded')) !== 'true'
-      ) {
-        await bar.click();
-        await page.waitForTimeout(300);
+      if (width < 1024) {
+        await expect(bar).toBeVisible();
+        if ((await bar.getAttribute('aria-expanded')) !== 'true') {
+          await bar.click();
+        }
       }
+      await expect(page.getByTestId('cart-actions')).toBeVisible();
       const geometry = await page.getByTestId('cart-actions').evaluate((el) => {
         const box = el.getBoundingClientRect();
         const buttons = Array.from(el.querySelectorAll('button'));
