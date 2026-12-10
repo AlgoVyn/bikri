@@ -74,7 +74,7 @@ export type ReceiptSale = {
   cashTendered: number;
   changeGiven: number;
   customerName: string | null;
-  /** Printed as "Khata balance now" when the bill has an udhaar part. */
+  /** Printed as the ledger-balance label when the bill has an udhaar part. */
   khataBalancePaisa: number | null;
   /** Free-text sale remark printed near the bottom of the receipt. */
   note?: string;

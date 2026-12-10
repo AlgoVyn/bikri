@@ -275,8 +275,9 @@ export function SupplierReturnPage({
   const addProduct = (productId: string) => {
     const product = data?.products.find((row) => row.id === productId);
     if (!product) return;
+    // Newest first, like the delivery dialog: the line just picked sits
+    // directly under the search box with its qty field in view.
     setUnlinked((current) => [
-      ...current,
       {
         key: newId(),
         productId,
@@ -286,6 +287,7 @@ export function SupplierReturnPage({
         unitCredit: Number(product.avg_cost || product.last_cost || 0),
         trackStock: product.track_stock === 1,
       },
+      ...current,
     ]);
     setQuery('');
   };
@@ -440,20 +442,24 @@ export function SupplierReturnPage({
                       </p>
                     </div>
                   </div>
-                  <div
-                    className={`grid gap-2 ${can('cost.view') ? 'grid-cols-2 lg:grid-cols-[minmax(0,16rem)_minmax(0,16rem)]' : ''}`}
-                  >
-                    <QtyInput
-                      label={`${t('office.suppliers.return_qty')} ${String(line.product.name_en)}`}
-                      unit={unit}
-                      value={qty || null}
-                      onChange={(value) =>
-                        setLinkedQty((current) => ({
-                          ...current,
-                          [key]: Math.min(value ?? 0, line.remaining),
-                        }))
-                      }
-                    />
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    <div
+                      className="col-span-2 sm:col-span-1"
+                      data-testid="return-line-qty"
+                    >
+                      <QtyInput
+                        label={t('office.suppliers.return_qty')}
+                        ariaLabel={`${t('office.suppliers.return_qty')} ${String(line.product.name_en)}`}
+                        unit={unit}
+                        value={qty || null}
+                        onChange={(value) =>
+                          setLinkedQty((current) => ({
+                            ...current,
+                            [key]: Math.min(value ?? 0, line.remaining),
+                          }))
+                        }
+                      />
+                    </div>
                     {can('cost.view') ? (
                       <MoneyInput
                         label={t('office.suppliers.credit_unit')}
@@ -500,68 +506,86 @@ export function SupplierReturnPage({
           ))}
           {unlinked.length > 0 ? (
             <ul className="flex flex-col gap-2">
-              {unlinked.map((line) => (
-                <li key={line.key} className="flex flex-wrap items-end gap-2">
-                  <span
-                    className={`data-name min-w-32 flex-1 ${isLatinName(line.name) ? 'ltr-name' : ''}`}
+              {unlinked.map((line) => {
+                const unit = isQtyUnit(line.unit) ? line.unit : 'pc';
+                return (
+                  <li
+                    key={line.key}
+                    className="rounded-card border border-divider bg-surface p-3"
                   >
-                    {line.name}
-                  </span>
-                  <div className="w-32">
-                    <QtyInput
-                      label={`${t('office.suppliers.return_qty')} ${line.name}`}
-                      unit={isQtyUnit(line.unit) ? line.unit : 'pc'}
-                      value={line.qtyMilli}
-                      onChange={(value) =>
-                        setUnlinked((current) =>
-                          current.map((row) =>
-                            row.key === line.key
-                              ? { ...row, qtyMilli: value }
-                              : row,
-                          ),
-                        )
-                      }
-                    />
-                  </div>
-                  {can('cost.view') ? (
-                    <div className="w-36">
-                      <MoneyInput
-                        label={t('office.suppliers.credit_unit')}
-                        value={line.unitCredit}
-                        onChange={(value) =>
+                    <div className="flex items-start gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className={`break-words font-medium ${isLatinName(line.name) ? 'ltr-name' : ''}`}
+                        >
+                          {line.name}
+                        </p>
+                        <p className="text-small text-text-muted">
+                          {t(`unit.${unit}`)} ·{' '}
+                          {t('office.suppliers.line_total')}:{' '}
+                          <MoneyText
+                            paisa={mulDivRound(
+                              draftQty(line.qtyMilli),
+                              line.unitCredit,
+                              1000,
+                            )}
+                          />
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="flex size-11 shrink-0 items-center justify-center rounded-control text-text-muted hover:bg-surface-2 hover:text-danger"
+                        aria-label={`${t('office.suppliers.remove')} ${line.name}`}
+                        title={`${t('office.suppliers.remove')} ${line.name}`}
+                        onClick={() =>
                           setUnlinked((current) =>
-                            current.map((row) =>
-                              row.key === line.key
-                                ? { ...row, unitCredit: value ?? 0 }
-                                : row,
-                            ),
+                            current.filter((row) => row.key !== line.key),
                           )
                         }
-                      />
+                      >
+                        <CloseIcon className="size-5" />
+                      </button>
                     </div>
-                  ) : null}
-                  <MoneyText
-                    paisa={mulDivRound(
-                      draftQty(line.qtyMilli),
-                      line.unitCredit,
-                      1000,
-                    )}
-                  />
-                  <button
-                    type="button"
-                    className="flex size-11 shrink-0 items-center justify-center rounded-control text-text-muted hover:bg-surface-2 hover:text-danger"
-                    aria-label={`${t('office.suppliers.remove')} ${line.name}`}
-                    title={`${t('office.suppliers.remove')} ${line.name}`}
-                    onClick={() =>
-                      setUnlinked((current) =>
-                        current.filter((row) => row.key !== line.key),
-                      )
-                    }
-                  >
-                    <CloseIcon className="size-5" />
-                  </button>
-                </li>
-              ))}
+                    <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                      <div
+                        className="col-span-2 sm:col-span-1"
+                        data-testid="return-line-qty"
+                      >
+                        <QtyInput
+                          label={t('office.suppliers.return_qty')}
+                          ariaLabel={`${t('office.suppliers.return_qty')} ${line.name}`}
+                          unit={unit}
+                          value={line.qtyMilli}
+                          onChange={(value) =>
+                            setUnlinked((current) =>
+                              current.map((row) =>
+                                row.key === line.key
+                                  ? { ...row, qtyMilli: value }
+                                  : row,
+                              ),
+                            )
+                          }
+                        />
+                      </div>
+                      {can('cost.view') ? (
+                        <MoneyInput
+                          label={t('office.suppliers.credit_unit')}
+                          value={line.unitCredit}
+                          onChange={(value) =>
+                            setUnlinked((current) =>
+                              current.map((row) =>
+                                row.key === line.key
+                                  ? { ...row, unitCredit: value ?? 0 }
+                                  : row,
+                              ),
+                            )
+                          }
+                        />
+                      ) : null}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
         </section>

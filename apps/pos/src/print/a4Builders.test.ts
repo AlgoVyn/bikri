@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { addBundle, emptyCart, shopMoney } from '../data/cart.ts';
 import { ledgerContext, saveNewProduct } from '../data/catalog.ts';
+import { createCustomer } from '../data/customers.ts';
 import { closeDay } from '../data/dayClose.ts';
 import { saveDelivery } from '../data/purchases.ts';
 import { saveQuote } from '../data/quotes.ts';
@@ -104,6 +105,29 @@ describe('Option B A4 builders', () => {
     expect(testDetails).not.toContain('Cashier');
     expect(testDetails).not.toContain('Payment');
     expect(testDoc.box).toBeUndefined();
+  });
+
+  it('labels the credit part Credit (not Udhaar) in the English A4 payment box', async () => {
+    const fx = await shopWithStock('a4-udhaar');
+    await addShop(fx.db);
+    const ali = await createCustomer(
+      fx.db,
+      { name: 'Ali', phone: '+923001234567' },
+      'st-1',
+      NOW,
+    );
+    const cart = { ...t2Cart(fx.phone, fx.buds), customer_id: ali.id };
+    const input = sale(cart, [
+      { method: 'cash', amount: 100000 },
+      { method: 'udhaar', amount: 4200000 },
+    ]);
+    await completeSale(fx.db, input, fx.ctx, NOW);
+    const doc = await saleA4Document(fx.db, input.saleId);
+    expect(doc?.box?.rows.map((row) => row.label)).toContain(
+      'Credit (on ledger)',
+    );
+    expect(JSON.stringify(doc)).not.toContain('Udhaar (on khata)');
+    expect(JSON.stringify(doc)).not.toContain('Khata balance');
   });
 
   it('builds a refund receipt with its original bill link', async () => {

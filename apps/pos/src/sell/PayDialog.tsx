@@ -223,13 +223,19 @@ function PayStep({
     [],
   );
   const [print, setPrint] = useState<boolean | null>(null);
+  // A cancel & reissue never prints automatically: its replacement bill starts
+  // unchecked ("Print receipt" is the cashier's choice), and Sale complete's
+  // Print again remains available either way. Ordinary sales keep the
+  // auto-print setting default.
   const printOn =
     printerKind(printer) === 'a4'
       ? false
       : (print ??
-        (hasConfiguredPrinter(printer)
-          ? printer?.auto_print !== false
-          : false));
+        (cart.reissue
+          ? false
+          : hasConfiguredPrinter(printer)
+            ? printer?.auto_print !== false
+            : false));
   const customer = useCustomer(cart.customer_id);
   const merged = mergeRows(rows);
   const s = settle(total, merged);

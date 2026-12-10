@@ -2,6 +2,17 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.32] — 2026-12-10
+
+### Supplier return quantity fields match the delivery dialog
+- **Return lines use the delivery card design:** both linked-delivery lines and newly added unlinked items on Return to supplier now render as cards like Record delivery lines — name/unit/line-total header with the remove button, then a fields grid where the quantity spans the full card width on phones (`col-span-2 sm:col-span-1`) instead of the cramped half-width (linked) and 128 px (added items) boxes where the count was barely visible. The visible label shortens to `Return qty` (the item name stays in the field's accessible name), and an added item goes to the top of the list under the search box, like a delivery line — so the lines of a multi-item unlinked return are now listed newest-first (amounts, totals and sync are unchanged).
+
+## [1.2.31] — 2026-12-10
+
+### No automatic printing on refunds, cancellations or reissues; A4 says Credit
+- **Manual printing only for corrections:** saving a refund no longer queues a refund receipt (thermal or A4) — the saved-refund screen's manual Print preview prints it when the cashier chooses, and the drawer still opens at save for cash paid back. Cancelling a bill no longer queues the cancellation notice either; the cancelled banner's Print void notice button now opens the thermal preview as well as the A4 page. A cancel-and-reissue replacement starts with Pay's `Print receipt` unchecked, so printing the new bill is an explicit choice (ordinary sales keep the auto-print setting).
+- **English A4 payment label:** the A4 English labels no longer override the credit wording with `Udhaar (on khata)`; the Payment box and ledger rows now read `Credit (on ledger)` / `Ledger balance now` / `Taken off ledger`, matching the thermal receipt and the app. Urdu is unchanged.
+
 ## [1.2.30] — 2026-12-10
 
 ### Filter persistence, Home deep-links and quotation item peeks
