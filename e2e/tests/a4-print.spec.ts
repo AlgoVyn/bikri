@@ -229,6 +229,10 @@ test.describe('A4 printing (D-330)', () => {
       .getByRole('button', { name: /Earbuds/ })
       .last()
       .click();
+    const addedQtyBox = await page
+      .getByLabel('Return qty Earbuds')
+      .boundingBox();
+    expect(addedQtyBox?.width ?? 0).toBeGreaterThan(120);
     await page.getByLabel('Return qty Earbuds').fill('1');
     await page.getByRole('button', { name: 'Save return' }).click();
     const preview = page.getByRole('dialog', {

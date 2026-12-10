@@ -252,6 +252,14 @@ export async function refundPreviewPng(
   return r ? receiptPng(r) : null;
 }
 
+export async function voidPreviewPng(
+  db: BikriDb,
+  saleId: string,
+): Promise<Blob | null> {
+  const r = await voidReceipt(db, saleId);
+  return r ? receiptPng(r) : null;
+}
+
 export async function quotationPreviewPng(
   db: BikriDb,
   quoteId: string,

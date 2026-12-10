@@ -224,6 +224,21 @@ export function BillDetail({
       toast.push(t('office.bill.print_queued'));
     },
   });
+  // Manual only: cancelling a bill never prints the notice automatically; the
+  // cancelled banner's button opens this preview on thermal tills (the A4
+  // voidA4 action is its equivalent on an A4 till).
+  const voidThermal = useThermalPrintAction({
+    onError: (message) => toast.push(message, 'error'),
+    build: async () => {
+      const { voidPreviewPng } = await import('../print/receiptFiles.ts');
+      return voidPreviewPng(getDb(), saleId);
+    },
+    onPrint: async () => {
+      const { queueVoidPrint } = await import('../print/receiptFiles.ts');
+      await queueVoidPrint(getDb(), saleId);
+      toast.push(t('office.bill.print_queued'));
+    },
+  });
   const print = async () => {
     if (!data) return;
     if (printerKind(printer) === 'a4') {
@@ -376,10 +391,6 @@ export function BillDetail({
         },
         ctx,
       );
-      if (printerKind(printer) !== 'a4') {
-        const { queueVoidPrint } = await import('../print/receiptFiles.ts');
-        await queueVoidPrint(db, saleId).catch(() => undefined);
-      }
       if (
         detail.payments.some(
           (payment) =>
@@ -676,15 +687,19 @@ export function BillDetail({
               })}
             </Link>
           ) : null}
-          {printerKind(printer) === 'a4' ? (
-            <button
-              type="button"
-              className={`${buttonQuiet} mt-2`}
-              onClick={() => void voidA4.start()}
-            >
-              {t('office.bill.print_void_notice')}
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className={`${buttonQuiet} mt-2`}
+            onClick={() => {
+              if (printerKind(printer) === 'a4') {
+                void voidA4.start();
+                return;
+              }
+              void voidThermal.start();
+            }}
+          >
+            {t('office.bill.print_void_notice')}
+          </button>
         </div>
       ) : null}
       {detail.replacedSaleId ? (
@@ -1354,6 +1369,7 @@ export function BillDetail({
       {a4.dialog}
       {refundA4.dialog}
       {voidA4.dialog}
+      {voidThermal.dialog}
       {thermal.dialog}
       {refundThermal.dialog}
       {sendOpen ? (

@@ -181,6 +181,15 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
   }) => {
     await sellOne(page);
     await expect(page.getByTestId('bill-status')).toHaveText('Completed');
+    // Even with auto-print on, a refund must not print until the cashier
+    // chooses Print on the saved-refund screen (D-356).
+    await page.evaluate(async () => {
+      await window.__bikriTest?.setKv('printer', {
+        kind: 'thermal',
+        transport: 'system',
+        auto_print: true,
+      });
+    });
     await page
       .getByTestId('sales-detail')
       .getByTestId('page-actions-more')
@@ -192,6 +201,11 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
     await expect(dialog.getByTestId('refund-saved')).toHaveText(
       'Refund saved.',
     );
+    await expect(
+      dialog.getByRole('button', { name: 'Print refund receipt' }),
+    ).toBeVisible();
+    const jobsAfterRefund = await idbAll<Row>(page, 'print_jobs');
+    expect(jobsAfterRefund.filter((j) => j.kind === 'refund')).toHaveLength(0);
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(page.getByTestId('bill-status')).toHaveText('Refunded');
     await expect(page.getByText('Reason: Faulty')).toBeVisible();
@@ -256,6 +270,15 @@ test.describe('Void and reissue (T-042)', () => {
     page,
   }) => {
     await sellOne(page);
+    // Even with auto-print on, neither the reissue nor a plain cancellation
+    // prints until the cashier chooses to (D-356).
+    await page.evaluate(async () => {
+      await window.__bikriTest?.setKv('printer', {
+        kind: 'thermal',
+        transport: 'system',
+        auto_print: true,
+      });
+    });
     const original = await page
       .getByRole('heading', { level: 1 })
       .textContent();
@@ -273,6 +296,9 @@ test.describe('Void and reissue (T-042)', () => {
     await expect(page.getByTestId('cart-line')).toContainText('Earbuds');
     await page.keyboard.press('F8');
     const pay = page.getByRole('dialog', { name: 'Take payment' });
+    await expect(
+      pay.getByRole('checkbox', { name: 'Print receipt' }),
+    ).not.toBeChecked();
     await pay.getByTestId('pay-done').click();
     const done = page.getByRole('dialog', { name: 'Sale complete' });
     await expect(done.getByTestId('sale-saved')).toBeVisible();
@@ -316,6 +342,18 @@ test.describe('Void and reissue (T-042)', () => {
       .click();
     await voidDialog.getByRole('button', { name: 'Yes, cancel bill' }).click();
     await expect(page.getByTestId('bill-status')).toHaveText('Cancelled');
+    const jobsAfterVoid = await idbAll<Row>(page, 'print_jobs');
+    expect(jobsAfterVoid.filter((j) => j.kind === 'void')).toHaveLength(0);
+    const notice = page.getByRole('button', {
+      name: 'Print cancellation notice',
+    });
+    await expect(notice).toBeVisible();
+    await notice.click();
+    const preview = page.getByRole('dialog', { name: 'Print preview' });
+    await expect(preview.getByTestId('thermal-preview')).toBeVisible();
+    await preview.getByRole('button', { name: 'Close', exact: true }).click();
+    const jobsAfterClose = await idbAll<Row>(page, 'print_jobs');
+    expect(jobsAfterClose.filter((j) => j.kind === 'void')).toHaveLength(0);
     const latest = await idbAll<Row>(page, 'sales');
     const voided = latest.find(
       (s) => s.status === 'void' && s.id !== voids[0]?.sale_id,

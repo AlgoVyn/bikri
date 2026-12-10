@@ -39,10 +39,9 @@ export type A4Labels = ReceiptLabels & {
 };
 
 export const englishA4Labels: A4Labels = {
+  // English A4 wording matches the thermal receipt: credit is "Credit (on
+  // ledger)", never "Udhaar", when the shop is in English mode.
   ...englishReceiptLabels,
-  udhaar: 'Udhaar (on khata)',
-  khataBalance: 'Khata balance now',
-  takenOffKhata: 'Taken off khata',
   invoiceTitle: 'INVOICE',
   billedTo: 'Billed to',
   invoiceDetails: 'Invoice details',

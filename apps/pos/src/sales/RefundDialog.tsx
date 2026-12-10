@@ -25,11 +25,7 @@ import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { CART_IDS, emptyCart, isEmptyCart, loadCarts } from '../data/cart.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
-import {
-  hasConfiguredPrinter,
-  type PrinterKv,
-  printerKind,
-} from '../data/receipt.ts';
+import { type PrinterKv, printerKind } from '../data/receipt.ts';
 import { queueRefundPrint } from '../data/refundReceipt.ts';
 import {
   computeRefund,
@@ -194,10 +190,6 @@ export function RefundDialog({
       ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
     [],
   );
-  const printOn =
-    printerKind(printer) === 'a4'
-      ? false
-      : hasConfiguredPrinter(printer) && printer?.auto_print !== false;
   const a4 = useA4PrintAction({
     title: t('ui.a4_refund_title'),
     onError: (message) => toast.push(message, 'error'),
@@ -368,12 +360,13 @@ export function RefundDialog({
           reason,
           method,
           override: approvedBy ? { approved_by: approvedBy } : null,
-          print: printOn,
+          // A refund never prints automatically: the saved-refund screen offers
+          // a manual Print preview, and the cashier chooses whether to print.
+          print: false,
         },
         ctx,
       );
-      if (!printOn && method === 'cash' && plan.amount > 0)
-        void kickDrawerForCash(db);
+      if (method === 'cash' && plan.amount > 0) void kickDrawerForCash(db);
       setDone(String(result.refund.id));
       toast.push(t('office.refund.done'));
     } catch (err) {

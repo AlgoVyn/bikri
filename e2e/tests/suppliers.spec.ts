@@ -265,6 +265,10 @@ test.describe('Suppliers and deliveries (T-045)', () => {
       page.getByRole('heading', { name: 'Return to supplier' }),
     ).toBeVisible();
     await page.getByLabel('Linked delivery').selectOption({ index: 1 });
+    const linkedQtyBox = await page
+      .getByLabel('Return qty Phone X')
+      .boundingBox();
+    expect(linkedQtyBox?.width ?? 0).toBeGreaterThan(120);
     await page.getByLabel('Return qty Phone X').fill('2');
     await expect(page.getByText('Total credit')).toBeVisible();
     await expect(page.getByText('Rs 2,400').first()).toBeVisible();
