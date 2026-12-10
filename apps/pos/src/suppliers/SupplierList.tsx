@@ -29,9 +29,10 @@ import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { downloadText } from '../lib/download.ts';
 import { plainKey, useHotkey } from '../lib/hotkeys.ts';
 import { rememberListScroll } from '../lib/listScroll.ts';
-import { type SortDirection, toggleSortDirection } from '../lib/sort.ts';
+import { toggleSortDirection } from '../lib/sort.ts';
 import { useSearchHotkey } from '../lib/useSearchHotkey.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
+import { useListFilters } from '../state/listFilters.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import {
   dateText,
@@ -59,12 +60,11 @@ export function SupplierList({
   const money = useDisplayMoney();
   const { can } = useCurrentStaff();
   const readOnly = useReadOnly();
-  const [query, setQuery] = useState('');
+  const { query, sort, direction, page } = useListFilters((s) => s.suppliers);
+  const setSuppliers = useListFilters((s) => s.setSuppliers);
+  const setQuery = (next: string) => setSuppliers({ query: next });
+  const setPage = (next: number) => setSuppliers({ page: next });
   const deferredQuery = useDeferredValue(query);
-  const [sort, setSort] = useState<SupplierSort>('name');
-  const [direction, setDirection] = useState<SortDirection>(
-    defaultSupplierSortDirection('name'),
-  );
   const [newOpen, setNewOpen] = useState(false);
   const timeZone = useShopTimeZone();
   // Load the supplier directory once; a keystroke only filters/sorts in memory.
@@ -81,24 +81,48 @@ export function SupplierList({
     [directory, deferredQuery, sort, direction],
   );
 
-  const [page, setPage] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the search changes
-  useEffect(() => setPage(0), [deferredQuery, sort, direction]);
+  const suppliersFilterKey = JSON.stringify([deferredQuery, sort, direction]);
+  const prevSuppliersFilterKey = useRef(suppliersFilterKey);
+  useEffect(() => {
+    if (prevSuppliersFilterKey.current === suppliersFilterKey) return;
+    prevSuppliersFilterKey.current = suppliersFilterKey;
+    setSuppliers({ page: 0 });
+  }, [suppliersFilterKey, setSuppliers]);
   const pageCount = Math.max(1, Math.ceil((data?.rows.length ?? 0) / PAGE));
+  useEffect(() => {
+    if (data && page > pageCount - 1) {
+      setSuppliers({ page: Math.max(0, pageCount - 1) });
+    }
+  }, [data, page, pageCount, setSuppliers]);
   const pageRows = data?.rows.slice(page * PAGE, (page + 1) * PAGE) ?? [];
 
   const applySort = (next: SupplierSort) => {
     if (next === sort) {
-      setDirection(toggleSortDirection);
+      setSuppliers({
+        direction: toggleSortDirection(
+          useListFilters.getState().suppliers.direction,
+        ),
+      });
       return;
     }
-    setSort(next);
-    setDirection(defaultSupplierSortDirection(next));
+    setSuppliers({
+      sort: next,
+      direction: defaultSupplierSortDirection(next),
+    });
   };
   const changeSort = (next: SupplierSort) => {
-    setSort(next);
-    setDirection(defaultSupplierSortDirection(next));
+    setSuppliers({
+      sort: next,
+      direction: defaultSupplierSortDirection(next),
+    });
+  };
+  const toggleDirection = () => {
+    setSuppliers({
+      direction: toggleSortDirection(
+        useListFilters.getState().suppliers.direction,
+      ),
+    });
   };
   const exportCsv = () => {
     if (!data) return;
@@ -209,7 +233,7 @@ export function SupplierList({
                 </select>
                 <SortDirectionButton
                   direction={direction}
-                  onToggle={() => setDirection(toggleSortDirection)}
+                  onToggle={toggleDirection}
                   testId="suppliers-sort-direction"
                 />
               </div>

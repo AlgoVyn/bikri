@@ -59,6 +59,7 @@ import {
 } from '../lib/reportFormat.ts';
 import { shareImage } from '../print/shareImage.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
+import { useListFilters } from '../state/listFilters.ts';
 import { DailyChart, HourlyChart, PaymentMixBar } from './charts.tsx';
 import type { ReportFileMeta } from './reportFile.ts';
 
@@ -172,8 +173,11 @@ function ReportsPageContent() {
     from: stored.from,
     to: stored.to,
   });
-  const [deviceId, setDeviceId] = useState('');
-  const [tab, setTab] = useState<ReportTab>('summary');
+  const { deviceId, tab: rawTab } = useListFilters((s) => s.reports);
+  const setReports = useListFilters((s) => s.setReports);
+  const tab = TABS.some((item) => item.id === rawTab) ? rawTab : 'summary';
+  const setDeviceId = (next: string) => setReports({ deviceId: next });
+  const setTab = (next: ReportTab) => setReports({ tab: next });
   const [slowMovers, setSlowMovers] = useState<SlowMover[] | null>(null);
   const workerRef = useRef<Worker | null>(null);
   // 'starting' must not fall back to the main thread: that computed the whole bundle
@@ -432,6 +436,16 @@ function ReportsPageContent() {
     businessToday,
     dataVersion,
   ]);
+
+  useEffect(() => {
+    if (
+      data &&
+      deviceId !== '' &&
+      !data.devices.some((device) => device.id === deviceId)
+    ) {
+      setReports({ deviceId: '' });
+    }
+  }, [data, deviceId, setReports]);
 
   // Products is the only tab that needs the expensive slow-mover scan. Ask for just
   // that list, so switching tabs never structured-clones the whole report bundle.

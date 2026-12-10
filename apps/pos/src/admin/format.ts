@@ -161,3 +161,34 @@ export function countdownParts(
     done: false,
   };
 }
+
+const ADMIN_FILTER_PREFIX = 'bikri.admin.filter.';
+
+/**
+ * Read tab-scoped filter state for an operator admin list (survives full-page
+ * `<a href>` transitions between `/admin` and `/admin/tenants/:id` without
+ * crossing into browser restarts or shop-side stores).
+ */
+export function readAdminFilter<T>(
+  key: string,
+  validate: (raw: unknown) => T,
+): T {
+  try {
+    const raw = sessionStorage.getItem(`${ADMIN_FILTER_PREFIX}${key}`);
+    if (!raw) return validate(null);
+    return validate(JSON.parse(raw));
+  } catch {
+    return validate(null);
+  }
+}
+
+export function writeAdminFilter(key: string, value: unknown): void {
+  try {
+    sessionStorage.setItem(
+      `${ADMIN_FILTER_PREFIX}${key}`,
+      JSON.stringify(value),
+    );
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+}

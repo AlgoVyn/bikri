@@ -10,7 +10,7 @@ function UdhaarRoute() {
   const { filter } = Route.useSearch();
   return (
     <AreaStrings area="office">
-      <UdhaarWorkspace initialFilter={filter ?? 'all'} />
+      <UdhaarWorkspace initialFilter={filter} />
     </AreaStrings>
   );
 }

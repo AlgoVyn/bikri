@@ -2,6 +2,7 @@
 import { APP_VERSION } from '@bikri/core';
 import { type BikriDb, clearTenantDb, openTenantDb } from '@bikri/db';
 import { clearSoldCache, clearWarmCatalogue } from '../state/catalogue.ts';
+import { resetListFilters } from '../state/listFilters.ts';
 import { request } from '../sync/client.ts';
 import { applyStatus, type StatusPayload } from '../sync/status.ts';
 import { closeDb, getDb } from './db.ts';
@@ -107,6 +108,7 @@ export async function enrolDevice(
     },
   });
   closeDb();
+  resetListFilters();
   clearSearchCache();
   clearSoldCache();
   clearWarmCatalogue();
@@ -290,6 +292,7 @@ export async function leaveShop(db: BikriDb): Promise<void> {
   const id = db.tenantId;
   db.close();
   closeDb();
+  resetListFilters();
   clearSearchCache();
   clearSoldCache();
   clearWarmCatalogue();

@@ -58,6 +58,10 @@ import {
   useSold30,
 } from '../state/catalogue.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
+import {
+  defaultProductsFilters,
+  useListFilters,
+} from '../state/listFilters.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 
 const LabelsDialog = lazy(() =>
@@ -78,10 +82,12 @@ export function ProductList({
   embedded = false,
   detailOpen = false,
   selectedId,
+  initialStock,
 }: {
   embedded?: boolean;
   detailOpen?: boolean;
   selectedId?: string;
+  initialStock?: StockFilter;
 } = {}) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -89,13 +95,18 @@ export function ProductList({
   const toast = useToast();
   const readOnly = useReadOnly();
   const searchRef = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState('');
-  const [categoryId, setCategoryId] = useState('');
-  const [stock, setStock] = useState<StockFilter>('all');
-  const [sort, setSort] = useState<ProductSort>('name');
-  const [direction, setDirection] = useState<SortDirection>(
-    defaultProductSortDirection('name'),
+  const { query, categoryId, stock, sort, direction } = useListFilters(
+    (s) => s.products,
   );
+  const setProducts = useListFilters((s) => s.setProducts);
+  const setQuery = (next: string) => setProducts({ query: next });
+  const setCategoryId = (next: string) => setProducts({ categoryId: next });
+  const setStock = (next: StockFilter) => setProducts({ stock: next });
+  useEffect(() => {
+    if (!initialStock) return;
+    setProducts({ query: '', categoryId: '', stock: initialStock });
+    void navigate({ to: '/products', search: {}, replace: true });
+  }, [initialStock, setProducts, navigate]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [samplePending, setSamplePending] = useState(false);
   const [selecting, setSelecting] = useState(false);
@@ -114,10 +125,18 @@ export function ProductList({
       setSamplePending(false);
     }
   };
+  const privacy = usePrivacyActive();
+  // Cost is masked by MoneyText, but a margin % and the sold-value columns would
+  // still reveal it; privacy mode drops the cost/margin columns entirely.
+  const showCost = can('cost.view') && !privacy;
+  const effectiveSort: ProductSort =
+    !showCost && (sort === 'cost' || sort === 'margin') ? 'name' : sort;
+  const effectiveDirection: SortDirection =
+    effectiveSort === sort ? direction : defaultProductSortDirection('name');
   const activeFilters =
     (categoryId ? 1 : 0) +
     (stock !== 'all' ? 1 : 0) +
-    (sort !== 'name' || direction !== 'asc' ? 1 : 0);
+    (effectiveSort !== 'name' || effectiveDirection !== 'asc' ? 1 : 0);
   const deferredQuery = useDeferredValue(query);
   const sold = useSold30();
   const shop = useLiveQuery(() => getDb().shop.get('shop'), []);
@@ -147,8 +166,8 @@ export function ProductList({
       categoryId: categoryId && categoryId !== '__bundles' ? categoryId : null,
       kind: categoryId === '__bundles' ? 'bundle' : undefined,
       stock,
-      sort,
-      direction,
+      sort: effectiveSort,
+      direction: effectiveDirection,
       language: i18n.language,
     });
   }, [
@@ -156,16 +175,23 @@ export function ProductList({
     deferredQuery,
     categoryId,
     stock,
-    sort,
-    direction,
+    effectiveSort,
+    effectiveDirection,
     i18n.language,
   ]);
   const total = baseRows?.length;
-  const categories = useLiveQuery(() => listCategoryOptions(getDb()), []) ?? [];
-  const privacy = usePrivacyActive();
-  // Cost is masked by MoneyText, but a margin % and the sold-value columns would
-  // still reveal it; privacy mode drops the cost/margin columns entirely.
-  const showCost = can('cost.view') && !privacy;
+  const loadedCategories = useLiveQuery(() => listCategoryOptions(getDb()), []);
+  const categories = loadedCategories ?? [];
+  useEffect(() => {
+    if (
+      loadedCategories !== undefined &&
+      categoryId !== '' &&
+      categoryId !== '__bundles' &&
+      !loadedCategories.some((c) => c.id === categoryId)
+    ) {
+      setProducts({ categoryId: '' });
+    }
+  }, [loadedCategories, categoryId, setProducts]);
   const canEdit = can('catalog.edit') && !readOnly;
   // Printing labels does not write business data; keep it available in a read-only shop.
   const canLabel = can('catalog.edit') || can('purchase.create');
@@ -178,19 +204,29 @@ export function ProductList({
     });
   }, []);
   const applySort = (next: ProductSort) => {
-    if (next === sort) {
-      setDirection((current) => (current === 'asc' ? 'desc' : 'asc'));
+    if (next === effectiveSort) {
+      setProducts({
+        sort: effectiveSort,
+        direction: effectiveDirection === 'asc' ? 'desc' : 'asc',
+      });
       return;
     }
-    setSort(next);
-    setDirection(defaultProductSortDirection(next));
+    setProducts({
+      sort: next,
+      direction: defaultProductSortDirection(next),
+    });
   };
   const changeSort = (next: ProductSort) => {
-    setSort(next);
-    setDirection(defaultProductSortDirection(next));
+    setProducts({
+      sort: next,
+      direction: defaultProductSortDirection(next),
+    });
   };
   const toggleDirection = () =>
-    setDirection((current) => (current === 'asc' ? 'desc' : 'asc'));
+    setProducts({
+      sort: effectiveSort,
+      direction: effectiveDirection === 'asc' ? 'desc' : 'asc',
+    });
 
   useHotkey(plainKey('n'), () => void navigate({ to: '/products/new' }), {
     enabled: canEdit,
@@ -401,7 +437,7 @@ export function ProductList({
                     <select
                       aria-label={t('products.sort')}
                       className={`${selectClass} min-w-0 flex-1`}
-                      value={sort}
+                      value={effectiveSort}
                       onChange={(e) =>
                         changeSort(e.target.value as ProductSort)
                       }
@@ -423,7 +459,7 @@ export function ProductList({
                       <option value="best">{t('products.sort_best')}</option>
                     </select>
                     <SortDirectionButton
-                      direction={direction}
+                      direction={effectiveDirection}
                       onToggle={toggleDirection}
                       testId="products-sort-direction"
                     />
@@ -447,11 +483,7 @@ export function ProductList({
                 type="button"
                 className={buttonQuiet}
                 onClick={() => {
-                  setQuery('');
-                  setCategoryId('');
-                  setStock('all');
-                  setSort('name');
-                  setDirection(defaultProductSortDirection('name'));
+                  setProducts(defaultProductsFilters());
                 }}
               >
                 {t('common.clear_filters')}
@@ -462,8 +494,8 @@ export function ProductList({
               <ListHeader
                 showCost={showCost}
                 embedded={embedded}
-                sort={sort}
-                direction={direction}
+                sort={effectiveSort}
+                direction={effectiveDirection}
                 onSort={applySort}
               />
               <VirtualRows

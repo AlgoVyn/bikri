@@ -2,6 +2,13 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.30] — 2026-12-10
+
+### Filter persistence, Home deep-links and quotation item peeks
+- **Session filter persistence:** Shop list, report, activity and statement filters (`products`, `sales`, `quotations`, `udhaar`, `suppliers`, `reports` tab/device, `activity` filters/range/page, and per-party statement date ranges) are retained in an in-memory session store (`apps/pos/src/state/listFilters.ts`) across detail and subpage round-trips, and auto-reset on PIN lock, staff switch, device enrolment and Leave this shop. Paginated lists preserve restored page numbers across initial mount, clamp out-of-range pages, guard against stale category/staff/device IDs after sync or deletion, and fall back `Products` cost/margin sorting safely under Privacy Mode. `TenantsPage` and `RequestsPage` keep tab-scoped filters in `sessionStorage` (`bikri.admin.filter.*`) across operator `<a href>` navigations.
+- **Home attention deep-links & Quotations date key:** Clicking low-stock or over-limit items on Home opens `/products?stock=low` and `/udhaar?filter=over_limit` (consumed into session state and stripped via `replace: true` so master–detail navigation preserves the filter). Quotations now stores its device-local date range under `bikri.filter.quotations` independently of Sales.
+- **Quotation item peeks:** Standalone items, bundle headers and bundle component lines on Quotation detail open the read-only product peek (`D-296`, matching Bill detail), while quick-sale lines and archived products remain plain text.
+
 ## [1.2.29] — 2026-12-08
 
 ### Delivery details, slip layout and stock visibility

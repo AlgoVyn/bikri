@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SearchIcon, StoreIcon } from '../components/icons.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
@@ -10,7 +10,9 @@ import {
   formatCount,
   formatWhen,
   knownStatuses,
+  readAdminFilter,
   statusLabelKey,
+  writeAdminFilter,
 } from './format.ts';
 import type { TenantListItem } from './types.ts';
 import {
@@ -25,12 +27,39 @@ import {
 
 const PAGE_SIZE = 20;
 
+type TenantsFilter = { search: string; status: string; page: number };
+const KNOWN_TENANT_STATUSES = new Set<string>(knownStatuses());
+
+function validateTenantsFilter(raw: unknown): TenantsFilter {
+  const obj =
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const search = typeof obj.search === 'string' ? obj.search : '';
+  const status =
+    typeof obj.status === 'string' && KNOWN_TENANT_STATUSES.has(obj.status)
+      ? obj.status
+      : '';
+  const page =
+    typeof obj.page === 'number' && Number.isInteger(obj.page) && obj.page >= 1
+      ? obj.page
+      : 1;
+  return { search, status, page };
+}
+
 export function TenantsPage() {
   const { t, i18n } = useTranslation();
   const query = useAdminQuery('tenants', listTenants);
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
-  const [page, setPage] = useState(1);
+  const [filter, setFilter] = useState<TenantsFilter>(() =>
+    readAdminFilter('tenants', validateTenantsFilter),
+  );
+  useEffect(() => {
+    writeAdminFilter('tenants', filter);
+  }, [filter]);
+  const updateFilter = (patch: Partial<TenantsFilter>) =>
+    setFilter((prev) => ({ ...prev, ...patch }));
+  const { search, status, page } = filter;
+  const setSearch = (next: string) => updateFilter({ search: next, page: 1 });
+  const setStatus = (next: string) => updateFilter({ status: next, page: 1 });
+  const setPage = (next: number) => updateFilter({ page: next });
   const lang = i18n.language;
   const wide = useMediaQuery('(min-width: 768px)');
   if (query.data === null) {
@@ -55,9 +84,7 @@ export function TenantsPage() {
   const shown = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
   const filtering = needle !== '' || status !== '';
   const clear = () => {
-    setSearch('');
-    setStatus('');
-    setPage(1);
+    updateFilter({ search: '', status: '', page: 1 });
   };
 
   return (
@@ -84,10 +111,7 @@ export function TenantsPage() {
               className={searchInputClass}
               placeholder={t('admin.search_shops_placeholder')}
               value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(1);
-              }}
+              onChange={(event) => setSearch(event.target.value)}
             />
           </label>
           <label className="flex items-center gap-2 text-small">
@@ -95,10 +119,7 @@ export function TenantsPage() {
             <select
               className="h-11 rounded-control border border-border-strong bg-surface px-2 text-text"
               value={status}
-              onChange={(event) => {
-                setStatus(event.target.value);
-                setPage(1);
-              }}
+              onChange={(event) => setStatus(event.target.value)}
             >
               <option value="">{t('admin.all_statuses')}</option>
               {knownStatuses().map((item) => (

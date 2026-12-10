@@ -60,6 +60,7 @@ import { useThermalPrintAction } from '../print/ThermalPrintDialog.tsx';
 import { useSellStore } from '../sell/sellStore.ts';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
+import { useListFilters } from '../state/listFilters.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { billVisible } from '../state/reportScope.ts';
 import { CustomerDialog } from './CustomerDialog.tsx';
@@ -91,8 +92,19 @@ export function CustomerStatement({
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [promiseOpen, setPromiseOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const rangeKey = `customer:${customerId}`;
+  const partyRange = useListFilters((s) => s.partyRanges[rangeKey]);
+  const setPartyRange = useListFilters((s) => s.setPartyRange);
+  const from = partyRange?.from ?? '';
+  const to = partyRange?.to ?? '';
+  const setFrom = (next: string) => {
+    const current = useListFilters.getState().partyRanges[rangeKey];
+    setPartyRange(rangeKey, { from: next, to: current?.to ?? '' });
+  };
+  const setTo = (next: string) => {
+    const current = useListFilters.getState().partyRanges[rangeKey];
+    setPartyRange(rangeKey, { from: current?.from ?? '', to: next });
+  };
   const [visibleRows, setVisibleRows] = useState(STATEMENT_PAGE);
   const tableRef = useRef<HTMLElement>(null);
   const [sendOpen, setSendOpen] = useState(false);

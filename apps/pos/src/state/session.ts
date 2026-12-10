@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { resetListFilters } from './listFilters.ts';
 
 /** Unlocked staff (05 §4): kept in memory only, never persisted. */
 export type Session = {
@@ -20,12 +21,21 @@ type SessionState = {
   setAfterSetup: (path: '/' | '/products/import') => void;
 };
 
-export const useSession = create<SessionState>((set) => ({
+export const useSession = create<SessionState>((set, get) => ({
   session: null,
   justSetUp: false,
   afterSetup: '/',
   setJustSetUp: (justSetUp) => set({ justSetUp }),
   setAfterSetup: (afterSetup) => set({ afterSetup }),
-  unlock: (session) => set({ session }),
-  lock: () => set({ session: null }),
+  unlock: (session) => {
+    const prevStaffId = get().session?.staff_id;
+    if (prevStaffId !== undefined && prevStaffId !== session.staff_id) {
+      resetListFilters();
+    }
+    set({ session });
+  },
+  lock: () => {
+    resetListFilters();
+    set({ session: null });
+  },
 }));

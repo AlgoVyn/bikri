@@ -34,7 +34,7 @@ The Sales page gains a compact segmented tab row under its page header:
 ### Quotations list
 
 1. **Page header**: pastel quote icon, title `Quotations`, subtitle “Prices you have given to customers”. `New quote` is the one filled primary action, with `Export CSV` quiet beside it.
-2. **Date range** (shared with Bills, remembered on this device, default `Today`): Today, Yesterday, 7 days, 30 days, This month, Custom. Dates after today are clamped. It filters both the list and the summary.
+2. **Date range** (remembered on this device independently of Bills, `D-355`, default `Today`): Today, Yesterday, 7 days, 30 days, This month, Custom. Dates after today are clamped. It filters both the list and the summary.
 3. **Surface**: one list surface containing the toolbar, summary strip and rows, never three separate cards.
 4. **Toolbar**: search (quote no, customer name/phone, product name) with `F2`; status (All, Open, Converted, Expired, Cancelled); sort (Newest first, Oldest first, Total highest, Total lowest, Valid until soonest). The search is debounced at 0 ms because it reads Dexie locally.
 5. **Summary strip**: `Open quotes` (count), `Open value` (Σ open totals), `Converted this month` (count and value) and `Expiring soon` (count in warning colour when non-zero; `valid_until` within 7 days). Figures respect the salary/privacy mask ([08 §4](../08-ux-guidelines.md#4-language-rtl-and-numbers)).
@@ -54,7 +54,7 @@ The Sales page gains a compact segmented tab row under its page header:
 
 1. **Customer strip**: avatar/initials, customer name and phone, current khata balance if the customer still exists, `Change` to edit the customer on an open quote. Walk-in shows “Walk-in customer · No phone”. The quote stores its own name/phone snapshot, so renaming or deleting the customer later never changes a printed quote.
 2. **Notice banner**: `Quotation only — this is not a tax invoice.` For an expired quote, a warning banner replaces it: `This quotation expired on 22 Nov 2026. Convert at today's prices, or use the quoted prices with a manager approval.`
-3. **Lines table**: item, qty, unit price, discount, line total. Bundle groups use the same block as a bill: one bundle header with a neutral `Bundle` pill, then the component names and total quantities, with no component prices. Quick-sale lines show their typed name; deleted products remain readable from the snapshot. Line notes (serial/IMEI) appear under the name.
+3. **Lines table**: item, qty, unit price, discount, line total. Bundle groups use the same block as a bill: one bundle header with a neutral `Bundle` pill, then the component names and total quantities, with no component prices. Like Bill detail, a live product name or bundle header opens a read-only product peek (`D-296`, dotted underline + chevron; `Open full product` opens the detail and keeps a back path to the quotation); quick-sale lines show their typed name and deleted products remain readable as plain text from the snapshot. Line notes (serial/IMEI) appear under the name.
 4. **Totals**: `Subtotal (n items)`, `Item discounts`, `Discount`, `Sales tax` (or the inclusive line under the total), `Rounding` when non-zero, and `Total`. These are the values stored on the quote, not recomputed from today's prices.
 5. **Terms/notes**: the optional note, printed and sent with the quote.
 6. **Footer**: created by, device, and the conversion state.
