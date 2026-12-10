@@ -1,4 +1,5 @@
 import { MasterDetail } from '../components/MasterDetail.tsx';
+import type { StockFilter } from '../data/catalog.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { ProductDetailPage } from './ProductDetail.tsx';
 import { ProductList } from './ProductList.tsx';
@@ -7,9 +8,11 @@ import { ProductList } from './ProductList.tsx';
 function ProductWorkspaceContent({
   id,
   adjust = false,
+  initialStock,
 }: {
   id?: string;
   adjust?: boolean;
+  initialStock?: StockFilter;
 }) {
   return (
     <MasterDetail
@@ -18,6 +21,7 @@ function ProductWorkspaceContent({
           embedded={id !== undefined}
           detailOpen={id !== undefined}
           selectedId={id}
+          initialStock={initialStock}
         />
       }
       detail={

@@ -169,6 +169,11 @@ const ATTENTION_LINK: Record<string, string> = {
   held_expiring: '/sell',
 };
 
+const ATTENTION_SEARCH: Record<string, Record<string, string> | undefined> = {
+  low_stock: { stock: 'low' },
+  over_limit: { filter: 'over_limit' },
+};
+
 /** Home (screens/04). */
 export function HomePage() {
   const { t, i18n } = useTranslation();
@@ -653,6 +658,7 @@ export function HomePage() {
                     <li key={item.kind}>
                       <Link
                         to={ATTENTION_LINK[item.kind] ?? '/'}
+                        search={ATTENTION_SEARCH[item.kind]}
                         className={`flex min-h-12 items-center gap-3 px-4 py-3 text-small font-medium transition-colors duration-150 hover:bg-surface-2 ${attentionTone(item)}`}
                         data-testid={`attn-${item.kind}`}
                       >

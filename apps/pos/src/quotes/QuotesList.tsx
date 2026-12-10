@@ -53,6 +53,7 @@ import { rememberListScroll } from '../lib/listScroll.ts';
 import { useSearchHotkey } from '../lib/useSearchHotkey.ts';
 import { useSellStore } from '../sell/sellStore.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
+import { type QuoteSort, useListFilters } from '../state/listFilters.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { quoteVisible, seesAllDates } from '../state/reportScope.ts';
 
@@ -72,9 +73,6 @@ const STATUS_FILTERS: Array<'' | QuoteDisplayStatus> = [
   'expired',
   'cancelled',
 ];
-
-const SORT_OPTIONS = ['date', 'total', 'validity'] as const;
-type QuoteSort = (typeof SORT_OPTIONS)[number];
 
 const PRESET_IDS = PRESETS.map((option) => option.id);
 const QUOTE_COLLATOR = new Intl.Collator(undefined, { numeric: true });
@@ -225,15 +223,28 @@ function QuotesListContent({
   const setActive = useSellStore((s) => s.setActive);
   const timeZone = useShopTimeZone();
   const { today } = useBusinessDates(timeZone);
-  const [query, setQuery] = useState('');
+  const { query, status, sort, direction, page } = useListFilters(
+    (s) => s.quotes,
+  );
+  const setQuotes = useListFilters((s) => s.setQuotes);
   const deferredQuery = useDeferredValue(query);
+  const setQuery = (next: string) => setQuotes({ query: next });
   const searchRef = useRef<HTMLInputElement>(null);
-  const [status, setStatus] = useState<'' | QuoteDisplayStatus>('');
-  const [sort, setSort] = useState<QuoteSort>('date');
-  const [direction, setDirection] = useState<'asc' | 'desc'>('desc');
+  const setStatus = (next: '' | QuoteDisplayStatus) =>
+    setQuotes({ status: next });
+  const setSort = (next: QuoteSort) => setQuotes({ sort: next });
+  const setDirection = (
+    next: 'asc' | 'desc' | ((current: 'asc' | 'desc') => 'asc' | 'desc'),
+  ) => {
+    const resolved =
+      typeof next === 'function'
+        ? next(useListFilters.getState().quotes.direction)
+        : next;
+    setQuotes({ direction: resolved });
+  };
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [stored] = useState(() =>
-    readDateFilter('sales', PRESET_IDS, 'today', today),
+    readDateFilter('quotations', PRESET_IDS, 'today', today),
   );
   const [preset, setPreset] = useState<(typeof PRESETS)[number]['id']>(
     stored.preset,
@@ -243,7 +254,7 @@ function QuotesListContent({
     to: stored.to,
   });
   const [selected, setSelected] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
+  const setPage = (next: number) => setQuotes({ page: next });
   const selectedId = routeSelectedId ?? selected;
   const limited = !seesAllDates(role, support, can('report.view'));
   const activeFilters =
@@ -255,7 +266,8 @@ function QuotesListContent({
   );
   const rangeError = preset === 'custom' && custom.from > custom.to;
   useEffect(() => {
-    if (!limited) rememberDateFilter('sales', preset, custom.from, custom.to);
+    if (!limited)
+      rememberDateFilter('quotations', preset, custom.from, custom.to);
   }, [preset, custom.from, custom.to, limited]);
   const runPreset = (next: (typeof PRESETS)[number]['id']) => {
     setPreset(next);
@@ -414,10 +426,25 @@ function QuotesListContent({
   }, [data, deferredQuery, status, sort, direction, today]);
 
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE));
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on a new range/filter even when the row count is unchanged
+  const quotesFilterKey = JSON.stringify([
+    range.from,
+    range.to,
+    deferredQuery,
+    status,
+    sort,
+    direction,
+  ]);
+  const prevQuotesFilterKey = useRef(quotesFilterKey);
   useEffect(() => {
-    setPage(0);
-  }, [rows.length, range.from, range.to, status, sort, direction]);
+    if (prevQuotesFilterKey.current === quotesFilterKey) return;
+    prevQuotesFilterKey.current = quotesFilterKey;
+    setQuotes({ page: 0 });
+  }, [quotesFilterKey, setQuotes]);
+  useEffect(() => {
+    if (data && page > pageCount - 1) {
+      setQuotes({ page: Math.max(0, pageCount - 1) });
+    }
+  }, [data, page, pageCount, setQuotes]);
   const pageRows = rows.slice(page * PAGE, (page + 1) * PAGE);
 
   const summary = useMemo(() => {
@@ -449,10 +476,13 @@ function QuotesListContent({
   }, [data, today]);
 
   const clearFilters = () => {
-    setQuery('');
-    setStatus('');
-    setSort('date');
-    setDirection('desc');
+    setQuotes({
+      query: '',
+      status: '',
+      sort: 'date',
+      direction: 'desc',
+      page: 0,
+    });
   };
 
   useHotkey(

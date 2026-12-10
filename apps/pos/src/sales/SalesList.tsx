@@ -77,10 +77,11 @@ import {
   statusTone,
   timeText,
 } from '../lib/salesFormat.ts';
-import { type SortDirection, toggleSortDirection } from '../lib/sort.ts';
+import { toggleSortDirection } from '../lib/sort.ts';
 import { useSearchHotkey } from '../lib/useSearchHotkey.ts';
 import { useSellStore } from '../sell/sellStore.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
+import { useListFilters } from '../state/listFilters.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { cashierTodayOnly, quoteVisible } from '../state/reportScope.ts';
 import { BackdateDialog } from './BackdateDialog.tsx';
@@ -211,18 +212,17 @@ function SalesListContent({
     from: stored.from,
     to: stored.to,
   });
-  const [query, setQuery] = useState('');
+  const { query, method, status, staffId, deviceId, sort, direction, page } =
+    useListFilters((s) => s.sales);
+  const setSales = useListFilters((s) => s.setSales);
   const deferredQuery = useDeferredValue(query);
-  const [method, setMethod] = useState<MethodFilter | ''>('');
-  const [status, setStatus] = useState<SaleStatus | ''>('');
-  const [staffId, setStaffId] = useState('');
-  const [deviceId, setDeviceId] = useState('');
-  const [sort, setSort] = useState<SaleSort>('time');
-  const [direction, setDirection] = useState<SortDirection>(
-    defaultSaleSortDirection('time'),
-  );
+  const setQuery = (next: string) => setSales({ query: next });
+  const setMethod = (next: MethodFilter | '') => setSales({ method: next });
+  const setStatus = (next: SaleStatus | '') => setSales({ status: next });
+  const setStaffId = (next: string) => setSales({ staffId: next });
+  const setDeviceId = (next: string) => setSales({ deviceId: next });
+  const setPage = (next: number) => setSales({ page: next });
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [page, setPage] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const listTop = useRef<HTMLDivElement>(null);
   const toast = useToast();
@@ -241,15 +241,28 @@ function SalesListContent({
   useSearchHotkey(searchRef);
   const applySort = (next: SaleSort) => {
     if (next === sort) {
-      setDirection(toggleSortDirection);
+      setSales({
+        direction: toggleSortDirection(
+          useListFilters.getState().sales.direction,
+        ),
+      });
       return;
     }
-    setSort(next);
-    setDirection(defaultSaleSortDirection(next));
+    setSales({
+      sort: next,
+      direction: defaultSaleSortDirection(next),
+    });
   };
   const changeSort = (next: SaleSort) => {
-    setSort(next);
-    setDirection(defaultSaleSortDirection(next));
+    setSales({
+      sort: next,
+      direction: defaultSaleSortDirection(next),
+    });
+  };
+  const toggleDirection = () => {
+    setSales({
+      direction: toggleSortDirection(useListFilters.getState().sales.direction),
+    });
   };
 
   useEffect(() => {
@@ -511,36 +524,52 @@ function SalesListContent({
     branchId,
     page,
   ]);
-  const options = useLiveQuery(() => salesFilterOptions(getDb()), []) ?? {
+  const loadedOptions = useLiveQuery(() => salesFilterOptions(getDb()), []);
+  const options = loadedOptions ?? {
     staff: [],
     devices: [],
   };
+  useEffect(() => {
+    if (!loadedOptions) return;
+    const patch: { staffId?: string; deviceId?: string } = {};
+    if (staffId && !loadedOptions.staff.some((s) => s.id === staffId)) {
+      patch.staffId = '';
+    }
+    if (deviceId && !loadedOptions.devices.some((d) => d.id === deviceId)) {
+      patch.deviceId = '';
+    }
+    if (patch.staffId !== undefined || patch.deviceId !== undefined) {
+      setSales(patch);
+    }
+  }, [loadedOptions, staffId, deviceId, setSales]);
 
-  // A new filter starts again at the first page.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the query changes
-  useEffect(
-    () => setPage(0),
-    [
-      preset,
-      custom.from,
-      custom.to,
-      query,
-      method,
-      status,
-      staffId,
-      deviceId,
-      sort,
-      direction,
-    ],
-  );
+  // A new filter starts again at the first page, without resetting restored state on mount.
+  const salesFilterKey = JSON.stringify([
+    preset,
+    custom.from,
+    custom.to,
+    query,
+    method,
+    status,
+    staffId,
+    deviceId,
+    sort,
+    direction,
+  ]);
+  const prevSalesFilterKey = useRef(salesFilterKey);
+  useEffect(() => {
+    if (prevSalesFilterKey.current === salesFilterKey) return;
+    prevSalesFilterKey.current = salesFilterKey;
+    setSales({ page: 0 });
+  }, [salesFilterKey, setSales]);
 
   // The worker returns one page, split inside a busy day as well as between days.
   const pageDays = pageData?.days ?? [];
   const pageCount = pageData?.pageCount ?? 1;
   useEffect(() => {
     if (pageData && page > pageData.pageCount - 1)
-      setPage(Math.max(0, pageData.pageCount - 1));
-  }, [page, pageData]);
+      setSales({ page: Math.max(0, pageData.pageCount - 1) });
+  }, [page, pageData, setSales]);
 
   const runPreset = (next: SalesPreset) => {
     setPreset(next);
@@ -856,7 +885,7 @@ function SalesListContent({
                     </select>
                     <SortDirectionButton
                       direction={direction}
-                      onToggle={() => setDirection(toggleSortDirection)}
+                      onToggle={toggleDirection}
                       testId="sales-sort-direction"
                     />
                   </div>
@@ -906,11 +935,13 @@ function SalesListContent({
               onAction={
                 query || method || status || staffId || deviceId
                   ? () => {
-                      setQuery('');
-                      setMethod('');
-                      setStatus('');
-                      setStaffId('');
-                      setDeviceId('');
+                      setSales({
+                        query: '',
+                        method: '',
+                        status: '',
+                        staffId: '',
+                        deviceId: '',
+                      });
                     }
                   : () => void navigate({ to: '/sell' })
               }

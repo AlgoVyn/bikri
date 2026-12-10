@@ -1,6 +1,6 @@
 import { businessDate } from '@bikri/core';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buttonQuiet } from '../components/classes.ts';
 import { DateField } from '../components/DateField.tsx';
@@ -21,6 +21,10 @@ import { AreaStrings } from '../i18n/areas.tsx';
 import { downloadText } from '../lib/download.ts';
 import { addDays, longDate, timeText } from '../lib/reportFormat.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
+import {
+  defaultActivityFilters,
+  useListFilters,
+} from '../state/listFilters.ts';
 import { SettingsGuard } from './Guard.tsx';
 import { SettingsPageLayout } from './Layout.tsx';
 
@@ -46,24 +50,22 @@ function ActivityContent() {
   const timeZone = useShopTimeZone();
   // The shop's business date, not the device's Karachi date (13 §3).
   const today = businessDate(Date.now(), timeZone);
-  const [filters, setFilters] = useState<AuditFilters>(() => ({
-    from: addDays(today, -29),
-    to: today,
-  }));
-  // A late time-zone read must not overwrite a filter the owner already changed.
-  const seededToday = useRef(today);
-  useEffect(() => {
-    if (seededToday.current === today) return;
-    const previous = seededToday.current;
-    seededToday.current = today;
-    setFilters((current) =>
-      current.to === previous && current.from === addDays(previous, -29)
-        ? { ...current, from: addDays(today, -29), to: today }
-        : current.to === previous
-          ? { ...current, to: today }
-          : current,
-    );
-  }, [today]);
+  const stored = useListFilters((s) => s.activity);
+  const setActivity = useListFilters((s) => s.setActivity);
+  const to = stored.to ?? today;
+  let from = stored.from ?? addDays(today, -29);
+  if (from > to) from = to;
+  const page = stored.page;
+  const filters: AuditFilters = useMemo(
+    () => ({
+      from,
+      to,
+      action: stored.action || undefined,
+      staffId: stored.staffId || undefined,
+      deviceId: stored.deviceId || undefined,
+    }),
+    [from, to, stored.action, stored.staffId, stored.deviceId],
+  );
   const options = useLiveQuery(
     () =>
       safeDbQuery(async () => {
@@ -83,6 +85,22 @@ function ActivityContent() {
       }, undefined),
     [],
   );
+  useEffect(() => {
+    if (!options) return;
+    const patch: { staffId?: string; deviceId?: string } = {};
+    if (stored.staffId && !options.staff.some((s) => s.id === stored.staffId)) {
+      patch.staffId = '';
+    }
+    if (
+      stored.deviceId &&
+      !options.devices.some((d) => d.id === stored.deviceId)
+    ) {
+      patch.deviceId = '';
+    }
+    if (patch.staffId !== undefined || patch.deviceId !== undefined) {
+      setActivity(patch);
+    }
+  }, [options, stored.staffId, stored.deviceId, setActivity]);
   const auditRows = useLiveQuery(
     () =>
       safeDbQuery(
@@ -96,20 +114,33 @@ function ActivityContent() {
     [auditRows, filters],
   );
   const update = (patch: Partial<AuditFilters>) =>
-    setFilters((current) => ({ ...current, ...patch }));
-  const [page, setPage] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the range/filter changes
-  useEffect(
-    () => setPage(0),
-    [
-      filters.from,
-      filters.to,
-      filters.action,
-      filters.staffId,
-      filters.deviceId,
-    ],
-  );
+    setActivity({
+      ...('from' in patch ? { from: patch.from ?? null } : {}),
+      ...('to' in patch ? { to: patch.to ?? null } : {}),
+      ...('action' in patch ? { action: patch.action ?? '' } : {}),
+      ...('staffId' in patch ? { staffId: patch.staffId ?? '' } : {}),
+      ...('deviceId' in patch ? { deviceId: patch.deviceId ?? '' } : {}),
+    });
+  const setPage = (next: number) => setActivity({ page: next });
+  const activityFilterKey = JSON.stringify([
+    from,
+    to,
+    stored.action,
+    stored.staffId,
+    stored.deviceId,
+  ]);
+  const prevActivityFilterKey = useRef(activityFilterKey);
+  useEffect(() => {
+    if (prevActivityFilterKey.current === activityFilterKey) return;
+    prevActivityFilterKey.current = activityFilterKey;
+    setActivity({ page: 0 });
+  }, [activityFilterKey, setActivity]);
   const pageCount = Math.max(1, Math.ceil((rows?.length ?? 0) / PAGE));
+  useEffect(() => {
+    if (rows !== undefined && page > pageCount - 1) {
+      setActivity({ page: Math.max(0, pageCount - 1) });
+    }
+  }, [rows, page, pageCount, setActivity]);
   const pageRows = rows?.slice(page * PAGE, (page + 1) * PAGE) ?? [];
   return (
     <SettingsPageLayout title={t('office.activity.title')} icon={<ClockIcon />}>
@@ -209,9 +240,7 @@ function ActivityContent() {
             icon={<ClockIcon />}
             message={t('office.activity.empty')}
             actionLabel={t('common.clear_filters')}
-            onAction={() =>
-              setFilters({ from: addDays(today, -29), to: today })
-            }
+            onAction={() => setActivity(defaultActivityFilters())}
           />
         ) : null}
         {rows && rows.length > 0 ? (

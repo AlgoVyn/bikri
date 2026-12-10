@@ -4,7 +4,13 @@ import { ClockIcon, SearchIcon } from '../components/icons.tsx';
 import { PageHeader } from '../components/PageHeader.tsx';
 import { searchInputClass, searchWrapperClass } from '../components/search.ts';
 import { listShopRequests, useAdminQuery } from './api.ts';
-import { adminHref, formatCount, formatWhen } from './format.ts';
+import {
+  adminHref,
+  formatCount,
+  formatWhen,
+  readAdminFilter,
+  writeAdminFilter,
+} from './format.ts';
 import type { ShopRequest, ShopRequestStatus } from './types.ts';
 import {
   AdminErrorState,
@@ -53,12 +59,39 @@ function emailState(row: ShopRequest, t: (key: string) => string): string {
   return t('admin.request_email_not_added');
 }
 
+type RequestsFilter = { status: string; search: string; page: number };
+const KNOWN_REQUEST_STATUSES = new Set<string>(STATUSES);
+
+function validateRequestsFilter(raw: unknown): RequestsFilter {
+  const obj =
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const status =
+    typeof obj.status === 'string' && KNOWN_REQUEST_STATUSES.has(obj.status)
+      ? obj.status
+      : '';
+  const search = typeof obj.search === 'string' ? obj.search : '';
+  const page =
+    typeof obj.page === 'number' && Number.isInteger(obj.page) && obj.page >= 1
+      ? obj.page
+      : 1;
+  return { status, search, page };
+}
+
 export function RequestsPage() {
   const { t, i18n } = useTranslation();
-  const [status, setStatus] = useState('');
-  const [search, setSearch] = useState('');
-  const [querySearch, setQuerySearch] = useState('');
-  const [page, setPage] = useState(1);
+  const [filter, setFilter] = useState<RequestsFilter>(() =>
+    readAdminFilter('requests', validateRequestsFilter),
+  );
+  useEffect(() => {
+    writeAdminFilter('requests', filter);
+  }, [filter]);
+  const updateFilter = (patch: Partial<RequestsFilter>) =>
+    setFilter((prev) => ({ ...prev, ...patch }));
+  const { status, search, page } = filter;
+  const setStatus = (next: string) => updateFilter({ status: next, page: 1 });
+  const setSearch = (next: string) => updateFilter({ search: next, page: 1 });
+  const setPage = (next: number) => updateFilter({ page: next });
+  const [querySearch, setQuerySearch] = useState(() => search.trim());
   // One request per pause, not one per keystroke (the endpoint scans every request).
   useEffect(() => {
     const timer = setTimeout(() => setQuerySearch(search.trim()), 300);
@@ -96,10 +129,7 @@ export function RequestsPage() {
               className={searchInputClass}
               placeholder={t('admin.requests_search_placeholder')}
               value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(1);
-              }}
+              onChange={(event) => setSearch(event.target.value)}
             />
           </label>
           <label className="flex items-center gap-2 text-small">
@@ -109,10 +139,7 @@ export function RequestsPage() {
             <select
               className="h-11 rounded-control border border-border-strong bg-surface px-2 text-text"
               value={status}
-              onChange={(event) => {
-                setStatus(event.target.value);
-                setPage(1);
-              }}
+              onChange={(event) => setStatus(event.target.value)}
             >
               <option value="">{t('admin.requests_all')}</option>
               {STATUSES.map((item) => (

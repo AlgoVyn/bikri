@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -44,6 +44,7 @@ import {
 } from '../lib/udhaarFormat.ts';
 import { useSearchHotkey } from '../lib/useSearchHotkey.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
+import { useListFilters } from '../state/listFilters.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { CustomerDialog } from './CustomerDialog.tsx';
 
@@ -57,7 +58,7 @@ const CUSTOMER_GRID =
 
 /** Customers list (screens/12). */
 export function UdhaarList({
-  initialFilter = 'all',
+  initialFilter,
   embedded = false,
   detailOpen = false,
   selectedId,
@@ -68,19 +69,36 @@ export function UdhaarList({
   selectedId?: string;
 }) {
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
   const money = useDisplayMoney();
   const { can, staff } = useCurrentStaff();
   const readOnly = useReadOnly();
   const canEditPromises = can('party.edit');
-  const [query, setQuery] = useState('');
-  const deferredQuery = useDeferredValue(query);
-  const [filter, setFilter] = useState<CustomerFilter>(initialFilter);
-  const [sort, setSort] = useState<CustomerSort>('balance');
-  const [direction, setDirection] = useState<SortDirection>(
-    defaultCustomerSortDirection('balance'),
+  const { query, filter, sort, direction, page } = useListFilters(
+    (s) => s.udhaar,
   );
+  const setUdhaar = useListFilters((s) => s.setUdhaar);
+  const setQuery = (next: string) => setUdhaar({ query: next });
+  const setFilter = (next: CustomerFilter) => setUdhaar({ filter: next });
+  const setDirection = (
+    next: SortDirection | ((current: SortDirection) => SortDirection),
+  ) => {
+    const resolved =
+      typeof next === 'function'
+        ? next(useListFilters.getState().udhaar.direction)
+        : next;
+    setUdhaar({ direction: resolved });
+  };
+  const setPage = (next: number) => setUdhaar({ page: next });
+  const deferredQuery = useDeferredValue(query);
   const [newOpen, setNewOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+
+  useEffect(() => {
+    if (!initialFilter) return;
+    setUdhaar({ query: '', filter: initialFilter, page: 0 });
+    void navigate({ to: '/udhaar', search: {}, replace: true });
+  }, [initialFilter, setUdhaar, navigate]);
 
   const timeZone = useShopTimeZone();
   const { today } = useBusinessDates(timeZone);
@@ -128,12 +146,26 @@ export function UdhaarList({
     [filtered, receivedThisMonth],
   );
 
-  const [page, setPage] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
-  // A new filter starts from the first page again.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the filter changes
-  useEffect(() => setPage(0), [deferredQuery, filter, sort, direction]);
+  // A new filter starts from the first page again, without wiping restored page on mount.
+  const udhaarFilterKey = JSON.stringify([
+    deferredQuery,
+    filter,
+    sort,
+    direction,
+  ]);
+  const prevUdhaarFilterKey = useRef(udhaarFilterKey);
+  useEffect(() => {
+    if (prevUdhaarFilterKey.current === udhaarFilterKey) return;
+    prevUdhaarFilterKey.current = udhaarFilterKey;
+    setUdhaar({ page: 0 });
+  }, [udhaarFilterKey, setUdhaar]);
   const pageCount = Math.max(1, Math.ceil((data?.rows.length ?? 0) / PAGE));
+  useEffect(() => {
+    if (data && page > pageCount - 1) {
+      setUdhaar({ page: Math.max(0, pageCount - 1) });
+    }
+  }, [data, page, pageCount, setUdhaar]);
   const pageRows = data?.rows.slice(page * PAGE, (page + 1) * PAGE) ?? [];
 
   useHotkey(plainKey('n'), () => setNewOpen(true), {
@@ -163,12 +195,16 @@ export function UdhaarList({
       setDirection(toggleSortDirection);
       return;
     }
-    setSort(next);
-    setDirection(defaultCustomerSortDirection(next));
+    setUdhaar({
+      sort: next,
+      direction: defaultCustomerSortDirection(next),
+    });
   };
   const changeSort = (next: CustomerSort) => {
-    setSort(next);
-    setDirection(defaultCustomerSortDirection(next));
+    setUdhaar({
+      sort: next,
+      direction: defaultCustomerSortDirection(next),
+    });
   };
   const exportCsv = () => {
     if (!data) return;

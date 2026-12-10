@@ -43,6 +43,7 @@ import { closeShareWindow, openShareWindow } from '../print/shareWindow.ts';
 import { useThermalPrintAction } from '../print/ThermalPrintDialog.tsx';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
+import { useListFilters } from '../state/listFilters.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { DeliveryDetailDialog } from './DeliveryDetailDialog.tsx';
 import {
@@ -81,8 +82,19 @@ export function SupplierStatement({
   const [deliveryId, setDeliveryId] = useState<string | null>(
     canSeeDelivery ? (initialDeliveryId ?? null) : null,
   );
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const rangeKey = `supplier:${supplierId}`;
+  const partyRange = useListFilters((s) => s.partyRanges[rangeKey]);
+  const setPartyRange = useListFilters((s) => s.setPartyRange);
+  const from = partyRange?.from ?? '';
+  const to = partyRange?.to ?? '';
+  const setFrom = (next: string) => {
+    const current = useListFilters.getState().partyRanges[rangeKey];
+    setPartyRange(rangeKey, { from: next, to: current?.to ?? '' });
+  };
+  const setTo = (next: string) => {
+    const current = useListFilters.getState().partyRanges[rangeKey];
+    setPartyRange(rangeKey, { from: current?.from ?? '', to: next });
+  };
   const [visibleRows, setVisibleRows] = useState(STATEMENT_PAGE);
   const [sendOpen, setSendOpen] = useState(false);
   const [sending, setSending] = useState(false);

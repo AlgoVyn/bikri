@@ -1,5 +1,5 @@
 import { formatQtyFromMilli } from '@bikri/core';
-import type { SyncedRow } from '@bikri/db';
+import type { MasterRow, SyncedRow } from '@bikri/db';
 
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -42,6 +42,7 @@ import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { ReadOnlyError } from '../data/write.ts';
 import { formatBusinessDate } from '../lib/date.ts';
 import { plainKey, useHotkey } from '../lib/hotkeys.ts';
+import { isLatinName } from '../lib/productFormat.ts';
 import { useRecordBack } from '../peek/recordBack.ts';
 import { useOpenPeek } from '../peek/usePeekNavigation.ts';
 import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
@@ -62,6 +63,7 @@ import { quoteVisible } from '../state/reportScope.ts';
 type Loaded = {
   quote: SyncedRow;
   lines: SyncedRow[];
+  liveProductIds: Set<string>;
   staffName: string;
   deviceName: string;
   shopName: string;
@@ -88,6 +90,20 @@ export function QuoteDetail({ quoteId }: { quoteId: string }) {
       (line: SyncedRow) =>
         line.deleted_at === null || line.deleted_at === undefined,
     );
+    const productIds = [
+      ...new Set(
+        lines
+          .flatMap((line) => [line.product_id, line.bundle_id])
+          .filter((id): id is string => typeof id === 'string' && id !== ''),
+      ),
+    ];
+    const productRows =
+      productIds.length > 0 ? await db.products.bulkGet(productIds) : [];
+    const liveProductIds = new Set(
+      productRows
+        .filter((row): row is MasterRow => row !== undefined && !row.deleted_at)
+        .map((row) => row.id),
+    );
     const staff = quote.staff_id
       ? await db.staff.get(String(quote.staff_id))
       : undefined;
@@ -104,6 +120,7 @@ export function QuoteDetail({ quoteId }: { quoteId: string }) {
     return {
       quote,
       lines,
+      liveProductIds,
       staffName: staff ? String(staff.name) : '',
       deviceName: device ? String(device.name) : '',
       shopName: shop ? String(shop.name) : '',
@@ -605,9 +622,18 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
                     <tr className="border-b border-divider bg-surface-2">
                       <td colSpan={5} className="p-2">
                         <span className="flex flex-wrap items-center gap-2 font-medium">
-                          <span>
-                            {String(first.bundle_name ?? first.name_snapshot)}
-                          </span>
+                          <QuoteProductLink
+                            id={
+                              first.bundle_id &&
+                              data.liveProductIds.has(String(first.bundle_id))
+                                ? String(first.bundle_id)
+                                : null
+                            }
+                            name={String(
+                              first.bundle_name ?? first.name_snapshot,
+                            )}
+                            quoteNo={String(quote.quote_no)}
+                          />
                           <span className="rounded-full bg-surface px-1.5 text-caption font-medium text-text-muted">
                             {t('office.quotations.bundle')}
                           </span>
@@ -629,7 +655,18 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
                         className="border-b border-divider last:border-0"
                       >
                         <td className="p-2 ps-6">
-                          {String(component.name_snapshot)}
+                          <QuoteProductLink
+                            id={
+                              component.product_id &&
+                              data.liveProductIds.has(
+                                String(component.product_id),
+                              )
+                                ? String(component.product_id)
+                                : null
+                            }
+                            name={String(component.name_snapshot)}
+                            quoteNo={String(quote.quote_no)}
+                          />
                         </td>
                         <td className="p-2 tabular-nums">
                           {formatQtyFromMilli(Number(component.qty_milli), '')}
@@ -646,7 +683,16 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
                   className="border-b border-divider last:border-0"
                 >
                   <td className="p-2">
-                    {String(line.name_snapshot)}
+                    <QuoteProductLink
+                      id={
+                        line.product_id &&
+                        data.liveProductIds.has(String(line.product_id))
+                          ? String(line.product_id)
+                          : null
+                      }
+                      name={String(line.name_snapshot)}
+                      quoteNo={String(quote.quote_no)}
+                    />
                     {line.note ? (
                       <span className="block text-small text-text-muted">
                         {String(line.note)}
@@ -885,5 +931,48 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
       {a4.dialog}
       {thermal.dialog}
     </div>
+  );
+}
+
+/** Open the referenced product in a read-only peek while keeping quick-sales/deleted rows plain. */
+function QuoteProductLink({
+  id,
+  name,
+  quoteNo,
+  className = '',
+}: {
+  id: string | null;
+  name: string;
+  quoteNo: string;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const openPeek = useOpenPeek();
+  const classes =
+    `data-name inline-flex min-h-11 items-center ${isLatinName(name) ? 'ltr-name' : ''} ${className}`.trim();
+  if (!id) return <span className={classes}>{name}</span>;
+  return (
+    <Link
+      to="/products/$id"
+      params={{ id }}
+      aria-label={t('office.bill.open_product', { name })}
+      className={`${classes} underline decoration-dotted underline-offset-2 hover:decoration-solid`}
+      onClick={(event) =>
+        openPeek(
+          event,
+          { kind: 'product', id },
+          {
+            key: 'peek.origin_quotation',
+            params: { quote: quoteNo },
+          },
+        )
+      }
+    >
+      {name}
+      <ChevronRightIcon
+        aria-hidden="true"
+        className="ms-1 inline size-3 text-text-muted rtl:rotate-180"
+      />
+    </Link>
   );
 }

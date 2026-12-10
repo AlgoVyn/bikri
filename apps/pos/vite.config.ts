@@ -145,7 +145,7 @@ export default defineConfig({
             {
               // Small pure UI/format/core helpers shared across shop, admin & public.
               name: 'app-helpers',
-              test: /(?:\/src\/(?:i18n\/(?:areas\.tsx|areaLoader\.ts)|state\/reportScope\.ts|sell\/sellStore\.ts|sync\/(?:chunk|shareGrace)\.ts|shell\/(?:nav|useIsDesktop|useMediaQuery|devicePrefs)\.ts|pwa\/|peek\/(?:PeekGate\.tsx|focus\.ts|peek\.ts|recordBack\.ts|usePeekNavigation\.ts)|lock\/autoLock\.ts|print\/drawer\.ts|lib\/(?:beep|useSearchHotkey|download|palette|csv|exportFormat|zipStore|reportFormat|labelEscape|dateFilter|date|money|hotkeys|sort|tiles|filename|crop|category|listScroll|lazyRouteComponent|jsonObject|saleStatus)\.ts)|packages[\\/]core[\\/]|packages[\\/]db[\\/]src[\\/]tables\.ts)/u,
+              test: /(?:\/src\/(?:i18n\/(?:areas\.tsx|areaLoader\.ts)|state\/(?:reportScope|listFilters)\.ts|sell\/sellStore\.ts|sync\/(?:chunk|shareGrace)\.ts|shell\/(?:nav|useIsDesktop|useMediaQuery|devicePrefs)\.ts|pwa\/|peek\/(?:PeekGate\.tsx|focus\.ts|peek\.ts|recordBack\.ts|usePeekNavigation\.ts)|lock\/autoLock\.ts|print\/drawer\.ts|lib\/(?:beep|useSearchHotkey|download|palette|csv|exportFormat|zipStore|reportFormat|labelEscape|dateFilter|date|money|hotkeys|sort|tiles|filename|crop|category|listScroll|lazyRouteComponent|jsonObject|saleStatus)\.ts)|packages[\\/]core[\\/]|packages[\\/]db[\\/]src[\\/]tables\.ts)/u,
               priority: 8,
               minSize: 0,
             },

@@ -6,7 +6,7 @@ import { CustomerStatement } from './CustomerStatement.tsx';
 /** Udhaar customers + khata side by side on desktop (screens/12). */
 export function UdhaarWorkspace({
   customerId,
-  initialFilter = 'all',
+  initialFilter,
 }: {
   customerId?: string;
   initialFilter?: CustomerFilter;
