@@ -103,33 +103,60 @@ export function ProductPeekBody({
         {data.history.length === 0 ? (
           <PeekEmpty>{t('products.history_empty')}</PeekEmpty>
         ) : (
-          data.history.map((row) => (
-            <PeekRow
-              key={row.id}
-              label={
+          data.history.map((row) => {
+            const reason = t(`stock.reason.${row.reasonCode}`);
+            const isBillMovement =
+              row.reasonCode === 'sale' ||
+              row.reasonCode === 'refund_return' ||
+              row.reasonCode === 'void_return';
+            // A sale row names its bill instead of the generic "Sale" reason; a
+            // refund/void keeps its reason in the subline so the direction of the
+            // movement stays readable. Plain text: peeks never nest links (D-296).
+            const billLabel =
+              isBillMovement && row.billInvoice ? (
                 <>
-                  <span className="block font-medium">
-                    {t(`stock.reason.${row.reasonCode}`)}
-                  </span>
-                  <span className="block text-caption text-text-muted">
-                    {formatBusinessDate(row.date, i18n.language, timeZone)}
-                  </span>
+                  {t('products.history_bill', { invoice: '' }).trim()}{' '}
+                  <bdi dir="ltr">{row.billInvoice}</bdi>
                 </>
-              }
-              value={
-                <>
-                  <span className="block">
-                    {qtyWithUnit(t, row.qtyMilli, unit)}
-                  </span>
-                  <span className="block text-caption text-text-muted">
-                    {t('peek.balance_after', {
-                      qty: qtyWithUnit(t, row.balanceAfter, unit),
-                    })}
-                  </span>
-                </>
-              }
-            />
-          ))
+              ) : null;
+            return (
+              <PeekRow
+                key={row.id}
+                label={
+                  <>
+                    <span className="block font-medium">
+                      {billLabel ?? reason}
+                    </span>
+                    <span className="block text-caption text-text-muted">
+                      {billLabel && row.reasonCode !== 'sale' ? (
+                        <>{reason} · </>
+                      ) : null}
+                      {formatBusinessDate(row.date, i18n.language, timeZone)}
+                      {row.soldPrice !== null ? (
+                        <>
+                          {' · '}
+                          {t('peek.sold_price')}{' '}
+                          <MoneyText paisa={row.soldPrice} />
+                        </>
+                      ) : null}
+                    </span>
+                  </>
+                }
+                value={
+                  <>
+                    <span className="block">
+                      {qtyWithUnit(t, row.qtyMilli, unit)}
+                    </span>
+                    <span className="block text-caption text-text-muted">
+                      {t('peek.balance_after', {
+                        qty: qtyWithUnit(t, row.balanceAfter, unit),
+                      })}
+                    </span>
+                  </>
+                }
+              />
+            );
+          })
         )}
       </PeekSection>
       <PeekNote>{t('peek.reference_only')}</PeekNote>

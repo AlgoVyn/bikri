@@ -2,6 +2,11 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.33] — 2026-12-11
+
+### Product peek stock history names its bill and sold price
+- **Bill id instead of a generic Sale:** in the read-only product peek opened from bill (or quotation) details, a sale stock-history row now heads with the actual bill (`Bill A-A-1042`, its invoice number) instead of the word "Sale"; refund and cancelled-bill rows keep their reason next to that bill id. The row also shows the price that bill charged for the product (`Sold at Rs …`, the bill line's unit-price snapshot), so a later catalogue price change or a price override on that bill is visible without leaving the bill. Rows whose bill or line is not on this device fall back to the plain reason with no price. No schema, API, sync or money-rule change; `APP_VERSION` becomes `1.2.33`.
+
 ## [1.2.32] — 2026-12-10
 
 ### Supplier return quantity fields match the delivery dialog

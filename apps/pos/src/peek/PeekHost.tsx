@@ -421,6 +421,27 @@ function PeekContent({ target }: { target: PeekTarget }) {
 
   if (result.kind === 'product') {
     const { product, category } = result.data;
+    // History rows name their bill only when this profile may see that bill —
+    // the same gate as the Last sold fact below. Other rows keep their plain
+    // reason, date and quantity, with no bill id or sold price.
+    const visibleHistory = result.data.history.map((row) => {
+      if (row.billInvoice === null && row.soldPrice === null) return row;
+      return billVisible(
+        role,
+        support,
+        canReport,
+        row.billDate === result.data.today,
+        branchId === null || row.billBranchId === branchId,
+      )
+        ? row
+        : {
+            ...row,
+            billInvoice: null,
+            billDate: null,
+            billBranchId: null,
+            soldPrice: null,
+          };
+    });
     const name = String(product.name_en || product.name_ur || product.sku);
     const urdu = String(product.name_ur ?? '').trim();
     const sku = String(product.sku ?? '');
@@ -450,7 +471,7 @@ function PeekContent({ target }: { target: PeekTarget }) {
         </span>
       </>,
       <ProductPeekBody
-        data={result.data}
+        data={{ ...result.data, history: visibleHistory }}
         showCost={canCost}
         showDelivery={canDelivery}
         showLastSale={

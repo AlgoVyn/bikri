@@ -39,6 +39,20 @@ export type ProductPeekData = {
     reasonCode: string;
     qtyMilli: number;
     balanceAfter: number;
+    /** Invoice number of the bill behind a sale/refund/void movement; null otherwise. */
+    billInvoice: string | null;
+    /** That bill's business date/branch, for the host's per-row visibility gate. */
+    billDate: string | null;
+    billBranchId: string | null;
+    /**
+     * Unit price on that bill's line for this product, in paisa (the bill's
+     * `sale_lines.unit_price` snapshot, not the current catalogue price);
+     * null when no matching sale line is on this device, when the movement's
+     * line cannot be told apart from another line of the same product on the
+     * bill, or when the line is a bundle component (its unit price is an
+     * allocation of the bundle price, not a price anyone paid for it alone).
+     */
+    soldPrice: number | null;
   }[];
 };
 
@@ -189,6 +203,64 @@ export async function loadProductPeek(
       ? ''
       : String(purchase.supplier_invoice_no ?? '').trim() ||
         generatedInvoiceNo(String(purchase.id), String(purchase.business_date));
+  // The three history rows name the bill behind a sale movement and the price that
+  // bill charged for this product, so a price change or override is visible here
+  // instead of only the current catalogue price above. One bounded read: the sale
+  // lines of those bills only, matched back to this product.
+  const shownMovements = isBundle ? [] : movements.slice(0, 3);
+  const billSaleIds = [
+    ...new Set(
+      shownMovements.flatMap((row) => {
+        const ref = row.ref;
+        return ref && ref.kind !== 'purchase' ? [ref.saleId] : [];
+      }),
+    ),
+  ];
+  const billLines =
+    billSaleIds.length === 0
+      ? []
+      : await db.sale_lines.where('sale_id').anyOf(billSaleIds).toArray();
+  const linesBySale = new Map<string, SyncedRow[]>();
+  for (const line of billLines) {
+    if (String(line.product_id ?? '') !== id) continue;
+    const saleId = String(line.sale_id);
+    const lines = linesBySale.get(saleId) ?? [];
+    lines.push(line);
+    linesBySale.set(saleId, lines);
+  }
+  const soldPriceFor = (row: MovementHistoryRow): number | null => {
+    const ref = row.ref;
+    if (!ref || ref.kind === 'purchase') return null;
+    const lines = linesBySale.get(ref.saleId);
+    if (!lines || lines.length === 0) return null;
+    // Sale movements are written per sale line with qty_delta = -line qty, so a
+    // sale movement matches only lines of that quantity. Refund/void movements
+    // reverse (part of) a line, so they take every candidate line of the bill.
+    const pool =
+      String(row.movement.reason_code) === 'sale'
+        ? lines.filter(
+            (line) =>
+              Number(line.qty_milli) ===
+              Math.abs(Number(row.movement.qty_delta_milli)),
+          )
+        : lines;
+    if (pool.length === 0) return null;
+    // A bundle component's unit_price allocates the bundle price; it is not a
+    // price paid for the component alone, and its presence also makes the
+    // movement's own line ambiguous. Show no price rather than a wrong one.
+    if (pool.some((line) => Boolean(line.bundle_group))) return null;
+    const prices = new Set<number>();
+    for (const line of pool) {
+      const unitPrice = Number(line.unit_price);
+      if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) return null;
+      prices.add(unitPrice);
+    }
+    // One price only: several candidates at different prices cannot be told
+    // apart per movement, and averaging them would invent a price no line had.
+    if (prices.size !== 1) return null;
+    for (const price of prices) return price;
+    return null;
+  };
 
   return {
     product,
@@ -222,18 +294,21 @@ export async function loadProductPeek(
             supplier: liveSupplier ? String(liveSupplier.name) : null,
           }
         : null,
-    history: isBundle
-      ? []
-      : movements.slice(0, 3).map((row) => {
-          const movement = row.kind === 'movement' ? row.movement : null;
-          return {
-            id: movement ? String(movement.id) : '',
-            date: movement ? String(movement.business_date) : '',
-            reasonCode: movement ? String(movement.reason_code) : '',
-            qtyMilli: movement ? Number(movement.qty_delta_milli) : 0,
-            balanceAfter: row.balanceAfter,
-          };
-        }),
+    history: shownMovements.map((row) => {
+      const ref = row.ref;
+      const billRef = ref && ref.kind !== 'purchase' ? ref : null;
+      return {
+        id: String(row.movement.id),
+        date: String(row.movement.business_date),
+        reasonCode: String(row.movement.reason_code),
+        qtyMilli: Number(row.movement.qty_delta_milli),
+        balanceAfter: row.balanceAfter,
+        billInvoice: billRef?.invoiceNo ? billRef.invoiceNo : null,
+        billDate: billRef?.businessDate ? billRef.businessDate : null,
+        billBranchId: billRef ? billRef.branchId : null,
+        soldPrice: soldPriceFor(row),
+      };
+    }),
   };
 }
 
