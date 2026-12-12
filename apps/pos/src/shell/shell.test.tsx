@@ -1,4 +1,4 @@
-import { BASE_PATH } from '@bikri/core';
+import { addDays, BASE_PATH, businessDate } from '@bikri/core';
 import {
   createMemoryHistory,
   createRouter,
@@ -173,7 +173,17 @@ describe('app shell', () => {
   it('shows sold and drawer cash to the owner but hides the drawer from a cashier', async () => {
     await seedTodaySales();
     await renderAt(`${BASE_PATH}/`);
-    expect((await screen.findByTestId('today-sold')).textContent).toContain(
+    expect(
+      (await screen.findByTestId('today-gross-sales')).textContent,
+    ).toContain('1,500');
+    expect(screen.getByTestId('today-gross-sales').textContent).toContain(
+      '2 bills',
+    );
+    expect(screen.getByTestId('today-refunds').textContent).toContain('500');
+    expect(screen.getByTestId('today-refunds').textContent).toContain(
+      '1 refund',
+    );
+    expect(screen.getByTestId('today-net-sales').textContent).toContain(
       '1,000',
     );
     expect(screen.queryByTestId('today-profit')).toBeNull();
@@ -184,6 +194,173 @@ describe('app shell', () => {
       '1 of 2',
     );
     expect(screen.getByText('A-A-2')).toBeTruthy();
+  });
+
+  it('keeps Sold today at Rs 0 and separates earlier-day refunds processed today', async () => {
+    const db = getDb();
+    const now = Date.now();
+    const today = businessDate(now);
+    const yesterday = addDays(today, -1);
+    const branch = (await db.branches.toArray())[0];
+    const staff = (await db.staff.toArray())[0];
+    if (!branch || !staff) throw new Error('missing shop fixture');
+    await db.products.add({
+      id: 'prod-y1',
+      name_en: 'Screen repair',
+      name_ur: '',
+      brand: '',
+      category_id: null,
+      sku: 'REP-1',
+      unit: 'pc',
+      price: 100_000,
+      last_cost: 0,
+      avg_cost: 0,
+      min_stock_milli: 0,
+      track_stock: 0,
+      warranty_days: 0,
+      kind: 'simple',
+      image_key: null,
+      notes: '',
+      created_at: now - 86_400_000,
+      updated_at: now - 86_400_000,
+      deleted_at: null,
+      rev: 0,
+    });
+    await db.sales.add({
+      id: 'sale-y1',
+      invoice_no: 'A-A-99',
+      invoice_seq: 99,
+      branch_id: branch.id,
+      device_id: 'dev-1',
+      staff_id: staff.id,
+      customer_id: null,
+      business_date: yesterday,
+      created_at: now - 86_400_000,
+      line_count: 1,
+      items_qty_milli: 1000,
+      gross_total: 100_000,
+      item_discount_total: 0,
+      subtotal: 100_000,
+      bill_discount_type: null,
+      bill_discount_value: 0,
+      bill_discount: 0,
+      tax_rate_bp: 0,
+      tax: 0,
+      tax_inclusive: 0,
+      rounding: 0,
+      total: 100_000,
+      paid_total: 100_000,
+      udhaar_amount: 0,
+      cash_tendered: 100_000,
+      change_given: 0,
+      status: 'refunded',
+      replaces_sale_id: null,
+      note: '',
+    });
+    await db.refunds.add({
+      id: 'refund-t1',
+      sale_id: 'sale-y1',
+      kind: 'whole',
+      reason: 'Changed mind',
+      method: 'cash',
+      exact_amount: 100_000,
+      udhaar_part: 0,
+      rounding: 0,
+      amount: 100_000,
+      branch_id: branch.id,
+      device_id: 'dev-1',
+      staff_id: staff.id,
+      business_date: today,
+      created_at: now,
+    });
+    await renderAt(`${BASE_PATH}/`);
+    expect(
+      (await screen.findByTestId('today-gross-sales')).textContent,
+    ).toContain('Rs 0');
+    expect(screen.getByTestId('today-gross-sales').textContent).toContain(
+      '0 bills',
+    );
+    expect(screen.getByTestId('today-refunds').textContent).toContain('1,000');
+    expect(screen.getByTestId('today-refunds').textContent).toContain(
+      '1 refund',
+    );
+    expect(screen.getByTestId('today-net-sales').textContent).toContain(
+      '−Rs 1,000',
+    );
+  });
+
+  it('hides Net sales and mutes zero refunds when a day has sales and no refunds', async () => {
+    const db = getDb();
+    const now = Date.now();
+    const today = businessDate(now);
+    const branch = (await db.branches.toArray())[0];
+    const staff = (await db.staff.toArray())[0];
+    if (!branch || !staff) throw new Error('missing shop fixture');
+    await db.products.add({
+      id: 'prod-z1',
+      name_en: 'Charger',
+      name_ur: '',
+      brand: '',
+      category_id: null,
+      sku: 'CHG-1',
+      unit: 'pc',
+      price: 100_000,
+      last_cost: 0,
+      avg_cost: 0,
+      min_stock_milli: 0,
+      track_stock: 0,
+      warranty_days: 0,
+      kind: 'simple',
+      image_key: null,
+      notes: '',
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+      rev: 0,
+    });
+    await db.sales.add({
+      id: 'sale-z1',
+      invoice_no: 'A-A-101',
+      invoice_seq: 101,
+      branch_id: branch.id,
+      device_id: 'dev-1',
+      staff_id: staff.id,
+      customer_id: null,
+      business_date: today,
+      created_at: now,
+      line_count: 1,
+      items_qty_milli: 1000,
+      gross_total: 100_000,
+      item_discount_total: 0,
+      subtotal: 100_000,
+      bill_discount_type: null,
+      bill_discount_value: 0,
+      bill_discount: 0,
+      tax_rate_bp: 0,
+      tax: 0,
+      tax_inclusive: 0,
+      rounding: 0,
+      total: 100_000,
+      paid_total: 100_000,
+      udhaar_amount: 0,
+      cash_tendered: 100_000,
+      change_given: 0,
+      status: 'paid',
+      replaces_sale_id: null,
+      note: '',
+    });
+    await renderAt(`${BASE_PATH}/`);
+    expect(
+      (await screen.findByTestId('today-gross-sales')).textContent,
+    ).toContain('1,000');
+    expect(screen.getByTestId('today-gross-sales').textContent).toContain(
+      '1 bill',
+    );
+    expect(screen.getByTestId('today-refunds').textContent).toContain('Rs 0');
+    expect(screen.getByTestId('today-refunds').textContent).not.toContain(
+      'refund',
+    );
+    expect(screen.queryByTestId('today-net-sales')).toBeNull();
   });
 
   it('cashier Home has no drawer cash card and no profit', async () => {

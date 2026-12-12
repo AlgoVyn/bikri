@@ -1,8 +1,13 @@
+import { addDays, businessDate } from '@bikri/core';
 import type { BikriDb } from '@bikri/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { seedSampleDay } from '../dev/sampleDay.ts';
+import { addProduct, emptyCart, shopMoney } from './cart.ts';
+import { ledgerContext, saveNewProduct } from './catalog.ts';
 import { attentionItems, lowStockCount, recentBills } from './home.ts';
+import { refundSale } from './refunds.ts';
 import { expectedCash, summary } from './reports.ts';
+import { completeSale } from './sale.ts';
 import { dropTestDbs, freshDb } from './testDb.ts';
 import { writeAction } from './write.ts';
 
@@ -55,6 +60,9 @@ describe('Today figures (07 §9, screens/04 AC 1)', () => {
     const day = { from: '2026-10-27', to: '2026-10-27' };
     expect(await summary(db, day)).toEqual({
       sold: 100000,
+      grossSold: 150000,
+      refunded: 50000,
+      refundCount: 1,
       bills: 2,
       creditBills: 1,
       grossProfit: 40000,
@@ -106,6 +114,9 @@ describe('Today figures (07 §9, screens/04 AC 1)', () => {
     expect(await summary(db, { from: '2026-01-01', to: '2026-01-02' })).toEqual(
       {
         sold: 0,
+        grossSold: 0,
+        refunded: 0,
+        refundCount: 0,
         bills: 0,
         creditBills: 0,
         grossProfit: 0,
@@ -160,6 +171,9 @@ describe('Today figures (07 §9, screens/04 AC 1)', () => {
       await summary(db, { from: '2026-10-27', to: '2026-10-27' }),
     ).toMatchObject({
       sold: 50000,
+      grossSold: 100000,
+      refunded: 50000,
+      refundCount: 1,
       bills: 1,
       creditBills: 0,
       udhaarGiven: 0,
@@ -198,6 +212,113 @@ describe('Today figures (07 §9, screens/04 AC 1)', () => {
       created_at: future,
     });
     expect(await expectedCash(db, 'dev-1', NOW)).toBe(74000);
+  });
+
+  it('nets a same-day full refund of an untracked item to 0 while keeping gross sales and refunds separate', async () => {
+    const db = await readyDb('rep-untracked-same-day');
+    const ctx = await ledgerContext(db, 'st-1');
+    const service = await saveNewProduct(
+      db,
+      { name_en: 'Screen repair', price: 100_000, cost: 0, track_stock: false },
+      ctx,
+      { now: NOW },
+    );
+    const cart = addProduct(emptyCart('c1'), service, 1000, 'avg');
+    const today = businessDate(NOW);
+    const money = shopMoney(undefined);
+    await completeSale(
+      db,
+      {
+        saleId: 'sale-untracked-1',
+        cartId: 'c1',
+        cart,
+        money,
+        rows: [{ method: 'cash', amount: 100_000 }],
+        print: false,
+        maxDiscountBp: 0,
+      },
+      ctx,
+      NOW,
+    );
+    const line = (
+      await db.sale_lines.where('sale_id').equals('sale-untracked-1').toArray()
+    )[0];
+    if (!line) throw new Error('missing sale line');
+    await refundSale(
+      db,
+      {
+        refundId: 'refund-untracked-1',
+        saleId: 'sale-untracked-1',
+        lines: [{ saleLineId: line.id, qtyMilli: 1000, restock: false }],
+        reason: 'Changed mind',
+        method: 'cash',
+      },
+      ctx,
+      NOW + 1_000,
+    );
+    expect(await summary(db, { from: today, to: today })).toMatchObject({
+      grossSold: 100_000,
+      bills: 1,
+      refunded: 100_000,
+      refundCount: 1,
+      sold: 0,
+      grossProfit: 0,
+    });
+  });
+
+  it('keeps gross sales at 0 when an earlier-day sale is refunded today with no new sales', async () => {
+    const db = await readyDb('rep-untracked-cross-day');
+    const ctx = await ledgerContext(db, 'st-1');
+    const service = await saveNewProduct(
+      db,
+      { name_en: 'Screen repair', price: 100_000, cost: 0, track_stock: false },
+      ctx,
+      { now: NOW },
+    );
+    const cart = addProduct(emptyCart('c1'), service, 1000, 'avg');
+    const yesterdayAt = NOW;
+    const yesterday = businessDate(yesterdayAt);
+    const today = addDays(yesterday, 1);
+    const todayAt = yesterdayAt + 86_400_000;
+    const money = shopMoney(undefined);
+    await completeSale(
+      db,
+      {
+        saleId: 'sale-yesterday-1',
+        cartId: 'c1',
+        cart,
+        money,
+        rows: [{ method: 'cash', amount: 100_000 }],
+        print: false,
+        maxDiscountBp: 0,
+      },
+      ctx,
+      yesterdayAt,
+    );
+    const line = (
+      await db.sale_lines.where('sale_id').equals('sale-yesterday-1').toArray()
+    )[0];
+    if (!line) throw new Error('missing sale line');
+    await refundSale(
+      db,
+      {
+        refundId: 'refund-today-1',
+        saleId: 'sale-yesterday-1',
+        lines: [{ saleLineId: line.id, qtyMilli: 1000, restock: false }],
+        reason: 'Changed mind',
+        method: 'cash',
+      },
+      ctx,
+      todayAt,
+    );
+    expect(await summary(db, { from: today, to: today })).toMatchObject({
+      grossSold: 0,
+      bills: 0,
+      refunded: 100_000,
+      refundCount: 1,
+      sold: -100_000,
+      grossProfit: -100_000,
+    });
   });
 });
 
@@ -311,6 +432,9 @@ describe('two shops on one till (I-till)', () => {
     expect((await summary(a, day)).sold).toBe(100000);
     expect(await summary(b, day)).toEqual({
       sold: 0,
+      grossSold: 0,
+      refunded: 0,
+      refundCount: 0,
       bills: 0,
       creditBills: 0,
       grossProfit: 0,
