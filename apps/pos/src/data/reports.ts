@@ -13,6 +13,9 @@ export type ReportRange = { from: string; to: string; deviceId?: string };
 
 export type Summary = {
   sold: number;
+  grossSold: number;
+  refunded: number;
+  refundCount: number;
   bills: number;
   creditBills: number;
   grossProfit: number;
@@ -59,6 +62,9 @@ export async function summary(
   ).filter((r) => inRange(r, range));
   const out: Summary = {
     sold: 0,
+    grossSold: 0,
+    refunded: 0,
+    refundCount: 0,
     bills: sales.length,
     creditBills: 0,
     grossProfit: 0,
@@ -76,6 +82,7 @@ export async function summary(
   ).filter((line) => saleById.has(String(line.sale_id)));
   for (const sale of sales) {
     out.sold += n(sale.total);
+    out.grossSold += n(sale.total);
     out.udhaarGiven += n(sale.udhaar_amount);
     // Credit bills are activity: a bill that used udhaar today remains counted if it
     // is refunded later today. The two money figures above stay net of refunds.
@@ -135,7 +142,10 @@ export async function summary(
       }
     }
     for (const refund of refunds) {
-      out.sold -= n(refund.amount) + n(refund.udhaar_part);
+      const amount = n(refund.amount) + n(refund.udhaar_part);
+      out.sold -= amount;
+      out.refunded += amount;
+      out.refundCount += 1;
       out.udhaarGiven -= n(refund.udhaar_part);
     }
     for (const rl of refundLines) {

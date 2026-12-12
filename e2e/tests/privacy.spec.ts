@@ -18,14 +18,24 @@ test.describe('Privacy mode (screens/04)', () => {
     page,
   }) => {
     await openWithSales(page);
-    await expect(page.getByTestId('today-sold')).toContainText('Rs 1,000');
+    await expect(page.getByTestId('today-gross-sales')).toContainText(
+      'Rs 1,500',
+    );
+    await expect(page.getByTestId('today-refunds')).toContainText('Rs 500');
+    await expect(page.getByTestId('today-net-sales')).toContainText('Rs 1,000');
 
     await page.getByTestId('today-privacy-toggle').click();
     await expect(page.getByTestId('today-privacy-toggle')).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await expect(page.getByTestId('today-sold')).toContainText('Rs ••••');
+    await expect(page.getByTestId('today-gross-sales')).toContainText(
+      'Rs ••••',
+    );
+    await expect(page.getByTestId('today-refunds')).toContainText('Rs ••••');
+    await expect(page.getByTestId('today-net-sales')).toContainText('Rs ••••');
+    await expect(page.getByTestId('today-sold')).not.toContainText('1,500');
+    await expect(page.getByTestId('today-sold')).not.toContainText('500');
     await expect(page.getByTestId('today-sold')).not.toContainText('1,000');
     await expect(page.getByTestId('today-udhaar-given')).toContainText(
       'Rs ••••',
@@ -51,7 +61,7 @@ test.describe('Privacy mode (screens/04)', () => {
 
     // Showing again restores the Today amounts without touching other screens.
     await page.getByTestId('today-privacy-toggle').click();
-    await expect(page.getByTestId('today-sold')).toContainText('Rs 1,000');
+    await expect(page.getByTestId('today-net-sales')).toContainText('Rs 1,000');
     await page.evaluate(() => window.__bikriTest?.navigate('/reports'));
     await expect(page.getByTestId('report-sold')).toContainText('Rs 1,000');
   });
@@ -93,7 +103,10 @@ test.describe('Privacy mode (screens/04)', () => {
     );
     await setting.uncheck();
     await page.evaluate(() => window.__bikriTest?.navigate('/'));
-    await expect(page.getByTestId('today-sold')).toContainText('Rs 1,000');
+    await expect(page.getByTestId('today-gross-sales')).toContainText(
+      'Rs 1,500',
+    );
+    await expect(page.getByTestId('today-net-sales')).toContainText('Rs 1,000');
   });
 
   test('Urdu masks Today amounts without raw values or overflow', async ({
@@ -103,6 +116,8 @@ test.describe('Privacy mode (screens/04)', () => {
     await setLanguage(page, 'ur');
     await page.getByTestId('today-privacy-toggle').click();
     await expect(page.getByTestId('today-sold')).toContainText('••••');
+    await expect(page.getByTestId('today-sold')).not.toContainText('1,500');
+    await expect(page.getByTestId('today-sold')).not.toContainText('500');
     await expect(page.getByTestId('today-sold')).not.toContainText('1,000');
     await expectNoHorizontalScroll(page);
   });

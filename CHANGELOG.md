@@ -2,6 +2,11 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.34] — 2026-12-12
+
+### Home Today card separates Sold today and Refunds today
+- **Separate gross sales and refunds (`D-359`):** Home's Today register card now displays **Sold today** (gross sales billed today, always `≥ 0` with bill count) side by side with **Refunds today** (`refunded`, muted when `Rs 0`, with refund count pill when `> 0`), and shows **Net sales** (`Sold today − Refunds today`, matching Reports' Today `Sold`) underneath whenever refunds > 0 today. Refunding an earlier-day bill before any sales are rung today no longer shows a negative `Sold today` headline, while keeping `07 §9` accounting intact across Reports and Day Close.
+
 ## [1.2.33] — 2026-12-11
 
 ### Product peek stock history names its bill and sold price

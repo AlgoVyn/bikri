@@ -947,18 +947,54 @@ function RegisterCard({
         ) : null}
       </div>
       <PrivacyProvider active={privacyActive}>
-        <div className="mt-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0" data-testid="today-sold">
-            <p className="text-small text-text-muted">{t('home.sold_today')}</p>
-            <div className="mt-1 flex flex-wrap items-end gap-x-3 gap-y-2">
-              <p className="text-figure font-semibold tabular-nums leading-none">
-                <MoneyText paisa={data.today.sold} />
+        <div className="mt-4" data-testid="today-sold">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start sm:gap-x-6">
+            <div className="min-w-0" data-testid="today-gross-sales">
+              <p className="text-small text-text-muted">
+                {t('home.sold_today')}
               </p>
-              <span className="inline-flex rounded-full bg-surface-2 px-2.5 py-1 text-small font-medium text-text-muted">
-                {t('home.bills_count', { count: data.today.bills })}
-              </span>
+              <div className="mt-1 flex flex-wrap items-end gap-x-3 gap-y-2">
+                <p className="text-figure font-semibold tabular-nums leading-none">
+                  <MoneyText paisa={data.today.grossSold} />
+                </p>
+                <span className="inline-flex rounded-full bg-surface-2 px-2.5 py-1 text-small font-medium text-text-muted">
+                  {t('home.bills_count', { count: data.today.bills })}
+                </span>
+              </div>
+            </div>
+            <div className="min-w-0" data-testid="today-refunds">
+              <p className="text-small text-text-muted">
+                {t('home.refunds_today')}
+              </p>
+              <div className="mt-1 flex flex-wrap items-end gap-x-3 gap-y-2">
+                <p
+                  className={`text-figure font-semibold tabular-nums leading-none ${
+                    data.today.refunded === 0 && data.today.refundCount === 0
+                      ? 'text-text-muted'
+                      : ''
+                  }`}
+                >
+                  <MoneyText paisa={data.today.refunded} />
+                </p>
+                {data.today.refundCount > 0 ? (
+                  <span className="inline-flex rounded-full bg-surface-2 px-2.5 py-1 text-small font-medium text-text-muted">
+                    {t('home.refunds_count', { count: data.today.refundCount })}
+                  </span>
+                ) : null}
+              </div>
             </div>
           </div>
+          {data.today.refundCount > 0 || data.today.refunded > 0 ? (
+            <div
+              className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-small"
+              data-testid="today-net-sales"
+            >
+              <span className="text-text-muted">{t('home.net_today')}</span>
+              <span className="font-semibold tabular-nums">
+                <MoneyText paisa={data.today.sold} />
+              </span>
+            </div>
+          ) : null}
         </div>
         <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-divider pt-4 sm:grid-cols-[1fr_1fr_auto]">
           {metrics.map((metric) => (
