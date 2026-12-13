@@ -24,7 +24,9 @@ test.describe('Day close (T-047)', () => {
       }),
     );
     await page.goto('/bikri/day-close');
-    await expect(page.getByText('Expected in drawer')).toBeVisible();
+    await expect(
+      page.getByText('Expected in drawer', { exact: true }),
+    ).toBeVisible();
     await counted(page, '750');
     await expect(page.getByTestId('day-close-difference')).toContainText(
       'Drawer is correct',
@@ -79,10 +81,31 @@ test.describe('Day close (T-047)', () => {
     await page.evaluate(() => window.__bikriTest?.navigate('/day-close'));
     await page.evaluate(() => window.__bikriTest?.unlockAs('cashier'));
     await expect(page.getByRole('button', { name: 'Next' })).toBeVisible();
-    await expect(page.getByText('Expected in drawer')).toHaveCount(0);
+    await expect(
+      page.getByText('Expected in drawer', { exact: true }),
+    ).toHaveCount(0);
     await counted(page, '750');
     await page.getByRole('button', { name: 'Next' }).click();
-    await expect(page.getByText('Expected in drawer')).toBeVisible();
+    await expect(
+      page.getByText('Expected in drawer', { exact: true }),
+    ).toBeVisible();
+  });
+
+  test('an uncounted drawer is neutral; an explicitly empty drawer has a variance', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/');
+    await page.evaluate(() => window.__bikriTest?.seedTodaySales());
+    await page.goto('/bikri/day-close');
+    const difference = page.getByTestId('day-close-difference');
+    await expect(difference).toHaveText('Not counted yet');
+    await expect(
+      page.getByRole('button', { name: 'Close day' }),
+    ).toBeDisabled();
+    await expect(page.getByText(/Less cash/)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Drawer is empty' }).click();
+    await expect(difference).toHaveText('Less cash Rs 750');
+    await expect(page.getByLabel('Note')).toBeInViewport();
   });
 
   test('a short drawer needs a note and is audited', async ({ page }) => {

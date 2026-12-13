@@ -644,7 +644,7 @@ function SalesListContent({
         return;
       }
       try {
-        await queueSalePrint(getDb(), saleId, { reprint: true });
+        await queueSalePrint(getDb(), saleId);
         toast.push(t('office.bill.print_queued'));
       } catch {
         toast.push(t('errors.generic'), 'error');
@@ -720,6 +720,8 @@ function SalesListContent({
         </p>
       ) : (
         <DateRangeControls
+          compactOnPhone
+          summaryRange={rangeError ? null : range}
           presets={PRESETS}
           preset={preset}
           onPreset={runPreset}

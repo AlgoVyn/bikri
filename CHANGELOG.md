@@ -2,6 +2,14 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.35] — 2026-12-13
+
+### Visual design review fixes
+- **Day Close and payment:** Day Close waits for a count or an explicit empty-drawer confirmation before showing a variance. Card and bank payment actions make the amount easier to find.
+- **Receipts:** A first manual thermal receipt is not marked as a reprint and does not kick the drawer again. Browser printing says the job was sent to the dialog without claiming it printed.
+- **Navigation and layout:** Phone layouts make more room for results on Reports, Sales and Quotations and keep custom date ranges visible. Product selection stays visible beneath the pinned toolbar. Home, empty states, Urdu date and time, A4 preview and backup copy also receive fixes.
+- No database or API schema changes.
+
 ## [1.2.34] — 2026-12-12
 
 ### Home Today card separates Sold today and Refunds today

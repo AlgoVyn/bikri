@@ -113,6 +113,96 @@ test.describe('Printer (T-020)', () => {
     expect(await printedText(page, 'usb')).not.toContain(DRAWER_PIN2);
   });
 
+  test('first manual receipt prints an original without opening the drawer again', async ({
+    page,
+  }) => {
+    await start(page);
+    await page.evaluate(async (printer) => {
+      localStorage.setItem('fake-usb', '1');
+      await window.__bikriTest?.setKv('printer', printer);
+    }, USB_PRINTER);
+    await go(page, '/sell');
+    await page
+      .getByTestId('sell-tile')
+      .filter({ hasText: 'Galaxy A15' })
+      .click();
+    await page.keyboard.press('F8');
+    await page.getByLabel('Print receipt').uncheck();
+    await page.getByTestId('pay-done').click();
+    await expect.poll(() => printedText(page, 'usb')).toContain(DRAWER_PIN2);
+    await page.evaluate(() => {
+      (window as unknown as { __printed: unknown[] }).__printed.length = 0;
+    });
+    await page.getByRole('button', { name: 'Print receipt' }).click();
+    await page.getByTestId('thermal-preview-print').click();
+    await expect(page.getByTestId('print-status')).toHaveText('Printed');
+    const receipt = await printedText(page, 'usb');
+    expect(receipt).toContain('SALE RECEIPT');
+    expect(receipt).not.toContain('REPRINT');
+    expect(receipt).not.toContain(DRAWER_PIN2);
+    await expect(
+      page.getByRole('button', { name: 'Print again' }),
+    ).toBeVisible();
+  });
+
+  test('closing the system print dialog does not confirm a receipt or mark the next copy REPRINT', async ({
+    page,
+  }) => {
+    // Like the OS dialog being dismissed, the browser print call returns
+    // without reporting any output. This stub produces no physical print.
+    await page.addInitScript(() => {
+      window.print = () => undefined;
+    });
+    await start(page);
+    await page.evaluate(() =>
+      window.__bikriTest?.setKv('printer', {
+        kind: 'thermal',
+        transport: 'system',
+        paper_mm: 80,
+        auto_print: false,
+      }),
+    );
+    await sell(page);
+    const print = page.getByRole('button', {
+      name: 'Print receipt',
+      exact: true,
+    });
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      await print.click();
+      await page.getByTestId('thermal-preview-print').click();
+      await expect
+        .poll(
+          async () =>
+            (await idbAll<{ status: string }>(page, 'print_jobs')).filter(
+              (job) => job.status === 'done',
+            ).length,
+        )
+        .toBe(attempt);
+      await expect(page.getByTestId('print-status')).toHaveText(
+        'Sent to print dialog',
+      );
+    }
+    const jobs = await idbAll<{
+      status: string;
+      completed_via: string;
+      reprint: boolean;
+    }>(page, 'print_jobs');
+    expect(jobs).toHaveLength(2);
+    for (const job of jobs)
+      expect(job).toMatchObject({
+        completed_via: 'system_dialog',
+        reprint: false,
+      });
+    await expect(page.getByRole('button', { name: 'Print again' })).toHaveCount(
+      0,
+    );
+    await page.keyboard.press('Escape');
+    await go(page, '/settings/printer');
+    await expect(page.getByTestId('print-job').first()).toContainText(
+      'Sent to print dialog',
+    );
+  });
+
   test('wizard: 58 mm over Serial fits 32 characters; "ruler did not fit" offers 42 characters on 80 mm', async ({
     page,
   }) => {
@@ -250,8 +340,7 @@ test.describe('Printer (T-020)', () => {
       ).__printerUnplugged = false;
     });
     await page
-      .getByTestId('print-status')
-      .getByRole('button', { name: 'Retry' })
+      .getByRole('button', { name: 'Retry print', exact: true })
       .click();
     await expect(page.getByTestId('print-status')).toHaveText('Printed');
     expect(await printedText(page)).toContain('SALE RECEIPT');

@@ -889,6 +889,8 @@ function RegisterCard({
 }) {
   const { t, i18n } = useTranslation();
   const globalPrivacy = usePrivacyActive();
+  const [creditOpen, setCreditOpen] = useState(false);
+  const hasRefunds = data.today.refundCount > 0 || data.today.refunded > 0;
   const privacyActive = globalPrivacy || hidden;
   const lastSale = data.recent[0]?.sale;
   const lastWhen = lastSale
@@ -947,14 +949,29 @@ function RegisterCard({
         ) : null}
       </div>
       <PrivacyProvider active={privacyActive}>
-        <div className="mt-4" data-testid="today-sold">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start sm:gap-x-6">
+        <div className="mt-2 sm:mt-4" data-testid="today-sold">
+          {hasRefunds ? (
+            <div
+              className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
+              data-testid="today-net-sales"
+            >
+              <span className="text-small font-medium text-text-muted">
+                {t('home.net_today')}
+              </span>
+              <span className="text-total font-semibold tabular-nums sm:text-figure">
+                <MoneyText paisa={data.today.sold} />
+              </span>
+            </div>
+          ) : null}
+          <div className="grid grid-cols-2 gap-2 sm:items-start sm:gap-x-6">
             <div className="min-w-0" data-testid="today-gross-sales">
               <p className="text-small text-text-muted">
                 {t('home.sold_today')}
               </p>
               <div className="mt-1 flex flex-wrap items-end gap-x-3 gap-y-2">
-                <p className="text-figure font-semibold tabular-nums leading-none">
+                <p
+                  className={`${hasRefunds ? 'text-title' : 'text-title sm:text-figure'} font-semibold tabular-nums leading-none`}
+                >
                   <MoneyText paisa={data.today.grossSold} />
                 </p>
                 <span className="inline-flex rounded-full bg-surface-2 px-2.5 py-1 text-small font-medium text-text-muted">
@@ -968,7 +985,7 @@ function RegisterCard({
               </p>
               <div className="mt-1 flex flex-wrap items-end gap-x-3 gap-y-2">
                 <p
-                  className={`text-figure font-semibold tabular-nums leading-none ${
+                  className={`${hasRefunds ? 'text-title' : 'text-title sm:text-figure'} font-semibold tabular-nums leading-none ${
                     data.today.refunded === 0 && data.today.refundCount === 0
                       ? 'text-text-muted'
                       : ''
@@ -984,19 +1001,21 @@ function RegisterCard({
               </div>
             </div>
           </div>
-          {data.today.refundCount > 0 || data.today.refunded > 0 ? (
-            <div
-              className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-small"
-              data-testid="today-net-sales"
-            >
-              <span className="text-text-muted">{t('home.net_today')}</span>
-              <span className="font-semibold tabular-nums">
-                <MoneyText paisa={data.today.sold} />
-              </span>
-            </div>
-          ) : null}
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-divider pt-4 sm:grid-cols-[1fr_1fr_auto]">
+        <button
+          type="button"
+          className="mt-2 flex min-h-11 items-center gap-2 text-small font-medium text-primary sm:hidden"
+          aria-expanded={creditOpen}
+          onClick={() => setCreditOpen((value) => !value)}
+        >
+          <span>{t('home.credit_details')}</span>
+          <ChevronRightIcon
+            className={`size-4 ${creditOpen ? 'rotate-90' : 'rtl:rotate-180'}`}
+          />
+        </button>
+        <div
+          className={`${creditOpen ? 'grid' : 'hidden sm:grid'} grid-cols-2 gap-x-6 gap-y-3 border-t border-divider pt-3 sm:mt-4 sm:grid-cols-[1fr_1fr_auto]`}
+        >
           {metrics.map((metric) => (
             <Metric
               key={metric.id}
@@ -1021,7 +1040,7 @@ function RegisterCard({
           </div>
         </div>
         {showCash || canClose ? (
-          <div className="-mx-4 -mb-4 mt-4 rounded-b-card bg-surface-2 px-4 pb-4 pt-3">
+          <div className="-mx-4 -mb-4 mt-2 rounded-b-card bg-surface-2 px-4 pb-4 pt-3">
             {showCash ? (
               <div
                 className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1"

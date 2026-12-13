@@ -134,7 +134,9 @@ async function takePayment(page: Page): Promise<void> {
 }
 
 async function printReceipt(page: Page): Promise<string> {
-  await page.getByRole('button', { name: /Print again|دوبارہ پرنٹ/u }).click();
+  await page
+    .getByRole('button', { name: /Print receipt|رسید پرنٹ کریں/u })
+    .click();
   await expect(page.getByTestId('thermal-preview')).toBeVisible();
   await page.getByTestId('thermal-preview-print').click();
   await expect

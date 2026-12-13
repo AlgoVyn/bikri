@@ -103,6 +103,21 @@ test.describe('Quotations (v1.2)', () => {
     await expect(
       dialog.getByRole('img', { name: 'A4 quotation' }),
     ).toBeVisible();
+    const preview = dialog.getByRole('img', { name: 'A4 quotation' });
+    // Layout width is independent of the dialog's opening scale animation.
+    await expect
+      .poll(() =>
+        preview.evaluate((img) => (img as HTMLImageElement).naturalWidth),
+      )
+      .toBeGreaterThan(0);
+    const width = () =>
+      preview.evaluate((img) => (img as HTMLImageElement).offsetWidth);
+    const fit = await width();
+    await dialog.getByRole('button', { name: 'Zoom in' }).click();
+    await expect.poll(width).toBeGreaterThan(fit);
+    await expectNoHorizontalScroll(page);
+    await dialog.getByRole('button', { name: 'Fit page' }).click();
+    await expect.poll(width).toBe(fit);
     await page.keyboard.press('Escape');
   });
 

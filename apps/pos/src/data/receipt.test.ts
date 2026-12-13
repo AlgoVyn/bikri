@@ -12,6 +12,7 @@ import {
   receiptPaper,
   receiptShareText,
   resolveReceiptLanguage,
+  salePrintState,
   waLink,
   waNumber,
 } from './receipt.ts';
@@ -315,6 +316,46 @@ describe('sale receipt from local rows (screens/07)', () => {
     await retryPrintJob(db, first);
     expect(await db.print_jobs.get(first)).toMatchObject({ status: 'queued' });
     expect(await latestSaleJob(db, 'other')).toBeUndefined();
+  });
+
+  it('marks a new sale print as a reprint only after a successful sale print', async () => {
+    const { db, saleId } = await soldShop();
+    expect(await salePrintState(db, saleId)).toEqual({
+      job: undefined,
+      printed: false,
+    });
+    const original = await queueSalePrint(db, saleId, { now: NOW });
+    expect(await db.print_jobs.get(original)).toMatchObject({
+      reprint: false,
+      suppress_drawer: true,
+    });
+    await db.print_jobs.update(original, { status: 'failed' });
+    await db.print_jobs.put({
+      id: 'unrelated-refund',
+      sale_id: saleId,
+      kind: 'refund',
+      status: 'done',
+      created_at: NOW + 1,
+    });
+    expect(await salePrintState(db, saleId)).toMatchObject({
+      job: { id: original, status: 'failed' },
+      printed: false,
+    });
+    await retryPrintJob(db, original);
+    // Historical 'done' does not identify its transport, and a browser
+    // dialog can complete without anything leaving the printer.
+    await db.print_jobs.update(original, { status: 'done' });
+    expect((await salePrintState(db, saleId)).printed).toBe(false);
+    await db.print_jobs.update(original, { completed_via: 'system_dialog' });
+    expect((await salePrintState(db, saleId)).printed).toBe(false);
+    await db.print_jobs.update(original, { completed_via: 'printer' });
+    const retry = await queueSalePrint(db, saleId, {
+      now: NOW + 2,
+    });
+    expect(await salePrintState(db, saleId)).toMatchObject({
+      job: { id: retry, reprint: true },
+      printed: true,
+    });
   });
 
   it('isolation: one shop cannot load or reprint another shop’s bill', async () => {

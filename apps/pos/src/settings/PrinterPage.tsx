@@ -619,7 +619,11 @@ function PrinterPageContent() {
                   >
                     {job.status === 'failed'
                       ? t(`print.err_${job.error ?? 'FAILED'}`)
-                      : t(`printer.status_${job.status}`)}
+                      : job.status === 'done' && job.completed_via !== 'printer'
+                        ? job.completed_via === 'system_dialog'
+                          ? t('done.print_dialog_sent')
+                          : t('done.print_not_confirmed')
+                        : t(`printer.status_${job.status}`)}
                   </span>
                   {job.status === 'failed' ? (
                     <button

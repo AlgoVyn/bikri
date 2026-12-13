@@ -18,7 +18,7 @@
 
 Header: device name, period "From Mon 26 Oct, 9:02 AM to now", cashier. Steps:
 
-1. **Count cash**: denomination grid for PKR notes and coins — 5000, 1000, 500, 100, 75 (commemorative, hidden by default), 50, 20, 10, coins 5, 2, 1 — each a count input with row total; or a single "Total counted" `MoneyInput` (toggle). Counted total shown large.
+1. **Count cash**: until a count is entered, show “Not counted yet” and disable Close day. An empty drawer can be confirmed explicitly or entered as zero in Total mode. The denomination grid for PKR notes and coins — 5000, 1000, 500, 100, 75 (commemorative, hidden by default), 50, 20, 10, coins 5, 2, 1 — each a count input with row total; or a single "Total counted" `MoneyInput` (toggle). Counted total shown large.
 2. **Check** (after `Next`, or live for users with view_expected):
 
 | Line | Amount |
@@ -38,7 +38,7 @@ Header: device name, period "From Mon 26 Oct, 9:02 AM to now", cashier. Steps:
 
 Each line is clickable to see the underlying records.
 
-3. **Note** (required if |difference| ≥ Rs 100), `Close day` button.
+3. **Note** (required if |difference| ≥ Rs 100) sits next to `Close day` for a count with a variance that requires a note. The sticky footer shows counted, expected and difference only after the count is known and the blind-count step has been passed.
 
 Also shown (informational, not part of cash): card total, bank/wallet total by provider, udhaar given, bills count, refunds count.
 

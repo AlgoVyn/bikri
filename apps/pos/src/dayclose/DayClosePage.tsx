@@ -58,7 +58,7 @@ export function DayClosePage() {
   const [notes, setNotes] = useState<Record<number, number>>({});
   const [show75, setShow75] = useState(false);
   const [mode, setMode] = useState<'notes' | 'total'>('notes');
-  const [countTouched, setCountTouched] = useState(false);
+  const [emptyConfirmed, setEmptyConfirmed] = useState(false);
   const [totalInput, setTotalInput] = useState<number | null>(null);
   const [opening, setOpening] = useState(0);
   const [note, setNote] = useState('');
@@ -146,6 +146,8 @@ export function DayClosePage() {
     0,
   );
   const counted = mode === 'notes' ? notesTotal : (totalInput ?? 0);
+  const hasCount =
+    mode === 'notes' ? notesTotal > 0 || emptyConfirmed : totalInput !== null;
   const result = computeDayClose({
     ...data.components,
     opening_cash: data.firstClose ? opening : data.components.opening_cash,
@@ -158,20 +160,39 @@ export function DayClosePage() {
     setNote('');
     setRevealed(false);
     setMode('notes');
-    setCountTouched(false);
+    setEmptyConfirmed(false);
     setOpening(data?.firstClose ? data.openingCash : 0);
     periodStartRef.current = null;
     dayCloseIdRef.current = null;
     closingRef.current = false;
   };
-  const noteNeeded =
-    !blind && Math.abs(result.difference) >= 10_000 && note.trim() === '';
+  const varianceNeedsNote =
+    hasCount && !blind && Math.abs(result.difference) >= 10_000;
+  const noteNeeded = varianceNeedsNote && note.trim() === '';
+  const differenceText =
+    result.difference === 0
+      ? t('office.dayclose.correct')
+      : `${result.difference < 0 ? t('office.dayclose.short') : t('office.dayclose.over')} ${money(Math.abs(result.difference))}`;
+  const differenceClass =
+    result.difference === 0
+      ? 'text-success'
+      : result.difference < 0
+        ? 'text-danger'
+        : 'text-warning';
   const period = (at: number) =>
     formatTimestamp(at, i18n.language, data.tz, 'weekdayTime');
 
   const close = async (force = false) => {
     // A synchronous lock: two clicks can land before React re-renders `pending`.
-    if (closingRef.current || pending || noteNeeded) return;
+    if (
+      closingRef.current ||
+      pending ||
+      !hasCount ||
+      noteNeeded ||
+      blind ||
+      readOnly
+    )
+      return;
     if (data.recentClose && !force) {
       setConfirmAgain(true);
       return;
@@ -377,7 +398,10 @@ export function DayClosePage() {
               type="button"
               aria-pressed={mode === 'notes'}
               className={`${buttonQuiet} px-3 aria-pressed:bg-primary-subtle aria-pressed:text-primary-subtle-ink`}
-              onClick={() => setMode('notes')}
+              onClick={() => {
+                setMode('notes');
+                setRevealed(false);
+              }}
             >
               {t('office.dayclose.notes_mode')}
             </button>
@@ -385,7 +409,10 @@ export function DayClosePage() {
               type="button"
               aria-pressed={mode === 'total'}
               className={`${buttonQuiet} px-3 aria-pressed:bg-primary-subtle aria-pressed:text-primary-subtle-ink`}
-              onClick={() => setMode('total')}
+              onClick={() => {
+                setMode('total');
+                setRevealed(false);
+              }}
             >
               {t('office.dayclose.total_mode')}
             </button>
@@ -432,7 +459,8 @@ export function DayClosePage() {
                             className="h-11 w-20 min-w-0 rounded-control border border-border-strong bg-surface px-2 text-end"
                             value={notes[value] ?? ''}
                             onChange={(e) => {
-                              setCountTouched(true);
+                              setEmptyConfirmed(false);
+                              setRevealed(false);
                               const count = denominationCount(e.target.value);
                               setNotes((current) => ({
                                 ...current,
@@ -467,15 +495,15 @@ export function DayClosePage() {
             label={t('office.dayclose.total_counted')}
             value={totalInput}
             onChange={(value) => {
-              setCountTouched(true);
               setTotalInput(value);
+              setRevealed(false);
             }}
           />
         )}
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-divider pt-2">
           <span className="text-small">{t('office.dayclose.counted')}</span>
           <span className="text-figure font-semibold">
-            <MoneyText paisa={counted} />
+            {hasCount ? <MoneyText paisa={counted} /> : '—'}
           </span>
         </div>
         {data.firstClose ? (
@@ -493,7 +521,7 @@ export function DayClosePage() {
         <button
           type="button"
           className={buttonPrimary}
-          disabled={!countTouched}
+          disabled={!hasCount}
           onClick={() => setRevealed(true)}
         >
           {t('office.dayclose.next')}
@@ -545,24 +573,14 @@ export function DayClosePage() {
           </div>
           <div className="flex justify-between">
             <span>{t('office.dayclose.counted')}</span>
-            <MoneyText paisa={counted} />
+            {hasCount ? <MoneyText paisa={counted} /> : <span>—</span>}
           </div>
-          <div className="flex justify-between font-semibold">
-            <span>{t('office.dayclose.difference')}</span>
-            <span
-              className={
-                result.difference === 0
-                  ? 'text-success'
-                  : result.difference < 0
-                    ? 'text-danger'
-                    : 'text-warning'
-              }
-            >
-              {result.difference === 0
-                ? t('office.dayclose.correct')
-                : `${result.difference < 0 ? t('office.dayclose.short') : t('office.dayclose.over')} ${money(Math.abs(result.difference))}`}
-            </span>
-          </div>
+          {hasCount ? (
+            <div className="flex justify-between font-semibold">
+              <span>{t('office.dayclose.difference')}</span>
+              <span className={differenceClass}>{differenceText}</span>
+            </div>
+          ) : null}
         </section>
       )}
 
@@ -589,55 +607,85 @@ export function DayClosePage() {
         />
       </section>
 
-      <label className="flex flex-col gap-1 text-small">
-        {t('office.dayclose.note')}
-        <input
-          className="h-11 rounded-control border border-border-strong bg-surface px-3"
-          maxLength={200}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-        />
-      </label>
-      {noteNeeded ? (
-        <p className="text-small text-danger">
-          {t('office.dayclose.note_required')}
-        </p>
+      {!varianceNeedsNote ? (
+        <label className="flex flex-col gap-1 text-small">
+          {t('office.dayclose.note')}
+          <input
+            className="h-11 rounded-control border border-border-strong bg-surface px-3"
+            maxLength={200}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </label>
       ) : null}
       {data.recentClose ? (
         <p className="text-small text-warning">{t('office.dayclose.recent')}</p>
       ) : null}
 
       <div className="sticky bottom-0 z-20 -mx-4 mt-2 border-t border-divider bg-surface px-4 py-3 shadow-topbar max-lg:bottom-tabbar xl:-mx-6 xl:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-small text-text-muted">
-            {t('office.dayclose.difference')}:{' '}
-            <span
+        {varianceNeedsNote ? (
+          <label className="mb-2 flex flex-col gap-1 text-small">
+            {t('office.dayclose.note')}
+            <input
+              className="h-11 rounded-control border border-border-strong bg-surface px-3"
+              maxLength={200}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            {noteNeeded ? (
+              <span className="text-danger">
+                {t('office.dayclose.note_required')}
+              </span>
+            ) : null}
+          </label>
+        ) : null}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="text-small text-text-muted">
+            {hasCount && !blind ? (
+              <p className="flex flex-wrap gap-x-3">
+                <span>
+                  {t('office.dayclose.counted')}: <MoneyText paisa={counted} />
+                </span>
+                <span>
+                  {t('office.dayclose.expected')}:{' '}
+                  <MoneyText paisa={result.expected_cash} />
+                </span>
+              </p>
+            ) : null}
+            <p
               data-testid="day-close-difference"
               className={
-                blind
-                  ? 'font-semibold text-text-muted'
-                  : result.difference === 0
-                    ? 'font-semibold text-success'
-                    : result.difference < 0
-                      ? 'font-semibold text-danger'
-                      : 'font-semibold text-warning'
+                hasCount && !blind
+                  ? `font-semibold ${differenceClass}`
+                  : 'font-medium'
               }
             >
-              {blind
-                ? t('office.dayclose.count_first')
-                : result.difference === 0
-                  ? t('office.dayclose.correct')
-                  : `${result.difference < 0 ? t('office.dayclose.short') : t('office.dayclose.over')} ${money(Math.abs(result.difference))}`}
-            </span>
-          </p>
-          <button
-            type="button"
-            className={`${buttonPrimary} min-h-12`}
-            disabled={pending || noteNeeded || blind || readOnly}
-            onClick={() => void close()}
-          >
-            {t('office.dayclose.close')}
-          </button>
+              {!hasCount
+                ? t('office.dayclose.not_counted')
+                : blind
+                  ? t('office.dayclose.count_first')
+                  : differenceText}
+            </p>
+          </div>
+          <div className="ms-auto flex flex-wrap gap-2">
+            {!hasCount && mode === 'notes' ? (
+              <button
+                type="button"
+                className={buttonQuiet}
+                onClick={() => setEmptyConfirmed(true)}
+              >
+                {t('office.dayclose.confirm_empty')}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={`${buttonPrimary} min-h-12`}
+              disabled={pending || !hasCount || noteNeeded || blind || readOnly}
+              onClick={() => void close()}
+            >
+              {t('office.dayclose.close')}
+            </button>
+          </div>
         </div>
       </div>
 

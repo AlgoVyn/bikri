@@ -147,9 +147,9 @@ export function TenantsPage() {
               <StoreIcon />
             </span>
             <p className="font-medium">{t('admin.empty_tenants')}</p>
-            <a href={adminHref('/admin/tenants/new')} className={primaryBtn}>
-              {t('admin.new_shop')}
-            </a>
+            <p className="text-small text-text-muted">
+              {t('admin.empty_tenants_hint')}
+            </p>
           </div>
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">

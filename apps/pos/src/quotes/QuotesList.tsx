@@ -643,6 +643,8 @@ function QuotesListContent({
         </p>
       ) : (
         <DateRangeControls
+          compactOnPhone
+          summaryRange={rangeError ? null : range}
           presets={PRESETS}
           preset={preset}
           onPreset={runPreset}
@@ -793,20 +795,17 @@ function QuotesListContent({
                 : t('office.quotations.no_match')
             }
             variant="plain"
+            actions={
+              data.quotes.length === 0 && canQuote && !readOnly ? (
+                <p className="text-small text-text-muted">
+                  {t('office.quotations.empty_hint')}
+                </p>
+              ) : undefined
+            }
             actionLabel={
-              data.quotes.length === 0 && !readOnly && canQuote
-                ? t('office.quotations.new')
-                : data.quotes.length > 0
-                  ? t('common.clear_filters')
-                  : undefined
+              data.quotes.length > 0 ? t('common.clear_filters') : undefined
             }
-            onAction={
-              data.quotes.length === 0 && !readOnly && canQuote
-                ? () => void newQuote()
-                : data.quotes.length > 0
-                  ? clearFilters
-                  : undefined
-            }
+            onAction={data.quotes.length > 0 ? clearFilters : undefined}
           />
         ) : (
           <ul aria-label={t('office.quotations.list_label')}>

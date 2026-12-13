@@ -182,6 +182,8 @@ export function A4PrintDialog({
   onRetry?: () => void;
   onShare?: () => void;
 }) {
+  const { t } = useTranslation();
+  const [zoomed, setZoomed] = useState(false);
   const PAGE_WINDOW = 10;
   const [prevUrls, setPrevUrls] = useState(previewUrls);
   const [visibleCount, setVisibleCount] = useState(PAGE_WINDOW);
@@ -199,7 +201,10 @@ export function A4PrintDialog({
       open={open}
       onOpenChange={(next) => {
         // A share in flight cannot be cancelled; its send sheet owns the close.
-        if (!next && !sharing) onClose();
+        if (!next && !sharing) {
+          setZoomed(false);
+          onClose();
+        }
       }}
       title={labels.title}
       description={labels.description}
@@ -213,8 +218,20 @@ export function A4PrintDialog({
           {labels.pages(previewUrls.length)}
         </p>
       ) : null}
-      <div
-        className="flex max-h-[68vh] min-h-48 flex-col items-center gap-3 overflow-y-auto rounded-card border border-divider bg-surface-2 p-3"
+      {previewUrls.length > 0 && !loading && !error ? (
+        <button
+          type="button"
+          className={`${buttonQuiet} self-start`}
+          aria-pressed={zoomed}
+          onClick={() => setZoomed((value) => !value)}
+        >
+          {zoomed ? t('ui.a4_fit_page') : t('ui.a4_zoom_page')}
+        </button>
+      ) : null}
+      <section
+        tabIndex={zoomed ? 0 : undefined}
+        aria-label={labels.title}
+        className={`flex max-h-[62vh] min-h-48 flex-col gap-3 overflow-auto rounded-card border border-divider bg-surface-2 p-3 ${zoomed ? 'items-start' : 'items-center'}`}
         onScroll={(event) => {
           if (remaining <= 0) return;
           const el = event.currentTarget;
@@ -242,7 +259,7 @@ export function A4PrintDialog({
                 alt={
                   index === 0 ? labels.title : `${labels.title} · ${index + 1}`
                 }
-                className="w-auto max-w-full border border-divider bg-surface shadow-card sm:max-w-[440px]"
+                className={`shrink-0 border border-divider bg-surface shadow-card ${zoomed ? 'w-[800px] max-w-none' : 'w-auto max-w-full sm:max-w-[440px]'}`}
               />
             ))}
             {remaining > 0 ? (
@@ -260,7 +277,7 @@ export function A4PrintDialog({
             ) : null}
           </>
         ) : null}
-      </div>
+      </section>
       <DialogFooter>
         {error && onRetry ? (
           <button type="button" className={buttonQuiet} onClick={onRetry}>
@@ -282,7 +299,10 @@ export function A4PrintDialog({
           type="button"
           className={buttonQuiet}
           disabled={sharing}
-          onClick={onClose}
+          onClick={() => {
+            setZoomed(false);
+            onClose();
+          }}
         >
           {labels.close}
         </button>

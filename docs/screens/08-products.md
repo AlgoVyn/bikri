@@ -109,6 +109,8 @@ Filter by category/brand/selection → change by `+/− %` or `+/− Rs` or `set
 
 List with drag to reorder (`sort_order`), rename, colour (the 8 Algovyn-based tile swatches from [08 §2](../08-ux-guidelines.md#colour-light--dark--algovyn-brand-decision-d-025)), delete (only when no active products; else "Move 12 products first"). Empty state: "No categories yet — add Chargers, Cables, Earbuds…".
 
+In the desktop split view, the product search, filter disclosure and column headings stay above the independently scrolling product rows. Opening a product restores the scroll position, then keeps the selected row below the pinned controls.
+
 ## Acceptance criteria
 
 1. Creating a product with cost Rs 1,100 and opening stock 20 gives on hand 20, avg cost 110000, last cost 110000.
