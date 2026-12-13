@@ -48,3 +48,5 @@ Every tenant page shows the tenant's display name and slug in the header with a 
 9. `Make read-only` without a reason is impossible; with one, the shop's tills show the read-only banner after their next sync, sales made offline before that are applied, and the status history lists operator, reason and time.
 10. `Support access…` (reason + duration) returns a single-use code; the shop shows the support banner until the time ends, the operator ends it, or the owner ends it; each start and end is in the shop's Activity.
 11. A pending request cannot be approved before its email is verified; approval creates exactly one tenant and one 72-hour owner code, even when the button is pressed twice; rejecting creates no tenant; the public status page never shows the owner code or tenant data.
+
+In the Shops list, the empty state explains what creating a shop does. The page header retains the single New shop action.

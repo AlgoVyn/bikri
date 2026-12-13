@@ -360,6 +360,17 @@ export function ProductList({
         />
       ) : (
         <ListSurface
+          stickyHeader={
+            embedded && rows && rows.length > 0 ? (
+              <ListHeader
+                showCost={showCost}
+                embedded={embedded}
+                sort={effectiveSort}
+                direction={effectiveDirection}
+                onSort={applySort}
+              />
+            ) : undefined
+          }
           toolbar={
             <search className="flex flex-wrap items-end gap-2">
               <label className="flex min-w-0 flex-[2_1_14rem] flex-col">
@@ -378,7 +389,7 @@ export function ProductList({
               </label>
               <button
                 type="button"
-                className={`${buttonQuiet} relative gap-2 max-lg:size-11 max-lg:px-0 lg:hidden`}
+                className={`${buttonQuiet} relative size-11 gap-2 px-0 ${embedded ? '' : 'lg:hidden'}`}
                 aria-label={
                   activeFilters > 0
                     ? `${t('common.filters')} (${activeFilters})`
@@ -388,14 +399,22 @@ export function ProductList({
                 onClick={() => setFiltersOpen((open) => !open)}
               >
                 <FilterIcon className="size-5" />
-                <span className="max-lg:sr-only">{t('common.filters')}</span>
+                <span className="sr-only">{t('common.filters')}</span>
                 {activeFilters > 0 ? (
-                  <span className="absolute -end-1 -top-1 flex size-5 items-center justify-center rounded-full bg-primary text-caption text-primary-ink lg:static lg:size-auto lg:px-1.5 lg:text-small">
+                  <span className="absolute -end-1 -top-1 flex size-5 items-center justify-center rounded-full bg-primary text-caption text-primary-ink">
                     {activeFilters}
                   </span>
                 ) : null}
               </button>
-              <div className={filtersOpen ? 'contents' : 'hidden lg:contents'}>
+              <div
+                className={
+                  filtersOpen
+                    ? 'contents'
+                    : embedded
+                      ? 'hidden'
+                      : 'hidden lg:contents'
+                }
+              >
                 <label className="flex min-w-0 flex-[1_1_9rem] flex-col">
                   <span className="mb-1 text-small">
                     {t('products.category_filter')}
@@ -491,13 +510,15 @@ export function ProductList({
             </div>
           ) : rows ? (
             <>
-              <ListHeader
-                showCost={showCost}
-                embedded={embedded}
-                sort={effectiveSort}
-                direction={effectiveDirection}
-                onSort={applySort}
-              />
+              {!embedded ? (
+                <ListHeader
+                  showCost={showCost}
+                  embedded={embedded}
+                  sort={effectiveSort}
+                  direction={effectiveDirection}
+                  onSort={applySort}
+                />
+              ) : null}
               <VirtualRows
                 selectedId={selectedId}
                 rows={rows}
@@ -720,8 +741,11 @@ function VirtualRows({
     const active =
       pane && pane.scrollHeight > pane.clientHeight + 1 ? pane : null;
     const paneRect = active?.getBoundingClientRect();
+    const stickyHeight =
+      active?.querySelector('[data-list-sticky]')?.getBoundingClientRect()
+        .height ?? 0;
     const viewTop = paneRect
-      ? Math.max(0, Math.min(window.innerHeight, paneRect.top))
+      ? Math.max(0, Math.min(window.innerHeight, paneRect.top + stickyHeight))
       : 0;
     const viewBottom = paneRect
       ? Math.min(window.innerHeight, paneRect.bottom)

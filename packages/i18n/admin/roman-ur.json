@@ -51,6 +51,7 @@
     "edit": "Tarmeem",
     "edit_title": "Dukaan mein tarmeem",
     "empty_tenants": "Abhi koi dukaan nahi.",
+    "empty_tenants_hint": "Pehla till set karne ke liye dukaan banayein.",
     "end_maintenance": "Maintenance band karein",
     "err_budget": "0 se 100000 tak poora adad likhein.",
     "err_title": "Kuch ghalat ho gaya",

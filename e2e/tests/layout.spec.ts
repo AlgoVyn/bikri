@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   expectNoHorizontalScroll,
+  idbAll,
   openReadyShop,
   setLanguage,
 } from './helpers.ts';
@@ -62,6 +63,71 @@ test.describe('design layout invariants', () => {
         }
       }
     }
+  });
+
+  test('a deep-linked product keeps the selected row below the pinned catalogue controls', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/');
+    await page.evaluate(() => window.__bikriTest?.seedManyProducts(80));
+    const products = await idbAll<{ id: string; name_en: string }>(
+      page,
+      'products',
+    );
+    const product = products.find((row) => row.name_en === 'Speaker 0079');
+    expect(product).toBeDefined();
+    await page.evaluate(
+      (id) => window.__bikriTest?.navigate(`/products/${id}`),
+      product?.id,
+    );
+    const master = page.getByTestId('products-master');
+    const controls = master.locator('[data-list-sticky]');
+    const selected = master.getByRole('link', { name: /Speaker 0079/ });
+    await expect(controls.getByRole('searchbox')).toBeInViewport();
+    await expect(selected).toBeInViewport();
+    const toolbar = await controls.boundingBox();
+    const row = await selected.boundingBox();
+    expect(row?.y ?? 0).toBeGreaterThanOrEqual(
+      (toolbar?.y ?? 0) + (toolbar?.height ?? 0) - 1,
+    );
+  });
+
+  test('opening a row at the top of a scrolled catalogue keeps it below the sticky toolbar', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/products');
+    await page.evaluate(() => window.__bikriTest?.seedManyProducts(140));
+    const list = page.getByRole('list', { name: 'Products' });
+    await expect(list.getByRole('link').first()).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 620));
+    const nearTop = () =>
+      list.getByRole('link').evaluateAll(
+        (rows) =>
+          rows
+            .find((row) => {
+              const top = row.getBoundingClientRect().top;
+              return top >= 3 && top < 65;
+            })
+            ?.getAttribute('href') ?? '',
+      );
+    await expect.poll(nearTop).not.toBe('');
+    const href = await nearTop();
+    await list
+      .locator(`a[href=${JSON.stringify(href)}]`)
+      .click({ position: { x: 130, y: 8 } });
+    const master = page.getByTestId('products-master');
+    const selected = master.locator('[aria-current="page"]');
+    const toolbar = master.locator('[data-list-sticky]');
+    await expect(selected).toHaveAttribute('href', href);
+    await expect
+      .poll(async () => {
+        const headerBox = await toolbar.boundingBox();
+        const rowBox = await selected.boundingBox();
+        return headerBox && rowBox
+          ? rowBox.y - headerBox.y - headerBox.height
+          : -999;
+      })
+      .toBeGreaterThanOrEqual(0);
   });
 
   test('Urdu core screens stay inside the viewport', async ({ page }) => {

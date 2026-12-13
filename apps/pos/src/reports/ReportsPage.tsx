@@ -58,6 +58,7 @@ import {
   qtyText,
 } from '../lib/reportFormat.ts';
 import { shareImage } from '../print/shareImage.ts';
+import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useListFilters } from '../state/listFilters.ts';
 import { DailyChart, HourlyChart, PaymentMixBar } from './charts.tsx';
@@ -115,6 +116,7 @@ function ReportRangeControls({
   today,
   first,
   rangeLabel,
+  mobileExtras,
 }: {
   limited: boolean;
   preset: Preset;
@@ -124,9 +126,12 @@ function ReportRangeControls({
   today: string;
   first?: string | null;
   rangeLabel?: ReactNode;
+  mobileExtras?: ReactNode;
 }) {
   return (
     <DateRangeControls
+      compactOnPhone
+      mobileExtras={mobileExtras}
       presets={
         limited ? PRESETS.filter((item) => item.id === 'today') : PRESETS
       }
@@ -153,6 +158,7 @@ export function ReportsPage() {
 }
 
 function ReportsPageContent() {
+  const desktopControls = useMediaQuery('(min-width: 768px)');
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const { role, can, support } = useCurrentStaff();
@@ -583,7 +589,7 @@ function ReportsPageContent() {
       title: t('office.reports.title'),
       range: t('office.reports.pdf_range'),
       generated: t('office.reports.pdf_generated'),
-      sold: t('office.reports.sold'),
+      sold: t('office.reports.net_sales'),
       bills: t('office.reports.bills'),
       avgBill: t('office.reports.avg_bill'),
       grossProfit: t('office.reports.gross_profit'),
@@ -672,6 +678,33 @@ function ReportsPageContent() {
     }
   };
 
+  const reportActions = (
+    <>
+      <label className="flex items-center gap-1 text-small">
+        <span className="text-text-muted">{t('office.reports.device')}</span>
+        <select
+          className={field}
+          value={deviceId}
+          onChange={(event) => setDeviceId(event.target.value)}
+        >
+          <option value="">{t('office.reports.all_devices')}</option>
+          {data.devices.map((device) => (
+            <option key={device.id} value={device.id}>
+              {String(device.name ?? device.code ?? '')}
+            </option>
+          ))}
+        </select>
+      </label>
+      {exportable ? (
+        <ExportMenu
+          onCsv={exportCurrent}
+          onPdf={() => void exportPdf()}
+          onShare={() => void share()}
+        />
+      ) : null}
+    </>
+  );
+
   return (
     <div className={pageClass('standard')} data-testid="reports-page">
       <PageHeader
@@ -679,34 +712,7 @@ function ReportsPageContent() {
         title={t('office.reports.title')}
         subtitle={t('office.reports.subtitle')}
         hideTitleOnPhone
-        actions={
-          <>
-            <label className="flex items-center gap-1 text-small">
-              <span className="text-text-muted">
-                {t('office.reports.device')}
-              </span>
-              <select
-                className={field}
-                value={deviceId}
-                onChange={(event) => setDeviceId(event.target.value)}
-              >
-                <option value="">{t('office.reports.all_devices')}</option>
-                {data.devices.map((device) => (
-                  <option key={device.id} value={device.id}>
-                    {String(device.name ?? device.code ?? '')}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {exportable ? (
-              <ExportMenu
-                onCsv={exportCurrent}
-                onPdf={() => void exportPdf()}
-                onShare={() => void share()}
-              />
-            ) : null}
-          </>
-        }
+        actions={desktopControls ? reportActions : undefined}
       />
 
       <ReportRangeControls
@@ -717,6 +723,7 @@ function ReportsPageContent() {
         onCustom={setCustom}
         today={data.today}
         first={firstDay}
+        mobileExtras={desktopControls ? undefined : reportActions}
         rangeLabel={
           <span
             className="text-small text-text-muted"
@@ -739,7 +746,26 @@ function ReportsPageContent() {
         </p>
       ) : null}
 
+      <label
+        id="mobile-report-section"
+        className="flex items-center gap-2 text-small md:hidden"
+      >
+        <span className="text-text-muted">{t('office.reports.section')}</span>
+        <select
+          className={field}
+          value={tab}
+          data-testid="report-section-select"
+          onChange={(event) => setTab(event.target.value as ReportTab)}
+        >
+          {TABS.map((item) => (
+            <option key={item.id} value={item.id}>
+              {t(item.key)}
+            </option>
+          ))}
+        </select>
+      </label>
       <ScrollStrip
+        className="max-md:hidden"
         role="tablist"
         aria-label={t('office.reports.title')}
         aria-orientation="horizontal"
@@ -766,9 +792,11 @@ function ReportsPageContent() {
       </ScrollStrip>
 
       <section
-        role="tabpanel"
+        role={desktopControls ? 'tabpanel' : 'region'}
         id={`report-panel-${tab}`}
-        aria-labelledby={`report-tab-${tab}`}
+        aria-labelledby={
+          desktopControls ? `report-tab-${tab}` : 'mobile-report-section'
+        }
         className="flex flex-col gap-3"
       >
         {tab === 'summary' ? (
@@ -1044,7 +1072,7 @@ function SummaryTab({
     <>
       <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard
-          label={t('office.reports.sold')}
+          label={t('office.reports.net_sales')}
           testId="report-sold"
           value={<MoneyText paisa={summary.sold} />}
           hint={<Delta current={summary.sold} previous={comparison?.sold} />}

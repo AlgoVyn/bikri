@@ -524,6 +524,10 @@ export type PrintJob = {
   error?: string;
   /** Prints "REPRINT" under the title (screens/07 AC 3). */
   reprint?: boolean;
+  /** Manual sale printing never opens the drawer, even for the first printed copy. */
+  suppress_drawer?: boolean;
+  /** Queue completion is not proof of print when the browser opened a dialog. */
+  completed_via?: 'system_dialog' | 'printer';
   created_at: number;
 };
 

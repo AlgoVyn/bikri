@@ -199,67 +199,35 @@ test.describe('Sale complete (T-018)', () => {
     expect(bytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.4');
   });
 
-  test('AC 3: Print again queues a reprint with REPRINT under the title; status line, retry and Open bill', async ({
+  test('AC 3: a first print opens the preview and queues an original receipt', async ({
     page,
   }) => {
     await shop(page);
     await sellGalaxy(page);
+    await expect(
+      page.getByRole('button', { name: 'Print receipt' }),
+    ).toBeVisible();
     await page.keyboard.press('p');
     await expect(page.getByTestId('thermal-preview')).toBeVisible();
     await page.getByTestId('thermal-preview-print').click();
     await expect(page.getByTestId('print-status')).toHaveText(
       'Receipt waiting for a printer — set one up in Settings',
     );
+    await expect(
+      page.getByRole('button', { name: 'Print queued' }),
+    ).toBeDisabled();
     const [job] = await idbAll<Row>(page, 'print_jobs');
     expect(job).toMatchObject({
       kind: 'sale',
       status: 'queued',
-      reprint: true,
+      reprint: false,
     });
     const text = await page.evaluate(
       (id) => window.__bikriTest?.printJobText(id),
       String(job?.id),
     );
-    const rows = (text ?? '').split('\n').map((l) => l.trim());
-    expect(rows[rows.indexOf('SALE RECEIPT') + 1]).toBe('REPRINT');
-    expect(rows).toContain('Powered by AlgoVyn');
-
-    await page.evaluate(() =>
-      window.__bikriTest?.setKv('printer', { transport: 'usb', paper_mm: 80 }),
-    );
-    await expect(page.getByTestId('print-status')).toHaveText('Printing…');
-    await page.evaluate(
-      (id) =>
-        new Promise<void>((resolve, reject) => {
-          const open = indexedDB.open('bikri-dev');
-          open.onerror = () => reject(open.error);
-          open.onsuccess = () => {
-            const tx = open.result.transaction('print_jobs', 'readwrite');
-            const store = tx.objectStore('print_jobs');
-            const get = store.get(id);
-            get.onsuccess = () =>
-              store.put({
-                ...get.result,
-                status: 'failed',
-                error: 'NO_DEVICE',
-              });
-            tx.oncomplete = () => {
-              open.result.close();
-              resolve();
-            };
-          };
-        }),
-      String(job?.id),
-    );
-    // The failed → Retry path is covered in apps/pos/src/data/receipt.test.ts (raw IDB writes
-    // do not wake Dexie live queries); here a second Print again must add a second job.
-    await page.getByRole('button', { name: /Print again/ }).click();
-    await expect(page.getByTestId('thermal-preview')).toBeVisible();
-    await page.getByTestId('thermal-preview-print').click();
-    const jobs = await idbAll<Row>(page, 'print_jobs');
-    expect(jobs).toHaveLength(2);
-    expect(jobs.filter((j) => j.reprint === true)).toHaveLength(2);
-
+    expect(text).toContain('SALE RECEIPT');
+    expect(text).not.toContain('REPRINT');
     await page.getByRole('button', { name: 'Open bill' }).click();
     await expect(page).toHaveURL(/\/bikri\/sales\/[A-Z0-9]+$/u);
   });
@@ -273,7 +241,7 @@ test.describe('Sale complete (T-018)', () => {
     await expect(page.getByTestId('done-change')).toContainText(change);
     await expect(page.getByTestId('done-change')).toContainText('8,000');
     await expect(
-      page.getByRole('button', { name: 'دوبارہ پرنٹ' }),
+      page.getByRole('button', { name: 'رسید پرنٹ کریں' }),
     ).toBeVisible();
     await scan(page, BUDS);
     await expectNewCartWithBuds(page);

@@ -10,11 +10,11 @@ import { getDb } from '../data/db.ts';
 import { retryPrintJob } from '../data/printJobs.ts';
 import {
   hasConfiguredPrinter,
-  latestSaleJob,
   type PrinterKv,
   printerKind,
   queueSalePrint,
   receiptShareText,
+  salePrintState,
 } from '../data/receipt.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { saleChime } from '../lib/beep.ts';
@@ -102,7 +102,11 @@ function PrintStatus({
   if (!job) return null;
   const text =
     job.status === 'done'
-      ? t('done.printed')
+      ? job.completed_via === 'system_dialog'
+        ? t('done.print_dialog_sent')
+        : job.completed_via === 'printer'
+          ? t('done.printed')
+          : t('done.print_not_confirmed')
       : job.status === 'failed'
         ? t('done.print_failed')
         : hasPrinter
@@ -115,15 +119,6 @@ function PrintStatus({
       className={`flex items-center gap-2 text-small ${job.status === 'failed' ? 'text-danger' : 'text-text-muted'}`}
     >
       {text}
-      {job.status === 'failed' ? (
-        <button
-          type="button"
-          className="inline-flex min-h-11 items-center underline"
-          onClick={() => void retryPrintJob(getDb(), job.id)}
-        >
-          {t('done.retry')}
-        </button>
-      ) : null}
     </p>
   );
 }
@@ -155,7 +150,12 @@ export function SaleComplete({
   const [sendKind, setSendKind] = useState<'receipt' | 'a4'>('receipt');
   const [sending, setSending] = useState(false);
   useEffect(() => newSale.current?.focus(), []);
-  const job = useLiveQuery(() => latestSaleJob(getDb(), saleId), [saleId]);
+  const printState = useLiveQuery(
+    () => salePrintState(getDb(), saleId),
+    [saleId],
+  );
+  const job = printState?.job;
+  const printed = printState?.printed === true;
   const prefs = useLiveQuery(() => loadDevicePrefs(getDb()), []);
   const sounded = useRef(false);
   useEffect(() => {
@@ -178,6 +178,10 @@ export function SaleComplete({
         ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
       [],
     ) ?? null;
+  const isA4 = printerKind(printer) === 'a4';
+  const waiting =
+    !isA4 && (job?.status === 'queued' || job?.status === 'printing');
+  const failed = !isA4 && job?.status === 'failed';
   const a4 = useA4PrintAction({
     onError: (message) => toast.push(message, 'error'),
     build: async () => {
@@ -195,10 +199,10 @@ export function SaleComplete({
     onError: (message) => toast.push(message, 'error'),
     build: async () => {
       const { salePreviewPng } = await import('../print/receiptFiles.ts');
-      return salePreviewPng(getDb(), saleId, { reprint: true });
+      return salePreviewPng(getDb(), saleId, { reprint: printed });
     },
     onPrint: async () => {
-      await queueSalePrint(getDb(), saleId, { reprint: true });
+      await queueSalePrint(getDb(), saleId);
     },
   });
   // Keep the callback in a ref so a parent re-render does not restart the countdown,
@@ -212,9 +216,14 @@ export function SaleComplete({
     return () => clearTimeout(timer);
   }, [prefs?.autoClose, sendOpen, sending, a4.open, thermal.open]);
 
-  const printAgain = async () => {
-    if (printerKind(printer) === 'a4') {
+  const printReceipt = async () => {
+    if (!printState || waiting) return;
+    if (isA4) {
       await a4.start();
+      return;
+    }
+    if (failed && job) {
+      await retryPrintJob(getDb(), job.id, { reprint: printed });
       return;
     }
     await thermal.start();
@@ -273,7 +282,7 @@ export function SaleComplete({
     onScan,
     {
       n: onNewSale,
-      p: () => void printAgain(),
+      p: () => void printReceipt(),
     },
     !sendOpen && !sending && !a4.open && !thermal.open,
   );
@@ -402,9 +411,18 @@ export function SaleComplete({
         <button
           type="button"
           className={`${buttonQuiet} gap-2`}
-          onClick={() => void printAgain()}
+          onClick={() => void printReceipt()}
+          disabled={!printState || waiting}
         >
-          {t('done.print_again')}
+          {isA4
+            ? t('done.print_invoice')
+            : waiting
+              ? t('done.print_queued')
+              : failed
+                ? t('done.retry_print')
+                : printed
+                  ? t('done.print_again')
+                  : t('done.print_receipt')}
         </button>
         <button
           type="button"

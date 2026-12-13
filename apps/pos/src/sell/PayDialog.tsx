@@ -506,12 +506,6 @@ function PayStep({
               >
                 {t('pay.split')}
               </button>
-              <p data-testid="pay-running" aria-live="polite">
-                {t('pay.running', {
-                  paid: formatShopMoney(s.paidTotal + s.udhaar),
-                  remaining: formatShopMoney(s.remaining),
-                })}
-              </p>
             </div>
             {s.overpaid ? (
               <p className="text-danger" role="alert">
@@ -611,6 +605,16 @@ function PayStep({
             {t('pay.print')}
           </label>
         ) : null}
+        <p
+          data-testid="pay-running"
+          aria-live="polite"
+          className="text-small text-text-muted"
+        >
+          {t('pay.running', {
+            paid: formatShopMoney(s.paidTotal + s.udhaar),
+            remaining: formatShopMoney(s.remaining),
+          })}
+        </p>
         <button
           type="submit"
           className={`${buttonPrimary} min-h-14 whitespace-nowrap text-title max-md:w-full`}
@@ -690,6 +694,7 @@ function MethodPanel({
   if (row.method === 'bank_wallet') {
     return (
       <div className="flex flex-col gap-2">
+        {amountInput(t('pay.amount'))}
         {/* biome-ignore lint/a11y/useSemanticElements: provider chips */}
         <div
           role="group"
@@ -720,13 +725,13 @@ function MethodPanel({
             onChange={(e) => onChange({ reference: e.target.value })}
           />
         </div>
-        {amountInput(t('pay.amount'))}
       </div>
     );
   }
   if (row.method === 'card') {
     return (
       <div className="flex flex-col gap-2">
+        {amountInput(t('pay.amount'))}
         <div>
           <label htmlFor={last4Id} className="mb-1 block text-small">
             {t('pay.last4')}
@@ -759,7 +764,6 @@ function MethodPanel({
             onChange={(e) => onChange({ reference: e.target.value })}
           />
         </div>
-        {amountInput(t('pay.amount'))}
       </div>
     );
   }

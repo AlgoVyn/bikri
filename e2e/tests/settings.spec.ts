@@ -21,6 +21,17 @@ async function logoPng(page: Page): Promise<Buffer> {
   return Buffer.from(dataUrl.split(',')[1] ?? '', 'base64');
 }
 
+test('an unpaired device does not claim server backup coverage', async ({
+  page,
+}) => {
+  await openReadyShop(page, '/bikri/settings');
+  await expect(page.getByText('On this device only')).toBeVisible();
+  await expect(page.getByText('No server backup')).toBeVisible();
+  await expect(page.getByText('Server backups scheduled nightly')).toHaveCount(
+    0,
+  );
+});
+
 test.describe('Settings (T-050)', () => {
   test('AC 1, 8: tax 17 + inclusive updates the preview, saves and appears in Activity', async ({
     page,

@@ -27,8 +27,26 @@ export async function queuePrintJob(
 }
 
 /** Puts a failed job back in the queue (T-020); kept separate from the receipt code. */
-export async function retryPrintJob(db: BikriDb, id: string): Promise<void> {
-  await db.print_jobs.update(id, { status: 'queued', error: undefined });
+export async function retryPrintJob(
+  db: BikriDb,
+  id: string,
+  options?: { reprint: boolean },
+): Promise<void> {
+  await db.transaction('rw', db.print_jobs, async () => {
+    const job = await db.print_jobs.get(id);
+    if (job?.status !== 'failed') return;
+    await db.print_jobs.update(id, {
+      status: 'queued',
+      error: undefined,
+      ...(options
+        ? {
+            reprint: options.reprint,
+            // Older manually queued jobs used REPRINT to suppress the kick.
+            suppress_drawer: job.suppress_drawer ?? job.reprint === true,
+          }
+        : {}),
+    });
+  });
 }
 
 /** Drops one waiting job; reports whether it was still cancellable. */

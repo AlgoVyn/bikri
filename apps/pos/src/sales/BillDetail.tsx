@@ -41,6 +41,7 @@ import {
   printerKind,
   queueSalePrint,
   receiptShareText,
+  salePrintState,
 } from '../data/receipt.ts';
 import { queueRefundPrint } from '../data/refundReceipt.ts';
 import { ReissueNotAllowedError, startReissue } from '../data/sale.ts';
@@ -198,14 +199,13 @@ export function BillDetail({
     onError: (message) => toast.push(message, 'error'),
     build: async () => {
       const { salePreviewPng } = await import('../print/receiptFiles.ts');
-      return salePreviewPng(getDb(), saleId, {
-        reprint: data?.detail.latestJob?.status === 'done',
+      const db = getDb();
+      return salePreviewPng(db, saleId, {
+        reprint: (await salePrintState(db, saleId)).printed,
       });
     },
     onPrint: async () => {
-      await queueSalePrint(getDb(), saleId, {
-        reprint: data?.detail.latestJob?.status === 'done',
-      });
+      await queueSalePrint(getDb(), saleId);
       toast.push(t('office.bill.print_queued'));
     },
   });
@@ -358,11 +358,9 @@ export function BillDetail({
   const inclusive = sale.tax_inclusive === 1;
   const voidReason =
     detail.voidRow?.reason !== undefined ? String(detail.voidRow.reason) : '';
-  const fullDate = formatTimestamp(
-    Number(sale.created_at),
-    i18n.language,
-    timeZone,
-  );
+  const createdAt = Number(sale.created_at);
+  const billDate = formatTimestamp(createdAt, i18n.language, timeZone, 'date');
+  const billTime = formatTimestamp(createdAt, i18n.language, timeZone, 'time');
 
   const askVoid = (mode: 'void' | 'reissue') => {
     // An earlier-day void needs an owner approval, even for a manager or a cashier
@@ -730,7 +728,17 @@ export function BillDetail({
       <dl
         className={`grid grid-cols-2 gap-2 rounded-card border border-divider bg-surface p-3 text-small ${embedded ? '' : 'sm:grid-cols-4'}`}
       >
-        <Meta label={t('office.bill.date')} value={fullDate} />
+        <Meta
+          label={t('office.bill.date')}
+          value={
+            <span className="flex flex-wrap gap-x-1">
+              <span>{billDate}</span>
+              <bdi dir="ltr" className="whitespace-nowrap">
+                {billTime}
+              </bdi>
+            </span>
+          }
+        />
         <Meta label={t('office.bill.cashier')} value={detail.staffName} />
         <Meta label={t('office.bill.device')} value={detail.deviceName} />
         <Meta label={t('office.bill.branch')} value={detail.branchName} />

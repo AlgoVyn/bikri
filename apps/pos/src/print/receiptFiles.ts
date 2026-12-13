@@ -71,7 +71,7 @@ async function layoutOf(db: BikriDb) {
 export async function saleReceipt(
   db: BikriDb,
   saleId: string,
-  options: { reprint?: boolean } = {},
+  options: { reprint?: boolean; suppressDrawer?: boolean } = {},
 ): Promise<SaleReceipt | null> {
   const input = await loadSaleReceipt(db, saleId, options);
   if (!input) return null;
@@ -82,8 +82,9 @@ export async function saleReceipt(
     dots: paper.dots,
     qr: paper.qr,
     printLogo: printer?.print_logo !== false,
-    // A reprint never opens the drawer (06 §7: cash sales only, once).
-    drawer: printer?.drawer !== false && options.reprint !== true,
+    // Only the sale's automatic job owns its drawer kick (06 §7).
+    drawer:
+      printer?.drawer !== false && !options.reprint && !options.suppressDrawer,
   });
   return { input, blocks, paper, logo, printer };
 }
@@ -225,7 +226,10 @@ export function jobReceipt(
   if (job.kind === 'void' && job.sale_id) return voidReceipt(db, job.sale_id);
   if (job.quotation_id) return quotationReceipt(db, job.quotation_id);
   if (job.sale_id)
-    return saleReceipt(db, job.sale_id, { reprint: job.reprint === true });
+    return saleReceipt(db, job.sale_id, {
+      reprint: job.reprint === true,
+      suppressDrawer: job.suppress_drawer === true,
+    });
   if (job.refund_id)
     return refundReceipt(db, job.refund_id, { reprint: job.reprint === true });
   if (job.day_close_id) return dayCloseReceipt(db, job.day_close_id);

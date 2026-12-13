@@ -313,10 +313,27 @@ export async function queueSalePrint(
     sale_id: saleId,
     kind: 'sale',
     status: 'queued',
-    reprint: options.reprint === true,
+    reprint: options.reprint ?? (await salePrintState(db, saleId)).printed,
+    suppress_drawer: true,
     created_at: now,
   });
   return id;
+}
+
+/** A browser dialog (or legacy unknown completion) does not establish a printed receipt. */
+export async function salePrintState(db: BikriDb, saleId: string) {
+  const jobs = await db.print_jobs
+    .where('sale_id')
+    .equals(saleId)
+    .filter((job) => job.kind === 'sale')
+    .toArray();
+  jobs.sort((a, b) => b.created_at - a.created_at || b.id.localeCompare(a.id));
+  return {
+    job: jobs[0],
+    printed: jobs.some(
+      (job) => job.status === 'done' && job.completed_via === 'printer',
+    ),
+  };
 }
 
 /** Latest print job of a sale, for the status line. */
@@ -324,10 +341,7 @@ export async function latestSaleJob(
   db: BikriDb,
   saleId: string,
 ): Promise<PrintJob | undefined> {
-  const jobs = await db.print_jobs.where('sale_id').equals(saleId).toArray();
-  return jobs.sort(
-    (a, b) => b.created_at - a.created_at || b.id.localeCompare(a.id),
-  )[0];
+  return (await salePrintState(db, saleId)).job;
 }
 
 /** Pakistani number as wa.me wants it: digits only, country code 92, no leading 0 or +. */

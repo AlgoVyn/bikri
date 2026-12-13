@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import {
   expectNoHorizontalScroll,
   idbUpdate,
+  openDateRange,
   openReadyShop,
   setLanguage,
 } from './helpers.ts';
@@ -14,6 +15,19 @@ async function seedReports(page: import('@playwright/test').Page) {
   await page.evaluate(() => window.__bikriTest?.seedTodaySales());
   await page.evaluate(() => window.__bikriTest?.navigate('/reports'));
   await expect(page.getByTestId('reports-page')).toBeVisible();
+}
+
+async function selectSection(
+  page: import('@playwright/test').Page,
+  name: string,
+) {
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page
+      .getByTestId('report-section-select')
+      .selectOption({ label: name });
+  } else {
+    await page.getByRole('tab', { name }).click();
+  }
 }
 
 test.describe('Reports (T-048)', () => {
@@ -30,6 +44,7 @@ test.describe('Reports (T-048)', () => {
     );
     await expectNoHorizontalScroll(page);
 
+    await openDateRange(page);
     await page.getByRole('button', { name: 'Export' }).click();
     const [download] = await Promise.all([
       page.waitForEvent('download'),
@@ -51,7 +66,7 @@ test.describe('Reports (T-048)', () => {
     const pdfBytes = await readFile((await pdf.path()) ?? '');
     expect(pdfBytes.subarray(0, 5).toString()).toBe('%PDF-');
 
-    await page.getByRole('tab', { name: 'Products' }).click();
+    await selectSection(page, 'Products');
     await expect(page.getByTestId('report-best-qty')).toContainText('Charger');
     const headers = page
       .getByTestId('report-best-qty')
@@ -62,19 +77,19 @@ test.describe('Reports (T-048)', () => {
     await expect(headers.nth(2)).toHaveCSS('text-align', 'start');
     await expect(cells.nth(2)).toHaveCSS('text-align', 'start');
     await expectNoHorizontalScroll(page);
-    await page.getByRole('tab', { name: 'Credit' }).click();
+    await selectSection(page, 'Credit');
     await expect(page.getByTestId('report-udhaar-total')).toContainText(
       'Rs 200',
     );
     await expect(page.getByTestId('report-top-debtors')).toContainText('Bilal');
-    await page.getByRole('tab', { name: 'Staff' }).click();
+    await selectSection(page, 'Staff');
     await expect(page.getByTestId('report-staff')).toContainText('Adnan');
-    await page.getByRole('tab', { name: 'Expenses' }).click();
+    await selectSection(page, 'Expenses');
     await expect(page.getByTestId('report-expenses')).toContainText(
       'Electricity',
     );
     await expect(page.getByTestId('report-expenses')).toContainText('Rs 50');
-    await page.getByRole('tab', { name: 'Day closes' }).click();
+    await selectSection(page, 'Day closes');
     await expect(page.getByText('No day closes in this range.')).toBeVisible();
   });
 
@@ -82,6 +97,7 @@ test.describe('Reports (T-048)', () => {
     page,
   }) => {
     await seedReports(page);
+    await openDateRange(page);
     await page.getByRole('button', { name: 'Custom' }).click();
     await page.getByLabel('From', { exact: true }).fill('2024-01-01');
     await page.getByLabel('To', { exact: true }).fill('2025-12-31');
@@ -106,12 +122,12 @@ test.describe('Reports (T-048)', () => {
     await idbUpdate(page, 'products', cableId, { min_stock_milli: 6000 });
     await page.evaluate(() => window.__bikriTest?.seedTodaySales());
     await page.evaluate(() => window.__bikriTest?.navigate('/reports'));
-    await page.getByRole('tab', { name: 'Stock' }).click();
+    await selectSection(page, 'Stock');
     await expect(page.getByTestId('report-stock-attention')).toContainText(
       'Cable',
     );
     await expect(page.getByText('Rs 1,500').first()).toBeVisible();
-    await page.getByRole('tab', { name: 'Products' }).click();
+    await selectSection(page, 'Products');
     await expect(page.getByTestId('report-slow-movers')).toContainText('Cable');
   });
 
@@ -128,7 +144,7 @@ test.describe('Reports (T-048)', () => {
       0,
     );
     await expect(page.getByRole('button', { name: 'Export' })).toHaveCount(0);
-    await page.getByRole('tab', { name: 'Products' }).click();
+    await selectSection(page, 'Products');
     await expect(page.getByText('Gross profit')).toHaveCount(0);
   });
 
@@ -137,8 +153,11 @@ test.describe('Reports (T-048)', () => {
     await setLanguage(page, 'ur');
     await expect(page.getByRole('heading', { name: 'رپورٹس' })).toBeVisible();
     await expect(page.getByTestId('report-sold')).toContainText('فروخت');
-    await expect(page.getByRole('tab', { name: 'مصنوعات' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'آج' })).toBeVisible();
+    await selectSection(page, 'مصنوعات');
+    await openDateRange(page);
+    await expect(
+      page.getByRole('button', { name: 'آج', exact: true }),
+    ).toBeVisible();
   });
 
   test('phone: the header stacks and KPI cards stay two-up', async ({
@@ -151,19 +170,22 @@ test.describe('Reports (T-048)', () => {
     const sold = await page.getByTestId('report-sold').boundingBox();
     expect(sold?.width ?? 0).toBeGreaterThan(150);
     expect(sold?.width ?? 0).toBeLessThan(220);
-    const actions = await page
-      .getByRole('button', { name: 'Export' })
-      .boundingBox();
-    expect(actions?.y ?? 0).toBeGreaterThan((title?.y ?? 0) + 20);
+    const toggle = page.getByTestId('date-range-toggle');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('button', { name: 'Export' })).toHaveCount(0);
+    expect(sold?.y ?? 999).toBeLessThan(310);
+    await openDateRange(page);
+    await expect(page.getByRole('button', { name: 'Export' })).toBeVisible();
+    await toggle.click();
     await expectNoHorizontalScroll(page);
 
-    // A desktop selection followed by a phone-width resize keeps the active
-    // tab inside the strip, not scrolled away at the start.
+    // A desktop selection is still visible and selectable in the mobile picker.
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.getByRole('tab', { name: 'Day closes' }).click();
+    await selectSection(page, 'Day closes');
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(
-      page.getByRole('tab', { name: 'Day closes' }),
-    ).toBeInViewport();
+    await expect(page.getByTestId('report-section-select')).toHaveValue(
+      'day_closes',
+    );
+    await expect(page.getByTestId('report-section-select')).toBeInViewport();
   });
 });

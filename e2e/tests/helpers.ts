@@ -25,6 +25,15 @@ export async function setLanguage(
   await page.waitForTimeout(120);
 }
 
+/** Date presets collapse into one range control on phone layouts. */
+export async function openDateRange(page: Page): Promise<void> {
+  if ((page.viewportSize()?.width ?? 1280) >= 768) return;
+  const toggle = page.getByTestId('date-range-toggle');
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true')
+    await toggle.click();
+}
+
 /**
  * Click a page action whether it is a desktop secondary button or a phone entry in
  * the PageActions overflow. `PageActions` hides secondary actions below `md`.

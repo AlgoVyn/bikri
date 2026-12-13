@@ -1,43 +1,85 @@
 import { expect, test } from '@playwright/test';
-import { openReadyShop } from './helpers.ts';
+import {
+  expectNoHorizontalScroll,
+  idbUpdate,
+  openDateRange,
+  openReadyShop,
+} from './helpers.ts';
 
 // Date-range choices are per-device preferences and must survive navigation.
 test.describe('remembered date filters', () => {
   test('Sales remembers the selected range', async ({ page }) => {
     await openReadyShop(page, '/bikri/sales');
-    await page.getByRole('button', { name: '7 days' }).click();
-    await expect(page.getByRole('button', { name: '7 days' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await openDateRange(page);
+    await page.getByRole('button', { name: '7 days', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: '7 days', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
     await page.goto('/bikri/');
     await page.goto('/bikri/sales');
-    await expect(page.getByRole('button', { name: '7 days' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await openDateRange(page);
+    await expect(
+      page.getByRole('button', { name: '7 days', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('Sales and Quotations remember independent date ranges', async ({
     page,
   }) => {
     await openReadyShop(page, '/bikri/sales');
-    await page.getByRole('button', { name: '7 days' }).click();
+    await openDateRange(page);
+    await page.getByRole('button', { name: '7 days', exact: true }).click();
     await page.getByRole('tab', { name: /Quotations/u }).click();
+    await openDateRange(page);
     await expect(
       page.getByRole('button', { name: 'Today', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: '30 days' }).click();
+    await page.getByRole('button', { name: '30 days', exact: true }).click();
     await page.getByRole('tab', { name: /Bills/u }).click();
-    await expect(page.getByRole('button', { name: '7 days' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await openDateRange(page);
+    await expect(
+      page.getByRole('button', { name: '7 days', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('tab', { name: /Quotations/u }).click();
-    await expect(page.getByRole('button', { name: '30 days' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await openDateRange(page);
+    await expect(
+      page.getByRole('button', { name: '30 days', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('phone: collapsed Sales and Quotations show the saved custom dates', async ({
+    page,
+  }, info) => {
+    test.skip(info.project.name !== 'phone');
+    await openReadyShop(page, '/bikri/');
+    await idbUpdate(page, 'shop', 'shop', {
+      created_at: Date.UTC(2026, 10, 1, 12),
+    });
+    await page.goto('/bikri/sales');
+    const setRange = async (from: string, to: string) => {
+      await openDateRange(page);
+      await page.getByRole('button', { name: 'Custom', exact: true }).click();
+      await page.getByLabel('From', { exact: true }).fill(from);
+      await page.getByLabel('To', { exact: true }).fill(to);
+      await page.getByTestId('date-range-toggle').click();
+    };
+    await setRange('2026-11-04', '2026-11-05');
+    const summary = page.getByTestId('active-custom-range');
+    await expect(summary).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    await expect(summary).toContainText('4 Nov 2026');
+    await expect(summary).toContainText('5 Nov 2026');
+    await expect(page.getByLabel('From', { exact: true })).toBeHidden();
+    await setRange('2026-10-29', '2026-11-05');
+    await expect(summary).toContainText('1 Nov 2026');
+    await expect(summary).not.toContainText('29 Oct 2026');
+    await page.getByRole('tab', { name: /Quotations/ }).click();
+    await setRange('2026-11-08', '2026-11-09');
+    await expect(summary).toContainText('8 Nov 2026');
+    await expect(summary).toContainText('9 Nov 2026');
+    await page.getByRole('tab', { name: /Bills/ }).click();
+    await expect(summary).toContainText('1 Nov 2026');
+    await expect(summary).toContainText('5 Nov 2026');
   });
 
   test('Expenses offers last month and a remembered custom range', async ({
@@ -72,16 +114,16 @@ test.describe('remembered date filters', () => {
 
   test('Reports remembers the selected range', async ({ page }) => {
     await openReadyShop(page, '/bikri/reports');
-    await page.getByRole('button', { name: '30 days' }).click();
-    await expect(page.getByRole('button', { name: '30 days' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await openDateRange(page);
+    await page.getByRole('button', { name: '30 days', exact: true }).click();
+    await expect(
+      page.getByRole('button', { name: '30 days', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
     await page.goto('/bikri/');
     await page.goto('/bikri/reports');
-    await expect(page.getByRole('button', { name: '30 days' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await openDateRange(page);
+    await expect(
+      page.getByRole('button', { name: '30 days', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
   });
 });

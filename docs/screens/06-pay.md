@@ -18,10 +18,10 @@ Modal 640 px wide (full screen < 768 px). Header: "Take payment" + `Total to pay
 1. **Method tabs** (keys `1`–`4`): `Cash`, `Bank / wallet`, `Card`, `Udhaar` as large cards with an icon, a short hint ("Notes & coins", "Bank or wallet transfer", "Swipe or insert card", "Add to customer khata") and a check on the selected card. The selected card uses the primary-subtle background and primary border. Selecting a tab sets "pay the remaining amount with this method".
 2. **Method panel**
    - Cash: `Received` `MoneyInput` (prefilled with remaining due, all selected), chips `Exact`, and up to 3 round-ups (07 §4). Shows `Change to give` and `Still due` as two summary cards (the unused one shows a dash).
-   - Bank / wallet: provider chips JazzCash / Easypaisa / NayaPay / Bank transfer / Other; `Reference` (optional, 0–40, e.g. transaction ID); amount.
-   - Card: `Last 4 digits` (optional), `Reference` (optional); amount.
+   - Bank / wallet: amount first, then provider chips JazzCash / Easypaisa / NayaPay / Bank transfer / Other and `Reference` (optional, 0–40, e.g. transaction ID).
+   - Card: amount first, then `Last 4 digits` (optional) and `Reference` (optional).
    - Udhaar: customer picker (required; `+ New customer` inline: name, phone) → shows "Already owes Rs 5,000 · After this bill Rs 48,000 · Limit Rs 50,000" with amber warning when over (07 §4.1). Amount.
-3. **Split list**: `+ Split payment` adds another method row. Each row: method, amount, remove. A running line: "Paid Rs 40,000 · Remaining Rs 3,000". The last row's amount defaults to the remaining.
+3. **Split list**: `+ Split payment` adds another method row. Each row: method, amount, remove. The footer keeps the running line visible: "Paid Rs 40,000 · Remaining Rs 3,000". The last row's amount defaults to the remaining.
 4. **Options**: on a thermal till, `Print receipt` toggle (default from the device setting; a cancel-and-reissue cart always starts unchecked regardless of that setting — D-356 — so the replacement bill prints only when the cashier ticks it). There is no send toggle: the post-sale `Share` sheet handles receipt images and A4 invoices. An A4 till hides the print toggle because printing is on demand from Sale complete/Bill detail. The sale **Remarks** are edited on the Sell cart; the pay step uses that saved text.
 5. **Footer**: primary button reflecting the outcome: "Done — paid Rs 43,000" (Enter), or "Write Rs 43,000 in khata" when fully udhaar, or "Done — Rs 40,000 paid, Rs 3,000 in khata" for a mix. Disabled while remaining ≠ 0 (cash may exceed; others may not).
 

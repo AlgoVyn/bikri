@@ -103,6 +103,17 @@ test.describe('Quotations (v1.2)', () => {
     await expect(
       dialog.getByRole('img', { name: 'A4 quotation' }),
     ).toBeVisible();
+    const preview = dialog.getByRole('img', { name: 'A4 quotation' });
+    const fit = (await preview.boundingBox())?.width ?? 0;
+    await dialog.getByRole('button', { name: 'Zoom in' }).click();
+    expect((await preview.boundingBox())?.width ?? 0).toBeGreaterThan(fit);
+    await expectNoHorizontalScroll(page);
+    await dialog.getByRole('button', { name: 'Fit page' }).click();
+    await expect
+      .poll(async () =>
+        Math.abs(((await preview.boundingBox())?.width ?? 0) - fit),
+      )
+      .toBeLessThan(2);
     await page.keyboard.press('Escape');
   });
 

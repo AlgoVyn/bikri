@@ -25,6 +25,7 @@ import { deviceInfo, tenantInfo } from '../data/localTenant.ts';
 import { hasConfiguredPrinter, type PrinterKv } from '../data/receipt.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
+import { useOnline } from '../shell/TopBarParts.tsx';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 
 const rowLink = 'flex min-h-14 items-center gap-3 p-3';
@@ -85,12 +86,13 @@ function SettingsNavContent({
     () =>
       safeDbQuery(async () => {
         const db = getDb();
-        const [device, tenant, enrolled, pending, lastSync, printer] =
+        const [device, tenant, enrolled, pending, failed, lastSync, printer] =
           await Promise.all([
             deviceInfo(db),
             tenantInfo(db),
             db.kv.get('device_token').then((row) => Boolean(row?.value)),
-            db.outbox.where('status').equals('pending').count(),
+            db.outbox.where('status').anyOf('pending', 'sending').count(),
+            db.outbox.where('status').equals('failed').count(),
             db.kv_runtime
               .get('last_sync_at')
               .then((row) => Number(row?.value ?? 0)),
@@ -100,7 +102,7 @@ function SettingsNavContent({
                 hasConfiguredPrinter(row?.value as PrinterKv | null),
               ),
           ]);
-        return { device, tenant, enrolled, pending, lastSync, printer };
+        return { device, tenant, enrolled, pending, failed, lastSync, printer };
       }, undefined),
     [],
   );
@@ -224,9 +226,7 @@ function SettingsNavContent({
       rows: rows.filter((row) => row.group === group.id),
     }))
     .filter((group) => group.rows.length > 0);
-  const healthy = Boolean(
-    info && info.pending === 0 && info.lastSync && info.printer,
-  );
+  const online = useOnline();
 
   return (
     <div data-testid="settings-index" className="flex flex-col gap-5">
@@ -245,88 +245,101 @@ function SettingsNavContent({
         <h2 id="data-safety" className="text-title font-semibold">
           {t('office.settings.health_title')}
         </h2>
-        {healthy ? (
-          <p className="mt-1 text-small text-text-muted">
-            {t('office.settings.health_ok')}
-          </p>
-        ) : (
-          <dl className="mt-2 grid grid-cols-2 gap-2 text-small">
-            <div>
-              <dt className="text-text-muted">
-                {t('office.settings.health_sync')}
-              </dt>
-              <dd className="font-medium">
-                {info?.pending
-                  ? t('office.settings.health_pending', {
-                      count: info.pending,
-                    })
-                  : t('office.settings.health_up_to_date')}
-                <span className="block text-caption font-normal text-text-muted">
-                  {t('office.settings.health_last_sync')}:{' '}
-                  {info?.lastSync
-                    ? t('shell.sync_ago', {
-                        minutes: Math.max(
-                          0,
-                          Math.round((Date.now() - info.lastSync) / 60_000),
-                        ),
-                      })
-                    : t('shell.sync_never')}
-                </span>
-              </dd>
-            </div>
-            <div>
-              <dt className="text-text-muted">
-                {t('office.settings.health_storage')}
-              </dt>
-              <dd className="font-medium">
-                {info?.storageBytes ? (
-                  <bdi dir="ltr">
-                    {t('office.settings.health_storage_value', {
-                      mb: Math.max(
-                        1,
-                        Math.round(info.storageBytes / 1_048_576),
+        <dl className="mt-2 grid grid-cols-2 gap-2 text-small">
+          <div>
+            <dt className="text-text-muted">
+              {t('office.settings.health_sync')}
+            </dt>
+            <dd className="font-medium">
+              {!info
+                ? '—'
+                : !info.enrolled
+                  ? t('office.settings.health_local_only')
+                  : info.failed
+                    ? t('shell.sync_failed_ops', { count: info.failed })
+                    : info.pending
+                      ? t('office.settings.health_pending', {
+                          count: info.pending,
+                        })
+                      : !online
+                        ? t('office.settings.health_offline')
+                        : info.lastSync
+                          ? t('office.settings.health_up_to_date')
+                          : t('shell.sync_waiting')}
+              <span className="block text-caption font-normal text-text-muted">
+                {t('office.settings.health_last_sync')}:{' '}
+                {info?.lastSync
+                  ? t('shell.sync_ago', {
+                      minutes: Math.max(
+                        0,
+                        Math.round((Date.now() - info.lastSync) / 60_000),
                       ),
-                    })}
-                  </bdi>
-                ) : (
-                  '—'
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-text-muted">
-                {t('office.settings.health_backup')}
-              </dt>
-              <dd className="font-medium">
-                {owner && can('export.data') ? (
-                  <Link
-                    to="/settings/backup"
-                    className="inline-flex min-h-11 items-center text-primary underline underline-offset-2"
-                  >
-                    {t('office.settings.health_backup_value')}
-                  </Link>
-                ) : (
-                  t('office.settings.health_backup_value')
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-text-muted">
-                {t('office.settings.health_printer')}
-              </dt>
-              <dd className="font-medium">
+                    })
+                  : t('shell.sync_never')}
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt className="text-text-muted">
+              {t('office.settings.health_storage')}
+            </dt>
+            <dd className="font-medium">
+              {info?.storageBytes ? (
+                <bdi dir="ltr">
+                  {t('office.settings.health_storage_value', {
+                    mb: Math.max(1, Math.round(info.storageBytes / 1_048_576)),
+                  })}
+                </bdi>
+              ) : (
+                '—'
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-text-muted">
+              {t('office.settings.health_backup')}
+            </dt>
+            <dd className="font-medium">
+              {owner && can('export.data') ? (
                 <Link
-                  to="/settings/printer"
+                  to="/settings/backup"
                   className="inline-flex min-h-11 items-center text-primary underline underline-offset-2"
                 >
-                  {info?.printer
-                    ? t('shell.printer_ready')
-                    : t('shell.printer_none')}
+                  {!info
+                    ? '—'
+                    : t(
+                        info.enrolled
+                          ? 'office.settings.health_backup_value'
+                          : 'office.settings.health_backup_local',
+                      )}
                 </Link>
-              </dd>
-            </div>
-          </dl>
-        )}
+              ) : !info ? (
+                '—'
+              ) : (
+                t(
+                  info.enrolled
+                    ? 'office.settings.health_backup_value'
+                    : 'office.settings.health_backup_local',
+                )
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-text-muted">
+              {t('office.settings.health_printer')}
+            </dt>
+            <dd className="font-medium">
+              <Link
+                to="/settings/printer"
+                className="inline-flex min-h-11 items-center text-primary underline underline-offset-2"
+              >
+                {info?.printer
+                  ? t('shell.printer_ready')
+                  : t('shell.printer_none')}
+              </Link>
+            </dd>
+          </div>
+        </dl>
       </section>
 
       <label className={searchWrapperClass}>

@@ -76,7 +76,29 @@ export function MasterDetail({
         ) {
           frames += 1;
           rafId = requestAnimationFrame(restore);
+          return;
         }
+        // Restoring the page offset can put the selected row behind the
+        // newly pinned controls. Correct only after the restore has finished.
+        const sticky = pane.querySelector('[data-list-sticky]');
+        if (!sticky) return;
+        const keepSelectionVisible = (retries: number) => {
+          rafId = null;
+          const selected = pane.querySelector('[aria-current="page"]');
+          if (!selected && retries > 0) {
+            // The virtual list may need a frame to render the restored rows.
+            rafId = requestAnimationFrame(() =>
+              keepSelectionVisible(retries - 1),
+            );
+            return;
+          }
+          if (!selected) return;
+          const obscured =
+            sticky.getBoundingClientRect().bottom -
+            selected.getBoundingClientRect().top;
+          if (obscured > 0) pane.scrollTop -= obscured + 8;
+        };
+        keepSelectionVisible(2);
       };
       rafId = requestAnimationFrame(restore);
     }

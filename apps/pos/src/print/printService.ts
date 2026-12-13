@@ -565,8 +565,18 @@ export async function runJob(
       undefined,
       job.id,
     );
-    await db.print_jobs.update(job.id, { status: 'done' });
-    return { ...job, status: 'done', error: undefined };
+    const completedVia =
+      printer.transport === 'system' ? 'system_dialog' : 'printer';
+    await db.print_jobs.update(job.id, {
+      status: 'done',
+      completed_via: completedVia,
+    });
+    return {
+      ...job,
+      status: 'done',
+      completed_via: completedVia,
+      error: undefined,
+    };
   } catch (err) {
     const error = errorCode(err);
     await db.print_jobs.update(job.id, { status: 'failed', error });
