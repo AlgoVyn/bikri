@@ -183,9 +183,8 @@ describe('app shell', () => {
     expect(screen.getByTestId('today-refunds').textContent).toContain(
       '1 refund',
     );
-    expect(screen.getByTestId('today-net-sales').textContent).toContain(
-      '1,000',
-    );
+    expect(screen.getByTestId('today-sold').textContent).not.toContain('1,000');
+    expect(screen.queryByText('Net sales')).toBeNull();
     expect(screen.queryByTestId('today-profit')).toBeNull();
     expect((await screen.findByTestId('today-cash')).textContent).toContain(
       '750',
@@ -196,7 +195,7 @@ describe('app shell', () => {
     expect(screen.getByText('A-A-2')).toBeTruthy();
   });
 
-  it('keeps Sold today at Rs 0 and separates earlier-day refunds processed today', async () => {
+  it('keeps gross sales at Rs 0 and shows earlier-day refunds without a negative net amount', async () => {
     const db = getDb();
     const now = Date.now();
     const today = businessDate(now);
@@ -284,9 +283,10 @@ describe('app shell', () => {
     expect(screen.getByTestId('today-refunds').textContent).toContain(
       '1 refund',
     );
-    expect(screen.getByTestId('today-net-sales').textContent).toContain(
+    expect(screen.getByTestId('today-sold').textContent).not.toContain(
       '−Rs 1,000',
     );
+    expect(screen.queryByText('Net sales')).toBeNull();
   });
 
   it('hides Net sales and mutes zero refunds when a day has sales and no refunds', async () => {
@@ -360,7 +360,7 @@ describe('app shell', () => {
     expect(screen.getByTestId('today-refunds').textContent).not.toContain(
       'refund',
     );
-    expect(screen.queryByTestId('today-net-sales')).toBeNull();
+    expect(screen.queryByText('Net sales')).toBeNull();
   });
 
   it('cashier Home has no drawer cash card and no profit', async () => {

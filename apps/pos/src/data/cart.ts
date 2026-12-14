@@ -10,6 +10,8 @@ import {
   priceBundle,
   qtyAllowsDecimals,
   type Role,
+  subSafe,
+  sumSafe,
   type TaxMode,
 } from '@bikri/core';
 import type {
@@ -508,6 +510,22 @@ export function bundleResidualDiscount(cart: Cart, totals: CartResult): number {
     if (line.bundle_id) residual += totals.lines[index]?.discount ?? 0;
   }
   return residual;
+}
+
+export function cartDisplayTotals(cart: Cart, totals: CartResult) {
+  // Rebuild the pre-discount display subtotal from the net and genuine
+  // discounts, leaving the component split and stored cart result untouched.
+  const itemDiscount = subSafe(
+    totals.item_discount_total,
+    bundleResidualDiscount(cart, totals),
+  );
+  const bundleDiscount = bundleDiscountTotal(cart);
+  const displaySubtotal = sumSafe([
+    totals.subtotal,
+    itemDiscount,
+    bundleDiscount,
+  ]);
+  return { itemDiscount, bundleDiscount, displaySubtotal };
 }
 
 /** Manual discount share in basis points, excluding bundle rounding residuals. */

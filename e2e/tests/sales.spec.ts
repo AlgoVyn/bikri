@@ -394,7 +394,13 @@ test.describe('Urdu refunds (screens/11 AC 4–6)', () => {
     const dialog = page.getByRole('dialog', { name: /A-A-2/ });
     await expect(dialog.getByText('ادا شدہ اور کھاتے کی تقسیم')).toBeVisible();
     await dialog.getByRole('button', { name: 'خراب' }).click();
-    await dialog.getByRole('button', { name: /Rs 200/ }).click();
+    const outcome = dialog.getByTestId('refund-outcome');
+    await expect(outcome).toContainText('Rs 300');
+    await expect(outcome).toContainText('−Rs 100');
+    const refund = dialog.getByRole('button', { name: /Rs 200/ });
+    await refund.scrollIntoViewIfNeeded();
+    await expect(outcome).toBeInViewport({ ratio: 1 });
+    await refund.click();
     await expect(dialog.getByTestId('refund-saved')).toHaveText(
       'واپسی محفوظ ہو گئی۔',
     );

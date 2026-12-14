@@ -18,10 +18,12 @@
   ul { padding-inline-start: 1.2rem; }
   li { margin: 0.25rem 0; }
   a { color: #006bb3; }
-  button { padding: 0.45rem 0.8rem; border: 1px solid #94a3b8; border-radius: 0.45rem; background: #fff; color: #0f172a; cursor: pointer; }
+  main { overflow-wrap: anywhere; --danger: #b91c1c; --danger-ink: #fff; }
+  button, summary { box-sizing: border-box; min-height: 44px; display: inline-flex; align-items: center; font: inherit; padding: 0.45rem 0.8rem; border: 1px solid var(--danger); border-radius: 0.45rem; background: transparent; color: var(--danger); cursor: pointer; }
+  button { background: var(--danger); color: var(--danger-ink); }
   @media (prefers-color-scheme: dark) {
     body { background: #0f172a; color: #e2e8f0; }
-    main { background: #111c2e; border-color: #334155; }
+    main { --danger: #fca5a5; --danger-ink: #0f172a; background: #111c2e; border-color: #334155; }
     .muted { color: #94a3b8; }
     .code { background: #082f49; color: #e0f2fe; }
     .ok { color: #86efac; }
@@ -39,10 +41,14 @@
   {{if .Paired}}
     <p class="ok">Paired with Bikri</p>
     <p class="muted">Bikri can print silently to the printer you selected. Unpair from Bikri if this till changes owner.</p>
-    <form method="post" action="/ui/unpair">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit">Unpair this computer</button>
-    </form>
+    <details>
+      <summary>Unpair this computer</summary>
+      <p>Silent printing will stop until you pair this computer again.</p>
+      <form method="post" action="/ui/unpair">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="submit">Confirm unpairing</button>
+      </form>
+    </details>
   {{else}}
     <p class="warn">Not paired</p>
     <p>Open <strong>Bikri → Settings → Printer → Set up printer → Print service</strong>; Bikri fills this code in automatically. This page is a fallback for troubleshooting.</p>

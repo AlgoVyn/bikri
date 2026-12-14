@@ -31,6 +31,7 @@ vi.mock('../data/salesHistory.ts', async (importOriginal) => {
   return {
     ...actual,
     loadSalesHistory,
+    loadSaleLineDiscounts: vi.fn(async () => new Map()),
     loadSalesLineText: vi.fn(async () => new Map()),
     filterSalesHistory,
   };

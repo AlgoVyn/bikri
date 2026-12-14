@@ -42,6 +42,7 @@ import {
   queueSalePrint,
   receiptShareText,
   salePrintState,
+  savedCommercialLines,
 } from '../data/receipt.ts';
 import { queueRefundPrint } from '../data/refundReceipt.ts';
 import { ReissueNotAllowedError, startReissue } from '../data/sale.ts';
@@ -353,6 +354,7 @@ export function BillDetail({
   const { detail, timeZone } = data;
   const linkedQuote = data.quote;
   const sale = detail.sale;
+  const commercial = savedCommercialLines(detail.lines.map(({ line }) => line));
   const backdate = backdateInfo(detail.audit);
   const status = String(sale.status);
   const inclusive = sale.tax_inclusive === 1;
@@ -750,7 +752,7 @@ export function BillDetail({
                 <Link
                   to="/udhaar/$customerId"
                   params={{ customerId: String(detail.customer.id) }}
-                  className="inline-flex min-h-11 items-center underline"
+                  className="inline-flex min-h-11 min-w-11 items-center underline"
                   onClick={(event) =>
                     openPeek(
                       event,
@@ -919,8 +921,8 @@ export function BillDetail({
                         >
                           <MoneyText
                             paisa={
-                              Number(line.bundle_discount ?? 0) *
-                              Number(line.bundle_qty)
+                              commercial.groups.get(String(group))?.discount ??
+                              0
                             }
                           />
                         </td>
@@ -1086,16 +1088,16 @@ export function BillDetail({
             label={t('office.bill.totals_subtotal')}
             value={<MoneyText paisa={Number(sale.subtotal)} />}
           />
-          {Number(sale.item_discount_total) > 0 ? (
+          {commercial.itemDiscount > 0 ? (
             <Row
               label={t('office.bill.totals_item_discount')}
-              value={<MoneyText paisa={Number(sale.item_discount_total)} />}
+              value={<MoneyText paisa={commercial.itemDiscount} />}
             />
           ) : null}
-          {Number(sale.bundle_discount_total ?? 0) > 0 ? (
+          {commercial.bundleDiscount > 0 ? (
             <Row
               label={t('office.bill.totals_bundle_discount')}
-              value={<MoneyText paisa={Number(sale.bundle_discount_total)} />}
+              value={<MoneyText paisa={commercial.bundleDiscount} />}
             />
           ) : null}
           {Number(sale.bill_discount) > 0 ? (
@@ -1371,6 +1373,7 @@ export function BillDetail({
           open
           onOpenChange={setAuditOpen}
           audit={detail.audit}
+          bundleRounding={commercial.bundleRounding}
           timeZone={timeZone}
         />
       ) : null}
@@ -1561,11 +1564,13 @@ function AuditDialog({
   open,
   onOpenChange,
   audit,
+  bundleRounding,
   timeZone,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   audit: Bill['audit'];
+  bundleRounding: number;
   timeZone: string;
 }) {
   const { t, i18n } = useTranslation();
@@ -1576,6 +1581,12 @@ function AuditDialog({
       title={t('office.bill.audit')}
       wide
     >
+      {bundleRounding > 0 ? (
+        <Row
+          label={t('office.bill.bundle_rounding')}
+          value={<MoneyText paisa={bundleRounding} />}
+        />
+      ) : null}
       {audit.length === 0 ? (
         <p>{t('office.bill.audit_empty')}</p>
       ) : (

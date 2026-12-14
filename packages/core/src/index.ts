@@ -26,7 +26,11 @@ export type {
   BundleRefundLine,
   BundleRefundResult,
 } from './money/bundles.ts';
-export { planBundleRefund, priceBundle } from './money/bundles.ts';
+export {
+  commercialLines,
+  planBundleRefund,
+  priceBundle,
+} from './money/bundles.ts';
 export type { AvgCostInput } from './money/cost.ts';
 export { nextAvgCost } from './money/cost.ts';
 export type {

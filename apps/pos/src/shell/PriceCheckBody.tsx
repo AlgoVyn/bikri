@@ -233,7 +233,7 @@ export function PriceCheckBody({ onClose }: { onClose: () => void }) {
         <section
           aria-label={String(product.name_en)}
           data-testid="price-card"
-          className="flex gap-4 rounded-card border border-divider p-4"
+          className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 rounded-card border border-divider p-4 sm:flex sm:items-start"
         >
           <ProductThumb
             name={String(product.name_en)}
@@ -241,20 +241,25 @@ export function PriceCheckBody({ onClose }: { onClose: () => void }) {
             color={product.color}
             size="xl"
           />
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <p
-              className={`data-name text-title font-semibold ${isLatinName(String(product.name_en)) ? 'ltr-name' : ''}`}
-              title={String(product.name_en)}
-            >
-              {String(product.name_en)}
-            </p>
-            {product.name_ur ? (
-              <p lang="ur" dir="rtl" className="text-title">
-                {String(product.name_ur)}
+          <div className="contents sm:flex sm:min-w-0 sm:flex-1 sm:flex-col sm:gap-1 max-sm:[&>p]:col-span-full">
+            <div className="min-w-0">
+              <p
+                className={`data-name text-title font-semibold ${isLatinName(String(product.name_en)) ? 'ltr-name' : ''}`}
+                title={String(product.name_en)}
+              >
+                {String(product.name_en)}
               </p>
-            ) : null}
-            <p className="text-price font-bold" data-testid="price-card-price">
-              <MoneyText paisa={price} />
+              {product.name_ur ? (
+                <p lang="ur" dir="rtl" className="text-title">
+                  {String(product.name_ur)}
+                </p>
+              ) : null}
+            </div>
+            <p
+              className="@container w-full text-price font-bold"
+              data-testid="price-card-price"
+            >
+              <MoneyText fit paisa={price} />
             </p>
             {card.onHandMilli === null ? null : (
               <p
@@ -271,7 +276,9 @@ export function PriceCheckBody({ onClose }: { onClose: () => void }) {
             {card.barcodes.length > 0 ? (
               <p className="text-small text-text-muted">
                 {t('pricecheck.barcodes')}{' '}
-                <bdi dir="ltr">{card.barcodes.join(', ')}</bdi>
+                <bdi dir="ltr" className="wrap-anywhere">
+                  {card.barcodes.join(', ')}
+                </bdi>
               </p>
             ) : null}
             {bundleItems && bundleItems.length > 0 ? (

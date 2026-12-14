@@ -287,3 +287,37 @@ export function planBundleRefund(input: BundleRefundInput): BundleRefundResult {
   });
   return { lines, exact_amount: exact };
 }
+
+/** Customer-facing line discounts. The component discount column absorbs
+ * allocation rounding. A saved manual bundle discount is per pack and is
+ * repeated on every component, so count it only once per group (07 §3.4). */
+export function commercialLines(
+  lines: readonly {
+    net: number;
+    discount: number;
+    group: string | null;
+    bundleQty: number;
+    bundleDiscount: number;
+  }[],
+) {
+  const groups = new Map<string, { amount: number; discount: number }>();
+  let itemDiscount = 0;
+  let bundleRounding = 0;
+  let bundleDiscount = 0;
+  for (const line of lines) {
+    if (!line.group) {
+      itemDiscount = sumSafe([itemDiscount, line.discount]);
+      continue;
+    }
+    bundleRounding = sumSafe([bundleRounding, line.discount]);
+    const group = groups.get(line.group);
+    if (group) {
+      group.amount = sumSafe([group.amount, line.net]);
+    } else {
+      const discount = mulDivRound(line.bundleDiscount, line.bundleQty, 1);
+      groups.set(line.group, { amount: line.net, discount });
+      bundleDiscount = sumSafe([bundleDiscount, discount]);
+    }
+  }
+  return { groups, itemDiscount, bundleDiscount, bundleRounding };
+}

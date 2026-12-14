@@ -360,6 +360,26 @@ function PayStep({
     { inFields: true, inDialog: true },
   );
 
+  const splitId = useId();
+  const paymentBreakdown = (
+    <dl className="flex flex-col gap-1 text-small">
+      <div className="flex flex-wrap justify-between gap-x-2">
+        <dt className="text-text-muted">{t('pay.paid')}</dt>
+        <dd>
+          <MoneyText paisa={s.paidTotal} />
+        </dd>
+      </div>
+      {s.udhaar > 0 ? (
+        <div className="flex flex-wrap justify-between gap-x-2">
+          <dt className="text-text-muted">{t('pay.udhaar')}</dt>
+          <dd>
+            <MoneyText paisa={s.udhaar} />
+          </dd>
+        </div>
+      ) : null}
+    </dl>
+  );
+  const mixed = s.udhaar > 0 && s.paidTotal > 0;
   const label =
     s.udhaar > 0 && s.paidTotal === 0
       ? t('pay.write_khata', { amount: formatShopMoney(s.udhaar) })
@@ -542,22 +562,8 @@ function PayStep({
               {t('pay.items_count', { count: cartItemCount(cart.lines) })}
             </p>
           </div>
-          <dl className="flex flex-col gap-2 border-t border-divider pt-2 text-small">
-            <div className="flex justify-between gap-2">
-              <dt className="text-text-muted">{t('pay.paid')}</dt>
-              <dd>
-                <MoneyText paisa={s.paidTotal} />
-              </dd>
-            </div>
-            {s.udhaar > 0 ? (
-              <div className="flex justify-between gap-2">
-                <dt className="text-text-muted">{t('pay.udhaar')}</dt>
-                <dd>
-                  <MoneyText paisa={s.udhaar} />
-                </dd>
-              </div>
-            ) : null}
-          </dl>
+          <div className="border-t border-divider pt-2">{paymentBreakdown}</div>
+
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-control border border-divider bg-surface p-2">
               <p className="text-small text-text-muted">
@@ -593,7 +599,19 @@ function PayStep({
         </aside>
       </div>
 
-      <DialogFooter className="max-md:flex-col max-md:items-stretch">
+      <DialogFooter className="max-md:-bottom-4! max-md:-mb-4! [@media(max-height:440px)]:static!">
+        {mixed ? (
+          <div
+            className="min-w-0 grow basis-44 pe-2 font-medium"
+            data-testid="pay-split"
+            aria-live="polite"
+          >
+            {paymentBreakdown}
+            <span className="sr-only" id={splitId}>
+              {label}
+            </span>
+          </div>
+        ) : null}
         {printer?.kind !== 'a4' ? (
           <label className="me-auto flex min-h-11 items-center gap-2">
             <input
@@ -605,23 +623,26 @@ function PayStep({
             {t('pay.print')}
           </label>
         ) : null}
-        <p
-          data-testid="pay-running"
-          aria-live="polite"
-          className="text-small text-text-muted"
-        >
-          {t('pay.running', {
-            paid: formatShopMoney(s.paidTotal + s.udhaar),
-            remaining: formatShopMoney(s.remaining),
-          })}
-        </p>
+        {!mixed || s.remaining !== 0 ? (
+          <p
+            data-testid="pay-running"
+            aria-live="polite"
+            className="text-small text-text-muted"
+          >
+            {t('pay.running', {
+              paid: formatShopMoney(s.paidTotal + s.udhaar),
+              remaining: formatShopMoney(s.remaining),
+            })}
+          </p>
+        ) : null}
         <button
           type="submit"
-          className={`${buttonPrimary} min-h-14 whitespace-nowrap text-title max-md:w-full`}
+          aria-describedby={mixed ? splitId : undefined}
+          className={`${buttonPrimary} min-h-14 max-w-full text-title max-md:w-full`}
           disabled={!valid || pending}
           data-testid="pay-done"
         >
-          {label}
+          {mixed ? t('pay.confirm_payment') : label}
         </button>
       </DialogFooter>
       <CustomerDialog

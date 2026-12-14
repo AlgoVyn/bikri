@@ -38,7 +38,7 @@ A bundle product can be selected in the label dialog like any product; the label
 ## Layout
 
 1. List of products to label: thumbnail, name, barcode value (or `Generate barcode` button), copies (`QtyInput`, whole numbers 0–500; default 1 from product screens, the received quantity from a delivery for unit `pc`/`pair`/`set`/`box`/`pack`/`dozen`, 1 for weighed/measured units).
-2. Preview of the first label at real size (zoomable) with the size selector.
+2. Preview the first label in print order with the size selector. Give the optional price a separate line so a long name cannot hide it. Reserve room for three digits in every copies field.
 3. Footer: `Print n labels` (primary, Enter), `Cancel` (Esc). Max 1,000 labels per print job (the browser renders all pages at once).
 
 ## States

@@ -24,7 +24,8 @@ export type ReportFileLabels = {
   margin: string;
   tax: string;
   paymentMix: string;
-  chartSold: string;
+  grossSold: string;
+  refunded: string;
   chartProfit: string;
   udhaarGiven: string;
   udhaarReceived: string;
@@ -46,64 +47,67 @@ export type ReportFileMeta = {
 
 const WIDTH = 1240;
 const MARGIN = 60;
+const CONTENT_W = WIDTH - MARGIN * 2;
+const CARD_GAP = 10;
+const CARD_W = (CONTENT_W - CARD_GAP * 3) / 4;
+const CARD_H = 72;
+const CARD_ROW_STEP = 86;
+const CARD_PAD_X = 14;
+const CARDS_TOP = 240;
+const CHART_HEIGHT = 300;
+const BOTTOM_PAD = 48;
 
-async function draw(meta: ReportFileMeta): Promise<HTMLCanvasElement> {
+export type ReportLayout = {
+  width: number;
+  height: number;
+  cardRows: number;
+  chartTop: number;
+  chartY: number;
+  chartHeight: number;
+  axisLabelY: number;
+  mixTop: number;
+  methodLabelY: number;
+  methodValueY: number;
+  udhaarY: number;
+};
+
+/** Compute vertical report coordinates and canvas height from the visible card count. */
+export function reportLayout(cardCount: number): ReportLayout {
+  const cardRows = Math.ceil(cardCount / 4);
+  const chartTop = CARDS_TOP + cardRows * CARD_ROW_STEP + 30;
+  const chartY = chartTop + 20;
+  const axisLabelY = chartY + CHART_HEIGHT + 22;
+  const mixTop = chartY + CHART_HEIGHT + 56;
+  const methodLabelY = mixTop + 34;
+  const methodValueY = methodLabelY + 26;
+  const udhaarY = mixTop + 92;
+  return {
+    width: WIDTH,
+    height: udhaarY + BOTTOM_PAD,
+    cardRows,
+    chartTop,
+    chartY,
+    chartHeight: CHART_HEIGHT,
+    axisLabelY,
+    mixTop,
+    methodLabelY,
+    methodValueY,
+    udhaarY,
+  };
+}
+
+export async function drawReport(
+  meta: ReportFileMeta,
+  targetCanvas?: HTMLCanvasElement,
+): Promise<HTMLCanvasElement> {
   await prepareCanvasFonts(meta.lang);
   const { bundle, labels } = meta;
   const summary = bundle.summary;
   const days = summary.daily.length;
-  const chartHeight = 300;
-  const height = 420 + chartHeight + 220;
-  const canvas = document.createElement('canvas');
-  canvas.width = WIDTH;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('canvas not available');
-  // Urdu labels must shape right-to-left; English and Roman Urdu stay LTR (UI-L8).
-  const rtl = meta.lang.startsWith('ur');
-  ctx.direction = rtl ? 'rtl' : 'ltr';
-  /**
-   * Pure Latin data in an Urdu report (dates, amounts, the shop name) is laid out
-   * LTR in the Latin face; mixed strings keep RTL with isolated Latin runs.
-   */
-  const fill = (
-    value: string,
-    x: number,
-    y: number,
-    maxWidth?: number,
-  ): void => {
-    if (value.length === 0) return;
-    const bidi = bidiText(value, rtl);
-    ctx.save();
-    if (rtl && bidi.latin) ctx.font = latinFontFace(ctx.font);
-    ctx.direction = bidi.direction;
-    const out =
-      maxWidth !== undefined ? fitText(ctx, bidi.text, maxWidth) : bidi.text;
-    ctx.fillText(out, x, y, maxWidth);
-    ctx.restore();
-  };
-  ctx.fillStyle = CANVAS.paper;
-  ctx.fillRect(0, 0, WIDTH, height);
-  ctx.fillStyle = CANVAS.ink;
-  ctx.font = canvasFont(meta.lang, 700, 40);
-  fill(meta.shopName, MARGIN, 70);
-  ctx.font = canvasFont(meta.lang, 700, 28);
-  fill(labels.title, MARGIN, 132);
-  ctx.font = canvasFont(meta.lang, 400, 20);
-  ctx.fillStyle = CANVAS.muted;
-  fill(
-    `${labels.range}: ${shortDate(meta.from, meta.lang)} – ${shortDate(meta.to, meta.lang)}`,
-    MARGIN,
-    168,
-  );
-  fill(
-    `${labels.generated}: ${formatTimestamp(meta.generatedAt, meta.lang, meta.timeZone, 'datetimeShort')}`,
-    MARGIN,
-    198,
-  );
-
   const cards = [
     [labels.sold, formatShopMoney(summary.sold)],
+    [labels.grossSold, formatShopMoney(summary.grossSold)],
+    [labels.refunded, formatShopMoney(summary.refunded)],
     [labels.bills, String(summary.bills)],
     [labels.avgBill, formatShopMoney(summary.avgBill)],
     ...(meta.showProfit
@@ -118,31 +122,88 @@ async function draw(meta: ReportFileMeta): Promise<HTMLCanvasElement> {
       ? [[labels.margin, `${(summary.marginBp / 100).toFixed(1)}%`]]
       : []),
   ] as [string, string][];
-  const cardWidth = (WIDTH - MARGIN * 2 - 30) / 4;
+
+  const layout = reportLayout(cards.length);
+  const canvas = targetCanvas ?? document.createElement('canvas');
+  canvas.width = layout.width;
+  canvas.height = layout.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('canvas not available');
+  // Urdu labels must shape right-to-left; English and Roman Urdu stay LTR (UI-L8).
+  const rtl = meta.lang.startsWith('ur');
+  const startSide: CanvasTextAlign = rtl ? 'right' : 'left';
+  const startX = rtl ? WIDTH - MARGIN : MARGIN;
+  const boxLeft = (x: number, width: number) => (rtl ? WIDTH - x - width : x);
+  ctx.direction = rtl ? 'rtl' : 'ltr';
+  /**
+   * Pure Latin data in an Urdu report (dates, amounts, the shop name) is laid out
+   * LTR in the Latin face; mixed strings keep RTL with isolated Latin runs. Physical
+   * `left`/`right` alignment stays anchored inside the caller's box.
+   */
+  const fill = (
+    value: string,
+    x: number,
+    y: number,
+    maxWidth?: number,
+    align: CanvasTextAlign = startSide,
+  ): void => {
+    if (value.length === 0) return;
+    const bidi = bidiText(value, rtl);
+    ctx.save();
+    if (rtl && bidi.latin) ctx.font = latinFontFace(ctx.font);
+    ctx.textAlign = align;
+    ctx.direction = bidi.direction;
+    const out =
+      maxWidth !== undefined ? fitText(ctx, bidi.text, maxWidth) : bidi.text;
+    ctx.fillText(out, x, y, maxWidth);
+    ctx.restore();
+  };
+  ctx.fillStyle = CANVAS.paper;
+  ctx.fillRect(0, 0, layout.width, layout.height);
+  ctx.fillStyle = CANVAS.ink;
+  ctx.font = canvasFont(meta.lang, 700, 40);
+  fill(meta.shopName, startX, 70, CONTENT_W);
+  ctx.font = canvasFont(meta.lang, 700, 28);
+  fill(labels.title, startX, 132, CONTENT_W);
+  ctx.font = canvasFont(meta.lang, 400, 20);
+  ctx.fillStyle = CANVAS.muted;
+  fill(
+    `${labels.range}: ${shortDate(meta.from, meta.lang)} – ${shortDate(meta.to, meta.lang)}`,
+    startX,
+    168,
+    CONTENT_W,
+  );
+  fill(
+    `${labels.generated}: ${formatTimestamp(meta.generatedAt, meta.lang, meta.timeZone, 'datetimeShort')}`,
+    startX,
+    198,
+    CONTENT_W,
+  );
+
+  const cardTextMaxW = CARD_W - CARD_PAD_X * 2;
   cards.forEach(([label, value], index) => {
     const column = index % 4;
     const row = Math.floor(index / 4);
-    const x = MARGIN + column * (cardWidth + 10);
-    const y = 240 + row * 86;
+    const cardX = boxLeft(MARGIN + column * (CARD_W + CARD_GAP), CARD_W);
+    const y = CARDS_TOP + row * CARD_ROW_STEP;
+    const textX = rtl ? cardX + CARD_W - CARD_PAD_X : cardX + CARD_PAD_X;
     ctx.fillStyle = CANVAS.surface2;
-    ctx.fillRect(x, y, cardWidth, 72);
+    ctx.fillRect(cardX, y, CARD_W, CARD_H);
     ctx.fillStyle = CANVAS.muted;
     ctx.font = canvasFont(meta.lang, 400, 16);
-    fill(label, x + 14, y + 26);
+    fill(label, textX, y + 26, cardTextMaxW);
     ctx.fillStyle = CANVAS.ink;
     ctx.font = canvasFont(meta.lang, 700, 22);
-    fill(value, x + 14, y + 56);
+    fill(value, textX, y + 56, cardTextMaxW);
   });
 
-  const chartTop = 240 + Math.ceil(cards.length / 4) * 86 + 30;
   ctx.fillStyle = CANVAS.ink;
   ctx.font = canvasFont(meta.lang, 700, 22);
   fill(
-    meta.showProfit
-      ? `${labels.chartSold} / ${labels.chartProfit}`
-      : labels.chartSold,
-    MARGIN,
-    chartTop,
+    meta.showProfit ? `${labels.sold} / ${labels.chartProfit}` : labels.sold,
+    startX,
+    layout.chartTop,
+    CONTENT_W,
   );
   const values = summary.daily.flatMap((day) =>
     meta.showProfit ? [day.sold, day.grossProfit] : [day.sold],
@@ -151,10 +212,10 @@ async function draw(meta: ReportFileMeta): Promise<HTMLCanvasElement> {
   const max = Math.max(0, ...values);
   const span = max - min || 1;
   const chartX = MARGIN;
-  const chartY = chartTop + 20;
-  const chartW = WIDTH - MARGIN * 2;
+  const chartY = layout.chartY;
+  const chartW = CONTENT_W;
   const barW = Math.max(1, Math.min(14, chartW / Math.max(1, days) - 1));
-  const zero = chartY + ((max - 0) / span) * chartHeight;
+  const zero = chartY + ((max - 0) / span) * layout.chartHeight;
   ctx.strokeStyle = CANVAS.rule;
   ctx.beginPath();
   ctx.moveTo(chartX, zero);
@@ -163,7 +224,7 @@ async function draw(meta: ReportFileMeta): Promise<HTMLCanvasElement> {
   summary.daily.forEach((day, index) => {
     const x =
       chartX + (days === 1 ? chartW / 2 : (index / (days - 1)) * chartW);
-    const y = chartY + ((max - day.sold) / span) * chartHeight;
+    const y = chartY + ((max - day.sold) / span) * layout.chartHeight;
     ctx.fillStyle = CANVAS.primary;
     if (day.sold >= 0) {
       ctx.fillRect(x - barW / 2, y, barW, Math.max(0, zero - y));
@@ -178,7 +239,7 @@ async function draw(meta: ReportFileMeta): Promise<HTMLCanvasElement> {
     summary.daily.forEach((day, index) => {
       const x =
         chartX + (days === 1 ? chartW / 2 : (index / (days - 1)) * chartW);
-      const y = chartY + ((max - day.grossProfit) / span) * chartHeight;
+      const y = chartY + ((max - day.grossProfit) / span) * layout.chartHeight;
       if (index === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
@@ -190,22 +251,29 @@ async function draw(meta: ReportFileMeta): Promise<HTMLCanvasElement> {
     ctx.font = canvasFont(meta.lang, 400, 14);
     const first = summary.daily[0];
     const last = summary.daily.at(-1);
-    if (first)
-      fill(shortDate(first.date, meta.lang), chartX, chartY + chartHeight + 22);
-    if (last) {
-      const label = shortDate(last.date, meta.lang);
+    if (first) {
       fill(
-        label,
-        chartX + chartW - ctx.measureText(label).width,
-        chartY + chartHeight + 22,
+        shortDate(first.date, meta.lang),
+        chartX,
+        layout.axisLabelY,
+        chartW / 2 - 8,
+        'left',
+      );
+    }
+    if (last) {
+      fill(
+        shortDate(last.date, meta.lang),
+        chartX + chartW,
+        layout.axisLabelY,
+        chartW / 2 - 8,
+        'right',
       );
     }
   }
 
-  const mixTop = chartY + chartHeight + 56;
   ctx.fillStyle = CANVAS.ink;
   ctx.font = canvasFont(meta.lang, 700, 22);
-  fill(labels.paymentMix, MARGIN, mixTop);
+  fill(labels.paymentMix, startX, layout.mixTop, CONTENT_W);
   ctx.font = canvasFont(meta.lang, 400, 18);
   const methods = [
     [labels.methods.cash, summary.paymentMix.cash],
@@ -213,27 +281,30 @@ async function draw(meta: ReportFileMeta): Promise<HTMLCanvasElement> {
     [labels.methods.bank_wallet, summary.paymentMix.bank_wallet],
     [labels.methods.udhaar, summary.paymentMix.udhaar],
   ] as const;
+  const colW = CONTENT_W / 4;
+  const colMaxW = colW - 16;
   methods.forEach(([label, value], index) => {
-    const x = MARGIN + index * 280;
-    const y = mixTop + 34;
+    const colLeft = boxLeft(MARGIN + index * colW, colW);
+    const textX = rtl ? colLeft + colW : colLeft;
     ctx.fillStyle = CANVAS.muted;
-    fill(label, x, y);
+    fill(label, textX, layout.methodLabelY, colMaxW);
     ctx.fillStyle = CANVAS.ink;
     ctx.font = canvasFont(meta.lang, 700, 18);
-    fill(formatShopMoney(value), x, y + 26);
+    fill(formatShopMoney(value), textX, layout.methodValueY, colMaxW);
     ctx.font = canvasFont(meta.lang, 400, 18);
   });
   ctx.fillStyle = CANVAS.muted;
   fill(
     `${labels.udhaarGiven}: ${formatShopMoney(summary.udhaarGiven)}   ·   ${labels.udhaarReceived}: ${formatShopMoney(summary.udhaarReceived)}`,
-    MARGIN,
-    mixTop + 92,
+    startX,
+    layout.udhaarY,
+    CONTENT_W,
   );
   return canvas;
 }
 
 export async function reportPng(meta: ReportFileMeta): Promise<Blob> {
-  const canvas = await draw(meta);
+  const canvas = await drawReport(meta);
   try {
     return await canvasBlob(canvas, 'image/png');
   } finally {
@@ -243,7 +314,7 @@ export async function reportPng(meta: ReportFileMeta): Promise<Blob> {
 }
 
 export async function reportPdf(meta: ReportFileMeta): Promise<Blob> {
-  const canvas = await draw(meta);
+  const canvas = await drawReport(meta);
   try {
     return await canvasToPdfBlob(canvas, 210);
   } finally {

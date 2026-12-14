@@ -35,6 +35,8 @@ Cards:
 4. **Notes** (only when set): the product's `notes` text, full width, line breaks kept, direction auto-detected for Urdu. Staff-visible: every role that can open the product sees it; never printed on receipts, labels or bills.
 5. **Stock history**: list of movements and stock-tracking changes newest first — date/time, reason (localised), the movement note when one was written, ± qty (`—` for a tracking change), balance after, by whom, and a link to the source bill or delivery (`Bill A-A-1042` → bill detail; `Delivery SUP-552` → supplier delivery details). A tracking change row also shows the low-stock alert before → after when it changed. The screen renders the newest 200 movements plus any tracking changes in that time window and appends older rows with `Show older`; Export CSV still writes the product's full history (including movement notes; tracking rows use `track_stock_off` / `track_stock_on`).
 
+On narrow record panes the complete price spans a row above Margin and On hand. Use the pane width when deciding whether all three figures fit side by side.
+
 ## Bundles (v1.1)
 
 A **bundle** is a product row with `products.kind='bundle'`, `track_stock=0`, a bundle price and a fixed recipe of real component products. It reuses the product row so barcodes, search, photos, categories, labels and price check work unchanged; the recipe is `bundle_items` ([02 §2.16](../02-data-model.md#216-bundles-migration-0017_bundlessql)). The cashier cannot substitute components; the owner edits the recipe here.

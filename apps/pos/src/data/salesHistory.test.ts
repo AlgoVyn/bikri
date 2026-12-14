@@ -1,11 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addProduct, emptyCart } from './cart.ts';
+import {
+  addBundle,
+  addProduct,
+  emptyCart,
+  setBundleDiscount,
+  updateLine,
+} from './cart.ts';
+import { saveNewProduct } from './catalog.ts';
 import { createCustomer } from './customers.ts';
 import { refundSale } from './refunds.ts';
 import { completeSale } from './sale.ts';
 import {
   billDetail,
   lastMonthRange,
+  loadSaleLineDiscounts,
   pageOf,
   rangeFor,
   type SalesDay,
@@ -447,5 +455,132 @@ describe('sales history (screens/10)', () => {
     });
     expect(result.rows).toHaveLength(count);
     expect(scan).not.toHaveBeenCalled();
+  });
+
+  it('excludes bundle rounding residuals and counts bundle discounts once per pack in CSV', async () => {
+    const { db, ctx, phone, buds } = await shopWithStock('history-bundle-csv');
+    await db.products.update(buds.id, { avg_cost: 289_000 });
+    const budsUpdated = (await db.products.get(buds.id))!;
+    const bundle = await saveNewProduct(
+      db,
+      {
+        name_en: 'Starter Pack',
+        sku: 'S-BND-CSV',
+        unit: 'set',
+        price: 5_350_000,
+        kind: 'bundle',
+        track_stock: false,
+        bundle_items: [
+          { component_product_id: phone.id, qty_milli: 1000 },
+          { component_product_id: budsUpdated.id, qty_milli: 3000 },
+        ],
+      },
+      ctx,
+      { now: NOW },
+    );
+    const components = [
+      { product: phone, qty_milli: 1000 },
+      { product: budsUpdated, qty_milli: 3000 },
+    ];
+    const productMap = new Map([
+      [phone.id, phone],
+      [budsUpdated.id, budsUpdated],
+      [bundle.id, bundle],
+    ]);
+
+    // 1. Two bundles without manual discount (only allocation rounding residual) -> 0
+    const cart1 = addBundle(emptyCart('c1', NOW), bundle, components, 2, 'avg');
+    await db.carts.put(cart1);
+    const s1 = await completeSale(
+      db,
+      sale(cart1, [{ method: 'cash', amount: 10_700_000 }], {
+        saleId: 'sale-b1',
+      }),
+      ctx,
+      NOW,
+    );
+    expect(Number(s1.sale.item_discount_total)).toBeGreaterThan(0);
+
+    // 2. Two bundles with Rs 100/pack manual discount -> 200
+    const group2 = 'grp-sale-manual';
+    let cart2 = addBundle(emptyCart('c2', NOW), bundle, components, 2, 'avg');
+    cart2 = {
+      ...cart2,
+      lines: cart2.lines.map((line) => ({ ...line, bundle_group: group2 })),
+    };
+    cart2 = setBundleDiscount(
+      cart2,
+      group2,
+      'amount',
+      10_000,
+      productMap,
+      'avg',
+    );
+    await db.carts.put(cart2);
+    await completeSale(
+      db,
+      sale(cart2, [{ method: 'cash', amount: 10_680_000 }], {
+        cartId: 'c2',
+        saleId: 'sale-b2',
+      }),
+      ctx,
+      NOW + 1000,
+    );
+
+    // 3. Mixed basket: 2 packs (Rs 100/pack) + simple item Rs 50 discount + Rs 75 bill discount -> 325
+    const group3 = 'grp-sale-mixed';
+    let cart3 = addBundle(emptyCart('c3', NOW), bundle, components, 2, 'avg');
+    cart3 = {
+      ...cart3,
+      lines: cart3.lines.map((line) => ({ ...line, bundle_group: group3 })),
+    };
+    cart3 = setBundleDiscount(
+      cart3,
+      group3,
+      'amount',
+      10_000,
+      productMap,
+      'avg',
+    );
+    cart3 = addProduct(cart3, phone, 1000, 'avg');
+    const simpleKey = cart3.lines.find((line) => !line.bundle_group)!.key;
+    cart3 = updateLine(cart3, simpleKey, {
+      discount_type: 'amount',
+      discount_value: 5_000,
+    });
+    cart3 = {
+      ...cart3,
+      bill_discount: { type: 'amount', value: 7_500 },
+    };
+    await db.carts.put(cart3);
+    await completeSale(
+      db,
+      sale(cart3, [{ method: 'cash', amount: 14_867_500 }], {
+        cartId: 'c3',
+        saleId: 'sale-b3',
+      }),
+      ctx,
+      NOW + 2000,
+    );
+
+    const history = await salesHistory(db, {
+      from: '2026-10-27',
+      to: '2026-10-27',
+      sort: 'invoice',
+      direction: 'asc',
+    });
+    const lineDiscounts = await loadSaleLineDiscounts(
+      db,
+      history.rows.map((row) => row.sale.id),
+    );
+    const csv = salesCsv(history.rows, 'Asia/Karachi', lineDiscounts);
+    const lines = csv.split('\r\n');
+    const col = (row: string, name: string) => {
+      const headers = lines[0]!.split(',');
+      return row.split(',')[headers.indexOf(name)];
+    };
+    expect(col(lines[1]!, 'discounts')).toBe('0');
+    expect(col(lines[2]!, 'discounts')).toBe('200');
+    expect(col(lines[3]!, 'discounts')).toBe('325');
   });
 });

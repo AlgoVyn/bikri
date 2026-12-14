@@ -20,6 +20,7 @@ import {
   PeekEmpty,
   PeekFacts,
   PeekFigure,
+  PeekFigures,
   PeekNote,
   PeekRow,
   PeekSection,
@@ -91,13 +92,13 @@ export function ProductPeekBody({
 
   return (
     <>
-      <div className="grid grid-cols-3 gap-2">
+      <PeekFigures>
         <PeekFigure label={t('peek.price')}>
-          <MoneyText paisa={data.price} />
+          <MoneyText fit paisa={data.price} />
         </PeekFigure>
         <PeekFigure label={t('peek.available')}>{available}</PeekFigure>
         <PeekFigure label={thirdLabel}>{thirdValue}</PeekFigure>
-      </div>
+      </PeekFigures>
       <PeekFacts rows={rows} />
       <PeekSection title={t('peek.stock_history')}>
         {data.history.length === 0 ? (
@@ -195,17 +196,17 @@ export function BillPeekBody({ data }: { data: BillPeekData }) {
           )}
         </span>
       </div>
-      <div className="grid grid-cols-3 gap-2">
+      <PeekFigures>
         <PeekFigure label={t('peek.total')}>
-          <MoneyText paisa={Number(detail.sale.total)} />
+          <MoneyText fit paisa={Number(detail.sale.total)} />
         </PeekFigure>
         <PeekFigure label={t('peek.items')}>
           {Number(detail.sale.line_count)}
         </PeekFigure>
         <PeekFigure label={t('peek.refunded')}>
-          <MoneyText paisa={detail.refundedTotal} />
+          <MoneyText fit paisa={detail.refundedTotal} />
         </PeekFigure>
-      </div>
+      </PeekFigures>
       <PeekFacts
         rows={[
           {
@@ -411,9 +412,9 @@ export function QuotationPeekBody({ data }: { data: QuotationPeekData }) {
           )}
         </span>
       </div>
-      <div className="grid grid-cols-3 gap-2">
+      <PeekFigures>
         <PeekFigure label={t('peek.total')}>
-          <MoneyText paisa={Number(data.quote.total)} />
+          <MoneyText fit paisa={Number(data.quote.total)} />
         </PeekFigure>
         <PeekFigure label={t('peek.items')}>
           {formatQtyFromMilli(Number(data.quote.items_qty_milli), '')}
@@ -421,7 +422,7 @@ export function QuotationPeekBody({ data }: { data: QuotationPeekData }) {
         <PeekFigure label={t('peek.lines')}>
           {Number(data.quote.line_count)}
         </PeekFigure>
-      </div>
+      </PeekFigures>
       <PeekFacts
         rows={[
           {
@@ -477,17 +478,21 @@ export function CustomerPeekBody({ data }: { data: CustomerPeekData }) {
 
   return (
     <>
-      <div className="grid grid-cols-3 gap-2">
+      <PeekFigures>
         <PeekFigure label={t('peek.balance')}>
-          <MoneyText paisa={data.balance} />
+          <MoneyText fit paisa={data.balance} />
         </PeekFigure>
         <PeekFigure label={t('peek.credit_limit')}>
-          {data.creditLimit > 0 ? <MoneyText paisa={data.creditLimit} /> : dash}
+          {data.creditLimit > 0 ? (
+            <MoneyText fit paisa={data.creditLimit} />
+          ) : (
+            dash
+          )}
         </PeekFigure>
         <PeekFigure label={t('peek.oldest_unpaid')}>
           {oldest || dash}
         </PeekFigure>
-      </div>
+      </PeekFigures>
       <PeekFacts
         rows={[
           {
@@ -556,17 +561,17 @@ export function DeliveryPeekBody({ data }: { data: DeliveryPeekData }) {
 
   return (
     <>
-      <div className="grid grid-cols-3 gap-2">
+      <PeekFigures>
         <PeekFigure label={t('peek.total')}>
-          <MoneyText paisa={Number(purchase.total)} />
+          <MoneyText fit paisa={Number(purchase.total)} />
         </PeekFigure>
         <PeekFigure label={t('peek.lines')}>
           {Number(purchase.line_count)}
         </PeekFigure>
         <PeekFigure label={t('peek.paid_now')}>
-          <MoneyText paisa={Number(purchase.paid_now)} />
+          <MoneyText fit paisa={Number(purchase.paid_now)} />
         </PeekFigure>
-      </div>
+      </PeekFigures>
       <PeekFacts
         rows={[
           { label: t('peek.supplier'), value: String(detail.supplier.name) },

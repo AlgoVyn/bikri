@@ -180,7 +180,10 @@ test.describe('deterministic visual snapshots', () => {
       await shot('products');
 
       await page.evaluate(() => window.__bikriTest?.navigate('/reports'));
-      await page.waitForTimeout(700);
+      // Wait for the seeded figures and chart, including a cold lazy-route load.
+      await expect(page.getByTestId('report-sold')).toContainText('Rs 1,000');
+      await expect(page.getByTestId('report-chart')).toBeVisible();
+      await readyFonts(page);
       await shot('reports', [
         page.getByTestId('report-range'),
         page.getByTestId('report-chart'),

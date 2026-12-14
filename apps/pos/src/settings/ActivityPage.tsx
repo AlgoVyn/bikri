@@ -1,6 +1,6 @@
 import { businessDate } from '@bikri/core';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buttonQuiet } from '../components/classes.ts';
 import { DateField } from '../components/DateField.tsx';
@@ -141,12 +141,37 @@ function ActivityContent() {
       setActivity({ page: Math.max(0, pageCount - 1) });
     }
   }, [rows, page, pageCount, setActivity]);
+  const [expanded, setExpanded] = useState(false);
+  const filterCount = [
+    filters.action,
+    filters.staffId,
+    filters.deviceId,
+    from !== addDays(today, -29) || to !== today,
+  ].filter(Boolean).length;
   const pageRows = rows?.slice(page * PAGE, (page + 1) * PAGE) ?? [];
   return (
     <SettingsPageLayout title={t('office.activity.title')} icon={<ClockIcon />}>
       <div className="rounded-card border border-divider bg-surface">
         <div className="border-b border-divider p-3">
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 md:hidden">
+            <span className="text-small text-text-muted">
+              {longDate(from, i18n.language)} – {longDate(to, i18n.language)}
+            </span>
+            <button
+              className={buttonQuiet}
+              type="button"
+              aria-expanded={expanded}
+              aria-controls="activity-filters"
+              onClick={() => setExpanded(!expanded)}
+            >
+              {t('common.filters')}
+              {filterCount ? ` (${filterCount})` : null}
+            </button>
+          </div>
+          <div
+            id="activity-filters"
+            className={`grid gap-2 sm:grid-cols-2 lg:grid-cols-5 ${expanded ? 'max-md:mt-2' : 'max-md:hidden'}`}
+          >
             <DateField
               label={t('office.activity.from')}
               value={filters.from}
@@ -250,8 +275,8 @@ function ActivityContent() {
             // biome-ignore lint/a11y/noNoninteractiveTabindex: a horizontally scrollable region must be keyboard reachable (axe scrollable-region-focusable)
             tabIndex={0}
           >
-            <table className="w-full min-w-[44rem] border-collapse text-small">
-              <thead>
+            <table className="w-full border-collapse text-small md:min-w-[44rem]">
+              <thead className="max-md:sr-only">
                 <tr className="border-b border-divider bg-surface-2">
                   <th className="px-3 py-2 text-start">
                     {t('office.activity.time')}
@@ -274,9 +299,9 @@ function ActivityContent() {
                 {pageRows.map((entry) => (
                   <tr
                     key={String(entry.row.id)}
-                    className="border-b border-divider last:border-0"
+                    className="border-b border-divider last:border-0 max-md:flex max-md:flex-wrap max-md:gap-x-3 max-md:gap-y-1 max-md:p-3 max-md:wrap-anywhere"
                   >
-                    <td className="px-3 py-2 whitespace-nowrap">
+                    <td className="md:px-3 md:py-2 md:whitespace-nowrap max-md:w-full max-md:text-caption max-md:text-text-muted">
                       {longDate(
                         businessDate(Number(entry.row.created_at), timeZone),
                         i18n.language,
@@ -287,18 +312,18 @@ function ActivityContent() {
                         timeZone,
                       )}
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="md:px-3 md:py-2 max-md:text-caption max-md:text-text-muted">
                       {entry.staffName || String(entry.row.staff_id ?? '—')}
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="md:px-3 md:py-2 max-md:text-caption max-md:text-text-muted">
                       {entry.deviceName || String(entry.row.device_id ?? '—')}
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="md:px-3 md:py-2 max-md:-order-2 max-md:w-full max-md:font-semibold">
                       {t(`office.activity.action_${String(entry.row.action)}`, {
                         defaultValue: String(entry.row.action),
                       })}
                     </td>
-                    <td className="max-w-[40ch] break-words px-3 py-2 text-text-muted [overflow-wrap:anywhere]">
+                    <td className="md:max-w-[40ch] md:px-3 md:py-2 md:text-text-muted wrap-anywhere max-md:-order-1 max-md:w-full">
                       {entry.summary}
                     </td>
                   </tr>

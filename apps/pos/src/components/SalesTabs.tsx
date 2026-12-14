@@ -15,7 +15,7 @@ export function SalesTabs({
 }) {
   const { t } = useTranslation();
   const base =
-    'inline-flex min-h-11 items-center rounded-md px-4 text-small font-medium transition-colors lg:min-h-9';
+    'inline-flex min-h-11 items-center rounded-md px-4 text-small font-medium transition-colors lg:any-pointer-fine:min-h-9 lg:any-pointer-coarse:min-h-11';
   return (
     <div
       role="tablist"

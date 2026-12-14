@@ -1,5 +1,13 @@
 import type { ReactNode } from 'react';
 
+export function PeekFigures({ children }: { children: ReactNode }) {
+  return (
+    <div className="@container">
+      <div className="grid gap-2 @[460px]:grid-cols-3">{children}</div>
+    </div>
+  );
+}
+
 export function PeekFigure({
   label,
   children,
@@ -8,9 +16,9 @@ export function PeekFigure({
   children: ReactNode;
 }) {
   return (
-    <div className="min-w-0 rounded-card border border-divider bg-surface-2 p-3">
+    <div className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-1 rounded-card border border-divider bg-surface-2 px-3 py-2 @[460px]:block @[460px]:py-3">
       <span className="block text-small text-text-muted">{label}</span>
-      <strong className="mt-0.5 block whitespace-nowrap text-title font-semibold text-text">
+      <strong className="@container block text-end text-h2 font-semibold text-text wrap-anywhere @[460px]:mt-0.5 @[460px]:text-start @[460px]:text-title">
         {children}
       </strong>
     </div>

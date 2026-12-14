@@ -521,10 +521,18 @@ export function ProductDetailPage({
         />
       </div>
 
-      <section aria-label={t('products.price')} className="flex flex-col gap-2">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <Figure label={t('products.price')} testId="detail-price" emphasize>
-            <MoneyText paisa={price} />
+      <section
+        aria-label={t('products.price')}
+        className="@container flex flex-col gap-2"
+      >
+        <div className="grid grid-cols-2 gap-2 @[38rem]:grid-cols-3">
+          <Figure
+            label={t('products.price')}
+            testId="detail-price"
+            emphasize
+            className="col-span-full @[38rem]:col-span-1"
+          >
+            <MoneyText fit paisa={price} />
           </Figure>
           {showCost && !privacy ? (
             <Figure
@@ -541,7 +549,6 @@ export function ProductDetailPage({
               testId="detail-on-hand"
               emphasize
               tone={stockTone}
-              className={showCost ? 'col-span-2 sm:col-span-1' : undefined}
             >
               {bundle.availability === null
                 ? t('products.made_to_order')
@@ -553,7 +560,6 @@ export function ProductDetailPage({
               testId="detail-on-hand"
               emphasize
               tone={stockTone}
-              className={showCost ? 'col-span-2 sm:col-span-1' : undefined}
             >
               {qtyWithUnit(t, detail.onHand, unit)}
               {stockLabel !== null ? (
@@ -565,44 +571,44 @@ export function ProductDetailPage({
           ) : null}
         </div>
         {bundle ? (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-card border border-divider bg-surface p-3 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-card border border-divider bg-surface p-3 @[33rem]:grid-cols-3">
             {showCost ? (
               <Figure label={t('products.avg_cost')} testId="detail-avg-cost">
-                <MoneyText paisa={bundle.cost} />
+                <MoneyText fit paisa={bundle.cost} />
               </Figure>
             ) : null}
             <Figure
               label={t('products.items_total')}
               testId="detail-items-total"
             >
-              <MoneyText paisa={bundle.itemsTotal} />
+              <MoneyText fit paisa={bundle.itemsTotal} />
             </Figure>
             <Figure
               label={t('products.bundle_saves')}
               testId="detail-bundle-saves"
             >
-              <MoneyText paisa={bundle.itemsTotal - price} />
+              <MoneyText fit paisa={bundle.itemsTotal - price} />
             </Figure>
           </div>
         ) : null}
         {!bundle && (showCost || p.track_stock === 1) ? (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-card border border-divider bg-surface p-3 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-card border border-divider bg-surface p-3 @[33rem]:grid-cols-3">
             {showCost ? (
               <>
                 <Figure label={t('products.avg_cost')} testId="detail-avg-cost">
-                  <MoneyText paisa={avg} />
+                  <MoneyText fit paisa={avg} />
                 </Figure>
                 <Figure
                   label={t('products.last_cost')}
                   testId="detail-last-cost"
                 >
-                  <MoneyText paisa={Number(p.last_cost ?? 0)} />
+                  <MoneyText fit paisa={Number(p.last_cost ?? 0)} />
                 </Figure>
                 <Figure
                   label={t('products.profit_per_item')}
                   testId="detail-profit"
                 >
-                  {avg > 0 ? <MoneyText paisa={price - avg} /> : '—'}
+                  {avg > 0 ? <MoneyText fit paisa={price - avg} /> : '—'}
                 </Figure>
               </>
             ) : null}
@@ -633,6 +639,7 @@ export function ProductDetailPage({
                     testId="detail-stock-value"
                   >
                     <MoneyText
+                      fit
                       paisa={mulDivRound(Math.max(detail.onHand, 0), avg, 1000)}
                     />
                   </Figure>
@@ -1129,8 +1136,8 @@ function Figure({
       <p
         className={
           emphasize
-            ? 'mt-1 text-total font-semibold'
-            : 'mt-1 text-body font-semibold'
+            ? '@container mt-1 text-total font-semibold wrap-anywhere'
+            : '@container mt-1 text-body font-semibold wrap-anywhere'
         }
       >
         {children}

@@ -105,7 +105,7 @@ function PastDateHarness() {
   );
 }
 
-function ToastHarness() {
+function ToastHarness({ onAction }: { onAction?: (label: string) => void }) {
   const { push } = useToast();
   return (
     <div>
@@ -157,6 +157,24 @@ function ToastHarness() {
       >
         four
       </button>
+      {(['7812185234621', '7812185234622', '7812185234623'] as const).map(
+        (code) => (
+          <button
+            key={code}
+            type="button"
+            onClick={() => {
+              push(`Missing ${code}`, 'error', [
+                {
+                  label: `Quick ${code}`,
+                  onClick: () => onAction?.(code),
+                },
+              ]);
+            }}
+          >
+            {`scan-${code}`}
+          </button>
+        ),
+      )}
     </div>
   );
 }
@@ -262,6 +280,16 @@ describe('money and quantity fields', () => {
     );
     expect(node.tagName).toBe('BDI');
     expect(node.getAttribute('dir')).toBe('ltr');
+  });
+
+  it('enforces a 12 px floor on fitted money text', () => {
+    render(<MoneyText fit paisa={1_123_456_789} />);
+    const node = screen.getByText(
+      (_content, element) =>
+        element?.tagName === 'BDI' &&
+        element.textContent === 'Rs 11,234,567.89',
+    );
+    expect(node.style.fontSize).toMatch(/^min\(1em, max\(12px, /u);
   });
 });
 
@@ -456,6 +484,61 @@ describe('dialogs, export, toast, and key hints', () => {
     expect(statuses).toHaveLength(3);
     expect(screen.queryByText('One')).toBeNull();
     expect(screen.getByText('Four')).toBeTruthy();
+  });
+
+  it('collapses stacked persistent error alerts and expands prior actions on demand', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    render(
+      <ToastProvider>
+        <ToastHarness onAction={onAction} />
+      </ToastProvider>,
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'scan-7812185234621' }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'scan-7812185234622' }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'scan-7812185234623' }),
+    );
+
+    // Only the newest alert is shown initially, with +2 more.
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByText('Missing 7812185234623')).toBeTruthy();
+    expect(screen.queryByText('Missing 7812185234621')).toBeNull();
+    expect(screen.queryByText('Missing 7812185234622')).toBeNull();
+
+    const more = screen.getByRole('button', { name: '+2 more' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    await user.click(more);
+
+    expect(screen.getAllByRole('alert')).toHaveLength(3);
+    expect(screen.getByText('Missing 7812185234621')).toBeTruthy();
+    expect(screen.getByText('Missing 7812185234622')).toBeTruthy();
+    expect(screen.getByText('Missing 7812185234623')).toBeTruthy();
+
+    const less = screen.getByRole('button', { name: 'Show less' });
+    expect(less.getAttribute('aria-expanded')).toBe('true');
+    await user.click(less);
+
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByText('Missing 7812185234623')).toBeTruthy();
+
+    // Dismissing the newest surfaces the previous alert with updated count.
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByText('Missing 7812185234622')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '+1 more' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: '+1 more' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Quick 7812185234621' }),
+    );
+    expect(onAction).toHaveBeenCalledWith('7812185234621');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByText('Missing 7812185234622')).toBeTruthy();
   });
 
   it('hides key hints on a coarse pointer until a keyboard is used', () => {

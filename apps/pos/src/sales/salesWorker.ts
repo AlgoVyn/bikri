@@ -6,6 +6,7 @@
  */
 import {
   filterSalesHistory,
+  loadSaleLineDiscounts,
   loadSalesHistory,
   loadSalesLineText,
   pageOf,
@@ -94,11 +95,20 @@ async function compute(
       filter,
       query === '' ? undefined : cache.lineText,
     );
-    if (request.csv === true)
+    if (request.csv === true) {
+      const lineDiscounts = await loadSaleLineDiscounts(
+        db,
+        history.rows.map((row) => row.sale.id),
+      );
       return {
         id,
-        csv: salesCsv(history.rows, request.timeZone ?? 'Asia/Karachi'),
+        csv: salesCsv(
+          history.rows,
+          request.timeZone ?? 'Asia/Karachi',
+          lineDiscounts,
+        ),
       };
+    }
     const pages = pageOf(history.days, pageSize);
     return {
       id,

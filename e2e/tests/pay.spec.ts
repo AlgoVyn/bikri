@@ -183,7 +183,13 @@ test.describe('Pay (T-017)', () => {
       .getByRole('dialog', { name: 'Customer' })
       .getByRole('button', { name: /^Ali/ })
       .click();
+    const split = pay(page).getByTestId('pay-split');
+    await expect(split.locator('dd')).toHaveText(['Rs 40,000', 'Rs 3,000']);
+    await expect(split).toBeInViewport({ ratio: 1 });
     await expect(pay(page).getByTestId('pay-done')).toHaveText(
+      'Confirm payment',
+    );
+    await expect(pay(page).getByTestId('pay-done')).toHaveAccessibleDescription(
       'Done — Rs 40,000 paid, Rs 3,000 in the ledger',
     );
     await pay(page).getByTestId('pay-done').click();

@@ -39,6 +39,8 @@ Bundle products are excluded from the delivery product picker; record the compon
 
 Save writes: `purchases`, `purchase_lines`, `stock_movements` reason `purchase` with `unit_cost` = `landed_unit_cost`, product upserts `last_cost` (and `price` if chosen), `ledger_entries` supplier `+total` and `−paid_now`, `payments` out `purchase_paid_now` when paid now > 0. The stock cache (`stock_levels`) is updated in the same Dexie transaction, so the till that recorded the delivery shows the new quantities immediately, offline included. Other tills can only learn the delivery after it is pushed (5 s write debounce) and their next pull (60 s base, backing off to 5 min when idle); a slow connection delays that push and pull, never the recording till. Summary toast: "Delivery saved · 6 items · Rs 85,000 · you owe Rs 60,000" with an action `Print labels` (opens [screens/20](20-barcode-labels.md) with each line's received quantity, whole units only). A delivery has at most 60 lines ([03 §3](../03-sync.md#3-outbox)).
 
+The delivery confirmation shows the item count, total and balance across the full message width. Print labels and Dismiss share the next row.
+
 ## Pay supplier
 
 Amount (prefilled balance), method, reference, note → `payments` (out, `supplier_payment`) + `ledger_entries` (−amount). Cash payouts appear in day close as "Paid to suppliers" ([07 §8](../07-money-rules.md#8-day-close)). Opens drawer for cash.

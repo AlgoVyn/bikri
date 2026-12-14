@@ -34,6 +34,7 @@ import { rowsAnyOfTable } from '../data/bulk.ts';
 import { CART_IDS, findFreeCart } from '../data/cart.ts';
 import { getDb } from '../data/db.ts';
 import {
+  loadQuoteLineDiscounts,
   type QuoteDisplayStatus,
   quoteStatus,
   quotesCsv,
@@ -524,9 +525,13 @@ function QuotesListContent({
   const exportCsv = async () => {
     if (!data) return;
     const db = getDb();
-    const [staffRows, deviceRows] = await Promise.all([
+    const [staffRows, deviceRows, lineDiscounts] = await Promise.all([
       db.staff.toArray(),
       db.devices.toArray(),
+      loadQuoteLineDiscounts(
+        db,
+        rows.map((row) => String(row.id)),
+      ),
     ]);
     const staffMap = new Map(
       staffRows.map((row) => [row.id, String(row.name)]),
@@ -539,7 +544,7 @@ function QuotesListContent({
     );
     downloadText(
       'bikri-quotations.csv',
-      quotesCsv(rows, staffMap, devicesMap, today),
+      quotesCsv(rows, staffMap, devicesMap, today, lineDiscounts),
     );
   };
 

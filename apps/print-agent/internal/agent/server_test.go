@@ -329,6 +329,15 @@ func TestUIUnpairResetsPairing(t *testing.T) {
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
+	ui, err := http.Get(httpServer.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(ui.Body)
+	ui.Body.Close()
+	if err != nil || !strings.Contains(string(body), "<summary>Unpair this computer</summary>") || !strings.Contains(string(body), "Confirm unpairing</button>") {
+		t.Fatal("paired UI must separate the unpair prompt and confirmation")
+	}
 	nonce := uiNonce(t, httpServer.URL)
 	post := func(origin, site, csrf string) *http.Response {
 		t.Helper()
