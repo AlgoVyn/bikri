@@ -2,6 +2,7 @@ import { businessDate, saleLineFinal } from '@bikri/core';
 import type { BikriDb, MasterRow, SyncedRow } from '@bikri/db';
 import {
   bundleInfoOf,
+  type HistoryRow,
   loadBundleRecipe,
   type MovementHistoryRow,
   productStockHistoryPage,
@@ -54,6 +55,7 @@ export type ProductPeekData = {
      */
     soldPrice: number | null;
   }[];
+  hasMoreHistory: boolean;
 };
 
 export type BillPeekData = {
@@ -87,15 +89,20 @@ export type DeliveryPeekData = {
   timeZone: string;
 };
 
+/** Initial stock-history rows shown in the product peek before "Show older". */
+export const PEEK_HISTORY_PAGE = 10;
+
 /** Enough recent movements to find a sale/delivery on a fast-moving product. */
 const PEEK_REF_SCAN = 200;
 
 export async function loadProductPeek(
   db: BikriDb,
   id: string,
+  historyLimit = PEEK_HISTORY_PAGE,
 ): Promise<ProductPeekData | null> {
   const product = await db.products.get(id);
   if (!product || product.deleted_at) return null;
+  const isBundle = product.kind === 'bundle';
   const [category, level, shop, historyPage, recentMovements] =
     await Promise.all([
       product.category_id
@@ -103,8 +110,9 @@ export async function loadProductPeek(
         : Promise.resolve(undefined),
       db.stock_levels.get(id),
       db.shop.get('shop'),
-      // Only the three rows shown in the peek; the refs below use their own scan.
-      productStockHistoryPage(db, id, 3),
+      isBundle
+        ? Promise.resolve({ rows: [] as HistoryRow[], hasMore: false })
+        : productStockHistoryPage(db, id, historyLimit),
       db.stock_movements
         .where('[product_id+created_at]')
         .between([id, 0], [id, Number.MAX_SAFE_INTEGER])
@@ -119,7 +127,6 @@ export async function loadProductPeek(
   const movements = historyPage.rows.filter(
     (row): row is MovementHistoryRow => row.kind === 'movement',
   );
-  const isBundle = product.kind === 'bundle';
   const bundleInfo = isBundle
     ? await (async () => {
         const items = await loadBundleRecipe(db, id);
@@ -203,64 +210,7 @@ export async function loadProductPeek(
       ? ''
       : String(purchase.supplier_invoice_no ?? '').trim() ||
         generatedInvoiceNo(String(purchase.id), String(purchase.business_date));
-  // The three history rows name the bill behind a sale movement and the price that
-  // bill charged for this product, so a price change or override is visible here
-  // instead of only the current catalogue price above. One bounded read: the sale
-  // lines of those bills only, matched back to this product.
-  const shownMovements = isBundle ? [] : movements.slice(0, 3);
-  const billSaleIds = [
-    ...new Set(
-      shownMovements.flatMap((row) => {
-        const ref = row.ref;
-        return ref && ref.kind !== 'purchase' ? [ref.saleId] : [];
-      }),
-    ),
-  ];
-  const billLines =
-    billSaleIds.length === 0
-      ? []
-      : await db.sale_lines.where('sale_id').anyOf(billSaleIds).toArray();
-  const linesBySale = new Map<string, SyncedRow[]>();
-  for (const line of billLines) {
-    if (String(line.product_id ?? '') !== id) continue;
-    const saleId = String(line.sale_id);
-    const lines = linesBySale.get(saleId) ?? [];
-    lines.push(line);
-    linesBySale.set(saleId, lines);
-  }
-  const soldPriceFor = (row: MovementHistoryRow): number | null => {
-    const ref = row.ref;
-    if (!ref || ref.kind === 'purchase') return null;
-    const lines = linesBySale.get(ref.saleId);
-    if (!lines || lines.length === 0) return null;
-    // Sale movements are written per sale line with qty_delta = -line qty, so a
-    // sale movement matches only lines of that quantity. Refund/void movements
-    // reverse (part of) a line, so they take every candidate line of the bill.
-    const pool =
-      String(row.movement.reason_code) === 'sale'
-        ? lines.filter(
-            (line) =>
-              Number(line.qty_milli) ===
-              Math.abs(Number(row.movement.qty_delta_milli)),
-          )
-        : lines;
-    if (pool.length === 0) return null;
-    // A bundle component's unit_price allocates the bundle price; it is not a
-    // price paid for the component alone, and its presence also makes the
-    // movement's own line ambiguous. Show no price rather than a wrong one.
-    if (pool.some((line) => Boolean(line.bundle_group))) return null;
-    const prices = new Set<number>();
-    for (const line of pool) {
-      const unitPrice = Number(line.unit_price);
-      if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) return null;
-      prices.add(unitPrice);
-    }
-    // One price only: several candidates at different prices cannot be told
-    // apart per movement, and averaging them would invent a price no line had.
-    if (prices.size !== 1) return null;
-    for (const price of prices) return price;
-    return null;
-  };
+  const shownMovements = isBundle ? [] : movements;
 
   return {
     product,
@@ -306,9 +256,10 @@ export async function loadProductPeek(
         billInvoice: billRef?.invoiceNo ? billRef.invoiceNo : null,
         billDate: billRef?.businessDate ? billRef.businessDate : null,
         billBranchId: billRef ? billRef.branchId : null,
-        soldPrice: soldPriceFor(row),
+        soldPrice: row.soldPrice,
       };
     }),
+    hasMoreHistory: !isBundle && historyPage.hasMore,
   };
 }
 

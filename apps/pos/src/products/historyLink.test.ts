@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryRef } from '../data/catalog.ts';
-import { type HistoryLinkAccess, historyLinkVisible } from './historyLink.ts';
+import {
+  type HistoryLinkAccess,
+  historyLinkVisible,
+  visibleHistorySoldPrice,
+} from './historyLink.ts';
 
 const purchase: HistoryRef = {
   kind: 'purchase',
@@ -66,5 +70,29 @@ describe('stock-history links (screens/13, UI-H1)', () => {
         canViewReports: true,
       }),
     ).toBe(true);
+  });
+
+  it('gates soldPrice with the same bill-visibility rules', () => {
+    expect(visibleHistorySoldPrice(120000, sale, cashier)).toBe(120000);
+    expect(
+      visibleHistorySoldPrice(120000, sale, {
+        ...cashier,
+        today: '2026-11-24',
+      }),
+    ).toBeNull();
+    expect(
+      visibleHistorySoldPrice(120000, sale, { ...cashier, branchId: 'br-2' }),
+    ).toBeNull();
+    expect(
+      visibleHistorySoldPrice(120000, sale, {
+        ...cashier,
+        role: 'owner',
+        today: '2026-11-24',
+        branchId: 'br-2',
+        canViewReports: true,
+      }),
+    ).toBe(120000);
+    expect(visibleHistorySoldPrice(120000, purchase, cashier)).toBeNull();
+    expect(visibleHistorySoldPrice(120000, null, cashier)).toBeNull();
   });
 });

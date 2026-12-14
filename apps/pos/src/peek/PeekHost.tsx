@@ -6,7 +6,7 @@ import {
   useSearch,
 } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buttonPrimary, buttonQuiet } from '../components/classes.ts';
 import {
@@ -34,6 +34,7 @@ import {
   loadDeliveryPeek,
   loadProductPeek,
   loadQuotationPeek,
+  PEEK_HISTORY_PAGE,
   type ProductPeekData,
   type QuotationPeekData,
 } from './data.ts';
@@ -118,12 +119,20 @@ function PeekContent({ target }: { target: PeekTarget }) {
   const canCost = can('cost.view');
   const canCustomer = can('payment.receive');
   const canDelivery = can('purchase.create') || canCost;
+  const [historyLimitState, setHistoryLimitState] = useState({
+    targetId: target.id,
+    limit: PEEK_HISTORY_PAGE,
+  });
+  const historyLimit =
+    historyLimitState.targetId === target.id
+      ? historyLimitState.limit
+      : PEEK_HISTORY_PAGE;
 
   const result = useLiveQuery(async (): Promise<PeekResult | null> => {
     if (target === null) return null;
     const db = getDb();
     if (target.kind === 'product') {
-      const data = await loadProductPeek(db, target.id);
+      const data = await loadProductPeek(db, target.id, historyLimit);
       return data
         ? { status: 'ok', kind: 'product', data }
         : { status: 'missing', kind: 'product' };
@@ -184,6 +193,7 @@ function PeekContent({ target }: { target: PeekTarget }) {
     canCustomer,
     canDelivery,
     canQuote,
+    historyLimit,
   ]);
 
   if (target === null) return null;
@@ -483,6 +493,15 @@ function PeekContent({ target }: { target: PeekTarget }) {
             result.data.lastSale.date === result.data.today,
             branchId === null || result.data.lastSale.branchId === branchId,
           )
+        }
+        onShowMoreHistory={
+          result.data.hasMoreHistory
+            ? () =>
+                setHistoryLimitState({
+                  targetId: target.id,
+                  limit: historyLimit + PEEK_HISTORY_PAGE,
+                })
+            : undefined
         }
       />,
       <button

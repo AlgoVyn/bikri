@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { clickPageAction, openReadyShop } from './helpers.ts';
+import {
+  clickPageAction,
+  expectNoHorizontalScroll,
+  expectNoSeriousAxe,
+  idbAll,
+  idbPut,
+  openReadyShop,
+  setLanguage,
+} from './helpers.ts';
 
 // Reference peek: a product line in a bill opens a read-only summary without losing
 // the bill; closing returns to it and Open full keeps a back path to the origin.
@@ -134,4 +142,116 @@ test('double-clicking a record link opens only one peek entry', async ({
   }
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('bill-status')).toBeVisible();
+});
+
+test('product peek shows more than 3 stock history entries, sold price, and Show older in EN and UR', async ({
+  page,
+}) => {
+  await openReadyShop(page, '/bikri/sales');
+  await page.evaluate(async () => {
+    await window.__bikriTest?.seedTodaySales();
+  });
+
+  const sales = await idbAll<{
+    id: string;
+    invoice_no: string;
+    business_date: string;
+    branch_id: string;
+    device_id: string;
+    staff_id: string;
+    created_at: number;
+  }>(page, 'sales');
+  const saleLines = await idbAll<{
+    sale_id: string;
+    product_id: string;
+    qty_milli: number;
+    unit_price: number;
+  }>(page, 'sale_lines');
+  const firstBill = sales[0];
+  if (!firstBill) throw new Error('expected seeded bill');
+  const billLine = saleLines.find((l) => l.sale_id === firstBill.id);
+  if (!billLine) throw new Error('expected seeded bill line');
+  const productId = billLine.product_id;
+
+  // Seed one sale movement linked to the bill plus 11 older adjustment rows
+  // (12 total) so the peek exceeds both the old 3-row cap and the 10-row page.
+  await idbPut(page, 'stock_levels', {
+    product_id: productId,
+    on_hand_milli: 20_000,
+  });
+  await idbPut(page, 'stock_movements', {
+    id: 'mv-peek-sale-1',
+    product_id: productId,
+    qty_delta_milli: -Number(billLine.qty_milli),
+    reason_code: 'sale',
+    ref_type: 'sale',
+    ref_id: firstBill.id,
+    unit_cost: null,
+    note: '',
+    branch_id: firstBill.branch_id,
+    device_id: firstBill.device_id,
+    staff_id: firstBill.staff_id,
+    business_date: firstBill.business_date,
+    created_at: Number(firstBill.created_at),
+  });
+
+  const extraCount = 11;
+  for (let i = 0; i < extraCount; i++) {
+    await idbPut(page, 'stock_movements', {
+      id: `mv-peek-extra-${i}`,
+      product_id: productId,
+      qty_delta_milli: -1000,
+      reason_code: 'entry_fix',
+      ref_type: 'adjustment',
+      ref_id: null,
+      unit_cost: null,
+      note: '',
+      branch_id: firstBill.branch_id,
+      device_id: firstBill.device_id,
+      staff_id: firstBill.staff_id,
+      business_date: firstBill.business_date,
+      created_at: Number(firstBill.created_at) - (i + 1) * 1000,
+    });
+  }
+
+  await page.getByRole('link', { name: firstBill.invoice_no }).first().click();
+  await expect(page.getByTestId('bill-status')).toBeVisible();
+  await page
+    .getByTestId('sales-detail')
+    .getByRole('link', { name: /Open product:/u })
+    .first()
+    .click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(`Bill ${firstBill.invoice_no}`);
+  await expect(dialog).toContainText(/Sold at Rs /u);
+  await expect(dialog.getByText('Fix entry', { exact: true })).toHaveCount(9);
+
+  const showOlder = dialog.getByRole('button', { name: 'Show older' });
+  await expect(showOlder).toBeVisible();
+  await expectNoSeriousAxe(page);
+  await expectNoHorizontalScroll(page);
+
+  await showOlder.click();
+  await expect(dialog.getByText('Fix entry', { exact: true })).toHaveCount(
+    extraCount,
+  );
+  await expect(showOlder).toHaveCount(0);
+
+  // Verify the expanded peek and sold price in Urdu RTL.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await setLanguage(page, 'ur');
+  await page
+    .getByTestId('sales-detail')
+    .getByRole('link', { name: /مصنوع کھولیں:|Open product:/u })
+    .first()
+    .click();
+  const urDialog = page.getByRole('dialog');
+  await expect(urDialog).toBeVisible();
+  await expect(urDialog).toContainText('فروخت قیمت');
+  await expect(
+    urDialog.getByRole('button', { name: 'پرانی دکھائیں' }),
+  ).toBeVisible();
+  await expectNoHorizontalScroll(page);
 });

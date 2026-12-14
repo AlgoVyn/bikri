@@ -86,6 +86,7 @@ export function useSyncStatus() {
       progress: state.progress,
       error: state.error,
       lastSyncAt: state.lastSyncAt,
+      lastOfflineAt: state.lastOfflineAt,
     })),
   );
   const counts = useLiveQuery(async () => {
@@ -118,6 +119,12 @@ export function useSyncStatus() {
     }
   }, []);
   if (!counts) return null;
+
+  const effectiveOnline =
+    online ||
+    (sync.phase !== 'offline' &&
+      sync.lastSyncAt !== null &&
+      sync.lastSyncAt > sync.lastOfflineAt);
 
   const effectiveLastSync =
     sync.lastSyncAt !== null
@@ -155,7 +162,7 @@ export function useSyncStatus() {
     state = 'read-only';
     label = t('shell.sync_read_only');
     detail = t('shell.sync_detail_read_only', { count: counts.pending });
-  } else if (!online || sync.phase === 'offline') {
+  } else if (!effectiveOnline || sync.phase === 'offline') {
     state = 'offline';
     label = t('shell.sync_offline');
     detail = t('shell.sync_detail_offline', { count: counts.pending });
@@ -195,7 +202,7 @@ export function useSyncStatus() {
     pending: counts.pending,
     failed: counts.failed,
     lastSync: counts.lastSync,
-    online,
+    online: effectiveOnline,
     stale,
   };
 }

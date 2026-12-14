@@ -1,6 +1,7 @@
 import { formatQtyFromMilli } from '@bikri/core';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { buttonQuiet } from '../components/classes.ts';
 import { MoneyText } from '../components/MoneyText.tsx';
 import { quoteStatus } from '../data/quotes.ts';
 import { formatBusinessDate, formatTimestamp } from '../lib/date.ts';
@@ -33,11 +34,13 @@ export function ProductPeekBody({
   showCost,
   showDelivery,
   showLastSale,
+  onShowMoreHistory,
 }: {
   data: ProductPeekData;
   showCost: boolean;
   showDelivery: boolean;
   showLastSale: boolean;
+  onShowMoreHistory?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const { product, unit, timeZone } = data;
@@ -159,6 +162,17 @@ export function ProductPeekBody({
             );
           })
         )}
+        {data.hasMoreHistory && onShowMoreHistory ? (
+          <div className="p-2">
+            <button
+              type="button"
+              className={`${buttonQuiet} w-full`}
+              onClick={onShowMoreHistory}
+            >
+              {t('products.history_more')}
+            </button>
+          </div>
+        ) : null}
       </PeekSection>
       <PeekNote>{t('peek.reference_only')}</PeekNote>
       <span className="sr-only">{String(product.name_en)}</span>

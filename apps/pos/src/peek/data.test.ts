@@ -1,7 +1,7 @@
 import { businessDate } from '@bikri/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { dropTestDbs, freshDb } from '../data/testDb.ts';
-import { loadProductPeek } from './data.ts';
+import { loadProductPeek, PEEK_HISTORY_PAGE } from './data.ts';
 
 afterEach(dropTestDbs);
 
@@ -186,6 +186,7 @@ describe('product peek stock history', () => {
       movement('m3-refund', 'refund_return', 'refund', 'r3', 1000, NOW + 3),
     ] as never);
     const data = await loadProductPeek(db, 'p1');
+    expect(data?.hasMoreHistory).toBe(false);
     expect(
       data?.history.map((row) => [
         row.reasonCode,
@@ -199,7 +200,38 @@ describe('product peek stock history', () => {
       ['sale', 'A-A-3', 110000],
       // The 1-unit movement could be the standalone or the bundle line.
       ['sale', 'A-A-3', null],
+      ['refund_return', 'A-A-1', 120000],
+      ['sale', 'A-A-2', 140000],
+      ['sale', 'A-A-1', 120000],
     ]);
+  });
+
+  it('pages stock history beyond 3 rows and reveals older rows when requested', async () => {
+    const db = await seededDb('peek-history-page');
+    await db.stock_movements.bulkAdd(
+      Array.from({ length: PEEK_HISTORY_PAGE }, (_, index) => ({
+        id: `m-extra-${index}`,
+        product_id: 'p1',
+        qty_delta_milli: -1000,
+        reason_code: 'entry_fix',
+        ref_type: 'adjustment',
+        ref_id: null,
+        unit_cost: null,
+        note: '',
+        branch_id: 'br-1',
+        device_id: 'dev-1',
+        staff_id: 'st-1',
+        business_date: DAY,
+        created_at: NOW - 100 - index,
+      })) as never,
+    );
+    const first = await loadProductPeek(db, 'p1');
+    expect(first?.history).toHaveLength(PEEK_HISTORY_PAGE);
+    expect(first?.hasMoreHistory).toBe(true);
+
+    const all = await loadProductPeek(db, 'p1', PEEK_HISTORY_PAGE * 2);
+    expect(all?.history).toHaveLength(PEEK_HISTORY_PAGE + 3);
+    expect(all?.hasMoreHistory).toBe(false);
   });
 
   it('leaves bill and price empty when the sale or its line is not on this device', async () => {

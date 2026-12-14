@@ -9,6 +9,7 @@ import { writeAction } from '../data/write.ts';
 import {
   OfflineError,
   pendingHeader,
+  request,
   SyncHttpError,
   tillRequest,
 } from './client.ts';
@@ -3388,6 +3389,121 @@ describe('status, me and engine (03 §6–7)', () => {
     expect(pullIdx).toBeGreaterThanOrEqual(0);
     expect(fileIdx).toBeGreaterThan(pullIdx);
     expect((await db.stock_levels.get('p1'))?.on_hand_milli).toBe(5000);
+    engine.stop();
+  });
+
+  it('retries once on a fast transport or stream error and wraps terminal body read failures in OfflineError', async () => {
+    let calls = 0;
+    vi.stubGlobal('fetch', async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError('quic reset');
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    expect(await request<{ ok: boolean }>('/me')).toEqual({ ok: true });
+    expect(calls).toBe(2);
+
+    let streamCalls = 0;
+    vi.stubGlobal('fetch', async () => {
+      streamCalls += 1;
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers(),
+        text: async () => {
+          throw new TypeError('body stream aborted');
+        },
+      } as unknown as Response;
+    });
+    await expect(request('/me', { retries: 1 })).rejects.toBeInstanceOf(
+      OfflineError,
+    );
+    expect(streamCalls).toBe(2);
+  });
+
+  it('manual syncNow probes the server even when navigator.onLine is false', async () => {
+    const db = await enrolled('force-online');
+    const engine = await SyncEngine.start(db);
+    if (engine === null) throw new Error('engine did not start');
+    await syncNow();
+
+    const original = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      get: () => false,
+    });
+    try {
+      server.log = [];
+      await engine.run('full');
+      expect(useSyncState.getState().phase).toBe('offline');
+      expect(server.log).toHaveLength(0);
+
+      await writeAction(db, (w) => w.create('categories', { name_en: 'W' }));
+      await syncNow();
+      expect(useSyncState.getState().phase).toBe('idle');
+      expect(server.log.some((entry) => entry.path === '/sync/push')).toBe(
+        true,
+      );
+      expect(await db.outbox.where('status').equals('pending').count()).toBe(0);
+    } finally {
+      if (original) Object.defineProperty(navigator, 'onLine', original);
+      else Reflect.deleteProperty(navigator, 'onLine');
+      engine.stop();
+    }
+  });
+
+  it('keeps idle sync status when media upload hits OfflineError after data push/pull', async () => {
+    const db = await enrolled('upload-offline');
+    await db.file_queue.add({
+      kind: 'product_image',
+      target_id: 'p1',
+      blob: new Blob(['photo']),
+      sha256: 'c'.repeat(64),
+      staff_id: 'st-1',
+      status: 'pending',
+      created_at: 1,
+    } as never);
+    const baseFetch = server.fetch;
+    vi.stubGlobal(
+      'fetch',
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes('/files/')) {
+          throw new TypeError('media drop');
+        }
+        return baseFetch(input, init);
+      },
+    );
+    const engine = new SyncEngine(db);
+    await engine.run('full');
+    expect(useSyncState.getState().phase).toBe('idle');
+    expect(useSyncState.getState().lastSyncAt).not.toBeNull();
+    expect(await db.file_queue.where('status').equals('pending').count()).toBe(
+      1,
+    );
+    engine.stop();
+  });
+
+  it('pushes recovered outbox ops in the same sync run after restore_epoch recovery', async () => {
+    const db = await enrolled('restore-push');
+    await setKv(db, 'restore_epoch', '1');
+    await db.sales.add({
+      id: 's-recover',
+      device_id: 'dev-1',
+      invoice_seq: 2,
+      invoice_no: 'A-A-2',
+      created_at: NOW + 1_000,
+    });
+    server.restoreEpoch = '2';
+    server.restorePointAt = NOW;
+    server.results = () => ({ result: 'applied', server_rev: 1 });
+    server.log = [];
+
+    const engine = new SyncEngine(db);
+    await engine.run('full');
+
+    expect(await getKv(db, 'restore_epoch', null)).toBe('2');
+    expect(await db.outbox.where('status').equals('pending').count()).toBe(0);
+    expect(server.log.some((entry) => entry.path === '/sync/push')).toBe(true);
     engine.stop();
   });
 });

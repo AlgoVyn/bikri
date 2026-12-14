@@ -32,3 +32,14 @@ export function historyLinkVisible(
     access.branchId === null || ref.branchId === access.branchId,
   );
 }
+
+/** A row's sold price follows the same bill-visibility gate as its bill link (D-358). */
+export function visibleHistorySoldPrice(
+  soldPrice: number | null,
+  ref: HistoryRef | null,
+  access: HistoryLinkAccess,
+): number | null {
+  if (soldPrice === null || ref === null || ref.kind === 'purchase')
+    return null;
+  return historyLinkVisible(ref, access) ? soldPrice : null;
+}

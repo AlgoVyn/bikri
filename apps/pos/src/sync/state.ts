@@ -15,6 +15,7 @@ export type SyncPhase =
 export type SyncState = {
   phase: SyncPhase;
   lastSyncAt: number | null;
+  lastOfflineAt: number;
   error: string | null;
   /** Snapshot progress 0–1 while downloading. */
   progress: { done: number; total: number } | null;
@@ -28,6 +29,7 @@ export type SyncState = {
 export const useSyncState = create<SyncState>((set) => ({
   phase: 'idle',
   lastSyncAt: null,
+  lastOfflineAt: 0,
   error: null,
   progress: null,
   quotaUntil: null,
