@@ -106,7 +106,6 @@
     "refunds_count_one": "{{count}} wapsi",
     "credit_bills": "Udhaar bill",
     "credit_details": "Udhaar ki tafseel",
-    "credit_bills_value": "{{total}} mein se {{credit}}",
     "suggested": "Tajweez karda fehrist se",
     "udhaar_given": "Udhaar diya",
     "udhaar_received": "Udhaar wasool",

@@ -25,7 +25,7 @@ A quote is **never** deleted from history. Discarding an unsaved draft simply le
 
 ### Sales tabs
 
-The Sales page gains a compact segmented tab row under its page header:
+The Sales page places a compact segmented tab switcher in its page header above the tab-dependent actions:
 
 `Bills (n)` | `Quotations (n)`
 
@@ -33,8 +33,8 @@ The Sales page gains a compact segmented tab row under its page header:
 
 ### Quotations list
 
-1. **Page header**: pastel quote icon, title `Quotations`, subtitle “Prices you have given to customers”. `New quote` is the one filled primary action, with `Export CSV` quiet beside it.
-2. **Date range** (remembered on this device independently of Bills, `D-355`, default `Today`): Today, Yesterday, 7 days, 30 days, This month, Custom. Dates after today are clamped. It filters both the list and the summary. On phones the active range opens the presets and a selected custom interval remains visible while collapsed. An empty list explains quotations without duplicating the header’s New quote action.
+1. **Page header**: pastel quote icon, title `Quotations`, subtitle “Prices you have given to customers”, with the `Bills | Quotations` tab switcher at the end.
+2. **Actions & date range**: `New quote` (filled primary) and `Export CSV` sit directly below the header on the same row as the date range (remembered on this device independently of Bills, `D-355`, default `Today`): Today, Yesterday, 7 days, 30 days, This month, Custom. Dates after today are clamped. It filters both the list and the summary. On phones a compact date-filter toggle (`📅 Today ▾`) shares that row with `New quote` (tucking `New quote` into `More` only below 380 px) and the `More` menu (`Export CSV`), with no date text beside `More`; any selected custom interval stays visible beneath the row while collapsed. An empty list explains quotations without duplicating the New quote action.
 3. **Surface**: one list surface containing the toolbar, summary strip and rows, never three separate cards.
 4. **Toolbar**: search (quote no, customer name/phone, product name) with `F2`; status (All, Open, Converted, Expired, Cancelled); sort (Newest first, Oldest first, Total highest, Total lowest, Valid until soonest). The search is debounced at 0 ms because it reads Dexie locally.
 5. **Summary strip**: `Open quotes` (count), `Open value` (Σ open totals), `Converted this month` (count and value) and `Expiring soon` (count in warning colour when non-zero; `valid_until` within 7 days). Figures respect the salary/privacy mask ([08 §4](../08-ux-guidelines.md#4-language-rtl-and-numbers)).

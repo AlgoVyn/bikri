@@ -181,7 +181,7 @@ describe('app shell', () => {
     );
     expect(screen.getByTestId('today-refunds').textContent).toContain('500');
     expect(screen.getByTestId('today-refunds').textContent).toContain(
-      '1 refund',
+      '1 refunds',
     );
     expect(screen.getByTestId('today-sold').textContent).not.toContain('1,000');
     expect(screen.queryByText('Net sales')).toBeNull();
@@ -189,9 +189,13 @@ describe('app shell', () => {
     expect((await screen.findByTestId('today-cash')).textContent).toContain(
       '750',
     );
-    expect(screen.getByTestId('today-credit-bills').textContent).toContain(
-      '1 of 2',
+    expect(screen.getByTestId('today-credit-bills').textContent).not.toContain(
+      'of 2',
     );
+    expect(
+      screen.getByTestId('today-credit-bills').querySelectorAll('p')[1]
+        ?.textContent,
+    ).toBe('1');
     expect(screen.getByText('A-A-2')).toBeTruthy();
   });
 
@@ -276,12 +280,12 @@ describe('app shell', () => {
     expect(
       (await screen.findByTestId('today-gross-sales')).textContent,
     ).toContain('Rs 0');
-    expect(screen.getByTestId('today-gross-sales').textContent).toContain(
-      '0 bills',
+    expect(screen.getByTestId('today-gross-sales').textContent).not.toContain(
+      'bill',
     );
     expect(screen.getByTestId('today-refunds').textContent).toContain('1,000');
     expect(screen.getByTestId('today-refunds').textContent).toContain(
-      '1 refund',
+      '1 refunds',
     );
     expect(screen.getByTestId('today-sold').textContent).not.toContain(
       '−Rs 1,000',

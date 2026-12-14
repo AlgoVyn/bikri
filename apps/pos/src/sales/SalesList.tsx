@@ -18,7 +18,12 @@ import {
 } from '../components/classes.ts';
 import { DateRangeControls } from '../components/DateRangeControls.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
-import { PrinterIcon, SalesIcon, SearchIcon } from '../components/icons.tsx';
+import {
+  FilterIcon,
+  PrinterIcon,
+  SalesIcon,
+  SearchIcon,
+} from '../components/icons.tsx';
 import { ListPager } from '../components/ListPager.tsx';
 import { ListSurface } from '../components/ListSurface.tsx';
 import { Metric } from '../components/Metric.tsx';
@@ -81,6 +86,7 @@ import {
 import { toggleSortDirection } from '../lib/sort.ts';
 import { useSearchHotkey } from '../lib/useSearchHotkey.ts';
 import { useSellStore } from '../sell/sellStore.ts';
+import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useListFilters } from '../state/listFilters.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -166,7 +172,7 @@ const PRESETS: { id: SalesPreset; key: string }[] = [
 ];
 
 const selectClass =
-  'h-11 min-w-0 rounded-control border border-border-strong bg-surface px-2 text-text';
+  'h-11 w-full min-w-0 rounded-control border border-border-strong bg-surface px-2 text-text';
 
 const METHOD_FILTERS: MethodFilter[] = [
   'cash',
@@ -199,6 +205,8 @@ function SalesListContent({
   selectedId,
 }: SalesListProps) {
   const { t, i18n } = useTranslation();
+  const mdUp = useMediaQuery('(min-width: 768px)');
+  const showPrimaryInline = useMediaQuery('(min-width: 380px)');
   const money = useDisplayMoney();
   const navigate = useNavigate();
   const { can, role, support, branchId } = useCurrentStaff();
@@ -661,6 +669,62 @@ function SalesListContent({
     [navigate, printer, toast, t],
   );
 
+  const canBackdate = !readOnly && can('sale.backdate');
+  const canExport = can('export.data');
+  const hasActions = canBackdate || canExport;
+  const inlineMobileActions = !mdUp && !limited;
+  const salesActions = hasActions ? (
+    <PageActions
+      inline={inlineMobileActions}
+      primary={
+        showPrimaryInline && canBackdate ? (
+          <button
+            type="button"
+            className={`${buttonPrimary} whitespace-nowrap px-3 md:px-4`}
+            data-testid="record-past-sale"
+            onClick={() => setBackdateOpen(true)}
+          >
+            {t('office.sales.record_past')}
+          </button>
+        ) : undefined
+      }
+      secondary={
+        canExport ? (
+          <button
+            type="button"
+            className={buttonQuiet}
+            disabled={!pageData || pageData.rowCount === 0}
+            onClick={() => void exportCsv()}
+          >
+            {t('office.sales.export_csv')}
+          </button>
+        ) : null
+      }
+      more={[
+        ...(!showPrimaryInline && canBackdate
+          ? [
+              {
+                label: t('office.sales.record_past'),
+                mobileOnly: true,
+                testId: 'record-past-sale',
+                onSelect: () => setBackdateOpen(true),
+              },
+            ]
+          : []),
+        ...(canExport
+          ? [
+              {
+                label: t('office.sales.export_csv'),
+                mobileOnly: true,
+                disabled: !pageData || pageData.rowCount === 0,
+                onSelect: () => void exportCsv(),
+              },
+            ]
+          : []),
+      ]}
+    />
+  ) : null;
+
   return (
     <div
       className={
@@ -674,90 +738,74 @@ function SalesListContent({
         headingLevel={detailOpen ? 'h2' : 'h1'}
         hideTitleOnPhone
         actions={
-          <PageActions
-            primary={
-              !readOnly && can('sale.backdate') ? (
-                <button
-                  type="button"
-                  className={buttonPrimary}
-                  data-testid="record-past-sale"
-                  onClick={() => setBackdateOpen(true)}
-                >
-                  {t('office.sales.record_past')}
-                </button>
-              ) : undefined
-            }
-            secondary={
-              can('export.data') ? (
-                <button
-                  type="button"
-                  className={buttonQuiet}
-                  disabled={!pageData || pageData.rowCount === 0}
-                  onClick={() => void exportCsv()}
-                >
-                  {t('office.sales.export_csv')}
-                </button>
-              ) : null
-            }
-            more={
-              can('export.data')
-                ? [
-                    {
-                      label: t('office.sales.export_csv'),
-                      mobileOnly: true,
-                      disabled: !pageData || pageData.rowCount === 0,
-                      onSelect: () => void exportCsv(),
-                    },
-                  ]
-                : []
-            }
+          <SalesTabs
+            active="bills"
+            billCount={pageData?.rowCount}
+            quotationCount={quotationCount}
+            showQuotations={can('sale.create')}
           />
         }
       />
 
-      <SalesTabs
-        active="bills"
-        billCount={pageData?.rowCount}
-        quotationCount={quotationCount}
-        showQuotations={can('sale.create')}
-      />
+      <div
+        className={
+          embedded
+            ? 'flex flex-col gap-3'
+            : 'flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between'
+        }
+      >
+        {salesActions && !inlineMobileActions ? (
+          <div className={`order-1 shrink-0 ${embedded ? '' : 'xl:order-2'}`}>
+            {salesActions}
+          </div>
+        ) : null}
 
-      {limited ? (
-        <p className="rounded-control bg-surface-2 px-3 py-2 text-small text-text-muted">
-          {t('office.sales.cashier_limited')}
-        </p>
-      ) : (
-        <DateRangeControls
-          compactOnPhone
-          summaryRange={rangeError ? null : range}
-          presets={PRESETS}
-          preset={preset}
-          onPreset={runPreset}
-          custom={custom}
-          onCustom={setCustom}
-          fromLabel="office.sales.from"
-          toLabel="office.sales.to"
-          fromMin={firstDay ?? undefined}
-          fromMax={custom.to}
-          toMin={firstDay && custom.from < firstDay ? firstDay : custom.from}
-        />
-      )}
-      {rangeError ? (
-        <p role="alert" className="text-small text-danger">
-          {t('office.sales.range_invalid')}
-        </p>
-      ) : null}
-      {longRange ? (
-        <p className="text-small text-text-muted">
-          {t('office.sales.range_long')}
-        </p>
-      ) : null}
+        <div
+          className={`order-2 flex min-w-0 flex-1 flex-col gap-2 ${embedded ? '' : 'xl:order-1'}`}
+        >
+          {limited ? (
+            <p className="rounded-control bg-surface-2 px-3 py-2 text-small text-text-muted">
+              {t('office.sales.cashier_limited')}
+            </p>
+          ) : (
+            <DateRangeControls
+              compactOnPhone
+              compactToggle
+              summaryBelowOnPhone
+              mobileRowEnd={inlineMobileActions ? salesActions : undefined}
+              summaryRange={rangeError ? null : range}
+              presets={PRESETS}
+              preset={preset}
+              onPreset={runPreset}
+              custom={custom}
+              onCustom={setCustom}
+              fromLabel="office.sales.from"
+              toLabel="office.sales.to"
+              fromMin={firstDay ?? undefined}
+              fromMax={custom.to}
+              toMin={
+                firstDay && custom.from < firstDay ? firstDay : custom.from
+              }
+            />
+          )}
+          {rangeError ? (
+            <p role="alert" className="text-small text-danger">
+              {t('office.sales.range_invalid')}
+            </p>
+          ) : null}
+          {longRange ? (
+            <p className="text-small text-text-muted">
+              {t('office.sales.range_long')}
+            </p>
+          ) : null}
+        </div>
+      </div>
 
       <div ref={listTop}>
         <ListSurface
           toolbar={
             <search className="flex flex-wrap items-end gap-2">
-              <label className="flex min-w-0 flex-[2_1_14rem] flex-col">
+              <label className="flex min-w-0 flex-1 flex-col lg:flex-[2_1_14rem]">
                 <span className="mb-1 text-small">
                   {t('office.sales.search')}
                 </span>
@@ -776,19 +824,31 @@ function SalesListContent({
               </label>
               <button
                 type="button"
-                className={`${buttonQuiet} gap-2 lg:hidden`}
+                className={`${buttonQuiet} relative size-11 shrink-0 px-0 lg:hidden`}
+                aria-label={
+                  activeFilters > 0
+                    ? `${t('common.filters')} (${activeFilters})`
+                    : t('common.filters')
+                }
                 aria-expanded={filtersOpen}
                 onClick={() => setFiltersOpen((open) => !open)}
               >
-                {t('common.filters')}
+                <FilterIcon className="size-5" />
+                <span className="sr-only">{t('common.filters')}</span>
                 {activeFilters > 0 ? (
-                  <span className="rounded-full bg-primary px-1.5 text-small text-primary-ink">
+                  <span className="absolute -end-1 -top-1 flex size-5 items-center justify-center rounded-full bg-primary text-caption text-primary-ink">
                     {activeFilters}
                   </span>
                 ) : null}
               </button>
-              <div className={filtersOpen ? 'contents' : 'hidden lg:contents'}>
-                <label className="flex min-w-0 flex-[0_1_8rem] flex-col">
+              <div
+                className={
+                  filtersOpen
+                    ? 'grid w-full grid-cols-2 gap-2 border-t border-divider pt-3 lg:contents'
+                    : 'hidden lg:contents'
+                }
+              >
+                <label className="flex min-w-0 flex-col lg:flex-[0_1_8rem]">
                   <span className="mb-1 text-small">
                     {t('office.sales.filter_method')}
                   </span>
@@ -809,7 +869,7 @@ function SalesListContent({
                     ))}
                   </select>
                 </label>
-                <label className="flex min-w-0 flex-[0_1_8rem] flex-col">
+                <label className="flex min-w-0 flex-col lg:flex-[0_1_8rem]">
                   <span className="mb-1 text-small">
                     {t('office.sales.filter_status')}
                   </span>
@@ -828,7 +888,7 @@ function SalesListContent({
                     ))}
                   </select>
                 </label>
-                <label className="flex min-w-0 flex-[0_1_8rem] flex-col">
+                <label className="flex min-w-0 flex-col lg:flex-[0_1_8rem]">
                   <span className="mb-1 text-small">
                     {t('office.sales.filter_cashier')}
                   </span>
@@ -845,7 +905,7 @@ function SalesListContent({
                     ))}
                   </select>
                 </label>
-                <label className="flex min-w-0 flex-[0_1_8rem] flex-col">
+                <label className="flex min-w-0 flex-col lg:flex-[0_1_8rem]">
                   <span className="mb-1 text-small">
                     {t('office.sales.filter_device')}
                   </span>
@@ -862,7 +922,7 @@ function SalesListContent({
                     ))}
                   </select>
                 </label>
-                <div className="flex min-w-0 flex-[0_1_10rem] flex-col">
+                <div className="col-span-2 flex min-w-0 flex-col lg:col-span-1 lg:flex-[0_1_10rem]">
                   <span className="mb-1 text-small">
                     {t('office.sales.sort')}
                   </span>

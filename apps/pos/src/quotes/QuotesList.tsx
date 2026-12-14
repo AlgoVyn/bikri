@@ -17,7 +17,7 @@ import {
 } from '../components/classes.ts';
 import { DateRangeControls } from '../components/DateRangeControls.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
-import { QuoteIcon, SearchIcon } from '../components/icons.tsx';
+import { FilterIcon, QuoteIcon, SearchIcon } from '../components/icons.tsx';
 import { ListPager } from '../components/ListPager.tsx';
 import { ListSurface } from '../components/ListSurface.tsx';
 import { Metric } from '../components/Metric.tsx';
@@ -53,6 +53,7 @@ import { interactiveTarget, plainKey, useHotkey } from '../lib/hotkeys.ts';
 import { rememberListScroll } from '../lib/listScroll.ts';
 import { useSearchHotkey } from '../lib/useSearchHotkey.ts';
 import { useSellStore } from '../sell/sellStore.ts';
+import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { type QuoteSort, useListFilters } from '../state/listFilters.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -80,7 +81,7 @@ const QUOTE_COLLATOR = new Intl.Collator(undefined, { numeric: true });
 const PAGE = 50;
 
 const selectClass =
-  'h-11 min-w-0 rounded-control border border-border-strong bg-surface px-2 text-text';
+  'h-11 w-full min-w-0 rounded-control border border-border-strong bg-surface px-2 text-text';
 
 /** Same three-column phone / six-column desktop shape as the Bills list. */
 const QUOTE_GRID_FULL =
@@ -216,6 +217,8 @@ function QuotesListContent({
   selectedId?: string;
 }) {
   const { t } = useTranslation();
+  const mdUp = useMediaQuery('(min-width: 768px)');
+  const showPrimaryInline = useMediaQuery('(min-width: 380px)');
   const navigate = useNavigate();
   const toast = useToast();
   const { can, role, support, branchId } = useCurrentStaff();
@@ -575,6 +578,61 @@ function QuotesListContent({
 
   if (!data) return <PageLoading compact />;
 
+  const hasActions = (!readOnly && canQuote) || can('export.data');
+  const inlineMobileActions = !mdUp && !limited;
+  const quoteActions = hasActions ? (
+    <PageActions
+      inline={inlineMobileActions}
+      primary={
+        showPrimaryInline && !readOnly && canQuote ? (
+          <button
+            type="button"
+            className={`${buttonPrimary} whitespace-nowrap px-3 md:px-4`}
+            data-testid="new-quote"
+            onClick={() => void newQuote()}
+          >
+            {t('office.quotations.new')}
+          </button>
+        ) : undefined
+      }
+      secondary={
+        can('export.data') ? (
+          <button
+            type="button"
+            className={buttonQuiet}
+            data-testid="export-quotes"
+            disabled={rows.length === 0}
+            onClick={exportCsv}
+          >
+            {t('office.quotations.export_csv')}
+          </button>
+        ) : null
+      }
+      more={[
+        ...(!showPrimaryInline && !readOnly && canQuote
+          ? [
+              {
+                label: t('office.quotations.new'),
+                mobileOnly: true,
+                testId: 'new-quote',
+                onSelect: () => void newQuote(),
+              },
+            ]
+          : []),
+        ...(can('export.data')
+          ? [
+              {
+                label: t('office.quotations.export_csv'),
+                mobileOnly: true,
+                disabled: rows.length === 0,
+                onSelect: exportCsv,
+              },
+            ]
+          : []),
+      ]}
+    />
+  ) : null;
+
   return (
     <div
       className={
@@ -588,85 +646,66 @@ function QuotesListContent({
         headingLevel={detailOpen ? 'h2' : 'h1'}
         hideTitleOnPhone
         actions={
-          <PageActions
-            primary={
-              !readOnly && canQuote ? (
-                <button
-                  type="button"
-                  className={buttonPrimary}
-                  data-testid="new-quote"
-                  onClick={() => void newQuote()}
-                >
-                  {t('office.quotations.new')}
-                </button>
-              ) : undefined
-            }
-            secondary={
-              can('export.data') ? (
-                <button
-                  type="button"
-                  className={buttonQuiet}
-                  data-testid="export-quotes"
-                  disabled={rows.length === 0}
-                  onClick={exportCsv}
-                >
-                  {t('office.quotations.export_csv')}
-                </button>
-              ) : null
-            }
-            more={
-              can('export.data')
-                ? [
-                    {
-                      label: t('office.quotations.export_csv'),
-                      mobileOnly: true,
-                      disabled: rows.length === 0,
-                      onSelect: exportCsv,
-                    },
-                  ]
-                : []
-            }
+          <SalesTabs
+            active="quotations"
+            billCount={billCount}
+            quotationCount={data.quotes.length}
           />
         }
       />
 
-      <SalesTabs
-        active="quotations"
-        billCount={billCount}
-        quotationCount={data.quotes.length}
-      />
+      <div
+        className={
+          embedded
+            ? 'flex flex-col gap-3'
+            : 'flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between'
+        }
+      >
+        {quoteActions && !inlineMobileActions ? (
+          <div className={`order-1 shrink-0 ${embedded ? '' : 'xl:order-2'}`}>
+            {quoteActions}
+          </div>
+        ) : null}
 
-      {rangeError ? (
-        <p role="alert" className="text-small text-danger">
-          {t('office.sales.range_invalid')}
-        </p>
-      ) : null}
+        <div
+          className={`order-2 flex min-w-0 flex-1 flex-col gap-2 ${embedded ? '' : 'xl:order-1'}`}
+        >
+          {rangeError ? (
+            <p role="alert" className="text-small text-danger">
+              {t('office.sales.range_invalid')}
+            </p>
+          ) : null}
 
-      {limited ? (
-        <p className="rounded-control bg-surface-2 px-3 py-2 text-small text-text-muted">
-          {t('office.quotations.cashier_limited')}
-        </p>
-      ) : (
-        <DateRangeControls
-          compactOnPhone
-          summaryRange={rangeError ? null : range}
-          presets={PRESETS}
-          preset={preset}
-          onPreset={runPreset}
-          custom={custom}
-          onCustom={setCustom}
-          fromLabel="office.sales.from"
-          toLabel="office.sales.to"
-          fromMax={custom.to}
-          toMin={custom.from}
-          toMax={today}
-        />
-      )}
+          {limited ? (
+            <p className="rounded-control bg-surface-2 px-3 py-2 text-small text-text-muted">
+              {t('office.quotations.cashier_limited')}
+            </p>
+          ) : (
+            <DateRangeControls
+              compactOnPhone
+              compactToggle
+              summaryBelowOnPhone
+              mobileRowEnd={inlineMobileActions ? quoteActions : undefined}
+              summaryRange={rangeError ? null : range}
+              presets={PRESETS}
+              preset={preset}
+              onPreset={runPreset}
+              custom={custom}
+              onCustom={setCustom}
+              fromLabel="office.sales.from"
+              toLabel="office.sales.to"
+              fromMax={custom.to}
+              toMin={custom.from}
+              toMax={today}
+            />
+          )}
+        </div>
+      </div>
 
       <ListSurface
         toolbar={
           <search className="flex flex-wrap items-end gap-2">
-            <label className="flex min-w-0 flex-[2_1_14rem] flex-col">
+            <label className="flex min-w-0 flex-1 flex-col lg:flex-[2_1_14rem]">
               <span className="mb-1 text-small">
                 {t('office.quotations.search')}
               </span>
@@ -685,19 +724,31 @@ function QuotesListContent({
             </label>
             <button
               type="button"
-              className={`${buttonQuiet} gap-2 lg:hidden`}
+              className={`${buttonQuiet} relative size-11 shrink-0 px-0 lg:hidden`}
+              aria-label={
+                activeFilters > 0
+                  ? `${t('common.filters')} (${activeFilters})`
+                  : t('common.filters')
+              }
               aria-expanded={filtersOpen}
               onClick={() => setFiltersOpen((open) => !open)}
             >
-              {t('common.filters')}
+              <FilterIcon className="size-5" />
+              <span className="sr-only">{t('common.filters')}</span>
               {activeFilters > 0 ? (
-                <span className="rounded-full bg-primary px-1.5 text-small text-primary-ink">
+                <span className="absolute -end-1 -top-1 flex size-5 items-center justify-center rounded-full bg-primary text-caption text-primary-ink">
                   {activeFilters}
                 </span>
               ) : null}
             </button>
-            <div className={filtersOpen ? 'contents' : 'hidden lg:contents'}>
-              <label className="flex min-w-0 flex-[0_1_8rem] flex-col">
+            <div
+              className={
+                filtersOpen
+                  ? 'grid w-full grid-cols-1 gap-2 border-t border-divider pt-3 sm:grid-cols-2 lg:contents'
+                  : 'hidden lg:contents'
+              }
+            >
+              <label className="flex min-w-0 flex-col lg:flex-[0_1_8rem]">
                 <span className="mb-1 text-small">
                   {t('office.quotations.status')}
                 </span>
@@ -719,7 +770,7 @@ function QuotesListContent({
                   ))}
                 </select>
               </label>
-              <div className="flex min-w-0 flex-[0_1_10rem] flex-col">
+              <div className="flex min-w-0 flex-col lg:flex-[0_1_10rem]">
                 <span className="mb-1 text-small">
                   {t('office.sales.sort')}
                 </span>

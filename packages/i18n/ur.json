@@ -106,7 +106,6 @@
     "refunds_count_one": "{{count}} واپسی",
     "credit_bills": "ادھار بل",
     "credit_details": "ادھار کی تفصیل",
-    "credit_bills_value": "{{total}} میں سے {{credit}}",
     "suggested": "تجویز کردہ فہرست سے",
     "udhaar_given": "ادھار دیا",
     "udhaar_received": "ادھار وصول",

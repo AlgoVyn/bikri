@@ -18,6 +18,7 @@ export type PageActionItem = {
   tone?: 'danger';
   /** Show only inside the phone overflow menu, not beside a desktop action. */
   mobileOnly?: boolean;
+  testId?: string;
 } & (
   | { onSelect: () => void; to?: undefined }
   | { to: string; onSelect?: undefined }
@@ -37,6 +38,7 @@ export function PageActions({
   more = [],
   moreLabel,
   primaryLast = true,
+  inline = false,
 }: {
   primary?: ReactNode;
   secondary?: ReactNode;
@@ -46,6 +48,8 @@ export function PageActions({
   /** Desktop order: primary trails the secondaries and More (default). Set false
    * when the primary is quiet inside a detail pane and More should trail it. */
   primaryLast?: boolean;
+  /** Keep the wrapper shrink-wrapped on phones so it fits beside another control on one row. */
+  inline?: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -122,7 +126,9 @@ export function PageActions({
     more.length > 0 && more.every((item) => item.mobileOnly);
   const showMore = more.length > 0 && (!allMobileOnly || !mdUp);
   return (
-    <div className="relative flex w-full flex-wrap items-center gap-2 md:ms-auto md:w-auto md:justify-end">
+    <div
+      className={`relative flex ${inline ? 'w-auto' : 'w-full'} flex-wrap items-center gap-2 md:ms-auto md:w-auto md:justify-end`}
+    >
       {primary !== undefined ? (
         <div className={`order-first ${primaryLast ? 'md:order-last' : ''}`}>
           {primary}
@@ -169,6 +175,7 @@ export function PageActions({
                       itemRefs.current[index] = element;
                     }}
                     to={item.to as never}
+                    data-testid={item.testId}
                     className={`${
                       item.tone === 'danger' ? dangerItemClass : itemClass
                     }${item.mobileOnly ? ' md:hidden' : ''}`}
@@ -191,6 +198,7 @@ export function PageActions({
                       itemRefs.current[index] = element;
                     }}
                     type="button"
+                    data-testid={item.testId}
                     disabled={item.disabled}
                     className={`${
                       item.tone === 'danger' ? dangerItemClass : itemClass
