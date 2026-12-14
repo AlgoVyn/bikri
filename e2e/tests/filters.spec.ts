@@ -30,17 +30,27 @@ test.describe('remembered date filters', () => {
     await openDateRange(page);
     await page.getByRole('button', { name: '7 days', exact: true }).click();
     await page.getByRole('tab', { name: /Quotations/u }).click();
+    await expect(
+      page.getByRole('tab', { name: /Quotations/u }),
+    ).toHaveAttribute('aria-selected', 'true');
     await openDateRange(page);
     await expect(
       page.getByRole('button', { name: 'Today', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: '30 days', exact: true }).click();
     await page.getByRole('tab', { name: /Bills/u }).click();
+    await expect(page.getByRole('tab', { name: /Bills/u })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await openDateRange(page);
     await expect(
       page.getByRole('button', { name: '7 days', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('tab', { name: /Quotations/u }).click();
+    await expect(
+      page.getByRole('tab', { name: /Quotations/u }),
+    ).toHaveAttribute('aria-selected', 'true');
     await openDateRange(page);
     await expect(
       page.getByRole('button', { name: '30 days', exact: true }),
@@ -74,10 +84,18 @@ test.describe('remembered date filters', () => {
     await expect(summary).toContainText('1 Nov 2026');
     await expect(summary).not.toContainText('29 Oct 2026');
     await page.getByRole('tab', { name: /Quotations/ }).click();
+    await expect(page.getByRole('tab', { name: /Quotations/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await setRange('2026-11-08', '2026-11-09');
     await expect(summary).toContainText('8 Nov 2026');
     await expect(summary).toContainText('9 Nov 2026');
     await page.getByRole('tab', { name: /Bills/ }).click();
+    await expect(page.getByRole('tab', { name: /Bills/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await expect(summary).toContainText('1 Nov 2026');
     await expect(summary).toContainText('5 Nov 2026');
   });
