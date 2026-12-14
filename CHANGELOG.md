@@ -2,6 +2,14 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.37] — 2026-12-14
+
+### Home, Reports & Sales layout refinements
+- **Reports summary & mobile layout:** Removed the `vs previous` comparison deltas (and unused worker/i18n comparison work), moved `Gross sales` and `Refunds (N)` out of the `Net sales` card into the borderless secondary metrics row (shown only when refunds exist), paired the full-width section picker with `Export` in the mobile header, and moved `Device` into the collapsible filter card.
+- **Home Today card:** Displays only the credit-bill count (omitting `of total`), hides the `0 bills` pill when there are no bills today, and standardizes the English refund-count pill label to `refunds`.
+- **Sales & Quotations layout:** Places the `Bills | Quotations` tab switcher in the top `PageHeader` on both desktop and mobile, puts tab actions inline on the date-filter row (keeping `Record past sale` and `New quote` inline down to 380 px and tucking into `More` on narrower screens, with no date label beside `More`), and upgrades the mobile search/filter toolbar to a 44×44 filter icon button with a responsive 2-column filter grid.
+- No database migrations or API schema changes.
+
 ## [1.2.36] — 2026-12-14
 
 ### Visual design review round 2 & working-tree fixes

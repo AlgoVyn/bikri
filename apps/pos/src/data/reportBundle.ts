@@ -240,8 +240,7 @@ export type ReportOptions = {
   today?: string;
   timeZone?: string;
   /**
-   * Only the sales aggregation (summary, daily, hourly). The worker uses this for the
-   * previous-period comparison, which renders one number and needs no stock or party scans.
+   * Only the sales aggregation (summary, daily, hourly), skipping stock and party scans.
    */
   summaryOnly?: boolean;
   /** Defaults to true; the Reports tabs other than Products set false. */

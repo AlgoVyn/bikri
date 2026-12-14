@@ -15,12 +15,12 @@ export function SalesTabs({
 }) {
   const { t } = useTranslation();
   const base =
-    'inline-flex min-h-11 items-center rounded-md px-4 text-small font-medium transition-colors lg:any-pointer-fine:min-h-9 lg:any-pointer-coarse:min-h-11';
+    'inline-flex min-h-11 flex-1 items-center justify-center rounded-md px-4 text-small font-medium transition-colors md:flex-none lg:any-pointer-fine:min-h-9 lg:any-pointer-coarse:min-h-11';
   return (
     <div
       role="tablist"
       aria-label={t('office.quotations.tabs_label')}
-      className="inline-flex gap-1 self-start rounded-control border border-border bg-surface-2 p-1"
+      className="flex w-full gap-1 rounded-control border border-border bg-surface-2 p-1 md:inline-flex md:w-auto"
     >
       <Link
         to="/sales"

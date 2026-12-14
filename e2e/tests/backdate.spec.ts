@@ -1,5 +1,11 @@
 import { expect, type Page, test } from '@playwright/test';
-import { idbAll, idbPut, openReadyShop, setLanguage } from './helpers.ts';
+import {
+  expectNoHorizontalScroll,
+  idbAll,
+  idbPut,
+  openReadyShop,
+  setLanguage,
+} from './helpers.ts';
 
 type Row = Record<string, unknown>;
 
@@ -34,6 +40,10 @@ async function recordPastSale(page: Page, lang: 'en' | 'ur') {
   await addCashier(page);
   // A raw IndexedDB write is not seen by Dexie's liveQuery; reload so the dialog lists it.
   await page.reload();
+  await expectNoHorizontalScroll(page);
+  if ((page.viewportSize()?.width ?? 0) < 380) {
+    await page.getByTestId('page-actions-more').click();
+  }
   await expect(page.getByTestId('record-past-sale')).toBeVisible();
 
   await page.getByTestId('record-past-sale').click();

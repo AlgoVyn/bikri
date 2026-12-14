@@ -35,13 +35,20 @@ test.describe('Reports (T-048)', () => {
     page,
   }) => {
     await seedReports(page);
-    await expect(page.getByTestId('report-sold')).toContainText('Rs 1,000');
     const sales = page.getByTestId('report-sold');
     await expect(sales).toContainText('Net sales');
-    await expect(sales).toContainText('Gross sales');
-    await expect(sales).toContainText('Rs 1,500');
-    await expect(sales).toContainText('Refunds (1)');
-    await expect(sales).toContainText('Rs 500');
+    await expect(sales).toContainText('Rs 1,000');
+    await expect(sales).not.toContainText('Gross sales');
+    await expect(page.getByTestId('report-gross-sales')).toContainText(
+      'Gross sales',
+    );
+    await expect(page.getByTestId('report-gross-sales')).toContainText(
+      'Rs 1,500',
+    );
+    await expect(page.getByTestId('report-refunds')).toContainText(
+      'Refunds (1)',
+    );
+    await expect(page.getByTestId('report-refunds')).toContainText('Rs 500');
     await expect(page.getByTestId('report-bills')).toContainText('2');
     await expect(page.getByTestId('report-profit')).toContainText('Rs 400');
     await expect(page.getByTestId('report-expenses-total')).toHaveCount(0);
@@ -302,11 +309,13 @@ test.describe('Reports (T-048)', () => {
     expect(sold?.width ?? 0).toBeLessThan(220);
     const toggle = page.getByTestId('date-range-toggle');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.getByRole('button', { name: 'Export' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Export' })).toBeVisible();
+    await expect(page.getByLabel('Device')).toBeHidden();
     expect(sold?.y ?? 999).toBeLessThan(310);
     await openDateRange(page);
-    await expect(page.getByRole('button', { name: 'Export' })).toBeVisible();
+    await expect(page.getByLabel('Device')).toBeVisible();
     await toggle.click();
+    await expect(page.getByLabel('Device')).toBeHidden();
     await expectNoHorizontalScroll(page);
 
     // A desktop selection is still visible and selectable in the mobile picker.

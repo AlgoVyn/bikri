@@ -959,9 +959,11 @@ function RegisterCard({
                 <p className="text-title font-semibold tabular-nums leading-none sm:text-figure">
                   <MoneyText paisa={data.today.grossSold} fit />
                 </p>
-                <span className="inline-flex rounded-full bg-surface-2 px-2.5 py-1 text-small font-medium text-text-muted">
-                  {t('home.bills_count', { count: data.today.bills })}
-                </span>
+                {data.today.bills > 0 ? (
+                  <span className="inline-flex rounded-full bg-surface-2 px-2.5 py-1 text-small font-medium text-text-muted">
+                    {t('home.bills_count', { count: data.today.bills })}
+                  </span>
+                ) : null}
               </div>
             </div>
             <div className="@container min-w-0" data-testid="today-refunds">
@@ -1013,10 +1015,7 @@ function RegisterCard({
               {t('home.credit_bills')}
             </p>
             <p className="text-h2 font-semibold tabular-nums">
-              {t('home.credit_bills_value', {
-                credit: data.today.creditBills,
-                total: data.today.bills,
-              })}
+              {data.today.creditBills}
             </p>
           </div>
         </div>

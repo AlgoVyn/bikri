@@ -25,10 +25,8 @@ import { useToast } from '../components/Toast.tsx';
 import { isBusinessDate } from '../data/dates.ts';
 import { getDb } from '../data/db.ts';
 import {
-  addDays,
   type ReportBundle,
   type ReportOptions,
-  type ReportSummary,
   reportBundle,
   type SlowMover,
   slowMoversReport,
@@ -51,7 +49,6 @@ import { downloadBlob, downloadText } from '../lib/download.ts';
 import {
   bucketLabel,
   categoryName,
-  daysBetween,
   groupName,
   longDate,
   percentText,
@@ -117,6 +114,7 @@ function ReportRangeControls({
   first,
   rangeLabel,
   mobileExtras,
+  hasExtraFilter,
 }: {
   limited: boolean;
   preset: Preset;
@@ -127,11 +125,13 @@ function ReportRangeControls({
   first?: string | null;
   rangeLabel?: ReactNode;
   mobileExtras?: ReactNode;
+  hasExtraFilter?: boolean;
 }) {
   return (
     <DateRangeControls
       compactOnPhone
       mobileExtras={mobileExtras}
+      hasExtraFilter={hasExtraFilter}
       presets={
         limited ? PRESETS.filter((item) => item.id === 'today') : PRESETS
       }
@@ -302,7 +302,7 @@ function ReportsPageContent() {
     const now = Date.now();
     const today = businessDate(now, timeZone);
     const selected = limited ? 'today' : preset;
-    // A cleared native date input emits ""; it must not reach addDays/Date.parse.
+    // A cleared native date input emits ""; it must not reach Date.parse.
     if (
       selected === 'custom' &&
       (!isBusinessDate(custom.from) ||
@@ -323,17 +323,6 @@ function ReportsPageContent() {
       timeZone,
       slowMovers: false,
     };
-    // daysBetween is inclusive (Today = 1); the previous window is the same span.
-    const span = daysBetween(range.from, range.to);
-    const previousRange: ReportRange | undefined =
-      span <= 90
-        ? {
-            ...range,
-            from: addDays(range.from, -span),
-            to: addDays(range.from, -1),
-            deviceId: deviceId || undefined,
-          }
-        : undefined;
     // Coalesce a burst of invalidations (a pull page, a sale, a settings write) before
     // asking the worker. A tab switch with the same range/data version skips the wait;
     // the worker serves the cached bundle.
@@ -350,48 +339,26 @@ function ReportsPageContent() {
     lastRequestKey.current = requestKey;
     const worker = workerRef.current;
     let bundle: ReportBundle;
-    let previous: ReportSummary | undefined;
-    const onMainThread = async (): Promise<{
-      bundle: ReportBundle;
-      previous: ReportSummary | undefined;
-    }> => {
-      const nextBundle = await reportBundle(db, reportRangeValue, options);
-      const nextPrevious =
-        previousRange === undefined
-          ? undefined
-          : (
-              await reportBundle(db, previousRange, {
-                ...options,
-                summaryOnly: true,
-              })
-            ).summary;
-      return { bundle: nextBundle, previous: nextPrevious };
-    };
+    const onMainThread = (): Promise<ReportBundle> =>
+      reportBundle(db, reportRangeValue, options);
     if (worker === null || workerState === 'unavailable') {
-      const computed = await onMainThread();
-      bundle = computed.bundle;
-      previous = computed.previous;
+      bundle = await onMainThread();
     } else {
       requestId.current += 1;
       const id = requestId.current;
       try {
-        const result = await new Promise<{
-          bundle: ReportBundle;
-          previous?: ReportSummary;
-        }>((resolve, reject) => {
+        bundle = await new Promise<ReportBundle>((resolve, reject) => {
           const onMessage = (event: MessageEvent) => {
             const payload = event.data as {
               id?: number;
               bundle?: ReportBundle;
-              previous?: ReportSummary;
               error?: string;
             };
             if (payload.id !== id) return;
             worker.removeEventListener('message', onMessage);
             workerFailures.current.delete(id);
             if (payload.error !== undefined) reject(new Error(payload.error));
-            else if (payload.bundle !== undefined)
-              resolve({ bundle: payload.bundle, previous: payload.previous });
+            else if (payload.bundle !== undefined) resolve(payload.bundle);
             else reject(new Error('empty report'));
           };
           workerFailures.current.set(id, reject);
@@ -401,19 +368,14 @@ function ReportsPageContent() {
             id,
             tenantId: db.tenantId,
             range: reportRangeValue,
-            previousRange,
             options,
             version: dataVersion,
           });
         });
-        bundle = result.bundle;
-        previous = result.previous;
       } catch {
         // A worker that failed to load or crashed must not leave Reports on the
         // loading spinner; recompute this range on the main thread instead.
-        const computed = await onMainThread();
-        bundle = computed.bundle;
-        previous = computed.previous;
+        bundle = await onMainThread();
       } finally {
         workerFailures.current.delete(id);
       }
@@ -424,7 +386,6 @@ function ReportsPageContent() {
     const shop = await db.shop.get('shop');
     return {
       bundle,
-      previous,
       today,
       timeZone,
       devices,
@@ -679,7 +640,7 @@ function ReportsPageContent() {
     }
   };
 
-  const reportActions = (
+  const desktopActions = (
     <>
       <label className="flex items-center gap-1 text-small">
         <span className="text-text-muted">{t('office.reports.device')}</span>
@@ -706,6 +667,52 @@ function ReportsPageContent() {
     </>
   );
 
+  const mobileActions = (
+    <div className="flex w-full items-center gap-2">
+      <span id="mobile-report-section" className="sr-only">
+        {t('office.reports.section')}
+      </span>
+      <select
+        className={`${field} min-w-0 flex-1`}
+        value={tab}
+        aria-labelledby="mobile-report-section"
+        data-testid="report-section-select"
+        onChange={(event) => setTab(event.target.value as ReportTab)}
+      >
+        {TABS.map((item) => (
+          <option key={item.id} value={item.id}>
+            {t(item.key)}
+          </option>
+        ))}
+      </select>
+      {exportable ? (
+        <ExportMenu
+          onCsv={exportCurrent}
+          onPdf={() => void exportPdf()}
+          onShare={() => void share()}
+        />
+      ) : null}
+    </div>
+  );
+
+  const mobileDeviceFilter = (
+    <label className="flex w-full flex-col gap-1 text-small">
+      <span className="text-text-muted">{t('office.reports.device')}</span>
+      <select
+        className={`${field} w-full`}
+        value={deviceId}
+        onChange={(event) => setDeviceId(event.target.value)}
+      >
+        <option value="">{t('office.reports.all_devices')}</option>
+        {data.devices.map((device) => (
+          <option key={device.id} value={device.id}>
+            {String(device.name ?? device.code ?? '')}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
   return (
     <div className={pageClass('standard')} data-testid="reports-page">
       <PageHeader
@@ -713,7 +720,7 @@ function ReportsPageContent() {
         title={t('office.reports.title')}
         subtitle={t('office.reports.subtitle')}
         hideTitleOnPhone
-        actions={desktopControls ? reportActions : undefined}
+        actions={desktopControls ? desktopActions : mobileActions}
       />
 
       <ReportRangeControls
@@ -724,7 +731,8 @@ function ReportsPageContent() {
         onCustom={setCustom}
         today={data.today}
         first={firstDay}
-        mobileExtras={desktopControls ? undefined : reportActions}
+        mobileExtras={desktopControls ? undefined : mobileDeviceFilter}
+        hasExtraFilter={deviceId !== ''}
         rangeLabel={
           <span
             className="text-small text-text-muted"
@@ -747,24 +755,6 @@ function ReportsPageContent() {
         </p>
       ) : null}
 
-      <label
-        id="mobile-report-section"
-        className="flex items-center gap-2 text-small md:hidden"
-      >
-        <span className="text-text-muted">{t('office.reports.section')}</span>
-        <select
-          className={field}
-          value={tab}
-          data-testid="report-section-select"
-          onChange={(event) => setTab(event.target.value as ReportTab)}
-        >
-          {TABS.map((item) => (
-            <option key={item.id} value={item.id}>
-              {t(item.key)}
-            </option>
-          ))}
-        </select>
-      </label>
       <ScrollStrip
         activeTab={tab}
         className="max-md:hidden"
@@ -802,12 +792,7 @@ function ReportsPageContent() {
         className="flex flex-col gap-3"
       >
         {tab === 'summary' ? (
-          <SummaryTab
-            bundle={bundle}
-            previous={data.previous}
-            cost={cost}
-            lang={lang}
-          />
+          <SummaryTab bundle={bundle} cost={cost} lang={lang} />
         ) : null}
         {tab === 'products' ? (
           <ProductsTab
@@ -848,53 +833,6 @@ function reportRange(
     return lastMonthRange(businessDate(now, timeZone));
   if (preset === 'custom') return custom;
   return rangeFor(preset, now, timeZone);
-}
-
-function Delta({
-  current,
-  previous,
-  good = 'up',
-  points = false,
-}: {
-  current: number;
-  previous?: number;
-  good?: 'up' | 'down';
-  points?: boolean;
-}) {
-  const { t } = useTranslation();
-  if (previous === undefined) return null;
-  if (previous === 0) {
-    return (
-      <span className="text-small text-text-muted">
-        {current === 0 ? '—' : t('office.reports.delta_new')}
-      </span>
-    );
-  }
-  const change = points
-    ? current - previous
-    : ((current - previous) / Math.abs(previous)) * 100;
-  if (Math.abs(change) < 0.05) {
-    return <span className="text-small text-text-muted">—</span>;
-  }
-  const up = change > 0;
-  const positive = good === 'up' ? up : !up;
-  const value = points
-    ? `${Math.abs(change).toFixed(1)} ${t('office.reports.pp')}`
-    : `${Math.abs(Math.round(change))}%`;
-  return (
-    <PrivacyValue mask="••%">
-      <span
-        className={`text-small ${positive ? 'text-success' : 'text-danger'}`}
-      >
-        <bdi dir="ltr">
-          {up ? '↑' : '↓'} {value}
-        </bdi>{' '}
-        <span className="text-text-muted">
-          {t('office.reports.vs_previous')}
-        </span>
-      </span>
-    </PrivacyValue>
-  );
 }
 
 function NoRows({ message }: { message: string }) {
@@ -997,13 +935,11 @@ function ReportTable<T>({
 function KpiCard({
   label,
   value,
-  hint,
   testId,
   valueClassName = 'text-h2 lg:text-title xl:text-total',
 }: {
   label: string;
   value: ReactNode;
-  hint?: ReactNode;
   testId?: string;
   /** The figure size; a long amount steps down so it never leaves the card. */
   valueClassName?: string;
@@ -1017,19 +953,16 @@ function KpiCard({
       <p className={`mt-0.5 font-semibold tabular-nums ${valueClassName}`}>
         {value}
       </p>
-      {hint ? <div className="mt-1">{hint}</div> : null}
     </li>
   );
 }
 
 function SummaryTab({
   bundle,
-  previous,
   cost,
   lang,
 }: {
   bundle: ReportBundle;
-  previous?: ReportSummary;
   cost: boolean;
   lang: string;
 }) {
@@ -1042,11 +975,6 @@ function SummaryTab({
   const activeDays = summary.daily.filter(
     (point) => point.sold !== 0 || point.grossProfit !== 0,
   ).length;
-  const comparison =
-    previous &&
-    (previous.bills > 0 || previous.sold !== 0 || previous.expenses !== 0)
-      ? previous
-      : undefined;
   const hasActivity =
     summary.bills > 0 ||
     summary.refundCount > 0 ||
@@ -1071,16 +999,23 @@ function SummaryTab({
       : kpiTextLength > 16
         ? 'text-body lg:text-h2 xl:text-title'
         : 'text-h2 lg:text-title xl:text-total';
+  const hasRefunds = summary.refundCount > 0 || summary.refunded !== 0;
   const secondaryCount =
-    (cost ? 3 : 0) + (bundle.taxEnabled || summary.tax !== 0 ? 1 : 0);
+    (hasRefunds ? 2 : 0) +
+    (cost ? 3 : 0) +
+    (bundle.taxEnabled || summary.tax !== 0 ? 1 : 0);
   const secondaryGrid =
-    secondaryCount === 4
-      ? 'grid-cols-2 lg:grid-cols-4'
-      : secondaryCount === 3
-        ? 'grid-cols-2 lg:grid-cols-3'
-        : secondaryCount === 2
-          ? 'grid-cols-2'
-          : 'grid-cols-1';
+    secondaryCount >= 6
+      ? 'grid-cols-2 sm:grid-cols-3'
+      : secondaryCount === 5
+        ? 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-5'
+        : secondaryCount === 4
+          ? 'grid-cols-2 lg:grid-cols-4'
+          : secondaryCount === 3
+            ? 'grid-cols-2 lg:grid-cols-3'
+            : secondaryCount === 2
+              ? 'grid-cols-2'
+              : 'grid-cols-1';
   return (
     <>
       <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -1088,27 +1023,6 @@ function SummaryTab({
           label={t('office.reports.net_sales')}
           testId="report-sold"
           value={<MoneyText paisa={summary.sold} />}
-          hint={
-            <>
-              <Delta current={summary.sold} previous={comparison?.sold} />
-              <dl className="flex flex-col gap-1 text-small text-text-muted">
-                <div className="flex flex-wrap justify-between gap-x-1">
-                  <dt>{t('office.reports.gross_sales')}</dt>
-                  <dd>
-                    <MoneyText paisa={summary.grossSold} />
-                  </dd>
-                </div>
-                <div className="flex flex-wrap justify-between gap-x-1">
-                  <dt>
-                    {t('office.reports.refunds')} ({summary.refundCount})
-                  </dt>
-                  <dd>
-                    <MoneyText paisa={summary.refunded} />
-                  </dd>
-                </div>
-              </dl>
-            </>
-          }
           valueClassName={kpiSize}
         />
         {cost ? (
@@ -1116,21 +1030,12 @@ function SummaryTab({
             label={t('office.reports.gross_profit')}
             testId="report-profit"
             value={<MoneyText paisa={summary.grossProfit} />}
-            hint={
-              <Delta
-                current={summary.grossProfit}
-                previous={comparison?.grossProfit}
-              />
-            }
             valueClassName={kpiSize}
           />
         ) : (
           <KpiCard
             label={t('office.reports.avg_bill')}
             value={<MoneyText paisa={summary.avgBill} />}
-            hint={
-              <Delta current={summary.avgBill} previous={comparison?.avgBill} />
-            }
             valueClassName={kpiSize}
           />
         )}
@@ -1138,48 +1043,44 @@ function SummaryTab({
           label={t('office.reports.bills')}
           testId="report-bills"
           value={summary.bills}
-          hint={<Delta current={summary.bills} previous={comparison?.bills} />}
           valueClassName={kpiSize}
         />
         <KpiCard
           label={t('office.reports.expenses')}
           value={<MoneyText paisa={summary.expenses} />}
-          hint={
-            <Delta
-              current={summary.expenses}
-              previous={comparison?.expenses}
-              good="down"
-            />
-          }
           valueClassName={kpiSize}
         />
       </ul>
 
-      {cost || bundle.taxEnabled || summary.tax !== 0 ? (
+      {secondaryCount > 0 ? (
         <div className={`grid gap-x-6 gap-y-3 ${secondaryGrid}`}>
+          {hasRefunds ? (
+            <>
+              <Metric
+                testId="report-gross-sales"
+                label={t('office.reports.gross_sales')}
+                value={<MoneyText paisa={summary.grossSold} />}
+                valueClassName="max-sm:text-body"
+              />
+              <Metric
+                testId="report-refunds"
+                label={`${t('office.reports.refunds')} (${summary.refundCount})`}
+                value={<MoneyText paisa={summary.refunded} />}
+                valueClassName="max-sm:text-body"
+              />
+            </>
+          ) : null}
           {cost ? (
             <>
               <Metric
                 label={t('office.reports.avg_bill')}
                 value={<MoneyText paisa={summary.avgBill} />}
                 valueClassName="max-sm:text-body"
-                hint={
-                  <Delta
-                    current={summary.avgBill}
-                    previous={comparison?.avgBill}
-                  />
-                }
               />
               <Metric
                 label={t('office.reports.net_profit')}
                 value={<MoneyText paisa={summary.netProfit} />}
                 valueClassName="max-sm:text-body"
-                hint={
-                  <Delta
-                    current={summary.netProfit}
-                    previous={comparison?.netProfit}
-                  />
-                }
               />
               <Metric
                 label={t('office.reports.margin')}
@@ -1189,15 +1090,6 @@ function SummaryTab({
                   </PrivacyValue>
                 }
                 valueClassName="max-sm:text-body"
-                hint={
-                  <Delta
-                    current={summary.marginBp / 100}
-                    previous={
-                      comparison ? comparison.marginBp / 100 : undefined
-                    }
-                    points
-                  />
-                }
               />
             </>
           ) : null}

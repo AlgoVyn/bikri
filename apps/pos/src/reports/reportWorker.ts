@@ -29,7 +29,6 @@ export type ReportWorkerRequest = {
   id: number;
   tenantId: string;
   range: ReportRange;
-  previousRange?: ReportRange;
   options: ReportOptions;
   version: number;
 };
@@ -37,7 +36,6 @@ export type ReportWorkerRequest = {
 export type ReportWorkerResponse = {
   id: number;
   bundle?: ReportBundle;
-  previous?: ReportBundle['summary'];
   slowMovers?: SlowMover[];
   error?: string;
 };
@@ -45,21 +43,19 @@ export type ReportWorkerResponse = {
 type ReportCache = {
   key: string;
   base: ReportBundle;
-  previous?: ReportBundle['summary'];
   slow?: SlowMover[];
 };
 let reportCache: ReportCache | null = null;
 /**
- * The Products tab asks for a single list. It used to share the report cache key, which
- * made a request without `previousRange` recompute the whole bundle (C2). Keep a separate
- * cache keyed only by the shop, data version and business day.
+ * The Products tab asks for a single list. Keep a separate cache keyed only by the shop,
+ * data version and business day so fetching slow movers never recomputes the bundle.
  */
 let slowCache: { key: string; items: SlowMover[] } | null = null;
 
 async function compute(
   request: ReportWorkerRequest,
 ): Promise<ReportWorkerResponse> {
-  const { id, tenantId, range, previousRange, options, version } = request;
+  const { id, tenantId, range, options, version } = request;
   // dbFor/openTenantDb can throw (a blocked upgrade, a lost connection); keep it in
   // the try so the page always gets a response instead of waiting forever.
   let db: ReturnType<typeof openTenantDb> | null = null;
@@ -84,7 +80,6 @@ async function compute(
     const key = JSON.stringify({
       tenantId,
       range,
-      previousRange,
       version,
       timeZone: options.timeZone,
       today,
@@ -95,16 +90,7 @@ async function compute(
     if (cached === null) {
       const baseOptions: ReportOptions = { ...options, slowMovers: false };
       const base = await reportBundle(db, range, baseOptions);
-      const previous =
-        previousRange === undefined
-          ? undefined
-          : (
-              await reportBundle(db, previousRange, {
-                ...baseOptions,
-                summaryOnly: true,
-              })
-            ).summary;
-      cached = { key, base, previous, slow: undefined };
+      cached = { key, base, slow: undefined };
       reportCache = cached;
     }
     let slow = cached.slow;
@@ -117,10 +103,9 @@ async function compute(
           ...cached.base,
           products: { ...cached.base.products, slowMovers: slow },
         },
-        previous: cached.previous,
       };
     }
-    return { id, bundle: cached.base, previous: cached.previous };
+    return { id, bundle: cached.base };
   } catch (error) {
     if (db !== null) dropDb(db);
     return {

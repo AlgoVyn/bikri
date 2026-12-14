@@ -33,7 +33,7 @@ test.describe('Home and shell (T-013)', () => {
     await expect(
       page.getByTestId('today-refunds').getByText('Refunds', { exact: true }),
     ).toBeVisible();
-    await expect(page.getByTestId('today-refunds')).toContainText('1 refund');
+    await expect(page.getByTestId('today-refunds')).toContainText('1 refunds');
     await expect(page.getByTestId('today-sold')).not.toContainText('Net sales');
     await expect(page.getByTestId('today-sold')).not.toContainText('Rs 1,000');
     await expect(page.getByTestId('today-profit')).toHaveCount(0);
@@ -44,8 +44,11 @@ test.describe('Home and shell (T-013)', () => {
     await expect(page.getByTestId('today-udhaar-received')).toContainText(
       'Rs 100',
     );
-    await expect(page.getByTestId('today-credit-bills')).toContainText(
-      '1 of 2',
+    await expect(
+      page.getByTestId('today-credit-bills').locator('p').nth(1),
+    ).toHaveText('1');
+    await expect(page.getByTestId('today-credit-bills')).not.toContainText(
+      'of 2',
     );
     const recent = page.getByRole('region', { name: 'Recent bills' });
     await expect(
@@ -158,8 +161,11 @@ test.describe('Home and shell (T-013)', () => {
     await expect(page.getByTestId('today-sold')).not.toContainText(
       'خالص فروخت',
     );
-    await expect(page.getByTestId('today-credit-bills')).toContainText(
-      '2 میں سے 1',
+    await expect(
+      page.getByTestId('today-credit-bills').locator('p').nth(1),
+    ).toHaveText('1');
+    await expect(page.getByTestId('today-credit-bills')).not.toContainText(
+      'میں سے',
     );
     await expect(page.getByRole('heading', { name: 'حالیہ بل' })).toBeVisible();
     await expectNoSeriousAxe(page);
