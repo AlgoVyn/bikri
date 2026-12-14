@@ -2,6 +2,14 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.38] — 2026-12-14
+
+### Stock history sold price, expanded peek & sync resilience
+- **Product detail stock history:** Displays the bill's sold unit price (`Sold at …`, resolved via `catalog.ts` on paged reads) on sale, refund, and cancelled-bill movements in both the desktop table and mobile card list, gated by bill visibility and masked under Privacy Mode.
+- **Product reference peek:** Expands the initial stock-history section from 3 rows to 10 rows with an in-place `Show older` button, and skips unused stock-history queries on bundle peeks.
+- **Client sync resilience:** Bounds response body reads (`res.text()`) under `REQUEST_TIMEOUT_MS` and `OfflineError`, adds a 250 ms single retry on fast non-timeout transport/stream drops, lets manual `Sync now` probe the server even when `navigator.onLine` reports `false`, recovers the online indicator after a newer sync, shows an offline notice on Settings → Sync, isolates media-upload `OfflineError` from completed data syncs, and pushes restore-recovery ops immediately inside the active sync cycle.
+- No database migrations or API schema changes.
+
 ## [1.2.37] — 2026-12-14
 
 ### Home, Reports & Sales layout refinements

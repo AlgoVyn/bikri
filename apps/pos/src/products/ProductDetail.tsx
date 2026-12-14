@@ -59,7 +59,11 @@ import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { AdjustDialog } from './AdjustDialog.tsx';
-import { type HistoryLinkAccess, historyLinkVisible } from './historyLink.ts';
+import {
+  type HistoryLinkAccess,
+  historyLinkVisible,
+  visibleHistorySoldPrice,
+} from './historyLink.ts';
 import { ProductPhotoDialog } from './ProductPhotoDialog.tsx';
 
 const LabelsDialog = lazy(() =>
@@ -176,14 +180,30 @@ export function ProductDetailPage({
   const totalQty = detail.last14.reduce((s, d) => s + d.qty, 0);
   const totalRevenue = detail.last14.reduce((s, d) => s + d.revenue, 0);
 
+  const historyAccess: HistoryLinkAccess = {
+    role,
+    support,
+    canViewReports: can('report.view'),
+    canViewCost: can('cost.view'),
+    canCreatePurchase: can('purchase.create'),
+    today,
+    branchId,
+  };
+
   const historyView = detail.history.map((h) => {
     if (h.kind === 'movement') {
       const delta = Number(h.movement.qty_delta_milli);
       const note = String(h.movement.note ?? '').trim();
+      const soldPrice = visibleHistorySoldPrice(
+        h.soldPrice,
+        h.ref,
+        historyAccess,
+      );
       return {
         key: `movement-${String(h.movement.id)}`,
         at: Number(h.movement.created_at),
         reason: t(`stock.reason.${String(h.movement.reason_code)}`),
+        soldPrice,
         note: note === '' ? null : note,
         ref: h.ref,
         qty: `${delta > 0 ? '+' : '−'}${formatQtyFromMilli(Math.abs(delta), unit)}`,
@@ -214,6 +234,7 @@ export function ProductDetailPage({
       reason: t(
         h.trackStock === 1 ? 'stock.reason.track_on' : 'stock.reason.track_off',
       ),
+      soldPrice: null,
       note: minText,
       ref: null,
       qty: null,
@@ -222,16 +243,6 @@ export function ProductDetailPage({
       by: h.staffName,
     };
   });
-
-  const historyAccess: HistoryLinkAccess = {
-    role,
-    support,
-    canViewReports: can('report.view'),
-    canViewCost: can('cost.view'),
-    canCreatePurchase: can('purchase.create'),
-    today,
-    branchId,
-  };
 
   const addToSale = async () => {
     try {
@@ -842,6 +853,15 @@ export function ProductDetailPage({
                         </td>
                         <td className="px-3 py-2">
                           {h.reason}
+                          {h.soldPrice !== null ? (
+                            <span
+                              className="block text-small font-normal text-text-muted tabular-nums"
+                              data-testid="history-sold-price"
+                            >
+                              {t('peek.sold_price')}{' '}
+                              <MoneyText paisa={h.soldPrice} />
+                            </span>
+                          ) : null}
                           {h.note ? (
                             <span className="block text-small text-text-muted">
                               {h.note}
@@ -891,6 +911,15 @@ export function ProductDetailPage({
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="min-w-0 font-medium">
                         {h.reason}
+                        {h.soldPrice !== null ? (
+                          <span
+                            className="block text-small font-normal text-text-muted tabular-nums"
+                            data-testid="history-sold-price"
+                          >
+                            {t('peek.sold_price')}{' '}
+                            <MoneyText paisa={h.soldPrice} />
+                          </span>
+                        ) : null}
                         {h.note ? (
                           <span className="block text-small font-normal text-text-muted">
                             {h.note}

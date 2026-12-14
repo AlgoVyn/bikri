@@ -1194,3 +1194,131 @@ it('exports the documented stock-history CSV header', () => {
   expect(csv).toContain('Counter stock');
   expect(csv).toContain('Adnan');
 });
+
+it('attaches soldPrice to paged bill movements and omits it from bundle/ambiguous/CSV rows', async () => {
+  const db = await readyDb('cat-sold-price');
+  const ctx = await ledgerContext(db, 'st-1');
+  const p = await saveNewProduct(
+    db,
+    { ...cable, opening_milli: 20000, barcodes: [] },
+    ctx,
+    { now: NOW - 20_000 },
+  );
+  const day = businessDate(NOW);
+  await db.sales.bulkAdd([
+    { id: 's1', invoice_no: 'A-A-1', business_date: day, branch_id: 'br-1' },
+    { id: 's2', invoice_no: 'A-A-2', business_date: day, branch_id: 'br-1' },
+  ] as never);
+  await db.refunds.bulkAdd([{ id: 'r1', sale_id: 's1' }] as never);
+  await db.sale_voids.bulkAdd([{ id: 'v1', sale_id: 's1' }] as never);
+  await db.sale_lines.bulkAdd([
+    {
+      id: 'l1',
+      sale_id: 's1',
+      product_id: p.id,
+      qty_milli: 2000,
+      unit_price: 120000,
+      business_date: day,
+    },
+    {
+      id: 'l2a',
+      sale_id: 's2',
+      product_id: p.id,
+      qty_milli: 1000,
+      unit_price: 130000,
+      business_date: day,
+    },
+    {
+      id: 'l2b',
+      sale_id: 's2',
+      product_id: p.id,
+      qty_milli: 1000,
+      unit_price: 90000,
+      business_date: day,
+      bundle_group: 'g1',
+      bundle_id: 'bnd-1',
+    },
+  ] as never);
+  await db.stock_movements.bulkAdd([
+    {
+      id: 'm-sale-1',
+      product_id: p.id,
+      qty_delta_milli: -2000,
+      reason_code: 'sale',
+      ref_type: 'sale',
+      ref_id: 's1',
+      unit_cost: null,
+      note: '',
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: day,
+      created_at: NOW - 3,
+    },
+    {
+      id: 'm-refund-1',
+      product_id: p.id,
+      qty_delta_milli: 1000,
+      reason_code: 'refund_return',
+      ref_type: 'refund',
+      ref_id: 'r1',
+      unit_cost: null,
+      note: '',
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: day,
+      created_at: NOW - 2,
+    },
+    {
+      id: 'm-sale-2',
+      product_id: p.id,
+      qty_delta_milli: -1000,
+      reason_code: 'sale',
+      ref_type: 'sale',
+      ref_id: 's2',
+      unit_cost: null,
+      note: '',
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: day,
+      created_at: NOW - 1,
+    },
+    {
+      id: 'm-void-1',
+      product_id: p.id,
+      qty_delta_milli: 2000,
+      reason_code: 'void_return',
+      ref_type: 'void',
+      ref_id: 'v1',
+      unit_cost: null,
+      note: '',
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: day,
+      created_at: NOW,
+    },
+  ] as never);
+
+  const detail = await productDetail(db, p.id, NOW);
+  expect(
+    detail?.history
+      .filter((h) => h.kind === 'movement')
+      .map((h) => [h.movement.reason_code, h.soldPrice]),
+  ).toEqual([
+    ['void_return', 120000],
+    ['sale', null],
+    ['refund_return', 120000],
+    ['sale', 120000],
+    ['opening', null],
+  ]);
+
+  const csvRows = await productStockHistory(db, p.id);
+  expect(
+    csvRows
+      .filter((h) => h.kind === 'movement')
+      .every((h) => h.soldPrice === null),
+  ).toBe(true);
+});

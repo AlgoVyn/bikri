@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadArea } from '../i18n/areaLoader.ts';
 import { initI18n } from '../i18n/i18n.ts';
 import type { ProductPeekData } from './data.ts';
@@ -61,6 +61,7 @@ const data: ProductPeekData = {
       soldPrice: null,
     },
   ],
+  hasMoreHistory: false,
 };
 
 describe('ProductPeekBody stock history', () => {
@@ -89,5 +90,21 @@ describe('ProductPeekBody stock history', () => {
     expect(text).toContain('Refund return');
     // Rows without a bill keep their reason.
     expect(text).toContain('Opening stock');
+    expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
+  });
+
+  it('shows Show older when more stock history exists', () => {
+    const onShowMoreHistory = vi.fn();
+    render(
+      <ProductPeekBody
+        data={{ ...data, hasMoreHistory: true }}
+        showCost={false}
+        showDelivery={false}
+        showLastSale={false}
+        onShowMoreHistory={onShowMoreHistory}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
+    expect(onShowMoreHistory).toHaveBeenCalledTimes(1);
   });
 });

@@ -54,17 +54,22 @@ export async function pullAll(
   db: BikriDb,
   onSnapshot?: Progress,
   onRows?: (count: number) => void,
+  onRecovered?: () => void,
 ): Promise<number | null> {
-  return withSyncLock(db, () => pullAllUnlocked(db, onSnapshot, onRows));
+  return withSyncLock(db, () =>
+    pullAllUnlocked(db, onSnapshot, onRows, onRecovered),
+  );
 }
 
 async function pullAllUnlocked(
   db: BikriDb,
   onSnapshot?: Progress,
   onRows?: (count: number) => void,
+  onRecovered?: () => void,
 ): Promise<number | null> {
+  let recovered = false;
   if (await getKv<SnapshotState | null>(db, 'snapshot_state', null)) {
-    await runSnapshotUnlocked(db, onSnapshot);
+    if (await runSnapshotUnlocked(db, onSnapshot)) recovered = true;
   }
   let serverTime: number | null = null;
   let completed = false;
@@ -79,7 +84,7 @@ async function pullAllUnlocked(
       );
     } catch (e) {
       if (e instanceof SyncHttpError && e.code === 'SNAPSHOT_REQUIRED') {
-        await runSnapshotUnlocked(db, onSnapshot);
+        if (await runSnapshotUnlocked(db, onSnapshot)) recovered = true;
         continue;
       }
       throw e;
@@ -90,12 +95,15 @@ async function pullAllUnlocked(
     if (epoch === null) {
       await setKv(db, 'restore_epoch', res.restore_epoch);
     } else if (epoch !== res.restore_epoch) {
-      await restoreRecoveryUnlocked(
-        db,
-        res.restore_point_at,
-        res.restore_epoch,
-        onSnapshot,
-      );
+      if (
+        await restoreRecoveryUnlocked(
+          db,
+          res.restore_point_at,
+          res.restore_epoch,
+          onSnapshot,
+        )
+      )
+        recovered = true;
       continue;
     }
     // An empty page with an unchanged cursor is already persisted; writing the same
@@ -122,7 +130,8 @@ async function pullAllUnlocked(
   // An empty poll writes nothing; an idle till no longer re-reads Home's attention.
   if (completed && received > 0)
     await setRuntimeKv(db, 'last_pull_at', Date.now());
-  await settleRecovery(db);
+  if (await settleRecovery(db)) recovered = true;
+  if (recovered) onRecovered?.();
   return serverTime;
 }
 
@@ -411,13 +420,13 @@ export async function runSnapshot(
   db: BikriDb,
   onProgress?: Progress,
 ): Promise<void> {
-  return withSyncLock(db, () => runSnapshotUnlocked(db, onProgress));
+  await withSyncLock(db, () => runSnapshotUnlocked(db, onProgress));
 }
 
 async function runSnapshotUnlocked(
   db: BikriDb,
   onProgress?: Progress,
-): Promise<void> {
+): Promise<boolean> {
   let state = await getKv<SnapshotState | null>(db, 'snapshot_state', null);
   let statusApplied = false;
   if (!state) {
@@ -507,7 +516,7 @@ async function runSnapshotUnlocked(
   });
   await fixInvoiceSeq(db);
   await fixQuoteSeq(db);
-  await settleRecovery(db);
+  return settleRecovery(db);
 }
 
 async function fixSeq(
@@ -739,8 +748,8 @@ export async function replayOutboxLocally(db: BikriDb): Promise<void> {
   await rebuildCaches(db);
 }
 
-export async function settleRecovery(db: BikriDb): Promise<void> {
-  if (!(await getKv<boolean>(db, RECOVERY_KEY, false))) return;
+export async function settleRecovery(db: BikriDb): Promise<boolean> {
+  if (!(await getKv<boolean>(db, RECOVERY_KEY, false))) return false;
   await reconcileRecoveredMasterFields(db);
   await replayOutboxLocally(db);
   // Recovered sales are replayed after the snapshot's counter fix; include them before
@@ -748,6 +757,7 @@ export async function settleRecovery(db: BikriDb): Promise<void> {
   await fixInvoiceSeq(db);
   await fixQuoteSeq(db);
   await db.kv.delete(RECOVERY_KEY);
+  return true;
 }
 
 const text = (value: unknown): string =>
@@ -946,7 +956,7 @@ export async function restoreRecovery(
   restoreEpoch: string,
   onProgress?: Progress,
 ): Promise<void> {
-  return withSyncLock(db, () =>
+  await withSyncLock(db, () =>
     restoreRecoveryUnlocked(db, restorePointAt, restoreEpoch, onProgress),
   );
 }
@@ -956,7 +966,7 @@ async function restoreRecoveryUnlocked(
   restorePointAt: number,
   restoreEpoch: string,
   onProgress?: Progress,
-): Promise<void> {
+): Promise<boolean> {
   const device = await deviceInfo(db);
   const startingEpoch = await getKv<string | null>(db, 'restore_epoch', null);
   const now = Date.now();
@@ -1509,5 +1519,5 @@ async function restoreRecoveryUnlocked(
     throw error;
   }
   // Resumes the snapshot state saved before the clear, even if the previous attempt failed.
-  await runSnapshotUnlocked(db, onProgress);
+  return runSnapshotUnlocked(db, onProgress);
 }

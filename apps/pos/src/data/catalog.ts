@@ -549,6 +549,13 @@ export type MovementHistoryRow = {
   staffName: string;
   /** Source document; null for opening, adjustments, counts and transfers. */
   ref: HistoryRef | null;
+  /**
+   * Unit price on that bill's line for this product, in paisa (`sale_lines.unit_price`
+   * snapshot, not current catalogue price); null for non-bill movements, bundle
+   * components, missing lines, ambiguous multi-price lines on the same bill, or
+   * unbounded CSV reads.
+   */
+  soldPrice: number | null;
 };
 
 /** A tracking switch change has no quantity; its balance is the on-hand at that moment. */
@@ -738,6 +745,75 @@ async function loadHistoryRefs(
   return refs;
 }
 
+async function loadHistorySoldPrices(
+  db: BikriDb,
+  productId: string,
+  movements: readonly SyncedRow[],
+  refs: ReadonlyMap<string, HistoryRef>,
+): Promise<Map<string, number>> {
+  const billSaleIds = [
+    ...new Set(
+      [...refs.values()].flatMap((ref) =>
+        ref.kind !== 'purchase' ? [ref.saleId] : [],
+      ),
+    ),
+  ];
+  const soldPrices = new Map<string, number>();
+  if (billSaleIds.length === 0) return soldPrices;
+
+  const billLines = await db.sale_lines
+    .where('sale_id')
+    .anyOf(billSaleIds)
+    .toArray();
+  const linesBySale = new Map<string, SyncedRow[]>();
+  for (const line of billLines) {
+    if (String(line.product_id ?? '') !== productId) continue;
+    const saleId = String(line.sale_id);
+    const lines = linesBySale.get(saleId) ?? [];
+    lines.push(line);
+    linesBySale.set(saleId, lines);
+  }
+
+  for (const movement of movements) {
+    const movementId = String(movement.id);
+    const ref = refs.get(movementId);
+    if (!ref || ref.kind === 'purchase') continue;
+    const lines = linesBySale.get(ref.saleId);
+    if (!lines || lines.length === 0) continue;
+    // Sale movements are written per sale line with qty_delta = -line qty, so a
+    // sale movement matches only lines of that quantity. Refund/void movements
+    // reverse (part of) a line, so they take every candidate line of the bill.
+    const pool =
+      String(movement.reason_code) === 'sale'
+        ? lines.filter(
+            (line) =>
+              Number(line.qty_milli) ===
+              Math.abs(Number(movement.qty_delta_milli)),
+          )
+        : lines;
+    if (pool.length === 0) continue;
+    // A bundle component's unit_price allocates the bundle price; it is not a
+    // price paid for the component alone, and its presence also makes the
+    // movement's own line ambiguous. Show no price rather than a wrong one.
+    if (pool.some((line) => Boolean(line.bundle_group))) continue;
+    const prices = new Set<number>();
+    let valid = true;
+    for (const line of pool) {
+      const unitPrice = Number(line.unit_price);
+      if (!Number.isSafeInteger(unitPrice) || unitPrice < 0) {
+        valid = false;
+        break;
+      }
+      prices.add(unitPrice);
+    }
+    if (!valid || prices.size !== 1) continue;
+    // One price only: several candidates at different prices cannot be told
+    // apart per movement, and averaging them would invent a price no line had.
+    for (const price of prices) soldPrices.set(movementId, price);
+  }
+  return soldPrices;
+}
+
 async function loadHistory(
   db: BikriDb,
   id: string,
@@ -764,6 +840,9 @@ async function loadHistory(
   const refs = page
     ? await loadHistoryRefs(db, shownMovements)
     : new Map<string, HistoryRef>();
+  const soldPrices = page
+    ? await loadHistorySoldPrices(db, id, shownMovements, refs)
+    : new Map<string, number>();
   const oldestShown = shownMovements.at(-1);
   const audits = (
     await db.audit_log
@@ -790,6 +869,7 @@ async function loadHistory(
         balanceAfter: 0,
         staffName: staff.get(String(movement.staff_id)) ?? '',
         ref: refs.get(String(movement.id)) ?? null,
+        soldPrice: soldPrices.get(String(movement.id)) ?? null,
       }),
     ),
     ...shownAudits.map((audit): HistoryRow => {

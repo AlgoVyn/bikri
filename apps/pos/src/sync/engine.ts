@@ -69,8 +69,9 @@ export function notifyLocalWrite(): void {
 /** Manual "Sync now" and day close. */
 export function syncNow(): Promise<void> {
   // A manual sync must include every op queued before the call, even if an automatic
-  // cycle is already running. The follow-up cycle is cheap when there is nothing left.
-  return current ? current.run('full', true) : Promise.resolve();
+  // cycle is already running, and still probes the server when `navigator.onLine`
+  // reports a false offline state (e.g. Windows NCSI).
+  return current ? current.run('full', true, true) : Promise.resolve();
 }
 
 let current: SyncEngine | null = null;
@@ -83,6 +84,7 @@ export class SyncEngine {
   private running: Promise<void> | null = null;
   /** One coalesced follow-up for work requested while a cycle is in flight. */
   private queued: 'first' | 'full' | 'push' | 'pull' | null = null;
+  private queuedProbeOffline = false;
   private failures = 0;
   /** Consecutive pulls that returned no rows; drives the idle back-off. */
   private emptyPolls = 0;
@@ -193,37 +195,52 @@ export class SyncEngine {
     }, poll);
   }
 
-  run(kind: 'first' | 'full' | 'push' | 'pull', _force = false): Promise<void> {
+  run(
+    kind: 'first' | 'full' | 'push' | 'pull',
+    _force = false,
+    probeOffline = false,
+  ): Promise<void> {
     if (this.stopped) return Promise.resolve();
     if (this.running) {
       // Coalesce into one follow-up instead of chaining a new run per request. A forced
       // sync (manual "Sync now" or a write-debounced push) must still run after the
       // cycle in flight, because that cycle may have passed its push already.
       this.queued = mergeRun(this.queued, kind);
+      this.queuedProbeOffline = this.queuedProbeOffline || probeOffline;
       return this.running;
     }
-    return this.startLoop(kind);
+    return this.startLoop(kind, probeOffline);
   }
 
-  private startLoop(kind: 'first' | 'full' | 'push' | 'pull'): Promise<void> {
+  private startLoop(
+    kind: 'first' | 'full' | 'push' | 'pull',
+    probeOffline: boolean,
+  ): Promise<void> {
     const loop = async (): Promise<void> => {
       let next: 'first' | 'full' | 'push' | 'pull' | null = kind;
+      let nextProbeOffline = probeOffline;
       try {
         while (next !== null && !this.stopped) {
-          await this.cycle(next);
+          await this.cycle(next, nextProbeOffline);
           next = this.queued;
+          nextProbeOffline = this.queuedProbeOffline;
           this.queued = null;
+          this.queuedProbeOffline = false;
         }
       } finally {
         this.running = null;
         this.queued = null;
+        this.queuedProbeOffline = false;
       }
     };
     this.running = loop();
     return this.running;
   }
 
-  private async cycle(kind: 'first' | 'full' | 'push' | 'pull'): Promise<void> {
+  private async cycle(
+    kind: 'first' | 'full' | 'push' | 'pull',
+    probeOffline = false,
+  ): Promise<void> {
     const state = useSyncState.getState();
     if (this.stopped) return;
     // Opening a share window hides the till for a short grace; do not start requests
@@ -233,7 +250,9 @@ export class SyncEngine {
       this.deferredCycle = true;
       return;
     }
-    if (!navigator.onLine) {
+    // Manual "Sync now" (`probeOffline = true`) still probes the server even when the OS
+    // reports `navigator.onLine === false` (e.g. Windows NCSI false offline state).
+    if (!navigator.onLine && !probeOffline) {
       state.set({ phase: 'offline' });
       await this.scheduleNext();
       return;
@@ -269,6 +288,9 @@ export class SyncEngine {
           (count) => {
             received += count;
           },
+          () => {
+            this.queued = mergeRun(this.queued, 'push');
+          },
         );
         pulledRows = received;
         this.emptyPolls = received > 0 ? 0 : this.emptyPolls + 1;
@@ -278,14 +300,25 @@ export class SyncEngine {
       // delay stock/delivery sync or fail the cycle before pullAll runs.
       if (kind !== 'pull' && !(await isReadOnly(this.db))) {
         // A read-only shop rejects every upload with 403; the queue stays pending and
-        // resumes once the shop is active again (13 §7.2).
-        uploaded = await uploadQueued(this.db, 30, () => this.queued !== null);
-        if (
-          uploaded > 0 &&
-          (await this.db.file_queue.where('status').equals('pending').count()) >
-            0
-        ) {
-          this.queued = mergeRun(this.queued, 'push');
+        // resumes once the shop is active again (13 §7.2). Transient transport errors
+        // leave the remaining files pending without invalidating the completed data sync.
+        try {
+          uploaded = await uploadQueued(
+            this.db,
+            30,
+            () => this.queued !== null,
+          );
+          if (
+            uploaded > 0 &&
+            (await this.db.file_queue
+              .where('status')
+              .equals('pending')
+              .count()) > 0
+          ) {
+            this.queued = mergeRun(this.queued, 'push');
+          }
+        } catch (uploadError) {
+          if (!(uploadError instanceof OfflineError)) throw uploadError;
         }
       }
       this.failures = 0;

@@ -250,6 +250,14 @@ function SyncPageContent() {
             {t('syncpage.read_only_waiting')}
           </p>
         ) : null}
+        {sync.phase === 'offline' ? (
+          <p
+            role="status"
+            className="rounded-control bg-warning-subtle p-3 text-small text-warning-subtle-ink"
+          >
+            {t('shell.sync_detail_offline', { count: data.pending })}
+          </p>
+        ) : null}
         {sync.phase === 'error' && sync.error ? (
           <p role="alert" className="text-danger">
             {t('syncpage.problem', { message: sync.error })}

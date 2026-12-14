@@ -59,18 +59,28 @@ export function useDeviceName(): string | null {
   );
 }
 
-export function useOnline(): boolean {
-  const [online, setOnline] = useState(() => navigator.onLine);
+function useOnlineState(): { online: boolean; lastOfflineAt: number } {
+  const [state, setState] = useState(() => ({
+    online: navigator.onLine,
+    lastOfflineAt: 0,
+  }));
   useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
+    const onOnline = () =>
+      setState((prev) => ({ ...prev, online: navigator.onLine }));
+    const onOffline = () =>
+      setState({ online: navigator.onLine, lastOfflineAt: Date.now() });
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
     return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
     };
   }, []);
-  return online;
+  return state;
+}
+
+export function useOnline(): boolean {
+  return useOnlineState().online;
 }
 
 /** A pending op older than this turns the avatar dot amber (review L3). */
@@ -79,7 +89,7 @@ export const PENDING_DOT_STALE_MS = 5 * 60_000;
 /** Sync state, pending/failed counts and the user-facing label (03 §7). */
 export function useSyncStatus() {
   const { t } = useTranslation();
-  const online = useOnline();
+  const { online, lastOfflineAt } = useOnlineState();
   const sync = useSyncState(
     useShallow((state) => ({
       phase: state.phase,
@@ -119,6 +129,12 @@ export function useSyncStatus() {
   }, []);
   if (!counts) return null;
 
+  const effectiveOnline =
+    online ||
+    (sync.phase !== 'offline' &&
+      sync.lastSyncAt !== null &&
+      sync.lastSyncAt > lastOfflineAt);
+
   const effectiveLastSync =
     sync.lastSyncAt !== null
       ? Math.max(sync.lastSyncAt, counts.lastSync ?? 0)
@@ -155,7 +171,7 @@ export function useSyncStatus() {
     state = 'read-only';
     label = t('shell.sync_read_only');
     detail = t('shell.sync_detail_read_only', { count: counts.pending });
-  } else if (!online || sync.phase === 'offline') {
+  } else if (!effectiveOnline || sync.phase === 'offline') {
     state = 'offline';
     label = t('shell.sync_offline');
     detail = t('shell.sync_detail_offline', { count: counts.pending });
@@ -195,7 +211,7 @@ export function useSyncStatus() {
     pending: counts.pending,
     failed: counts.failed,
     lastSync: counts.lastSync,
-    online,
+    online: effectiveOnline,
     stale,
   };
 }

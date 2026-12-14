@@ -102,6 +102,9 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
     await expect(
       page.getByRole('heading', { name: 'Earbuds', level: 1 }),
     ).toBeVisible();
+    await expect(page.getByTestId('history-sold-price').first()).toContainText(
+      /Sold at Rs /u,
+    );
     const historyRef = page
       .getByTestId('history-ref')
       .filter({ hasText: /^Bill /u })

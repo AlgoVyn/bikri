@@ -27,6 +27,7 @@ export class SyncHttpError extends Error {
 
 /** A stalled connection must not own the sync engine forever. */
 export const REQUEST_TIMEOUT_MS = 45_000;
+const RETRY_DELAY_MS = 250;
 
 export class OfflineError extends Error {
   constructor(cause?: unknown) {
@@ -65,7 +66,23 @@ export type RequestOptions = {
   token?: string | null;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  retries?: number;
 };
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(new OfflineError(signal.reason));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new OfflineError(signal?.reason));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 export async function request<T>(
   path: string,
@@ -78,30 +95,48 @@ export async function request<T>(
     headers['content-type'] = 'application/json';
     body = JSON.stringify(options.json);
   }
-  let res: Response;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  const forwardAbort = () => controller.abort();
-  if (options.signal) {
-    if (options.signal.aborted) controller.abort();
-    else options.signal.addEventListener('abort', forwardAbort, { once: true });
+  const method = options.method ?? (body ? 'POST' : 'GET');
+  const maxRetries = Math.max(0, options.retries ?? 1);
+  let res!: Response;
+  let text = '';
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+    const forwardAbort = () => controller.abort();
+    if (options.signal) {
+      if (options.signal.aborted) controller.abort();
+      else
+        options.signal.addEventListener('abort', forwardAbort, { once: true });
+    }
+    try {
+      res = await fetch(`${API_BASE}${path}`, {
+        method,
+        headers,
+        body,
+        signal: controller.signal,
+        credentials: 'omit',
+        cache: 'no-store',
+      });
+      // Read the full body under the same timeout and OfflineError handler so a
+      // truncated HTTP/3 or stalled stream is retried cleanly rather than leaking
+      // a raw TypeError/AbortError out of SyncEngine.
+      text = await res.text();
+      break;
+    } catch (error) {
+      if (attempt < maxRetries && !timedOut && !options.signal?.aborted) {
+        await sleepAbortable(RETRY_DELAY_MS, options.signal);
+        continue;
+      }
+      throw new OfflineError(error);
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', forwardAbort);
+    }
   }
-  try {
-    res = await fetch(`${API_BASE}${path}`, {
-      method: options.method ?? (body ? 'POST' : 'GET'),
-      headers,
-      body,
-      signal: controller.signal,
-      credentials: 'omit',
-      cache: 'no-store',
-    });
-  } catch (error) {
-    throw new OfflineError(error);
-  } finally {
-    clearTimeout(timer);
-    options.signal?.removeEventListener('abort', forwardAbort);
-  }
-  const text = await res.text();
   let data: unknown = null;
   try {
     data = text ? JSON.parse(text) : null;
