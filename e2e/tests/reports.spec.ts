@@ -36,6 +36,12 @@ test.describe('Reports (T-048)', () => {
   }) => {
     await seedReports(page);
     await expect(page.getByTestId('report-sold')).toContainText('Rs 1,000');
+    const sales = page.getByTestId('report-sold');
+    await expect(sales).toContainText('Net sales');
+    await expect(sales).toContainText('Gross sales');
+    await expect(sales).toContainText('Rs 1,500');
+    await expect(sales).toContainText('Refunds (1)');
+    await expect(sales).toContainText('Rs 500');
     await expect(page.getByTestId('report-bills')).toContainText('2');
     await expect(page.getByTestId('report-profit')).toContainText('Rs 400');
     await expect(page.getByTestId('report-expenses-total')).toHaveCount(0);
@@ -65,6 +71,60 @@ test.describe('Reports (T-048)', () => {
     ]);
     const pdfBytes = await readFile((await pdf.path()) ?? '');
     expect(pdfBytes.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(pdfBytes.toString('latin1')).toContain('/Width 1240 /Height 1044');
+
+    // Verify the rendered image inside the PDF actually paints the 4th payment column
+    // (Credit) and the bottom credit given/received line without left-margin overflow.
+    const pdfCheck = await page.evaluate(
+      async (bytes) => {
+        const raw = new Uint8Array(bytes);
+        const latin = new TextDecoder('latin1').decode(raw);
+        const streamStart = latin.indexOf(
+          'stream\n',
+          latin.indexOf('/Subtype /Image'),
+        );
+        const streamEnd = latin.indexOf('\nendstream', streamStart);
+        const jpeg = raw.subarray(streamStart + 7, streamEnd);
+        const bitmap = await createImageBitmap(
+          new Blob([jpeg], { type: 'image/jpeg' }),
+        );
+        const canvas = document.createElement('canvas');
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('missing 2d context');
+        ctx.drawImage(bitmap, 0, 0);
+        const hasDark = (x0: number, y0: number, x1: number, y1: number) => {
+          const data = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+          for (let i = 0; i < data.length; i += 4) {
+            if (
+              (data[i] ?? 255) < 200 ||
+              (data[i + 1] ?? 255) < 200 ||
+              (data[i + 2] ?? 255) < 200
+            )
+              return true;
+          }
+          return false;
+        };
+        return {
+          width: bitmap.width,
+          height: bitmap.height,
+          cashAmountInk: hasDark(60, 945, 250, 972),
+          lastMethodAmountInk: hasDark(900, 945, 1100, 972),
+          creditRowInk: hasDark(60, 978, 700, 1008),
+          leftMarginClean: !hasDark(0, 60, 52, bitmap.height),
+        };
+      },
+      [...pdfBytes],
+    );
+    expect(pdfCheck).toEqual({
+      width: 1240,
+      height: 1044,
+      cashAmountInk: true,
+      lastMethodAmountInk: true,
+      creditRowInk: true,
+      leftMarginClean: true,
+    });
 
     await selectSection(page, 'Products');
     await expect(page.getByTestId('report-best-qty')).toContainText('Charger');
@@ -83,7 +143,18 @@ test.describe('Reports (T-048)', () => {
     );
     await expect(page.getByTestId('report-top-debtors')).toContainText('Bilal');
     await selectSection(page, 'Staff');
-    await expect(page.getByTestId('report-staff')).toContainText('Adnan');
+    const staff = page.getByTestId('report-staff');
+    await expect(staff).toContainText('Adnan');
+    await expect(staff).toContainText('Gross sales');
+    await expect(staff).toContainText('Net sales');
+    if ((page.viewportSize()?.width ?? 0) < 768) {
+      await expect(staff.getByRole('cell').last()).toBeInViewport();
+      expect(
+        await staff
+          .locator('table')
+          .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      ).toBe(true);
+    }
     await selectSection(page, 'Expenses');
     await expect(page.getByTestId('report-expenses')).toContainText(
       'Electricity',
@@ -153,6 +224,65 @@ test.describe('Reports (T-048)', () => {
     await setLanguage(page, 'ur');
     await expect(page.getByRole('heading', { name: 'رپورٹس' })).toBeVisible();
     await expect(page.getByTestId('report-sold')).toContainText('فروخت');
+    await openDateRange(page);
+    await page.getByRole('button', { name: 'برآمد' }).click();
+    const [urPdf] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('menuitem', { name: 'PDF' }).click(),
+    ]);
+    const urBytes = await readFile((await urPdf.path()) ?? '');
+    const urCheck = await page.evaluate(
+      async (bytes) => {
+        const raw = new Uint8Array(bytes);
+        const latin = new TextDecoder('latin1').decode(raw);
+        const streamStart = latin.indexOf(
+          'stream\n',
+          latin.indexOf('/Subtype /Image'),
+        );
+        const streamEnd = latin.indexOf('\nendstream', streamStart);
+        const jpeg = raw.subarray(streamStart + 7, streamEnd);
+        const bitmap = await createImageBitmap(
+          new Blob([jpeg], { type: 'image/jpeg' }),
+        );
+        const canvas = document.createElement('canvas');
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('missing 2d context');
+        ctx.drawImage(bitmap, 0, 0);
+        const hasDark = (x0: number, y0: number, x1: number, y1: number) => {
+          const data = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+          for (let i = 0; i < data.length; i += 4) {
+            if (
+              (data[i] ?? 255) < 200 ||
+              (data[i + 1] ?? 255) < 200 ||
+              (data[i + 2] ?? 255) < 200
+            )
+              return true;
+          }
+          return false;
+        };
+        return {
+          width: bitmap.width,
+          height: bitmap.height,
+          leftMarginClean: !hasDark(0, 60, 52, bitmap.height),
+          rightMarginClean: !hasDark(1188, 60, 1240, bitmap.height),
+          firstCardRightInk: hasDark(920, 250, 1170, 305),
+          cashAmountRightInk: hasDark(950, 945, 1180, 972),
+          creditRowRightInk: hasDark(600, 978, 1180, 1008),
+        };
+      },
+      [...urBytes],
+    );
+    expect(urCheck).toEqual({
+      width: 1240,
+      height: 1044,
+      leftMarginClean: true,
+      rightMarginClean: true,
+      firstCardRightInk: true,
+      cashAmountRightInk: true,
+      creditRowRightInk: true,
+    });
     await selectSection(page, 'مصنوعات');
     await openDateRange(page);
     await expect(

@@ -124,6 +124,10 @@
     scroll-snap-type: x proximity;
   }
 
+  .scroll-strip[role="tablist"] {
+    scroll-snap-type: none;
+  }
+
   .scroll-strip > * {
     scroll-snap-align: start;
   }

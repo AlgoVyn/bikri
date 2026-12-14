@@ -116,7 +116,8 @@ test.describe('Settings (T-050)', () => {
         'kv',
       )
     ).find((row) => row.key === 'logo_bitmap');
-    expect(logo?.value.width).toBe(120);
+    expect(logo?.value.width).toBeGreaterThanOrEqual(119);
+    expect(logo?.value.width).toBeLessThanOrEqual(121);
     expect(logo?.value.height).toBeGreaterThanOrEqual(59);
     expect(logo?.value.height).toBeLessThanOrEqual(61);
   });

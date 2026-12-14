@@ -14,7 +14,7 @@ No Dukaan reference (Dukaan's equivalent is a vendor account page, which is excl
 - **New shop:** a two-column sheet — shop details on the start side, a numbered *What happens next* card on the end side. After creation the page shows the one-time pairing panel with Copy link and WhatsApp, and an `Open shop` action.
 - **Tenant:** a back link, then a surface header with a tenant-specific colour stripe and icon tile, the name and slug, a status pill and owner/setup metadata. Pill tabs open Summary, Devices, Owner PIN, Export, Restore and Delete. Summary shows a status card, a shop-profile definition list, the 7-day write chart, a status timeline and grouped operations; an active support session gets its own info banner.
 - **Devices:** an issue-code card, a compact device table (device/code/branch, kind, last seen/version, pending, read-only seen, status, revoke) and a separate unsynced-ops import card.
-- **Backups:** a page header, a short explanation of the nightly workflow, three summary cards (latest, count, total size) and a table of the last 30 backups. Per-shop row counts expand from a summary line.
+- **Backups:** a page header, a short explanation of the nightly workflow, three summary cards (latest, count, total size) and a table of the last 30 backups. On phones, keep each date, size, count and Download action together in one stacked record. Per-shop row counts expand from a summary line.
 - **Colour and hierarchy:** status pills use the semantic success/warning/danger/muted token pairs; destructive actions sit in a clearly bounded danger zone; apps never use raw hex colours.
 
 ## Pages
@@ -34,6 +34,8 @@ No Dukaan reference (Dukaan's equivalent is a vendor account page, which is excl
 | **Backups** | nightly R2 backups (date, size, per-tenant row counts from the manifest) | `Download` (streamed through the Worker). On-demand backups: GitHub → Actions → `backup` → Run workflow |
 
 Every tenant page shows the tenant's display name and slug in the header with a distinct colour band, so the operator always sees which shop they are acting on.
+
+Use an outlined danger action to open the shop deletion dialog. Reserve solid danger for the confirmation.
 
 ## Acceptance criteria
 

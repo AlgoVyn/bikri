@@ -551,10 +551,10 @@ export function ProductList({
 }
 
 const gridCols = (showCost: boolean, embedded: boolean) => {
-  if (embedded) return 'grid-cols-[2.5rem_minmax(0,1fr)_7rem_6rem]';
+  if (embedded) return 'grid-cols-[2.5rem_minmax(0,1fr)_8rem_6rem]';
   return showCost
-    ? 'grid-cols-[2.5rem_minmax(0,1fr)_auto] lg:grid-cols-[2.5rem_minmax(0,3fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1fr)]'
-    : 'grid-cols-[2.5rem_minmax(0,1fr)_auto] lg:grid-cols-[2.5rem_minmax(0,3fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.8fr)]';
+    ? 'grid-cols-[2.5rem_minmax(0,1fr)_auto] lg:grid-cols-[2.5rem_minmax(0,2.2fr)_minmax(0,1fr)_minmax(118px,1.15fr)_minmax(0,0.8fr)_minmax(118px,1.15fr)_minmax(0,0.75fr)_minmax(0,0.85fr)]'
+    : 'grid-cols-[2.5rem_minmax(0,1fr)_auto] lg:grid-cols-[2.5rem_minmax(0,3fr)_minmax(0,1.3fr)_minmax(118px,1fr)_minmax(0,1fr)_minmax(0,0.8fr)]';
 };
 
 function ListHeader({
@@ -838,8 +838,8 @@ function ProductRowDetails({
           {categoryText}
         </span>
       )}
-      <span className="text-start max-lg:row-start-1 max-lg:col-start-3">
-        <MoneyText paisa={Number(p.price)} />
+      <span className="text-start max-lg:row-start-1 max-lg:col-start-3 lg:@container">
+        <MoneyText fit paisa={Number(p.price)} />
         <span
           className={`block whitespace-nowrap text-small ${embedded ? 'hidden' : 'lg:hidden'} ${stockTone}`}
         >
@@ -858,8 +858,8 @@ function ProductRowDetails({
             {stockText}
           </span>
           {showCost ? (
-            <span className="hidden text-start lg:block">
-              {untracked ? '—' : <MoneyText paisa={cost} />}
+            <span className="@container hidden text-start lg:block">
+              {untracked ? '—' : <MoneyText fit paisa={cost} />}
             </span>
           ) : null}
           {showCost ? (

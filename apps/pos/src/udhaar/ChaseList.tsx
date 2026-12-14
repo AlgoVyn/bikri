@@ -159,7 +159,7 @@ export function ChaseList() {
                   <Link
                     to="/udhaar/$customerId"
                     params={{ customerId: row.customer.customer.id }}
-                    className="min-w-0 flex-[2_1_12rem] hover:underline"
+                    className="flex min-h-11 min-w-0 flex-[2_1_12rem] flex-col justify-center hover:underline"
                   >
                     <span className="block truncate font-medium">
                       {String(row.customer.customer.name)}

@@ -134,7 +134,7 @@ export function DailyChart({
             className="inline-block size-3 rounded-sm"
             style={{ background: 'var(--color-primary)' }}
           />
-          {t('office.reports.chart_sold')}
+          {t('office.reports.net_sales')}
         </span>
         {showProfit ? (
           <span className="inline-flex items-center gap-1">

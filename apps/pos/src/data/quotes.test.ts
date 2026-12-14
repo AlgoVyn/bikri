@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   addBundle,
+  addProduct,
   addQuickSale,
   emptyCart,
   removeLine,
+  setBundleDiscount,
   shopMoney,
   updateLine,
 } from './cart.ts';
@@ -11,6 +13,7 @@ import { saveNewProduct } from './catalog.ts';
 import { createCustomer } from './customers.ts';
 import {
   cancelQuote,
+  loadQuoteLineDiscounts,
   queueQuotePrint,
   quoteShareText,
   quoteStatus,
@@ -1071,5 +1074,192 @@ describe('quotes (D-305)', () => {
       '',
     );
     expect(noShop.startsWith('QUOTATION')).toBe(true);
+  });
+
+  it('excludes bundle rounding residuals and counts bundle discounts once per pack in CSV', async () => {
+    const fx = await quoteFixture('quote-bundle-csv');
+    await fx.db.products.update(fx.buds.id, { avg_cost: 289_000 });
+    const buds = (await fx.db.products.get(fx.buds.id))!;
+    const bundle = await saveNewProduct(
+      fx.db,
+      {
+        name_en: 'Starter Pack',
+        sku: 'Q-BND-CSV',
+        unit: 'set',
+        price: 5_350_000,
+        kind: 'bundle',
+        track_stock: false,
+        bundle_items: [
+          { component_product_id: fx.phone.id, qty_milli: 1000 },
+          { component_product_id: buds.id, qty_milli: 3000 },
+        ],
+      },
+      fx.ctx,
+      { now: NOW },
+    );
+    const components = [
+      { product: fx.phone, qty_milli: 1000 },
+      { product: buds, qty_milli: 3000 },
+    ];
+    const productMap = new Map([
+      [fx.phone.id, fx.phone],
+      [buds.id, buds],
+      [bundle.id, bundle],
+    ]);
+
+    // 1. Two bundles with rounding residual and no manual discount -> CSV discounts = 0
+    let cart1 = addBundle(emptyCart('c1', NOW), bundle, components, 2, 'avg');
+    cart1 = {
+      ...cart1,
+      quote: {
+        quote_id: null,
+        quote_no: null,
+        valid_until: VALID,
+        terms: '',
+        mode: 'new',
+      },
+    };
+    await fx.db.carts.put(cart1);
+    const saved1 = await saveQuote(fx.db, {
+      cartId: 'c1',
+      cart: cart1,
+      money: fx.money,
+      validUntil: VALID,
+      terms: '',
+      staffId: 'st-1',
+      now: NOW,
+    });
+    expect(Number(saved1.quote.item_discount_total)).toBeGreaterThan(0);
+
+    // 2. Two bundles with Rs 100/pack manual discount -> CSV discounts = 200
+    const group2 = 'grp-manual';
+    let cart2 = addBundle(emptyCart('c2', NOW), bundle, components, 2, 'avg');
+    cart2 = {
+      ...cart2,
+      lines: cart2.lines.map((line) => ({ ...line, bundle_group: group2 })),
+    };
+    cart2 = setBundleDiscount(
+      cart2,
+      group2,
+      'amount',
+      10_000,
+      productMap,
+      'avg',
+    );
+    cart2 = {
+      ...cart2,
+      quote: {
+        quote_id: null,
+        quote_no: null,
+        valid_until: VALID,
+        terms: '',
+        mode: 'new',
+      },
+    };
+    await fx.db.carts.put(cart2);
+    const saved2 = await saveQuote(fx.db, {
+      cartId: 'c2',
+      cart: cart2,
+      money: fx.money,
+      validUntil: VALID,
+      terms: '',
+      staffId: 'st-1',
+      now: NOW + 1000,
+    });
+
+    // 3. Mixed basket: 2 packs (Rs 100/pack) + simple item Rs 50 discount + Rs 75 bill discount -> 325
+    const group3 = 'grp-mixed';
+    let cart3 = addBundle(emptyCart('c3', NOW), bundle, components, 2, 'avg');
+    cart3 = {
+      ...cart3,
+      lines: cart3.lines.map((line) => ({ ...line, bundle_group: group3 })),
+    };
+    cart3 = setBundleDiscount(
+      cart3,
+      group3,
+      'amount',
+      10_000,
+      productMap,
+      'avg',
+    );
+    cart3 = addProduct(cart3, fx.phone, 1000, 'avg');
+    const simpleKey = cart3.lines.find((line) => !line.bundle_group)!.key;
+    cart3 = updateLine(cart3, simpleKey, {
+      discount_type: 'amount',
+      discount_value: 5_000,
+    });
+    cart3 = {
+      ...cart3,
+      bill_discount: { type: 'amount', value: 7_500 },
+      quote: {
+        quote_id: null,
+        quote_no: null,
+        valid_until: VALID,
+        terms: '',
+        mode: 'new',
+      },
+    };
+    await fx.db.carts.put(cart3);
+    const saved3 = await saveQuote(fx.db, {
+      cartId: 'c3',
+      cart: cart3,
+      money: fx.money,
+      validUntil: VALID,
+      terms: '',
+      staffId: 'st-1',
+      now: NOW + 2000,
+    });
+
+    // 4. Soft-deleted prior bundle line on saved1 must be ignored by loadQuoteLineDiscounts
+    await fx.db.quotation_lines.add({
+      id: 'ql-deleted-prior',
+      quote_id: saved1.quote.id,
+      line_no: 99,
+      product_id: fx.phone.id,
+      variant_id: null,
+      name_snapshot: 'Old bundle line',
+      sku_snapshot: '',
+      qty_milli: 1000,
+      unit_price: 50000,
+      gross: 50000,
+      discount_type: 'rs',
+      discount_value: 5000,
+      discount: 5000,
+      net: 45000,
+      unit_cost_snapshot: 0,
+      below_cost: 0,
+      serial: '',
+      bundle_id: bundle.id,
+      bundle_name: 'Starter Pack',
+      bundle_qty: 1,
+      bundle_price: 50000,
+      bundle_discount: 10000,
+      bundle_group: 'deleted-group',
+      created_at: NOW,
+      deleted_at: NOW,
+      updated_at: NOW,
+      rev: 1,
+    });
+
+    const lineDiscounts = await loadQuoteLineDiscounts(fx.db, [
+      saved1.quote.id,
+      saved2.quote.id,
+      saved3.quote.id,
+    ]);
+    const csv = quotesCsv(
+      [saved1.quote, saved2.quote, saved3.quote],
+      new Map([['st-1', 'Adnan']]),
+      new Map(),
+      DAY,
+      lineDiscounts,
+    );
+    const lines = csv.split('\r\n');
+    const col = (row: string, name: string) => {
+      const headers = lines[0]!.split(',');
+      return row.split(',')[headers.indexOf(name)];
+    };
+    expect(col(lines[1]!, 'discounts')).toBe('0');
+    expect(col(lines[2]!, 'discounts')).toBe('200');
+    expect(col(lines[3]!, 'discounts')).toBe('325');
   });
 });

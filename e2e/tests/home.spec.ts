@@ -30,8 +30,12 @@ test.describe('Home and shell (T-013)', () => {
       '2 bills',
     );
     await expect(page.getByTestId('today-refunds')).toContainText('500');
+    await expect(
+      page.getByTestId('today-refunds').getByText('Refunds', { exact: true }),
+    ).toBeVisible();
     await expect(page.getByTestId('today-refunds')).toContainText('1 refund');
-    await expect(page.getByTestId('today-net-sales')).toContainText('1,000');
+    await expect(page.getByTestId('today-sold')).not.toContainText('Net sales');
+    await expect(page.getByTestId('today-sold')).not.toContainText('Rs 1,000');
     await expect(page.getByTestId('today-profit')).toHaveCount(0);
     await expect(page.getByTestId('today-cash')).toContainText('750');
     await expect(page.getByTestId('today-udhaar-given')).toContainText(
@@ -147,10 +151,13 @@ test.describe('Home and shell (T-013)', () => {
     ).toBeVisible();
     await expect(page.getByTestId('today-gross-sales')).toContainText('1,500');
     await expect(page.getByTestId('today-refunds')).toContainText('500');
-    await expect(page.getByTestId('today-net-sales')).toContainText('1,000');
-    await expect(page.getByText('آج کی فروخت')).toBeVisible();
-    await expect(page.getByText('آج کی واپسی')).toBeVisible();
-    await expect(page.getByText('خالص فروخت')).toBeVisible();
+    await expect(page.getByText('مجموعی فروخت')).toBeVisible();
+    await expect(
+      page.getByTestId('today-refunds').getByText('واپسیاں', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByTestId('today-sold')).not.toContainText(
+      'خالص فروخت',
+    );
     await expect(page.getByTestId('today-credit-bills')).toContainText(
       '2 میں سے 1',
     );
@@ -168,7 +175,13 @@ test.describe('Home and shell (T-013)', () => {
     await expect(
       page.getByRole('heading', { name: 'Khush aamdeed, Adnan' }),
     ).toBeVisible();
-    await expect(page.getByText('Aaj ki farokht')).toBeVisible();
+    await expect(page.getByText('Kul farokht')).toBeVisible();
+    await expect(
+      page.getByTestId('today-refunds').getByText('Wapsiyan', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByTestId('today-sold')).not.toContainText(
+      'Khalis farokht',
+    );
     await expect(page.getByText('home.welcome')).toHaveCount(0);
     await setLanguage(page, 'en');
   });
@@ -361,7 +374,7 @@ test.describe('Home and shell (T-013)', () => {
     await expect(page.getByTestId('today-cash')).toHaveCount(0);
     await expect(page.getByTestId('today-gross-sales')).toContainText('1,500');
     await expect(page.getByTestId('today-refunds')).toContainText('500');
-    await expect(page.getByTestId('today-net-sales')).toContainText('1,000');
+    await expect(page.getByTestId('today-sold')).not.toContainText('Net sales');
     const nav = page.getByRole('navigation', { name: 'Main' });
     // `party.edit` lets a cashier view the supplier list; deliveries remain purchase.create.
     if (isPhone(page)) {

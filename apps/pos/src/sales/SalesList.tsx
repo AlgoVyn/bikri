@@ -45,6 +45,7 @@ import {
 import {
   defaultSaleSortDirection,
   filterSalesHistory,
+  loadSaleLineDiscounts,
   loadSalesHistory,
   loadSalesLineText,
   type MethodFilter,
@@ -612,7 +613,14 @@ function SalesListContent({
       } catch {
         // A browser without module workers keeps the main-thread export.
         const full = await salesHistory(getDb(), filter);
-        downloadText('bikri-sales.csv', salesCsv(full.rows, timeZone));
+        const lineDiscounts = await loadSaleLineDiscounts(
+          getDb(),
+          full.rows.map((row) => row.sale.id),
+        );
+        downloadText(
+          'bikri-sales.csv',
+          salesCsv(full.rows, timeZone, lineDiscounts),
+        );
       }
     } catch {
       toast.push(t('errors.generic'), 'error');

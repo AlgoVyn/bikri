@@ -307,7 +307,7 @@ test.describe('Suppliers and deliveries (T-045)', () => {
 
     if ((page.viewportSize()?.width ?? 0) >= 640) {
       const returnRow = page.getByRole('row', {
-        name: /Returned .* items/,
+        name: /Returned .* items?/,
       });
       await returnRow.getByRole('button', { name: /^Share · / }).click();
       const returnSend = page.getByRole('dialog', { name: 'Share' });

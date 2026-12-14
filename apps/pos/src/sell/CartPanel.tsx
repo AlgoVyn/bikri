@@ -24,6 +24,7 @@ import { QtyInput } from '../components/QtyInput.tsx';
 import {
   CART_IDS,
   type CartId,
+  cartDisplayTotals,
   cartTotals,
   isEmptyCart,
   type ShopMoney,
@@ -76,6 +77,7 @@ export type CartPanelProps = {
   backdateStaffName?: string;
   onCancelBackdate: () => void;
   cartOrder: CartOrder;
+  toastAnchor?: (node: HTMLDivElement | null) => void;
   /** Bumped when a manager override is dismissed, so a rejected price resets. */
   priceReset?: number;
 };
@@ -84,6 +86,10 @@ export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
   const { t, i18n } = useTranslation();
   const customer = useCustomer(p.cart.customer_id);
   const { totals, cart, money } = p;
+  const { itemDiscount, bundleDiscount, displaySubtotal } = cartDisplayTotals(
+    cart,
+    totals,
+  );
   // The three tab totals depend only on the carts and the shop money settings, not on
   // the search box or the cart's own line rendering.
   const tabTotals = useMemo(
@@ -305,20 +311,30 @@ export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
         )}
       </ul>
 
+      {p.toastAnchor ? (
+        <div ref={p.toastAnchor} className="relative h-0" />
+      ) : null}
       <dl
         className="flex flex-col gap-0.5 rounded-card border border-divider bg-surface-2/50 px-2.5 py-1.5 text-small"
         data-testid="cart-totals"
       >
         <Row
           label={t('sell.subtotal', { count: cartItemCount(cart.lines) })}
-          paisa={totals.gross_total}
+          paisa={displaySubtotal}
           testId="total-subtotal"
         />
-        {totals.item_discount_total > 0 ? (
+        {itemDiscount > 0 ? (
           <Row
             label={t('sell.item_discounts')}
-            paisa={-totals.item_discount_total}
+            paisa={-itemDiscount}
             testId="total-item-discounts"
+          />
+        ) : null}
+        {bundleDiscount > 0 ? (
+          <Row
+            label={t('sell.bundle_discount')}
+            paisa={-bundleDiscount}
+            testId="total-bundle-discount"
           />
         ) : null}
         <div className="flex items-center justify-between gap-2">
@@ -544,7 +560,7 @@ function BundleRows({
   const first = lines[0]?.line;
   const qty = Number(first?.bundle_qty ?? 0);
   const price = Number(first?.bundle_price ?? 0);
-  const total = price * qty;
+  const total = mulDivRound(price, qty, 1);
   const cost = lines.reduce(
     (sum, { line }) => sum + mulDivRound(line.qty_milli, line.unit_cost, 1000),
     0,
@@ -610,7 +626,7 @@ function BundleRows({
               </span>
             </span>
             <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-small text-text-muted">
-              <span className="shrink-0 whitespace-nowrap">
+              <span className="min-w-0">
                 {qty} × <MoneyText paisa={price} /> ·{' '}
                 {t('sell.bundle_item_count', { count: lines.length })}
               </span>
@@ -677,7 +693,7 @@ function BundleRows({
       ) : null}
       {expanded ? (
         <div className="border-t border-divider px-2 pb-1.5 pt-1">
-          <div className="grid grid-cols-[minmax(120px,auto)_minmax(140px,1fr)] items-start gap-1.5 sm:grid-cols-2">
+          <div className="flex flex-wrap items-start gap-1.5 [&>:first-child]:flex-[1_1_164px] [&>:nth-child(2)]:min-w-0 [&>:nth-child(2)]:flex-[1_1_9rem]">
             <QtyInput
               dense
               hideLabel
@@ -974,7 +990,7 @@ function LineRow({
 
       {expanded ? (
         <div className="border-t border-divider px-2 pb-1.5 pt-1">
-          <div className="grid grid-cols-[minmax(140px,auto)_minmax(90px,1fr)] items-start gap-1.5 sm:grid-cols-2">
+          <div className="flex flex-wrap items-start gap-1.5 [&>:first-child]:flex-[1_1_164px] [&>:nth-child(2)]:min-w-0 [&>:nth-child(2)]:flex-[1_1_9rem]">
             <QtyInput
               dense
               hideLabel

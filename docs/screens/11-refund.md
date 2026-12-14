@@ -18,7 +18,7 @@ Bikri difference: cash refunds rounded to whole rupees with the rounding recorde
 3. Reason: chips "Faulty", "Changed mind", "Wrong item", "Exchange", Other + text (required, 1–120).
 4. Split (automatic, [07 §6.1](../07-money-rules.md#61-refunds-on-udhaar-bills)), shown only when the bill had an udhaar part: "Value Rs 1,250 → **Rs 1,000 back to the customer** (paid part) + **Rs 250 off Ali's khata**". The split is not editable.
 5. Refund method (only when the paid part > 0): radio of methods used on the original sale + `Cash`; default `Cash`. When the paid part is 0 (fully udhaar bill, or everything paid was already refunded) there is no method choice and no money changes hands: "Rs 450 will be taken off Ali's khata".
-6. Amount block: "Exact Rs 3,459.77 · Rounding +Rs 0.23 · **Refund Rs 3,460**" (rounding only shown for cash), plus "Khata −Rs 250 → balance Rs 1,900" when there is an udhaar part.
+6. Group the exact value, any cash rounding, credit removed and signed balance after the refund with the actions. The confirmation button carries the cash amount. Keep this group visible while scrolling on phones, allowing it to scroll with the form on short screens.
 7. Footer: `Refund Rs 3,460` (or `Reduce khata Rs 450` when nothing is paid back; primary, danger tone), `Cancel`.
 
 Exchange: after refunding with reason Exchange, a button `Start new sale for this customer` opens Sell with the customer attached.

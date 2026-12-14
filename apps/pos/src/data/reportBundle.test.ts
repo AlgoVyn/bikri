@@ -564,6 +564,7 @@ describe('report bundle (screens/16 ACs 1–3, 6)', () => {
       udhaarGiven: 30000,
       udhaarReceived: 10000,
       tax: 0,
+      grossSold: 150000,
       refundCount: 1,
       refunded: 50000,
       paymentMix: { cash: 70000, card: 0, bank_wallet: 0, udhaar: 30000 },
@@ -865,6 +866,7 @@ describe('report bundle (screens/16 ACs 1–3, 6)', () => {
       { now: at('2026-03-31'), today: '2026-03-31', timeZone: TZ },
     );
     expect(march.summary).toMatchObject({
+      grossSold: 0,
       sold: -200000,
       grossProfit: -100000,
       refunded: 200000,

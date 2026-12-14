@@ -9,7 +9,7 @@ import {
 } from './api.ts';
 import { adminHref, formatWhen, statusLabelKey } from './format.ts';
 import type { Tenant } from './types.ts';
-import { dangerBtn, Panel, quietBtn, ReasonDialog } from './ui.tsx';
+import { dangerQuietBtn, Panel, quietBtn, ReasonDialog } from './ui.tsx';
 
 export function DeleteTab({
   tenant,
@@ -107,7 +107,7 @@ export function DeleteTab({
             {tenant.status !== 'deleted' && !deleting ? (
               <button
                 type="button"
-                className={dangerBtn}
+                className={dangerQuietBtn}
                 onClick={() => setOpen(true)}
               >
                 {t('admin.delete_go')}

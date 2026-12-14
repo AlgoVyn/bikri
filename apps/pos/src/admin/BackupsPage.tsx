@@ -154,9 +154,9 @@ export function BackupsPage() {
       ) : (
         <Panel bodyClassName="p-0">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-start text-small">
+            <table className="w-full md:min-w-[760px] text-start text-small">
               <caption className="sr-only">{t('admin.backups_title')}</caption>
-              <thead className="border-b border-divider bg-surface-2 text-text-muted">
+              <thead className="max-md:sr-only border-b border-divider bg-surface-2 text-text-muted">
                 <tr>
                   <th scope="col" className="px-4 py-3 text-start font-medium">
                     {t('admin.col_date')}
@@ -176,20 +176,21 @@ export function BackupsPage() {
                 {rows.map((row) => (
                   <tr
                     key={row.key}
-                    className="border-b border-divider align-top last:border-b-0 hover:bg-surface-2/60"
+                    className="border-b border-divider align-top max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-2 max-md:p-3 max-md:wrap-anywhere last:border-b-0 hover:bg-surface-2/60"
                   >
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    <td className="md:px-4 md:py-3 md:whitespace-nowrap max-md:font-semibold">
                       {formatWhen(row.uploaded, lang)}
                     </td>
-                    <td className="px-4 py-3 text-start tabular-nums">
+                    <td className="md:px-4 md:py-3 text-start tabular-nums">
                       {formatBytes(row.size, lang)}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="md:px-4 md:py-3 max-md:col-span-full">
                       <Counts manifest={row.manifest} />
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="md:px-4 md:py-3 max-md:col-span-full">
                       <a
                         className="inline-flex min-h-11 items-center rounded-control border border-border-strong bg-surface px-3 font-medium text-text hover:bg-surface-2"
+                        aria-label={`${t('admin.download')} ${formatWhen(row.uploaded, lang)}`}
                         href={`${API_BASE}/admin/backups/download?key=${encodeURIComponent(row.key)}`}
                       >
                         {t('admin.download')}

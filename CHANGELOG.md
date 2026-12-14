@@ -2,6 +2,14 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.36] — 2026-12-14
+
+### Visual design review round 2 & working-tree fixes
+- **Reports & Home:** Reports PDF/PNG exports dynamically size the canvas for all summary rows so payment amounts and credit totals never clip, and Urdu reports align RTL labels inside bounded cards and margins. Home's Today card shows Gross sales and Refunds side by side cleanly.
+- **Bundles & CSV exports:** Quotation detail, Bill detail, and both Quotation and Sales CSV exports now use the same commercial line discount rules (counting manual per-pack bundle discounts once per pack and excluding internal bundle rounding residuals).
+- **Sell, Products & readability:** Repeated persistent error alerts (such as unknown barcode scans) collapse to the newest alert with an expandable bounded stack so the phone cart stays visible. Fitted money typography enforces a 12 px data floor with wrap fallback and widened desktop Price / Avg cost columns on Products.
+- **UI polish & tests:** Includes visual design review round 2 refinements across POS screens, updated Playwright baselines and regression tests (`e2e/tests/visual-review.spec.ts`), and print agent UI refinements. No database migrations or API schema changes.
+
 ## [1.2.35] — 2026-12-13
 
 ### Visual design review fixes

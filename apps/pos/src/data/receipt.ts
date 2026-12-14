@@ -2,7 +2,13 @@
  * Receipt data for Sale complete (screens/07, T-018): the printer package's input built from
  * local rows, reprint jobs, and the WhatsApp share text/link (REQ-B04).
  */
-import { businessDate, newId, parsePkPhone, saleLineFinal } from '@bikri/core';
+import {
+  businessDate,
+  commercialLines,
+  newId,
+  parsePkPhone,
+  saleLineFinal,
+} from '@bikri/core';
 import type { BikriDb, MasterRow, PrintJob, SyncedRow } from '@bikri/db';
 import {
   formatIsoDate,
@@ -445,5 +451,18 @@ export async function logDrawerOpen(
         created_at: now,
       }),
     { now, actor: ctx.staff_id, tables: writeScope('audit_log') },
+  );
+}
+
+/** Both bills and quotations store the same bundle snapshot on their component rows. */
+export function savedCommercialLines(lines: readonly SyncedRow[]) {
+  return commercialLines(
+    lines.map((line) => ({
+      net: Number(line.net ?? 0),
+      discount: Number(line.discount ?? 0),
+      group: line.bundle_group ? String(line.bundle_group) : null,
+      bundleQty: Number(line.bundle_qty ?? 0),
+      bundleDiscount: Number(line.bundle_discount ?? 0),
+    })),
   );
 }

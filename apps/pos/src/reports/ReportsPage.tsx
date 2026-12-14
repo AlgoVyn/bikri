@@ -589,6 +589,8 @@ function ReportsPageContent() {
       title: t('office.reports.title'),
       range: t('office.reports.pdf_range'),
       generated: t('office.reports.pdf_generated'),
+      grossSold: t('office.reports.gross_sales'),
+      refunded: t('office.reports.refunds'),
       sold: t('office.reports.net_sales'),
       bills: t('office.reports.bills'),
       avgBill: t('office.reports.avg_bill'),
@@ -598,7 +600,6 @@ function ReportsPageContent() {
       margin: t('office.reports.margin'),
       tax: t('office.reports.tax_collected'),
       paymentMix: t('office.reports.payment_mix'),
-      chartSold: t('office.reports.chart_sold'),
       chartProfit: t('office.reports.chart_profit'),
       udhaarGiven: t('office.reports.udhaar_given'),
       udhaarReceived: t('office.reports.udhaar_received'),
@@ -765,6 +766,7 @@ function ReportsPageContent() {
         </select>
       </label>
       <ScrollStrip
+        activeTab={tab}
         className="max-md:hidden"
         role="tablist"
         aria-label={t('office.reports.title')}
@@ -783,7 +785,7 @@ function ReportsPageContent() {
             }
             tabIndex={tab === item.id ? 0 : -1}
             data-testid={`report-tab-${item.id}`}
-            className="inline-flex min-h-11 items-center rounded-control px-3 aria-selected:bg-primary-subtle aria-selected:text-primary-subtle-ink"
+            className="inline-flex min-h-11 items-center rounded-control px-3 aria-selected:bg-primary-subtle aria-selected:text-primary-subtle-ink aria-selected:underline underline-offset-4"
             onClick={() => setTab(item.id)}
           >
             {t(item.key)}
@@ -912,6 +914,7 @@ function ReportTable<T>({
   empty,
   testId,
   rowKeys,
+  highlightLast,
   renderRow,
 }: {
   title: string;
@@ -920,6 +923,8 @@ function ReportTable<T>({
   empty: string;
   testId?: string;
   rowKeys?: readonly string[];
+  /** Put the net result beside the record name on phones. */
+  highlightLast?: boolean;
   /** Build cells only for the visible page instead of mapping the whole table. */
   renderRow?: (row: T) => ReactNode[];
 }) {
@@ -936,8 +941,8 @@ function ReportTable<T>({
         <NoRows message={empty} />
       ) : (
         <div className="overflow-x-auto rounded-card border border-divider bg-surface">
-          <table className="w-full min-w-[36rem] border-collapse text-small">
-            <thead>
+          <table className="w-full border-collapse text-small md:min-w-[36rem]">
+            <thead className="max-md:sr-only">
               <tr className="border-b border-divider bg-surface-2 text-start">
                 {headers.map((header) => (
                   <th
@@ -958,13 +963,21 @@ function ReportTable<T>({
                     key={
                       rowKeys?.[page * REPORT_PAGE + index] ?? String(cells[0])
                     }
-                    className="border-b border-divider last:border-0"
+                    className="border-b border-divider last:border-0 max-md:flex max-md:flex-col max-md:gap-1 max-md:p-3"
                   >
                     {cells.map((cell, cellIndex) => (
                       <td
                         key={headers[cellIndex]}
-                        className="px-3 py-2 text-start"
+                        className={`text-start md:px-3 md:py-2 max-md:flex max-md:flex-wrap max-md:justify-between max-md:gap-x-2 max-md:wrap-anywhere max-md:first:-order-2 max-md:first:font-semibold ${highlightLast ? 'max-md:last:-order-1 max-md:last:font-semibold' : ''}`}
                       >
+                        {cellIndex > 0 ? (
+                          <span
+                            aria-hidden="true"
+                            className="text-text-muted md:hidden"
+                          >
+                            {headers[cellIndex]}
+                          </span>
+                        ) : null}
                         {cell}
                       </td>
                     ))}
@@ -1075,7 +1088,27 @@ function SummaryTab({
           label={t('office.reports.net_sales')}
           testId="report-sold"
           value={<MoneyText paisa={summary.sold} />}
-          hint={<Delta current={summary.sold} previous={comparison?.sold} />}
+          hint={
+            <>
+              <Delta current={summary.sold} previous={comparison?.sold} />
+              <dl className="flex flex-col gap-1 text-small text-text-muted">
+                <div className="flex flex-wrap justify-between gap-x-1">
+                  <dt>{t('office.reports.gross_sales')}</dt>
+                  <dd>
+                    <MoneyText paisa={summary.grossSold} />
+                  </dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-x-1">
+                  <dt>
+                    {t('office.reports.refunds')} ({summary.refundCount})
+                  </dt>
+                  <dd>
+                    <MoneyText paisa={summary.refunded} />
+                  </dd>
+                </div>
+              </dl>
+            </>
+          }
           valueClassName={kpiSize}
         />
         {cost ? (
@@ -1256,12 +1289,6 @@ function SummaryTab({
                   </dd>
                 </div>
               </dl>
-              <p className="mt-2 text-small text-text-muted">
-                {t('office.reports.refunds_note', {
-                  count: summary.refundCount,
-                  amount: money(summary.refunded),
-                })}
-              </p>
             </section>
           </div>
         </>
@@ -1652,16 +1679,17 @@ function StaffTab({ bundle }: { bundle: ReportBundle }) {
     <ReportTable
       title={t('office.reports.tab_staff')}
       testId="report-staff"
+      highlightLast
       headers={[
         t('office.reports.cashier'),
         t('office.reports.bills'),
-        t('office.reports.sold'),
+        t('office.reports.gross_sales'),
         t('office.reports.discounts'),
         t('office.reports.refunds'),
         t('office.reports.refunded_amount'),
         t('office.reports.voids'),
         t('office.reports.voided_amount'),
-        t('office.reports.net_sold'),
+        t('office.reports.net_sales'),
       ]}
       rowKeys={bundle.staff.map((row) => row.staffId)}
       rows={bundle.staff}

@@ -293,10 +293,10 @@ function LabelsDialogContent({
         {rowsWithProducts.map((row) => (
           <li
             key={row.productId}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-2 sm:grid-cols-[minmax(0,1fr)_10rem_9rem]"
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-2"
           >
-            <span className="col-span-2 min-w-0 sm:col-span-1">
-              <span className="block truncate font-medium">
+            <span className="min-w-0 basis-full wrap-anywhere sm:flex-[1_1_9rem]">
+              <span dir="auto" className="block truncate font-medium">
                 {labelName(row.product)}
               </span>
               <span className="block text-small text-text-muted">
@@ -320,7 +320,7 @@ function LabelsDialogContent({
                 </span>
               )}
             </span>
-            <div className="w-32 justify-self-end sm:w-36">
+            <div className="ms-auto w-44 max-w-full">
               <QtyInput
                 dense
                 label={t('office.labels.copies')}
@@ -430,24 +430,28 @@ function LabelsDialogContent({
                     {data?.shopName}
                   </span>
                 ) : null}
-                <span className="truncate font-medium">
+                <span
+                  className="line-clamp-2 font-medium wrap-anywhere"
+                  dir="auto"
+                >
                   {labelName(first.product)}
-                  {settings.showPrice ? (
-                    <>
-                      {' · '}
-                      <MoneyText paisa={Number(first.product.price ?? 0)} />
-                    </>
-                  ) : null}
                 </span>
-                <span className="font-mono text-caption">{first.barcode}</span>
+                {settings.showPrice ? (
+                  <span className="@container font-semibold">
+                    <MoneyText fit paisa={Number(first.product.price ?? 0)} />
+                  </span>
+                ) : null}
               </div>
             ) : null}
             <div
-              className="mx-auto"
+              className="mx-auto max-w-full [&>svg]:max-w-full"
               style={{ width: `${preview.widthMm}mm` }}
               // biome-ignore lint/security/noDangerouslySetInnerHtml: our own SVG
               dangerouslySetInnerHTML={{ __html: preview.svg }}
             />
+            <bdi dir="ltr" className="font-mono text-caption wrap-anywhere">
+              {first?.barcode}
+            </bdi>
           </div>
         </div>
       ) : null}

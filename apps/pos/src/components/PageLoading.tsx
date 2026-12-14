@@ -13,11 +13,11 @@ export function PageLoading({ compact = false }: { compact?: boolean }) {
       aria-label={t('common.loading')}
       role="status"
     >
-      <div className="h-8 w-40 animate-pulse rounded-control bg-surface-2" />
-      <div className="h-24 animate-pulse rounded-card bg-surface-2" />
+      <div className="h-8 w-40 motion-safe:animate-pulse rounded-control bg-divider" />
+      <div className="h-24 motion-safe:animate-pulse rounded-card bg-divider" />
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="h-20 animate-pulse rounded-card bg-surface-2" />
-        <div className="h-20 animate-pulse rounded-card bg-surface-2" />
+        <div className="h-20 motion-safe:animate-pulse rounded-card bg-divider" />
+        <div className="h-20 motion-safe:animate-pulse rounded-card bg-divider" />
       </div>
     </div>
   );

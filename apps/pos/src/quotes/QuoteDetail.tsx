@@ -36,7 +36,11 @@ import {
   quoteStatus,
   startQuoteCart,
 } from '../data/quotes.ts';
-import { type PrinterKv, printerKind } from '../data/receipt.ts';
+import {
+  type PrinterKv,
+  printerKind,
+  savedCommercialLines,
+} from '../data/receipt.ts';
 import { useBusinessDates } from '../data/useBusinessDates.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { ReadOnlyError } from '../data/write.ts';
@@ -358,6 +362,7 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
     enabled: ready && !terminal && !readOnly && canQuote,
   });
 
+  const commercial = savedCommercialLines(lines);
   const groupNames = new Map<string, SyncedRow[]>();
   for (const line of lines) {
     if (!line.bundle_group) continue;
@@ -617,10 +622,13 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
                 seenGroups.add(group);
                 const groupLines = groupNames.get(group) ?? [line];
                 const first = groupLines[0] ?? line;
+                const totals = commercial.groups.get(group);
+                const qty = Number(first.bundle_qty ?? 0);
+                const rate = Number(first.bundle_price ?? 0);
                 return (
                   <Fragment key={group}>
                     <tr className="border-b border-divider bg-surface-2">
-                      <td colSpan={5} className="p-2">
+                      <td className="p-2 wrap-anywhere">
                         <span className="flex flex-wrap items-center gap-2 font-medium">
                           <QuoteProductLink
                             id={
@@ -637,16 +645,47 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
                           <span className="rounded-full bg-surface px-1.5 text-caption font-medium text-text-muted">
                             {t('office.quotations.bundle')}
                           </span>
-                          <span className="ms-auto text-small text-text-muted">
-                            {Number(first.bundle_qty ?? 0)} ×{' '}
-                            <MoneyText
-                              paisa={
-                                Number(first.bundle_price ?? 0) -
-                                Number(first.bundle_discount ?? 0)
-                              }
-                            />
-                          </span>
                         </span>
+                        <span
+                          className={
+                            wide
+                              ? 'block text-caption text-text-muted'
+                              : 'block text-caption text-text-muted sm:hidden'
+                          }
+                        >
+                          {qty} × <MoneyText paisa={rate} />
+                          {totals?.discount ? (
+                            <>
+                              {' '}
+                              · <MoneyText paisa={-totals.discount} />
+                            </>
+                          ) : null}
+                        </span>
+                      </td>
+                      <td className="p-2 tabular-nums">{qty}</td>
+                      <td
+                        className={
+                          wide
+                            ? 'hidden'
+                            : 'hidden p-2 text-start sm:table-cell'
+                        }
+                      >
+                        <MoneyText paisa={rate} />
+                      </td>
+                      <td
+                        className={
+                          wide
+                            ? 'hidden'
+                            : 'hidden p-2 text-start sm:table-cell'
+                        }
+                      >
+                        <MoneyText paisa={totals?.discount ?? 0} />
+                      </td>
+                      <td
+                        className="p-2 text-start font-semibold"
+                        data-testid="quote-bundle-amount"
+                      >
+                        <MoneyText paisa={totals?.amount ?? 0} />
                       </td>
                     </tr>
                     {groupLines.map((component) => (
@@ -733,10 +772,16 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
             label={t('office.quotations.subtotal')}
             value={<MoneyText paisa={Number(quote.subtotal ?? 0)} />}
           />
-          {Number(quote.item_discount_total ?? 0) > 0 ? (
+          {commercial.itemDiscount > 0 ? (
             <Row
               label={t('office.quotations.item_discounts')}
-              value={<MoneyText paisa={Number(quote.item_discount_total)} />}
+              value={<MoneyText paisa={commercial.itemDiscount} />}
+            />
+          ) : null}
+          {commercial.bundleDiscount > 0 ? (
+            <Row
+              label={t('office.bill.totals_bundle_discount')}
+              value={<MoneyText paisa={commercial.bundleDiscount} />}
             />
           ) : null}
           {Number(quote.bill_discount ?? 0) > 0 ? (

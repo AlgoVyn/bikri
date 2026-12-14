@@ -1307,6 +1307,9 @@ export function SellPage() {
             />
           )}
         </div>
+        {!sheet ? (
+          <div ref={toast.setAnchor} className="relative h-0 -mt-2" />
+        ) : null}
         {cart.lines.length > 0 ? (
           <button
             type="button"
@@ -1368,6 +1371,7 @@ export function SellPage() {
         ) : null}
         {carts ? (
           <CartPanel
+            toastAnchor={sheet ? toast.setAnchor : undefined}
             carts={carts}
             active={active}
             onTab={stableOnTab}

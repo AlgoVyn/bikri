@@ -64,6 +64,7 @@ export type DailyPoint = {
 };
 
 export type ReportSummary = {
+  grossSold: number;
   sold: number;
   bills: number;
   avgBill: number;
@@ -433,6 +434,7 @@ export async function reportBundle(
   const staffAgg = new Map<string, StaffReportRow>();
   const expenseTotals = new Map<string, number>();
   let revenue = 0;
+  let grossSold = 0;
   let refundCount = 0;
   let refunded = 0;
 
@@ -463,6 +465,7 @@ export async function reportBundle(
     for (const sale of sales) {
       const day = dayMap.get(String(sale.business_date));
       if (!day) continue;
+      grossSold += n(sale.total);
       day.sold += n(sale.total);
       day.bills += 1;
       day.tax += n(sale.tax);
@@ -684,6 +687,7 @@ export async function reportBundle(
   );
   const summary: ReportSummary = {
     ...summaryTotals,
+    grossSold,
     avgBill:
       summaryTotals.bills > 0
         ? mulDivRound(summaryTotals.sold, 1, summaryTotals.bills)

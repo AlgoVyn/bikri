@@ -2,12 +2,14 @@
 import {
   businessDate,
   type CartResult,
+  commercialLines,
   formatMoney,
   formatQtyFromMilli,
   type NumberGrouping,
   newId,
   type OpRow,
   priceBundle,
+  sumSafe,
 } from '@bikri/core';
 import type { BikriDb, Cart, CartLine, MasterRow, SyncedRow } from '@bikri/db';
 import { csvCell, qtyCsv, rupeesCsv } from '../lib/csv.ts';
@@ -955,12 +957,57 @@ export function quoteShareText(
   return rows.join('\n');
 }
 
+/**
+ * Commercial line + whole-bundle discounts per quote, excluding bundle allocation
+ * rounding residuals (07 §3.1, §3.4) and ignoring soft-deleted lines.
+ */
+export async function loadQuoteLineDiscounts(
+  db: BikriDb,
+  quoteIds: readonly string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const list = [...new Set(quoteIds.filter((id) => id !== ''))];
+  for (let at = 0; at < list.length; at += 100) {
+    const chunk = list.slice(at, at + 100);
+    const lines = await db.quotation_lines
+      .where('quote_id')
+      .anyOf(chunk)
+      .toArray();
+    const byQuote = new Map<string, MasterRow[]>();
+    for (const line of lines) {
+      if (line.deleted_at !== null && line.deleted_at !== undefined) continue;
+      const key = String(line.quote_id ?? '');
+      if (key === '') continue;
+      const bucket = byQuote.get(key) ?? [];
+      bucket.push(line);
+      byQuote.set(key, bucket);
+    }
+    for (const id of chunk) {
+      const commercial = commercialLines(
+        (byQuote.get(id) ?? []).map((line) => ({
+          net: Number(line.net ?? 0),
+          discount: Number(line.discount ?? 0),
+          group: line.bundle_group ? String(line.bundle_group) : null,
+          bundleQty: Number(line.bundle_qty ?? 0),
+          bundleDiscount: Number(line.bundle_discount ?? 0),
+        })),
+      );
+      out.set(
+        id,
+        sumSafe([commercial.itemDiscount, commercial.bundleDiscount]),
+      );
+    }
+  }
+  return out;
+}
+
 /** CSV of the current quotation list (REQ-B02, screens/21). */
 export function quotesCsv(
   rows: readonly Record<string, unknown>[],
   staffNames: ReadonlyMap<string, string>,
   deviceNames: ReadonlyMap<string, string>,
   today = businessDate(Date.now(), 'Asia/Karachi'),
+  lineDiscounts?: ReadonlyMap<string, number>,
 ): string {
   const header = [
     'quote_no',
@@ -979,8 +1026,14 @@ export function quotesCsv(
   ];
   return [header.join(',')]
     .concat(
-      rows.map((quote) =>
-        [
+      rows.map((quote) => {
+        const id =
+          quote.id !== undefined && quote.id !== null ? String(quote.id) : '';
+        const lineDiscount = lineDiscounts?.get(id);
+        const discounts =
+          (lineDiscount ?? Number(quote.item_discount_total ?? 0)) +
+          Number(quote.bill_discount ?? 0);
+        return [
           String(quote.quote_no),
           String(quote.business_date),
           String(quote.valid_until),
@@ -988,10 +1041,7 @@ export function quotesCsv(
           String(quote.customer_phone ?? ''),
           qtyCsv(Number(quote.items_qty_milli ?? 0)),
           rupeesCsv(Number(quote.subtotal ?? 0)),
-          rupeesCsv(
-            Number(quote.item_discount_total ?? 0) +
-              Number(quote.bill_discount ?? 0),
-          ),
+          rupeesCsv(discounts),
           rupeesCsv(Number(quote.tax ?? 0)),
           rupeesCsv(Number(quote.total ?? 0)),
           quoteStatus(quote, today),
@@ -999,8 +1049,8 @@ export function quotesCsv(
           deviceNames.get(String(quote.device_id)) ?? '',
         ]
           .map(csvCell)
-          .join(','),
-      ),
+          .join(',');
+      }),
     )
     .join('\r\n');
 }

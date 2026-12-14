@@ -107,6 +107,8 @@ Last push/pull time, pending ops count, failed ops with error and `Retry` / (own
 
 ## Activity (owner)
 
+On phones, show the current range and a filter toggle with the active count. Lead each record with its action and change, followed by the time, staff and device.
+
 Audit log viewer: filters action, staff, device, date; rows show time, staff, action (localised), summary of before → after; `Export CSV`. Source: `audit_log`.
 
 ## About

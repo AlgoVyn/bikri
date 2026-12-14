@@ -950,48 +950,29 @@ function RegisterCard({
       </div>
       <PrivacyProvider active={privacyActive}>
         <div className="mt-2 sm:mt-4" data-testid="today-sold">
-          {hasRefunds ? (
-            <div
-              className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"
-              data-testid="today-net-sales"
-            >
-              <span className="text-small font-medium text-text-muted">
-                {t('home.net_today')}
-              </span>
-              <span className="text-total font-semibold tabular-nums sm:text-figure">
-                <MoneyText paisa={data.today.sold} />
-              </span>
-            </div>
-          ) : null}
           <div className="grid grid-cols-2 gap-2 sm:items-start sm:gap-x-6">
-            <div className="min-w-0" data-testid="today-gross-sales">
+            <div className="@container min-w-0" data-testid="today-gross-sales">
               <p className="text-small text-text-muted">
                 {t('home.sold_today')}
               </p>
               <div className="mt-1 flex flex-wrap items-end gap-x-3 gap-y-2">
-                <p
-                  className={`${hasRefunds ? 'text-title' : 'text-title sm:text-figure'} font-semibold tabular-nums leading-none`}
-                >
-                  <MoneyText paisa={data.today.grossSold} />
+                <p className="text-title font-semibold tabular-nums leading-none sm:text-figure">
+                  <MoneyText paisa={data.today.grossSold} fit />
                 </p>
                 <span className="inline-flex rounded-full bg-surface-2 px-2.5 py-1 text-small font-medium text-text-muted">
                   {t('home.bills_count', { count: data.today.bills })}
                 </span>
               </div>
             </div>
-            <div className="min-w-0" data-testid="today-refunds">
+            <div className="@container min-w-0" data-testid="today-refunds">
               <p className="text-small text-text-muted">
                 {t('home.refunds_today')}
               </p>
               <div className="mt-1 flex flex-wrap items-end gap-x-3 gap-y-2">
                 <p
-                  className={`${hasRefunds ? 'text-title' : 'text-title sm:text-figure'} font-semibold tabular-nums leading-none ${
-                    data.today.refunded === 0 && data.today.refundCount === 0
-                      ? 'text-text-muted'
-                      : ''
-                  }`}
+                  className={`text-title font-semibold tabular-nums leading-none sm:text-figure ${hasRefunds ? '' : 'text-text-muted'}`}
                 >
-                  <MoneyText paisa={data.today.refunded} />
+                  <MoneyText paisa={data.today.refunded} fit />
                 </p>
                 {data.today.refundCount > 0 ? (
                   <span className="inline-flex rounded-full bg-surface-2 px-2.5 py-1 text-small font-medium text-text-muted">

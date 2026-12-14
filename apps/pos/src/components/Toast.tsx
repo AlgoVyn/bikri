@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 const TOAST_MS = 4000;
@@ -25,6 +26,8 @@ type ToastItem = {
 };
 
 type ToastApi = {
+  /** Anchor to the content immediately above a changing action bar. */
+  setAnchor: (element: HTMLDivElement | null) => void;
   push: (
     message: string,
     tone?: ToastTone,
@@ -36,9 +39,15 @@ const ToastContext = createContext<ToastApi | null>(null);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
+  const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [items, setItems] = useState<ToastItem[]>([]);
+  const [expanded, setExpanded] = useState(false);
   const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const nextId = useRef(1);
+
+  useEffect(() => {
+    if (items.length <= 1) setExpanded(false);
+  }, [items.length]);
 
   const dismiss = useCallback((id: number) => {
     const timer = timers.current.get(id);
@@ -92,48 +101,92 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const api = useMemo(() => ({ push }), [push]);
+  const api = useMemo(() => ({ push, setAnchor }), [push]);
 
+  const collapsible =
+    items.length > 1 &&
+    items.some((item) => item.tone === 'error' || item.actions.length > 0);
+  const isExpanded = collapsible && expanded;
+  const visible = collapsible && !expanded ? items.slice(-1) : items;
+
+  const placement = anchor
+    ? 'absolute end-0 bottom-0 w-full max-w-96'
+    : 'fixed end-4 bottom-[calc(var(--spacing-tabbar)+0.75rem+env(safe-area-inset-bottom))] w-[min(24rem,calc(100%-2rem))] lg:bottom-6';
+  const host = (
+    <div
+      className={`bikri-toast-host z-40 flex max-h-[min(42dvh,20rem)] flex-col gap-2 overflow-y-auto overscroll-contain ${
+        isExpanded ? 'pointer-events-auto' : 'pointer-events-none'
+      } ${placement}`}
+    >
+      {isExpanded ? (
+        <button
+          type="button"
+          aria-expanded={true}
+          className="pointer-events-auto min-h-11 shrink-0 self-end rounded-control border border-divider bg-surface px-3 text-small font-medium text-text shadow-card"
+          onClick={() => setExpanded(false)}
+        >
+          {t('common.less_alerts')}
+        </button>
+      ) : null}
+      {visible.map((item) => (
+        <div
+          key={item.id}
+          role={item.tone === 'error' ? 'alert' : 'status'}
+          className={
+            item.tone === 'error'
+              ? 'bikri-toast pointer-events-auto flex min-h-11 shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-control bg-danger-subtle px-3 py-2 text-danger-subtle-ink shadow-card'
+              : 'bikri-toast pointer-events-auto flex min-h-11 shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-control border border-divider bg-surface px-3 py-2 text-text shadow-card'
+          }
+        >
+          <span
+            className={
+              item.actions.length
+                ? 'w-full wrap-anywhere'
+                : 'min-w-0 flex-1 wrap-anywhere'
+            }
+          >
+            {item.message}
+          </span>
+          {item.actions.map((action) => (
+            <button
+              key={action.label}
+              type="button"
+              className="pointer-events-auto min-h-11 shrink-0 px-2 font-medium underline"
+              onClick={() => {
+                dismiss(item.id);
+                action.onClick();
+              }}
+            >
+              {action.label}
+            </button>
+          ))}
+          {collapsible && !expanded ? (
+            <button
+              type="button"
+              aria-expanded={false}
+              className="pointer-events-auto min-h-11 shrink-0 px-2 font-medium underline"
+              onClick={() => setExpanded(true)}
+            >
+              {t('common.more_alerts', { count: items.length - 1 })}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="pointer-events-auto min-h-11 shrink-0 px-2"
+            onClick={() => {
+              dismiss(item.id);
+            }}
+          >
+            {t('common.dismiss')}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div className="bikri-toast-host pointer-events-none fixed end-4 top-auto bottom-[calc(var(--spacing-tabbar)+0.75rem+env(safe-area-inset-bottom))] z-40 flex w-[min(20rem,calc(100%-2rem))] flex-col gap-2 lg:bottom-6">
-        {items.map((item) => (
-          <div
-            key={item.id}
-            role={item.tone === 'error' ? 'alert' : 'status'}
-            className={
-              item.tone === 'error'
-                ? 'bikri-toast flex min-h-11 items-center gap-3 rounded-control bg-danger-subtle px-3 py-2 text-danger-subtle-ink shadow-card'
-                : 'bikri-toast flex min-h-11 items-center gap-3 rounded-control border border-divider bg-surface px-3 py-2 text-text shadow-card'
-            }
-          >
-            <span className="min-w-0 flex-1">{item.message}</span>
-            {item.actions.map((action) => (
-              <button
-                key={action.label}
-                type="button"
-                className="pointer-events-auto min-h-11 shrink-0 px-2 font-medium underline"
-                onClick={() => {
-                  dismiss(item.id);
-                  action.onClick();
-                }}
-              >
-                {action.label}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="pointer-events-auto min-h-11 shrink-0 px-2"
-              onClick={() => {
-                dismiss(item.id);
-              }}
-            >
-              {t('common.dismiss')}
-            </button>
-          </div>
-        ))}
-      </div>
+      {anchor ? createPortal(host, anchor) : host}
     </ToastContext.Provider>
   );
 }

@@ -199,11 +199,11 @@ const Tile = memo(function Tile({
       data-testid="sell-tile"
       title={name}
       aria-current={active || undefined}
-      className={`relative flex size-full flex-col items-start gap-2 overflow-hidden rounded-card border bg-surface p-3 text-start shadow-card transition-[border-color,box-shadow] duration-150 hover:border-border-strong active:scale-[0.995] ${active ? 'border-primary ring-2 ring-primary' : 'border-border'}`}
+      className={`relative flex size-full flex-col items-start gap-1 overflow-hidden rounded-card border bg-surface p-2 text-start shadow-card transition-[border-color,box-shadow] duration-150 hover:border-border-strong active:scale-[0.995] ${active ? 'border-primary ring-2 ring-primary' : 'border-border'}`}
       onClick={() => onAdd(row)}
     >
       {cartQty > 0 ? (
-        <span className="absolute end-2 top-2 flex size-6 items-center justify-center rounded-full bg-primary text-small font-semibold text-primary-ink">
+        <span className="absolute end-2 top-2 flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-1.5 text-small font-semibold text-primary-ink">
           {formatQtyFromMilli(cartQty, unit)}
         </span>
       ) : null}
@@ -211,7 +211,7 @@ const Tile = memo(function Tile({
         name={String(p.name_en || name)}
         imageKey={p.image_key}
         color={row.category?.color}
-        size="md"
+        size="tile"
       />
       <span
         className={`data-name ${latin ? 'ltr-name' : ''} line-clamp-2 w-full shrink-0 text-small font-medium`}
@@ -219,7 +219,7 @@ const Tile = memo(function Tile({
         {name}
       </span>
       {row.bundle ? (
-        <span className="w-full shrink-0 truncate text-caption text-text-muted">
+        <span className="w-full shrink-0 line-clamp-2 text-caption text-text-muted">
           {row.bundle.availability === null
             ? t('sell.bundle_made_to_order', {
                 count: row.bundle.items.length,
@@ -227,9 +227,9 @@ const Tile = memo(function Tile({
             : t('sell.bundle_items', { count: row.bundle.items.length })}
         </span>
       ) : null}
-      <span className="mt-auto flex h-12 w-full shrink-0 flex-col items-start gap-y-1 text-small">
-        <span className="min-w-0 whitespace-nowrap text-body font-semibold">
-          <MoneyText paisa={Number(p.price ?? 0)} />
+      <span className="mt-auto flex min-h-[3.1rem] w-full shrink-0 flex-col items-start gap-y-0.5 text-small">
+        <span className="@container w-full whitespace-nowrap text-body font-semibold">
+          <MoneyText fit paisa={Number(p.price ?? 0)} />
         </span>
         {pill ? (
           <span

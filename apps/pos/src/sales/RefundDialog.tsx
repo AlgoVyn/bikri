@@ -874,57 +874,6 @@ export function RefundDialog({
         </p>
       ) : null}
 
-      {plan ? (
-        <dl className="rounded-control border border-divider p-2 text-small">
-          <div className="flex justify-between gap-2">
-            <dt>{t('office.refund.items_value')}</dt>
-            <dd>
-              <MoneyText paisa={plan.exact} />
-            </dd>
-          </div>
-          {plan.method === 'cash' && plan.rounding !== 0 ? (
-            <div className="flex justify-between gap-2">
-              <dt>{t('office.refund.rounding')}</dt>
-              <dd>
-                <MoneyText paisa={plan.rounding} />
-              </dd>
-            </div>
-          ) : null}
-          {plan.amount > 0 && plan.udhaarPart > 0 ? (
-            <div className="flex justify-between gap-2">
-              <dt>{t('office.refund.khata_part')}</dt>
-              <dd>
-                <MoneyText paisa={plan.udhaarPart} />
-              </dd>
-            </div>
-          ) : null}
-          <div className="mt-1 flex justify-between gap-2 border-t border-divider pt-1 text-total font-semibold">
-            <dt>
-              {plan.amount > 0
-                ? t('office.refund.refund_amount')
-                : t('office.refund.reduce_khata')}
-            </dt>
-            <dd>
-              <MoneyText
-                paisa={plan.amount > 0 ? plan.amount : plan.udhaarPart}
-              />
-            </dd>
-          </div>
-          {plan.udhaarPart > 0 ? (
-            <div className="mt-1 flex justify-between gap-2">
-              <dt>
-                {t('office.refund.khata_after', {
-                  name: detail?.customer ? String(detail.customer.name) : '',
-                })}
-              </dt>
-              <dd>
-                <MoneyText paisa={plan.khataAfter} />
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-      ) : null}
-
       {errorCode && errorCode !== 'nothing' ? (
         <p className="text-danger" role="alert">
           {t(`office.refund.error_${errorCode}`)}
@@ -942,7 +891,55 @@ export function RefundDialog({
         </p>
       ) : null}
 
-      <DialogFooter>
+      {!can('refund.create') ? (
+        <p className="text-small text-text-muted">
+          {t('office.refund.override_hint')}
+        </p>
+      ) : null}
+
+      <DialogFooter className="max-md:-bottom-4! max-md:-mb-4! [@media(max-height:540px)]:static!">
+        {plan ? (
+          <dl
+            data-testid="refund-outcome"
+            className="w-full space-y-1 text-small wrap-anywhere"
+          >
+            <div className="flex justify-between gap-2">
+              <dt>{t('office.refund.items_value')}</dt>
+              <dd>
+                <MoneyText paisa={plan.exact} />
+              </dd>
+            </div>
+            {plan.method === 'cash' && plan.rounding !== 0 ? (
+              <div className="flex justify-between gap-2">
+                <dt>{t('office.refund.rounding')}</dt>
+                <dd>
+                  <MoneyText paisa={plan.rounding} />
+                </dd>
+              </div>
+            ) : null}
+            {plan.amount > 0 && plan.udhaarPart > 0 ? (
+              <div className="flex justify-between gap-2">
+                <dt>{t('office.refund.khata_part')}</dt>
+                <dd>
+                  <MoneyText paisa={plan.udhaarPart} />
+                </dd>
+              </div>
+            ) : null}
+            {plan.udhaarPart > 0 ? (
+              <div className="flex justify-between gap-2 font-semibold">
+                <dt>
+                  {t('office.refund.khata_after', {
+                    name: detail?.customer ? String(detail.customer.name) : '',
+                  })}
+                </dt>
+                <dd>
+                  <MoneyText paisa={plan.khataAfter} />
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+        ) : null}
+
         <button
           type="button"
           className={`${buttonQuiet} max-md:flex-1`}
@@ -974,12 +971,6 @@ export function RefundDialog({
               : t('office.refund.button_empty')}
         </button>
       </DialogFooter>
-      {!can('refund.create') ? (
-        <p className="text-small text-text-muted">
-          {t('office.refund.override_hint')}
-        </p>
-      ) : null}
-
       <ApprovalDialog
         open={approving}
         onOpenChange={(o) => {

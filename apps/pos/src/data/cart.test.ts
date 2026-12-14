@@ -10,6 +10,7 @@ import {
   bundleResidualDiscount,
   CartFullError,
   CartNotEmptyError,
+  cartDisplayTotals,
   cartSignature,
   cartTotals,
   deleteHeld,
@@ -184,6 +185,11 @@ describe('bundle cart groups (v1.1)', () => {
     );
     const totals = cartTotals(cart, money);
     expect(bundleResidualDiscount(cart, totals)).toBeGreaterThan(0);
+    expect(cartDisplayTotals(cart, totals)).toEqual({
+      displaySubtotal: 3001,
+      itemDiscount: 0,
+      bundleDiscount: 0,
+    });
     expect(manualDiscountBp(cart, totals)).toBe(0);
     expect(
       paymentChecks(cart, totals, {
@@ -200,6 +206,11 @@ describe('bundle cart groups (v1.1)', () => {
     });
     const manual = cartTotals(discounted, money);
     expect(manualDiscountBp(discounted, manual)).toBeGreaterThan(0);
+    expect(cartDisplayTotals(discounted, manual)).toEqual({
+      displaySubtotal: 4001,
+      itemDiscount: 100,
+      bundleDiscount: 0,
+    });
   });
 });
 

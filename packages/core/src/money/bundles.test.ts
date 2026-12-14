@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { coverCosts, planBundleRefund, priceBundle } from './bundles.ts';
+import {
+  commercialLines,
+  coverCosts,
+  planBundleRefund,
+  priceBundle,
+} from './bundles.ts';
 
 describe('priceBundle', () => {
   it('lifts a rounding deficit up to the component cost', () => {
@@ -198,4 +203,37 @@ describe('planBundleRefund', () => {
       }),
     ).toThrow(RangeError);
   });
+});
+
+describe('commercialLines', () => {
+  it.each([0, 12500])(
+    'excludes split residuals and counts a %i paisa pack discount once per unit',
+    (discount) => {
+      const pack = {
+        group: 'pack',
+        bundleQty: 2,
+        bundleDiscount: discount,
+        discount: 1,
+      };
+      const { groups, itemDiscount, bundleDiscount, bundleRounding } =
+        commercialLines([
+          { ...pack, net: 8_400_000 - discount },
+          {
+            group: null,
+            net: 89_900,
+            discount: 100,
+            bundleQty: 0,
+            bundleDiscount: 0,
+          },
+          { ...pack, net: 2_300_000 - discount },
+        ]);
+      expect(groups.get('pack')).toEqual({
+        amount: 10_700_000 - discount * 2,
+        discount: discount * 2,
+      });
+      expect(itemDiscount).toBe(100);
+      expect(bundleRounding).toBe(2);
+      expect(bundleDiscount).toBe(discount * 2);
+    },
+  );
 });

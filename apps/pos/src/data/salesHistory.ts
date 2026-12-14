@@ -1,4 +1,10 @@
-import { addDays, businessDate, mulDivRound } from '@bikri/core';
+import {
+  addDays,
+  businessDate,
+  commercialLines,
+  mulDivRound,
+  sumSafe,
+} from '@bikri/core';
 import type { MasterRow, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
 import { csvCell, qtyCsv, rupeesCsv } from '../lib/csv.ts';
@@ -693,11 +699,54 @@ function csvStatus(status: string): string {
 }
 
 /**
+ * Commercial line + whole-bundle discounts per sale, excluding bundle allocation
+ * rounding residuals (07 §3.1, §3.4).
+ */
+export async function loadSaleLineDiscounts(
+  src: TableSource,
+  saleIds: readonly string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const list = [...new Set(saleIds.filter((id) => id !== ''))];
+  if (list.length === 0) return out;
+  const table = src.table('sale_lines') as Table<SyncedRow>;
+  for (let at = 0; at < list.length; at += 100) {
+    const chunk = list.slice(at, at + 100);
+    const lines = await table.where('sale_id').anyOf(chunk).toArray();
+    const bySale = new Map<string, SyncedRow[]>();
+    for (const line of lines) {
+      const key = String(line.sale_id ?? '');
+      if (key === '') continue;
+      const bucket = bySale.get(key) ?? [];
+      bucket.push(line);
+      bySale.set(key, bucket);
+    }
+    for (const id of chunk) {
+      const commercial = commercialLines(
+        (bySale.get(id) ?? []).map((line) => ({
+          net: n(line.net),
+          discount: n(line.discount),
+          group: line.bundle_group ? String(line.bundle_group) : null,
+          bundleQty: n(line.bundle_qty),
+          bundleDiscount: n(line.bundle_discount),
+        })),
+      );
+      out.set(
+        id,
+        sumSafe([commercial.itemDiscount, commercial.bundleDiscount]),
+      );
+    }
+  }
+  return out;
+}
+
+/**
  * CSV for the filtered list (screens/10 AC 4): one row per bill, amounts in rupees, exact header.
  */
 export function salesCsv(
   rows: readonly SaleListRow[],
   timeZone: string,
+  lineDiscounts?: ReadonlyMap<string, number>,
 ): string {
   const header = [
     'invoice_no',
@@ -722,6 +771,13 @@ export function salesCsv(
     .concat(
       rows.map((row) => {
         const sale = row.sale;
+        const lineDiscount = lineDiscounts?.get(sale.id);
+        const discounts =
+          lineDiscount !== undefined
+            ? lineDiscount + n(sale.bill_discount)
+            : n(sale.item_discount_total) +
+              n(sale.bill_discount) +
+              n(sale.bundle_discount_total);
         return [
           String(sale.invoice_no),
           String(sale.business_date),
@@ -729,11 +785,7 @@ export function salesCsv(
           row.customerName ?? '',
           qtyCsv(n(sale.items_qty_milli)),
           rupeesCsv(n(sale.subtotal)),
-          rupeesCsv(
-            n(sale.item_discount_total) +
-              n(sale.bill_discount) +
-              n(sale.bundle_discount_total),
-          ),
+          rupeesCsv(discounts),
           rupeesCsv(n(sale.tax)),
           rupeesCsv(n(sale.total)),
           rupeesCsv(row.applied.cash),

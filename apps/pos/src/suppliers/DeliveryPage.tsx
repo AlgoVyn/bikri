@@ -208,8 +208,8 @@ export function DeliveryPage({ supplierId }: { supplierId: string }) {
       toast.push(
         t('office.suppliers.delivery_saved', {
           count: valid.length,
-          total: money(total),
-          balance: money(after),
+          total: money(total).replaceAll(' ', '\u00a0'),
+          balance: money(after).replaceAll(' ', '\u00a0'),
         }),
         'info',
         [

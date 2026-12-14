@@ -23,13 +23,35 @@ function HiddenMoney({ paisa }: { paisa: number }) {
   );
 }
 
+// Tabular digits occupy about two thirds of an em. Include the smaller
+// currency mark (0.7em), separators, sign and 0.75em paisa while keeping a 12 px
+// floor so large amounts never drop below the UI data minimum.
+function fittedSize(
+  whole: string,
+  fraction: string,
+  negative: boolean,
+): string {
+  const commas = whole.match(/,/gu)?.length ?? 0;
+  const wholeDigits = whole.length - commas;
+  const em =
+    1.25 +
+    (negative ? 0.65 : 0) +
+    wholeDigits * 0.65 +
+    commas * 0.3 +
+    (fraction ? 0.25 + (fraction.length - 1) * 0.49 : 0);
+  return `min(1em, max(12px, ${(100 / em).toFixed(2)}cqi))`;
+}
+
 export function MoneyText({
   paisa,
   grouping,
+  fit = false,
 }: {
   paisa: number;
   /** Explicit override (admin/export surfaces outside a shop); otherwise the shop setting. */
   grouping?: NumberGrouping;
+  /** Cap the type size against a fixed-width @container parent. */
+  fit?: boolean;
 }) {
   const shopGrouping = useMoneyGrouping();
   const privacy = usePrivacyActive();
@@ -46,12 +68,27 @@ export function MoneyText({
   }
   const [, minus, body] = match;
   const dot = body?.lastIndexOf('.') ?? -1;
-  const whole = dot > 0 ? body?.slice(0, dot) : body;
-  const fraction = dot > 0 ? body?.slice(dot) : '';
-  return (
-    <bdi dir="ltr" className="whitespace-nowrap tabular-nums">
+  const whole = (dot > 0 ? body?.slice(0, dot) : body) ?? '';
+  const fraction = dot > 0 ? (body?.slice(dot) ?? '') : '';
+  const prefix = (
+    <>
       {minus}
-      <span className="align-baseline text-[0.7em] font-normal">Rs</span>{' '}
+      <span className="align-baseline text-[0.7em] font-normal">Rs</span>
+    </>
+  );
+  return (
+    <bdi
+      dir="ltr"
+      className={
+        fit ? 'tabular-nums wrap-anywhere' : 'whitespace-nowrap tabular-nums'
+      }
+      style={
+        fit && body
+          ? { fontSize: fittedSize(whole, fraction, Boolean(minus)) }
+          : undefined
+      }
+    >
+      {fit ? <span className="whitespace-nowrap">{prefix}</span> : prefix}{' '}
       {whole}
       {fraction ? (
         <span className="align-baseline text-[0.75em] font-normal">
