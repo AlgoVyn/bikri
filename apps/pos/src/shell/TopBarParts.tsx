@@ -59,28 +59,18 @@ export function useDeviceName(): string | null {
   );
 }
 
-function useOnlineState(): { online: boolean; lastOfflineAt: number } {
-  const [state, setState] = useState(() => ({
-    online: navigator.onLine,
-    lastOfflineAt: 0,
-  }));
+export function useOnline(): boolean {
+  const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
-    const onOnline = () =>
-      setState((prev) => ({ ...prev, online: navigator.onLine }));
-    const onOffline = () =>
-      setState({ online: navigator.onLine, lastOfflineAt: Date.now() });
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
     return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
     };
   }, []);
-  return state;
-}
-
-export function useOnline(): boolean {
-  return useOnlineState().online;
+  return online;
 }
 
 /** A pending op older than this turns the avatar dot amber (review L3). */
@@ -89,13 +79,14 @@ export const PENDING_DOT_STALE_MS = 5 * 60_000;
 /** Sync state, pending/failed counts and the user-facing label (03 §7). */
 export function useSyncStatus() {
   const { t } = useTranslation();
-  const { online, lastOfflineAt } = useOnlineState();
+  const online = useOnline();
   const sync = useSyncState(
     useShallow((state) => ({
       phase: state.phase,
       progress: state.progress,
       error: state.error,
       lastSyncAt: state.lastSyncAt,
+      lastOfflineAt: state.lastOfflineAt,
     })),
   );
   const counts = useLiveQuery(async () => {
@@ -133,7 +124,7 @@ export function useSyncStatus() {
     online ||
     (sync.phase !== 'offline' &&
       sync.lastSyncAt !== null &&
-      sync.lastSyncAt > lastOfflineAt);
+      sync.lastSyncAt > sync.lastOfflineAt);
 
   const effectiveLastSync =
     sync.lastSyncAt !== null

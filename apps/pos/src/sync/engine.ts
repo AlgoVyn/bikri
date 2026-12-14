@@ -97,6 +97,9 @@ export class SyncEngine {
     this.emptyPolls = 0;
     void this.run('full');
   };
+  private readonly onOffline = () => {
+    useSyncState.getState().set({ lastOfflineAt: Date.now() });
+  };
   private readonly onPageHide = () => {
     // Best effort: a phone browser may freeze the page after this event, but a last
     // push often still completes before the tab is discarded.
@@ -143,6 +146,7 @@ export class SyncEngine {
     const engine = new SyncEngine(db);
     current = engine;
     window.addEventListener('online', engine.onOnline);
+    window.addEventListener('offline', engine.onOffline);
     window.addEventListener('pagehide', engine.onPageHide);
     document.addEventListener('visibilitychange', engine.onVisible);
     void engine.run('first');
@@ -154,6 +158,7 @@ export class SyncEngine {
     if (this.timer) clearTimeout(this.timer);
     if (this.pushTimer) clearTimeout(this.pushTimer);
     window.removeEventListener('online', this.onOnline);
+    window.removeEventListener('offline', this.onOffline);
     window.removeEventListener('pagehide', this.onPageHide);
     document.removeEventListener('visibilitychange', this.onVisible);
     if (current === this) current = null;
