@@ -41,7 +41,7 @@ function fakeCanvas() {
   let align = 'start';
   let direction = 'ltr';
   let font = '10px sans-serif';
-  let fillStyle = '#000000';
+  let fillStyle = '';
   const stack: Array<{ align: string; direction: string; font: string }> = [];
 
   const ctx = new Proxy(
