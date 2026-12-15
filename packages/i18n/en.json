@@ -103,7 +103,7 @@
     "sold_today": "Gross sales",
     "refunds_today": "Refunds",
     "refunds_count": "{{count}} refunds",
-    "refunds_count_one": "{{count}} refunds",
+    "refunds_count_one": "{{count}} refund",
     "credit_bills": "Credit bills",
     "credit_details": "Credit details",
     "suggested": "Add from suggested list",

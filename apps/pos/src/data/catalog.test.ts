@@ -1195,7 +1195,7 @@ it('exports the documented stock-history CSV header', () => {
   expect(csv).toContain('Adnan');
 });
 
-it('attaches soldPrice to paged bill movements and omits it from bundle/ambiguous/CSV rows', async () => {
+it('attaches soldPrice to paged bill movements, including bundle components, and omits it from ambiguous/CSV rows', async () => {
   const db = await readyDb('cat-sold-price');
   const ctx = await ledgerContext(db, 'st-1');
   const p = await saveNewProduct(
@@ -1208,6 +1208,7 @@ it('attaches soldPrice to paged bill movements and omits it from bundle/ambiguou
   await db.sales.bulkAdd([
     { id: 's1', invoice_no: 'A-A-1', business_date: day, branch_id: 'br-1' },
     { id: 's2', invoice_no: 'A-A-2', business_date: day, branch_id: 'br-1' },
+    { id: 's3', invoice_no: 'A-A-3', business_date: day, branch_id: 'br-1' },
   ] as never);
   await db.refunds.bulkAdd([{ id: 'r1', sale_id: 's1' }] as never);
   await db.sale_voids.bulkAdd([{ id: 'v1', sale_id: 's1' }] as never);
@@ -1237,6 +1238,18 @@ it('attaches soldPrice to paged bill movements and omits it from bundle/ambiguou
       business_date: day,
       bundle_group: 'g1',
       bundle_id: 'bnd-1',
+    },
+    {
+      // A bundle-only sale: the component line's allocated unit price is sold at.
+      id: 'l3',
+      sale_id: 's3',
+      product_id: p.id,
+      qty_milli: 1000,
+      unit_price: 95000,
+      business_date: day,
+      bundle_group: 'g2',
+      bundle_id: 'bnd-2',
+      bundle_component_qty_milli: 1000,
     },
   ] as never);
   await db.stock_movements.bulkAdd([
@@ -1300,6 +1313,21 @@ it('attaches soldPrice to paged bill movements and omits it from bundle/ambiguou
       business_date: day,
       created_at: NOW,
     },
+    {
+      id: 'm-sale-bundle',
+      product_id: p.id,
+      qty_delta_milli: -1000,
+      reason_code: 'sale',
+      ref_type: 'sale',
+      ref_id: 's3',
+      unit_cost: null,
+      note: '',
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: day,
+      created_at: NOW - 4,
+    },
   ] as never);
 
   const detail = await productDetail(db, p.id, NOW);
@@ -1312,6 +1340,7 @@ it('attaches soldPrice to paged bill movements and omits it from bundle/ambiguou
     ['sale', null],
     ['refund_return', 120000],
     ['sale', 120000],
+    ['sale', 95000],
     ['opening', null],
   ]);
 

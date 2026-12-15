@@ -66,6 +66,18 @@ const SOURCE_TABLES: Record<string, string> = {
   supplier_return: 'supplier_returns',
 };
 
+/**
+ * Excess restock quantity for client-sent `refund_return` movements that would push the
+ * cumulative restock of a sale/product above the quantity sold (over-refund race). The
+ * server accepts the real money event and offsets the excess with an append-only
+ * adjustment movement instead of rejecting the whole refund transaction (API-H3).
+ */
+const refundRestockExcessByRow = new WeakMap<object, number>();
+
+export function refundRestockExcess(row: object): number {
+  return refundRestockExcessByRow.get(row) ?? 0;
+}
+
 /** Stock adjustments/counts need stock.adjust; source movements need their document. */
 export function checkStockMovement(
   group: PushOp[],
@@ -217,6 +229,67 @@ export function checkStockMovement(
       0,
     );
     assertWithinSource(restocked, moved, 'in');
+    const refund = rowInGroup(group, 'refunds', ref);
+    const saleId = typeof refund?.sale_id === 'string' ? refund.sale_id : '';
+    if (saleId !== '') {
+      let sold = 0;
+      const seenLines = new Set<string>();
+      for (const line of linkedInGroup(
+        group,
+        'sale_lines',
+        'sale_id',
+        saleId,
+      )) {
+        if (line.product_id !== productId) continue;
+        const id = String(line.id ?? '');
+        if (id !== '') seenLines.add(id);
+        sold += Number(line.qty_milli ?? 0);
+      }
+      for (const line of look.saleLinesBySale.get(saleId) ?? []) {
+        if (line.product_id !== productId) continue;
+        if (seenLines.has(String(line.id))) continue;
+        sold += Number(line.qty_milli ?? 0);
+      }
+      if (!(sold > 0)) throw new Reject('CONSTRAINT_FAILED');
+      const alreadyRestocked =
+        look.refundRestocked.get(saleId)?.get(productId) ?? 0;
+      const allowedTotal = Math.max(0, sold - alreadyRestocked);
+      // Allocate the remaining capacity across same-push movements in push order so
+      // multiple lines of one product never each claim the full remaining quantity.
+      const index = group.findIndex(
+        (candidate) =>
+          candidate.tbl === 'stock_movements' &&
+          candidate.kind === 'insert' &&
+          candidate.row === row,
+      );
+      let priorRequested = 0;
+      for (const candidate of index > 0 ? group.slice(0, index) : []) {
+        if (
+          candidate.tbl !== 'stock_movements' ||
+          candidate.kind !== 'insert' ||
+          !candidate.row ||
+          candidate.row.product_id !== productId ||
+          candidate.row.reason_code !== 'refund_return'
+        )
+          continue;
+        const priorQty = Number(candidate.row.qty_delta_milli ?? 0);
+        if (!Number.isSafeInteger(priorQty) || priorQty <= 0) continue;
+        const priorRefund = rowInGroup(
+          group,
+          'refunds',
+          String(candidate.row.ref_id ?? ''),
+        );
+        if (priorRefund?.sale_id !== saleId) continue;
+        priorRequested += priorQty;
+      }
+      const allowedBefore = Math.min(priorRequested, allowedTotal);
+      const allowedHere = Math.max(
+        0,
+        Math.min(qty, allowedTotal - allowedBefore),
+      );
+      const excess = qty - allowedHere;
+      if (excess > 0) refundRestockExcessByRow.set(row, excess);
+    }
   }
   if (reason === 'void_return' && typeof row.ref_id === 'string') {
     const ref = row.ref_id;

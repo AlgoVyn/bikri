@@ -8,7 +8,7 @@ export type ShareImageResult = 'shared' | 'downloaded';
  */
 export async function shareImage(
   file: File,
-  options: { title?: string; text?: string } = {},
+  options: { title?: string } = {},
 ): Promise<ShareImageResult> {
   if (navigator.canShare?.({ files: [file] })) {
     await navigator.share({ files: [file], ...options });

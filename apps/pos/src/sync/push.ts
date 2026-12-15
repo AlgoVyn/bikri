@@ -231,6 +231,7 @@ async function pushAllUnlocked(
       try {
         res = await tillRequest<PushResponse>(db, '/sync/push', {
           method: 'POST',
+          retries: 1,
           json: {
             device_id: device.id,
             schema_version: CLIENT_SCHEMA_VERSION,

@@ -389,11 +389,11 @@ export async function rebuildCaches(db: BikriDb): Promise<void> {
   // Two transactions, not one over four stores: the stock cache and the party cache
   // are independent and a large restore should not block both sets of live queries
   // for the whole rebuild. The party pass keeps one party's entries, not every row.
-  // Compute stock sums in a read-only transaction first so a long scan never
-  // blocks POS sales waiting for a multi-table `'rw'` lock (`C5`).
-  const { stock, lastSold } = await db.transaction(
-    'r',
-    [db.stock_movements, db.sale_lines, db.sale_voids],
+  // Compute and rewrite the stock cache in one rw transaction so a concurrent sale or
+  // adjustment can never be overwritten by a stale pre-read snapshot.
+  await db.transaction(
+    'rw',
+    [db.stock_levels, db.stock_movements, db.sale_lines, db.sale_voids],
     async () => {
       const nextStock = new Map<string, number>();
       await db.stock_movements.each((m) => {
@@ -412,19 +412,16 @@ export async function rebuildCaches(db: BikriDb): Promise<void> {
         const id = String(line.product_id);
         if (date > (nextLastSold.get(id) ?? '')) nextLastSold.set(id, date);
       });
-      return { stock: nextStock, lastSold: nextLastSold };
+      await db.stock_levels.clear();
+      await db.stock_levels.bulkPut(
+        [...nextStock].map(([product_id, on_hand_milli]) => ({
+          product_id,
+          on_hand_milli,
+          last_sold_date: nextLastSold.get(product_id) ?? null,
+        })),
+      );
     },
   );
-  await db.transaction('rw', [db.stock_levels], async () => {
-    await db.stock_levels.clear();
-    await db.stock_levels.bulkPut(
-      [...stock].map(([product_id, on_hand_milli]) => ({
-        product_id,
-        on_hand_milli,
-        last_sold_date: lastSold.get(product_id) ?? null,
-      })),
-    );
-  });
   // Let live queries and a sale written during a restore run between the two passes.
   await new Promise((resolve) => setTimeout(resolve, 0));
   await db.transaction(

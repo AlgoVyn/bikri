@@ -12,6 +12,18 @@ describe('@bikri/i18n catalogs', () => {
     expect(compareCatalogs(await loadAllCatalogs())).toEqual([]);
   });
 
+  it('uses the singular English refund count for one refund', async () => {
+    const en = await loadCatalog('en');
+    expect(en.home.refunds_count_one).toBe('{{count}} refund');
+  });
+
+  it('uses English ledger wording in the customer peek action', async () => {
+    const office = (await loadAreaCatalog('office', 'en')) as {
+      peek?: { open_khata?: string };
+    };
+    expect(office.peek?.open_khata).toBe('Open ledger');
+  });
+
   it('detects duplicate keys that JSON.parse would silently drop', () => {
     expect(duplicateJsonKeys('{"a":"x","b":{"c":"y","c":"z"}}')).toEqual(['c']);
     expect(duplicateJsonKeys('{"a":"x","a":"y"}')).toEqual(['a']);

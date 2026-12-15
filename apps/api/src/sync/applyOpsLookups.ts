@@ -21,6 +21,7 @@ import {
   collectProducts,
   collectPurchaseLines,
   collectQuotes,
+  collectRefundRestocked,
   collectRefundUdhaar,
   collectReversals,
   collectSaleLineSale,
@@ -274,7 +275,7 @@ export async function loadLookups(
     qty_milli, unit_price, gross, discount_type, discount_value, discount,
     net, note, unit_cost_snapshot, bundle_id, bundle_group, bundle_name,
     bundle_qty, bundle_price, bundle_component_qty_milli, bundle_discount,
-    deleted_at, rev, updated_by`;
+    created_at, deleted_at, rev, updated_by`;
   if (quoteLineIds.size > 0 || quoteIds.size > 0) {
     // One budgeted batch replaces two sequential preload loops and the duplicate
     // full-column query in the main batch (H9). A line referenced by id and also
@@ -429,7 +430,7 @@ export async function loadLookups(
   }
   const productQuery = (params: string) =>
     `SELECT id, rev, price, avg_cost, last_cost, track_stock, updated_at, kind,
-      deleted_at, on_hand_milli AS on_hand, cost_changed_at
+      bundle_since, deleted_at, on_hand_milli AS on_hand, cost_changed_at
      FROM products WHERE tenant_id = ?1 AND id IN (${params})`;
   for (let i = 0; i < productList.length; i += 90) {
     const chunk = productList.slice(i, i + 90);
@@ -447,7 +448,7 @@ export async function loadLookups(
     stmts.push(
       db.prepare(
         `SELECT id, price, avg_cost, last_cost, track_stock, updated_at, kind,
-          deleted_at, on_hand_milli AS on_hand, cost_changed_at
+          bundle_since, deleted_at, on_hand_milli AS on_hand, cost_changed_at
          FROM products WHERE tenant_id = ?1 AND id IN (
            SELECT bundle_id FROM bundle_items WHERE tenant_id = ?1 AND id IN (${params})
            UNION
@@ -501,6 +502,16 @@ export async function loadLookups(
     (p) =>
       `SELECT id, sale_id FROM sale_lines WHERE tenant_id = ?1 AND id IN (${p})`,
     collectSaleLineSale,
+  );
+  chunked(
+    saleIds,
+    (p) =>
+      `SELECT r.sale_id AS sale_id, m.product_id AS product_id, SUM(m.qty_delta_milli) AS qty
+       FROM refunds r JOIN stock_movements m
+         ON m.tenant_id = r.tenant_id AND m.ref_id = r.id AND m.reason_code = 'refund_return'
+       WHERE r.tenant_id = ?1 AND m.tenant_id = ?1 AND r.sale_id IN (${p}) AND m.qty_delta_milli > 0
+       GROUP BY r.sale_id, m.product_id`,
+    collectRefundRestocked,
   );
   chunked(
     refundIds,
@@ -696,6 +707,7 @@ export async function loadLookups(
     bundleOfComponent: new Map(),
     bundleDeleted: new Set(),
     saleMoved: new Map(),
+    refundRestocked: new Map(),
     customers: new Set(),
     suppliers: new Set(),
     forwardParties: new Set(),
@@ -790,6 +802,26 @@ export function applyLookupChanges(
   ops: PushOp[],
   now: number,
 ): void {
+  // A later transaction in the same push may refund the same sale again; map the
+  // refund and sale-line ids of this transaction before walking it so the restock
+  // overlay can account for them regardless of op order.
+  const refundSale = new Map<string, string>();
+  const saleLineProduct = new Map<string, string>();
+  for (const op of ops) {
+    if (op.kind === 'delete' || !op.row) continue;
+    if (
+      op.tbl === 'refunds' &&
+      typeof op.row.id === 'string' &&
+      typeof op.row.sale_id === 'string'
+    )
+      refundSale.set(op.row.id, op.row.sale_id);
+    if (
+      op.tbl === 'sale_lines' &&
+      typeof op.row.id === 'string' &&
+      typeof op.row.product_id === 'string'
+    )
+      saleLineProduct.set(op.row.id, op.row.product_id);
+  }
   for (const op of ops) {
     if (op.tbl === 'customers' || op.tbl === 'suppliers') {
       const type = op.tbl === 'customers' ? 'customer' : 'supplier';
@@ -859,6 +891,25 @@ export function applyLookupChanges(
         saleId,
         (look.pushedRefundAmount.get(saleId) ?? 0) + Number(op.row.amount ?? 0),
       );
+    }
+    if (op.tbl === 'refund_lines' && op.kind === 'insert') {
+      const restock = op.row.restock === undefined ? 1 : Number(op.row.restock);
+      if (restock === 1) {
+        const qty = Number(op.row.qty_milli ?? 0);
+        const refundId = String(op.row.refund_id ?? '');
+        const saleLineId = String(op.row.sale_line_id ?? '');
+        const saleId = refundSale.get(refundId);
+        const productId =
+          saleLineProduct.get(saleLineId) ??
+          look.saleLineById.get(saleLineId)?.product_id ??
+          null;
+        if (saleId && productId && Number.isSafeInteger(qty) && qty > 0) {
+          const map =
+            look.refundRestocked.get(saleId) ?? new Map<string, number>();
+          map.set(productId, (map.get(productId) ?? 0) + qty);
+          look.refundRestocked.set(saleId, map);
+        }
+      }
     }
     if (op.tbl === 'sale_voids' && typeof op.row.sale_id === 'string')
       look.existingVoids.add(op.row.sale_id);

@@ -96,7 +96,11 @@ export async function request<T>(
     body = JSON.stringify(options.json);
   }
   const method = options.method ?? (body ? 'POST' : 'GET');
-  const maxRetries = Math.max(0, options.retries ?? 1);
+  // Only idempotent requests retry by default. Non-idempotent POSTs (owner sign-in,
+  // export start, enrolment codes, device enrolment) are explicitly opt-out because a
+  // lost response after server-side processing would repeat the side effect.
+  const defaultRetries = method === 'GET' || method === 'PUT' ? 1 : 0;
+  const maxRetries = Math.max(0, options.retries ?? defaultRetries);
   let res!: Response;
   let text = '';
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {

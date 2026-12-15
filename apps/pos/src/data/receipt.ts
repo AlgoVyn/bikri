@@ -424,11 +424,12 @@ export function receiptShareText(input: SaleReceiptInput): string {
 }
 
 /** `https://wa.me/92300…?text=…` (REQ-B04), or null when the phone is not a valid number. */
-export function waLink(phone: string, text: string): string | null {
+export function waLink(phone: string, text = ''): string | null {
   const number = waNumber(phone);
-  return number
-    ? `https://wa.me/${number}?text=${encodeURIComponent(text)}`
-    : null;
+  if (!number) return null;
+  return text.trim() === ''
+    ? `https://wa.me/${number}`
+    : `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
 }
 
 /** F9 "Open drawer" is audited (06 §7, permission `drawer.open`). */

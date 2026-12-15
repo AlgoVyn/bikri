@@ -169,10 +169,8 @@ test.describe('Sale complete (T-018)', () => {
     await popup.waitForURL(/https:\/\/wa\.me\/923001234567/u);
     const url = new URL(popup.url());
     expect(url.origin + url.pathname).toBe('https://wa.me/923001234567');
-    const text = url.searchParams.get('text') ?? '';
-    expect(text).toContain('Bill A-A-1');
-    expect(text).toContain('Galaxy A15 × 1');
-    expect(text).toContain('Credit (on ledger) Rs 42,000');
+    // The receipt is sent as the selected image only; no duplicate text summary is prefilled.
+    expect(url.searchParams.has('text')).toBe(false);
     expect(download.suggestedFilename()).toBe('A-A-1.png');
     const png = await readFile((await download.path()) as string);
     expect(png.subarray(1, 4).toString('latin1')).toBe('PNG');

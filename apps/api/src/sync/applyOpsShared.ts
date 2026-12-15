@@ -7,6 +7,7 @@
  * by `tx_id` (one user action); a group is applied or rejected as a whole (D-104).
  */
 import {
+  businessDate,
   can,
   type Permission,
   type Role,
@@ -115,6 +116,36 @@ export const SERVER_MANAGED: Partial<Record<string, ReadonlySet<string>>> =
       .map(([tbl, columns]) => [tbl, new Set(columns)]),
   );
 export const DAY_MS = 86_400_000;
+
+/**
+ * The business day the server trusts for a device: never earlier than its last
+ * completed pull (or enrolment when it has not pulled yet). Used for backdate,
+ * void and cashier-reversal rules so a client cannot forge an old event date.
+ */
+export function trustedBusinessDay(
+  ctx: ApplyContext,
+  timeZone: string,
+): string {
+  const at = Math.max(
+    Number(ctx.device.last_seen_at ?? 0),
+    Number(ctx.device.enrolled_at ?? 0),
+  );
+  return businessDate(at > 0 ? Math.min(at, ctx.now) : ctx.now, timeZone);
+}
+
+/**
+ * A row created at or after the tenant's restore point is in the loss window a
+ * restore could not retain; restore recovery re-sends it after the new epoch and
+ * its original action day is legitimate even when the device has since pulled.
+ * Only a real restore (restore_point_at > 0) creates this window.
+ */
+export function inRestoreRecovery(
+  ctx: ApplyContext,
+  actionAt: number,
+): boolean {
+  const point = Number(ctx.tenant.restore_point_at ?? 0);
+  return point > 0 && Number.isSafeInteger(actionAt) && actionAt >= point;
+}
 /** The row and its outbox envelope are written in the same action; a large skew means a forged or broken clock. */
 export const MAX_ROW_OP_SKEW_MS = 10 * 60_000;
 
@@ -187,6 +218,8 @@ export type ProductLookupRow = {
   track_stock: number;
   updated_at: number;
   kind: string;
+  /** Server-only conversion timestamp (0035); null for a simple product. */
+  bundle_since: number | null;
   deleted_at: number | null;
   /** The product row was created or edited earlier in this push: the device knows it. */
   pushed: boolean;
@@ -302,6 +335,8 @@ export type Lookups = {
   bundleDeleted: Set<string>;
   /** Stored sale movements of a sale: product → positive qty sold. */
   saleMoved: Map<string, Map<string, number>>;
+  /** Stored refund_return restocked quantity: sale → product → positive qty. */
+  refundRestocked: Map<string, Map<string, number>>;
   /** Parties referenced by payments/ledger rows, for polymorphic party checks. */
   customers: Set<string>;
   suppliers: Set<string>;
@@ -447,6 +482,7 @@ export type QuoteLineInfo = {
   bundle_price: number | null;
   bundle_component_qty_milli: number | null;
   bundle_discount: number;
+  created_at: number;
   deleted_at: number | null;
   rev: number;
   updated_by: string | null;
@@ -510,7 +546,18 @@ export function mergedRow<T extends object>(
 ): T {
   const next: Record<string, unknown> = current ? { ...current } : {};
   for (const [field, value] of Object.entries(op.row ?? {})) {
-    if (!current || writesField(op, field)) next[field] = value;
+    if (!current || writesField(op, field)) {
+      if (current && field === 'updated_at' && typeof value === 'number') {
+        const previous = Number(
+          (current as Record<string, unknown>).updated_at ?? 0,
+        );
+        next[field] = Number.isFinite(previous)
+          ? Math.max(previous, value)
+          : value;
+      } else {
+        next[field] = value;
+      }
+    }
   }
   return next as T;
 }

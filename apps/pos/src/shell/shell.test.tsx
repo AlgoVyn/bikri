@@ -4,7 +4,13 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router';
-import { render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18n from 'i18next';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -181,6 +187,9 @@ describe('app shell', () => {
     );
     expect(screen.getByTestId('today-refunds').textContent).toContain('500');
     expect(screen.getByTestId('today-refunds').textContent).toContain(
+      '1 refund',
+    );
+    expect(screen.getByTestId('today-refunds').textContent).not.toContain(
       '1 refunds',
     );
     expect(screen.getByTestId('today-sold').textContent).not.toContain('1,000');
@@ -285,6 +294,9 @@ describe('app shell', () => {
     );
     expect(screen.getByTestId('today-refunds').textContent).toContain('1,000');
     expect(screen.getByTestId('today-refunds').textContent).toContain(
+      '1 refund',
+    );
+    expect(screen.getByTestId('today-refunds').textContent).not.toContain(
       '1 refunds',
     );
     expect(screen.getByTestId('today-sold').textContent).not.toContain(
@@ -409,6 +421,46 @@ describe('app shell', () => {
     expect(
       await screen.findByRole('heading', { name: 'A-A-1' }, { timeout: 5000 }),
     ).toBeTruthy();
+  });
+
+  it('shows the owner Rebuild local data action on Sync and records cache_rebuilt (POS-L1)', async () => {
+    const user = userEvent.setup();
+    await unlockAs('owner', 'Adnan');
+    await renderAt(`${BASE_PATH}/settings/sync`);
+    const button = await screen.findByTestId(
+      'rebuild-local-data',
+      {},
+      { timeout: 5000 },
+    );
+    expect(button.textContent).toContain('Rebuild local data');
+    await user.click(button);
+    const dialog = await screen.findByRole('dialog');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Rebuild local data' }),
+    );
+    await waitFor(async () => {
+      const audits = await getDb()
+        .audit_log.filter((row) => row.action === 'cache_rebuilt')
+        .toArray();
+      expect(audits).toHaveLength(1);
+    });
+  });
+
+  it('does not activate a stale search hit while the next query is pending (UI-L2)', async () => {
+    const user = userEvent.setup();
+    await seedTodaySales();
+    const router = await renderAt(`${BASE_PATH}/`);
+    await screen.findByRole('heading', { name: 'Welcome back, Adnan' });
+    await user.keyboard('/');
+    const input = await screen.findByRole('combobox', { name: /Search/ });
+    await user.type(input, 'charger');
+    expect(await screen.findByRole('option', { name: /Charger/ })).toBeTruthy();
+    const path = router.state.location.pathname;
+    // Replace the query and press Enter before the 100 ms debounce can compute new hits.
+    fireEvent.change(input, { target: { value: 'zzzz' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(router.state.location.pathname).toBe(path);
   });
 
   it('hides write controls, the N hotkey and write-only rail items in a read-only shop', async () => {

@@ -40,7 +40,6 @@ import {
   type PrinterKv,
   printerKind,
   queueSalePrint,
-  receiptShareText,
   salePrintState,
   savedCommercialLines,
 } from '../data/receipt.ts';
@@ -261,7 +260,6 @@ export function BillDetail({
       );
       const r = await saleReceipt(getDb(), saleId);
       if (!r) throw new Error('missing sale');
-      const text = receiptShareText(r.input);
       let blob: Blob;
       let filename: string;
       if (sendKind === 'a4') {
@@ -282,7 +280,6 @@ export function BillDetail({
       const result = await deliverFile({
         blob,
         filename,
-        text,
         title: r.input.sale.invoiceNo,
         phone,
         delivery,

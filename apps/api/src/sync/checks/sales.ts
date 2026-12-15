@@ -348,10 +348,16 @@ export function checkSalePolicy(
         ? look.products.get(line.product_id)
         : undefined;
     // A bundle is never a sale line of its own; its components carry the bundle_* fields.
+    // A simple sale rung before the product became a bundle is historical and stays valid
+    // (mirrors the 0035 bundle_since trigger).
+    const bundleSince = Number(
+      product?.bundle_since ?? product?.updated_at ?? 0,
+    );
     if (
       product &&
       !line.bundle_id &&
-      String(product.kind ?? 'simple') === 'bundle'
+      String(product.kind ?? 'simple') === 'bundle' &&
+      (bundleSince <= 0 || bundleSince <= lineCreatedAt)
     )
       throw new Reject('CONSTRAINT_FAILED');
     const costState =
@@ -537,14 +543,18 @@ export function checkBackdatedSale(
   row: Record<string, unknown>,
   opCreatedAt: number,
   now: number,
+  trustedAt = now,
 ): void {
   const tz = look.shop?.timezone || 'Asia/Karachi';
   const opDate = businessDate(opCreatedAt, tz);
+  const trustedDay = businessDate(trustedAt, tz);
   const business = String(row.business_date ?? '');
   // The server's current business date is the only trustworthy upper bound.
   if (business > businessDate(now, tz)) throw new Reject('CONSTRAINT_FAILED');
-  if (business === opDate) return;
   if (business > opDate) throw new Reject('CONSTRAINT_FAILED');
+  // A real offline sale is entered on its own business date and cannot predate the
+  // device's server-known watermark; an older claim needs the sale_backdated audit.
+  if (business === opDate && business >= trustedDay) return;
   const audit = group.find(
     (candidate) =>
       candidate.tbl === 'audit_log' &&

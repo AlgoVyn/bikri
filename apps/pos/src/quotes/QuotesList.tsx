@@ -29,7 +29,7 @@ import { SalesTabs } from '../components/SalesTabs.tsx';
 import { SortDirectionButton, SortHeader } from '../components/SortHeader.tsx';
 import { searchInputClass, searchWrapperClass } from '../components/search.ts';
 import { useToast } from '../components/Toast.tsx';
-import { addDays } from '../data/backdate.ts';
+import { addDays, isBusinessDate } from '../data/backdate.ts';
 import { rowsAnyOfTable } from '../data/bulk.ts';
 import { CART_IDS, findFreeCart } from '../data/cart.ts';
 import { getDb } from '../data/db.ts';
@@ -257,9 +257,16 @@ function QuotesListContent({
     from: stored.from,
     to: stored.to,
   });
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(
+    routeSelectedId ?? null,
+  );
+  useEffect(() => {
+    setSelected(routeSelectedId ?? null);
+  }, [routeSelectedId]);
   const setPage = (next: number) => setQuotes({ page: next });
-  const selectedId = routeSelectedId ?? selected;
+  // The internal selection moves with the arrow keys even while a route detail is
+  // open; the route id only seeds it, so Enter opens the highlighted quote.
+  const selectedId = selected ?? routeSelectedId ?? null;
   const limited = !seesAllDates(role, support, can('report.view'));
   const activeFilters =
     (status ? 1 : 0) + (sort === 'date' && direction === 'desc' ? 0 : 1);
@@ -268,7 +275,11 @@ function QuotesListContent({
     () => rangeFor(preset, Date.now(), timeZone, custom),
     [preset, custom, timeZone, today],
   );
-  const rangeError = preset === 'custom' && custom.from > custom.to;
+  const rangeError =
+    preset === 'custom' &&
+    (!isBusinessDate(custom.from) ||
+      !isBusinessDate(custom.to) ||
+      custom.from > custom.to);
   useEffect(() => {
     if (!limited)
       rememberDateFilter('quotations', preset, custom.from, custom.to);

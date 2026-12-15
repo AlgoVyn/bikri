@@ -383,6 +383,7 @@ describe('share helpers', () => {
     expect(waLink('03001234567', 'Bill A-A-1 · Rs 43,000')).toBe(
       'https://wa.me/923001234567?text=Bill%20A-A-1%20%C2%B7%20Rs%2043%2C000',
     );
+    expect(waLink('03001234567')).toBe('https://wa.me/923001234567');
     expect(waLink('', 'x')).toBeNull();
   });
 

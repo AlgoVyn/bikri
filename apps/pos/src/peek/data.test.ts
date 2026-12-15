@@ -121,7 +121,7 @@ describe('product peek stock history', () => {
     ]);
   });
 
-  it('prices each sale movement from its own line and hides bundle allocations', async () => {
+  it('prices each sale movement from its own line and hides ambiguous multi-price lines', async () => {
     const db = await seededDb('peek-dup-lines');
     await db.sales.bulkAdd([
       { id: 's3', invoice_no: 'A-A-3', business_date: DAY, branch_id: 'br-1' },
@@ -145,8 +145,8 @@ describe('product peek stock history', () => {
         unit_price: 150000,
         business_date: DAY,
       },
-      // …plus a bundle component line at the standalone line's quantity. Its
-      // unit price is an allocation of the bundle price, not a sold price.
+      // …plus a bundle component line at the standalone line's quantity at a
+      // different allocated price, so the movement cannot be told apart.
       {
         id: 'l3c',
         sale_id: 's3',
@@ -204,6 +204,49 @@ describe('product peek stock history', () => {
       ['sale', 'A-A-2', 140000],
       ['sale', 'A-A-1', 120000],
     ]);
+  });
+
+  it('shows the allocated sold price for a bundle component line', async () => {
+    const db = await seededDb('peek-bundle-price');
+    await db.sales.add({
+      id: 's4',
+      invoice_no: 'A-A-4',
+      business_date: DAY,
+      branch_id: 'br-1',
+    } as never);
+    await db.sale_lines.add({
+      id: 'l4',
+      sale_id: 's4',
+      product_id: 'p1',
+      qty_milli: 2000,
+      unit_price: 95000,
+      business_date: DAY,
+      bundle_group: 'g1',
+      bundle_id: 'bnd-1',
+      bundle_component_qty_milli: 1000,
+      bundle_qty: 2,
+    } as never);
+    await db.stock_movements.add({
+      id: 'm-bundle-sale',
+      product_id: 'p1',
+      qty_delta_milli: -2000,
+      reason_code: 'sale',
+      ref_type: 'sale',
+      ref_id: 's4',
+      unit_cost: null,
+      note: '',
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: DAY,
+      created_at: NOW + 10,
+    } as never);
+    const data = await loadProductPeek(db, 'p1');
+    expect(data?.history[0]).toMatchObject({
+      reasonCode: 'sale',
+      billInvoice: 'A-A-4',
+      soldPrice: 95000,
+    });
   });
 
   it('pages stock history beyond 3 rows and reveals older rows when requested', async () => {

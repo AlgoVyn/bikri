@@ -701,12 +701,39 @@ describe('void rules (05 §5, D-044)', () => {
       .bind(shop.tenantId, manager, 'a'.repeat(44), 'a'.repeat(24), Date.now())
       .run();
     const oldNow = Date.now() - 30 * 86_400_000;
-    const oldSale = saleOps(shop, shop.till, 1, { now: oldNow });
+    const oldSale = saleOps(shop, shop.till, 1);
     const todaySale = saleOps(shop, shop.till, 2);
-    await pushOk(shop.till, [...oldSale, ...todaySale]);
-    const sales = [oldSale, todaySale];
     const today = businessDate(Date.now());
     const oldDate = businessDate(oldNow);
+    const oldSaleId = String(oldSale[0]?.row?.id);
+    for (const entry of oldSale) {
+      if (entry.row && 'business_date' in entry.row)
+        entry.row.business_date = oldDate;
+    }
+    oldSale.push(
+      op(
+        'audit_log',
+        'insert',
+        {
+          id: newId(),
+          action: 'sale_backdated',
+          entity: 'sales',
+          entity_id: oldSaleId,
+          before_json: null,
+          after_json: JSON.stringify({
+            attributed_staff_id: IDS.cashier,
+            business_date: oldDate,
+            reason: 'Old bill fixture',
+          }),
+          device_id: shop.till.id,
+          staff_id: IDS.owner,
+          created_at: Date.now(),
+        },
+        { tx_id: oldSale[0]?.tx_id },
+      ),
+    );
+    await pushOk(shop.till, [...oldSale, ...todaySale]);
+    const sales = [oldSale, todaySale];
     const voidOf = (seq: number, staff: string, date: string) => {
       const saleId = String(sales[seq - 1]?.[0]?.row?.id ?? '');
       const tx = newId();

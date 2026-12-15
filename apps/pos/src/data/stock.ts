@@ -535,22 +535,28 @@ export async function finishCount(
         let movements = 0;
         let counted = 0;
         let valueDiff = 0;
-        // One bulkGet for the chunk: 90 sequential full-history sums made Finish
-        // count the slowest local action.
+        // A count is absolute: derive the on-hand from the movement ledger, never
+        // from stock_levels, which may still be stale while a cache rebuild runs.
         const products = await w
           .table<MasterRow, string>('products')
           .bulkGet(slice);
-        const levels = await w
-          .table<{ product_id: string; on_hand_milli: number }, string>(
-            'stock_levels',
-          )
-          .bulkGet(slice);
-        const levelOf = new Map(
-          levels.flatMap((level) =>
-            level ? [[level.product_id, level.on_hand_milli] as const] : [],
+        const deletes = new Map<string, MasterRow>();
+        for (const [index, id] of slice.entries()) {
+          const has = Object.hasOwn(source.counted, id);
+          if (!has && !options.zeroUncounted) continue;
+          const product = products[index];
+          if (!product || product.deleted_at || product.track_stock !== 1)
+            continue;
+          deletes.set(id, product);
+        }
+        const exactRows = await Promise.all(
+          [...deletes.keys()].map(
+            async (id) => [id, await onHandExact(w, id)] as const,
           ),
         );
+        const exact = new Map(exactRows);
         const movementRows: SyncedRow[] = [];
+        const finalQty = new Map<string, number>();
         for (const [index, id] of slice.entries()) {
           const has = Object.hasOwn(source.counted, id);
           if (!has && !options.zeroUncounted) continue;
@@ -559,9 +565,8 @@ export async function finishCount(
           const product = products[index];
           if (!product || product.deleted_at || product.track_stock !== 1)
             continue;
-          const cached = levelOf.get(id);
-          const onHand =
-            cached === undefined ? await onHandExact(w, id) : cached;
+          finalQty.set(id, qty);
+          const onHand = exact.get(id) ?? 0;
           const delta = qty - onHand;
           if (delta === 0) continue;
           movementRows.push({
@@ -584,6 +589,34 @@ export async function finishCount(
         }
         if (movementRows.length > 0)
           await w.insertMany('stock_movements', movementRows);
+        // A count is absolute: make the derived cache equal the counted quantity even if
+        // it had drifted before this count (the movement delta was derived from the ledger,
+        // not from the bad cache). Preserve the slow-mover date.
+        if (finalQty.size > 0) {
+          const levelIds = [...finalQty.keys()];
+          const levelTable = w.table<
+            {
+              product_id: string;
+              on_hand_milli: number;
+              last_sold_date?: string | null;
+            },
+            string
+          >('stock_levels');
+          const levels = await levelTable.bulkGet(levelIds);
+          await levelTable.bulkPut(
+            levelIds.map((id, index) => {
+              const level = levels[index];
+              return {
+                product_id: id,
+                on_hand_milli: finalQty.get(id) ?? 0,
+                last_sold_date:
+                  level && level.last_sold_date !== undefined
+                    ? level.last_sold_date
+                    : null,
+              };
+            }),
+          );
+        }
         // Persist the applied ids in the same transaction as the movements. If the tab
         // dies after this commit, the retry skips the chunk instead of re-applying the
         // count over sales that happened in between. Keep this in its own small key:

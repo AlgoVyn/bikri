@@ -22,6 +22,6 @@ The modal auto-closes to an empty Sell screen after 8 s if auto-close is on (Set
 ## Acceptance criteria
 
 1. Scanning a barcode on this screen closes it and adds the item to a new cart.
-2. `Share` with `Receipt image` produces a PNG identical to the thermal layout (with logo) and opens `https://wa.me/92300…?text=…` for customers with phones; choosing `A4 invoice PDF` sends/downloads the Option B A4 invoice.
+2. `Share` with `Receipt image` produces a PNG identical to the thermal layout (with logo) and opens an empty `https://wa.me/92300…` chat for customers with phones while saving the PNG to attach (no duplicate text message); choosing `A4 invoice PDF` saves/shares the Option B A4 invoice file only.
 3. The first thermal print shows an original; the REPRINT mark appears only after a successful sale print. Retry uses the failed job, and A4 preview offers fit-to-page and zoom before printing.
 4. Change amount matches the pay step exactly.

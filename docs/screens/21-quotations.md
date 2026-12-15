@@ -115,7 +115,7 @@ When the cart was opened from `New quote`, `Edit` or `Duplicate`, Sell shows a q
 
 - **Print** uses a new quotation template in `packages/printer`: `QUOTATION` title, quote no, date, valid until, customer, staff, item lines (the same bundle header/component block as a sale), totals, terms, and `This is a quotation, not a tax invoice` plus `Prices valid until <date>`. There are no payment, change, udhaar or `Cash` rows.
 - 58 mm and 80 mm, ESC/POS, raster/Urdu and the browser-print fallback follow [06](../06-printing.md). The slip ends with the standard `Powered by AlgoVyn` line because it is a customer-facing document.
-- `Share` builds the Option B A4 quotation PDF and shares/downloads it; with a customer phone it opens the same `https://wa.me/<number>?text=` link as bills. There is no public quote link or online acceptance page in v1.2.
+- `Share` builds the Option B A4 quotation PDF and shares/downloads it; with a customer phone it opens an empty `https://wa.me/<number>` chat and saves the PDF to attach (no duplicate text message). There is no public quote link or online acceptance page in v1.2.
 - `Export CSV` exports the current filtered list with the header in [screens/README](README.md#csv-headers-req-b02-t-049); the detail has no CSV action. The full shop export/backup includes `quotations` and `quotation_lines` like every other synced table.
 - Print/share/export work offline and in a read-only shop. A failed print is retried from the print queue; the quote is already saved.
 

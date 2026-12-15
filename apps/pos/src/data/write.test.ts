@@ -477,6 +477,22 @@ describe('caches (02 §3.1, §3.2)', () => {
     });
   });
 
+  it('rebuildCaches does not lose a movement committed during the rebuild (POS-H1)', async () => {
+    const db = freshDb();
+    await writeAction(db, async (w) => {
+      await w.create('products', { id: 'p1', name_en: 'X' });
+      await w.insert('stock_movements', move('m1', 'p1', 4000));
+    });
+    const adjust = writeAction(db, (w) =>
+      w.insert('stock_movements', move('m2', 'p1', -1000, NOW + 1)),
+    );
+    const rebuild = rebuildCaches(db);
+    await Promise.all([adjust, rebuild]);
+    expect(await db.stock_levels.get('p1')).toMatchObject({
+      on_hand_milli: 3000,
+    });
+  });
+
   it('daily check passes on a consistent db and repairs a drifted one', async () => {
     const db = freshDb();
     await writeAction(db, async (w) => {

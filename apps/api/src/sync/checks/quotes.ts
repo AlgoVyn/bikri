@@ -143,6 +143,7 @@ function lineFrom(
         bundle_price: null,
         bundle_component_qty_milli: null,
         bundle_discount: 0,
+        created_at: 0,
         deleted_at: null,
         rev: 0,
       };
@@ -422,13 +423,19 @@ function assertBundleShape(
   if (memo.bundleAllProductsChecked) return;
   const checkSingleProduct = (line: QuoteLineInfo) => {
     if (memo.bundleCheckedLineIds.has(line.id)) return;
+    const created = Number(line.created_at ?? 0);
     if (line.bundle_group === null) {
       const product =
         line.product_id === null
           ? undefined
           : look.products.get(String(line.product_id));
-      if (product && String(product.kind ?? 'simple') === 'bundle')
-        throw new Reject('CONSTRAINT_FAILED');
+      if (product && String(product.kind ?? 'simple') === 'bundle') {
+        const bundleSince = Number(
+          product.bundle_since ?? product.updated_at ?? 0,
+        );
+        if (bundleSince <= 0 || created >= bundleSince)
+          throw new Reject('CONSTRAINT_FAILED');
+      }
       memo.bundleCheckedLineIds.add(line.id);
       return;
     }
@@ -440,8 +447,14 @@ function assertBundleShape(
         throw new Reject('CONSTRAINT_FAILED');
     }
     const component = look.products.get(String(line.product_id));
-    if (!component || String(component.kind ?? 'simple') === 'bundle')
-      throw new Reject('CONSTRAINT_FAILED');
+    if (!component) throw new Reject('CONSTRAINT_FAILED');
+    if (String(component.kind ?? 'simple') === 'bundle') {
+      const bundleSince = Number(
+        component.bundle_since ?? component.updated_at ?? 0,
+      );
+      if (bundleSince <= 0 || created >= bundleSince)
+        throw new Reject('CONSTRAINT_FAILED');
+    }
     memo.bundleCheckedLineIds.add(line.id);
   };
 
@@ -795,12 +808,49 @@ export function checkQuoteHeader(
   const entryAt = opAt ?? ctx.now;
   if (entryAt < Number(ctx.device.enrolled_at ?? 0) - DAY_MS)
     throw new Reject('CONSTRAINT_FAILED');
+  const changedHeader = new Set(op.changed_fields ?? []);
   if (current) {
     if (entryAt < current.created_at - MAX_ROW_OP_SKEW_MS)
       throw new Reject('CONSTRAINT_FAILED');
+    const linePolicyEdit = group.some((candidate) => {
+      if (candidate.tbl !== 'quotation_lines') return false;
+      if (candidate.kind === 'delete') {
+        const lineId = candidate.row_id ?? '';
+        return look.quoteLineById.get(lineId)?.quote_id === id;
+      }
+      const row = candidate.row;
+      if (!row) return false;
+      const lineId = typeof row.id === 'string' ? row.id : '';
+      const quoteId =
+        look.quoteLineById.get(lineId)?.quote_id ??
+        (typeof row.quote_id === 'string' ? row.quote_id : '');
+      if (quoteId !== id) return false;
+      if ((candidate.base_rev ?? 0) === 0) return true;
+      const changed = new Set(candidate.changed_fields ?? []);
+      return anyField(changed, LINE_POLICY_FIELDS);
+    });
+    const policyEdit =
+      anyField(changedHeader, HEADER_POLICY_FIELDS) || linePolicyEdit;
+    // Concurrent offline edits merge field by field, but a fabricated old timestamp
+    // must not bypass price/discount policy because base_rev is client-supplied.
+    // A policy edit is stale only when the revision already existed at the device's
+    // previous completed pull (the last pull before this request); revisions written
+    // after that pull arrived while the till was offline and must merge normally.
+    const deviceSeenAt = Number(
+      ctx.deviceSeenAt ?? ctx.device.last_seen_at ?? 0,
+    );
+    const devicePrevSeenAt = Number(
+      ctx.devicePrevSeenAt ?? ctx.device.prev_seen_at ?? 0,
+    );
+    const seenBeforeAction =
+      devicePrevSeenAt > 0
+        ? current.updated_at <= devicePrevSeenAt
+        : current.updated_at <= deviceSeenAt;
     if (
       current.status === 'open' &&
       str(header.status) === 'open' &&
+      policyEdit &&
+      seenBeforeAction &&
       entryAt < current.updated_at - MAX_ROW_OP_SKEW_MS
     )
       throw new Reject('CONSTRAINT_FAILED');
@@ -1026,7 +1076,6 @@ export function checkQuoteHeader(
     header,
     current ? new Set<string>() : undefined,
   );
-  const changedHeader = new Set(op.changed_fields ?? []);
   // Price/discount policy belongs to writes that actually change them. A note,
   // terms, cancellation or conversion must not re-approve an old quote's prices.
   if (

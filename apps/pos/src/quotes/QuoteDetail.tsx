@@ -309,11 +309,9 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
       if (!doc) throw new Error('missing quote');
       const blob = await a4DocumentPdf(doc);
       const phone = quote.customer_phone ? String(quote.customer_phone) : null;
-      const text = `${doc.shop.name}\n${doc.title} ${doc.number}\n${doc.totalLabel} ${doc.total}`;
       const result = await deliverFile({
         blob,
         filename: `${String(quote.quote_no)}.pdf`,
-        text,
         title: String(quote.quote_no),
         phone,
         delivery,

@@ -256,7 +256,15 @@ export function sideEffects(
         // so it carries the stale pre-delivery `avg_cost`; a pull would otherwise
         // roll every till back to that average while D1 has already moved on.
         out.push(
-          changeLog(db, 'products', row.product_id, 'upsert', null, now, true),
+          changeLog(
+            db,
+            'products',
+            row.product_id,
+            'upsert',
+            null,
+            now,
+            !companion,
+          ),
         );
       }
       // on_hand_milli and cost_changed_at are maintained by the
@@ -629,9 +637,11 @@ export function stockRepairStatements(
         (sum, movement) => sum + number(movement.qty_delta_milli),
         0,
       );
+      const alreadyRestocked =
+        look.refundRestocked.get(saleId)?.get(productId) ?? 0;
       // An over-refund is accepted as a conflict, but it must never restock more
-      // units than the sale actually removed.
-      const missing = Math.min(qty - moved, sold - moved);
+      // units than the sale actually removed (including earlier refunds' restocks).
+      const missing = Math.min(qty - moved, sold - alreadyRestocked - moved);
       if (missing > 0)
         addMovement(productId, missing, 'refund_return', 'refund', id, null);
     }

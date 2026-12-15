@@ -416,14 +416,9 @@ export function CustomerStatement({
     try {
       const { statementPdf } = await import('./statementFile.ts');
       const blob = await statementPdf(await fullMeta());
-      const text =
-        balance > 0
-          ? reminderText
-          : `${t('office.udhaar.statement')} · ${name}`;
       const result = await deliverFile({
         blob,
         filename: `statement-${name}.pdf`,
-        text,
         title: name,
         phone: phone || null,
         delivery,

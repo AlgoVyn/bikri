@@ -148,8 +148,15 @@ export function CommandPalette({
       ),
     [debouncedQuery, allDates, branchId, today, can, mode, open],
   );
-  // Keep previous hits visible while typing instead of flashing empty (`H9`).
-  const searchHits = query.trim() === '' ? [] : (searchResult?.hits ?? []);
+  const currentQuery = query.trim();
+  // Results belong to the query they were computed for. While the debounced search for a
+  // new query is pending, ignore the previous query's hits so Enter/arrows cannot open
+  // a stale product/customer/bill.
+  const resultQuery = searchResult?.query.trim() ?? '';
+  const searchHits =
+    currentQuery === '' || resultQuery !== currentQuery
+      ? []
+      : (searchResult?.hits ?? []);
 
   const commands = useMemo<Command[]>(() => {
     const go = (to: string) => () => {
@@ -375,6 +382,7 @@ export function CommandPalette({
 
   const runItem = (item: PaletteItem) => {
     if (item.kind === 'hit') {
+      if ((searchResult?.query.trim() ?? '') !== query.trim()) return;
       go(item.hit);
       return;
     }

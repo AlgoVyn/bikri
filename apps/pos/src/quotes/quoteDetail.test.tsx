@@ -4,7 +4,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -27,6 +27,77 @@ async function renderAt(entry: string) {
   await router.load();
   render(<RouterProvider router={router} />);
   return router;
+}
+
+async function createQuote(cartId: 'c1' | 'c2' | 'c3' = 'c1') {
+  const db = getDb();
+  const staffId = useSession.getState().session?.staff_id ?? '';
+  const ctx = await ledgerContext(db, staffId);
+  const product = await saveNewProduct(
+    db,
+    {
+      name_en: `Cable ${cartId} ${Date.now()}`,
+      price: 120_000,
+      opening_milli: 5_000,
+      track_stock: true,
+    },
+    ctx,
+  );
+  const shop = await db.shop.get('shop');
+  const money = shopMoney(shop);
+  const today = businessDate(Date.now());
+  let cart: ReturnType<typeof emptyCart> = {
+    ...emptyCart(cartId),
+    quote: {
+      quote_id: null,
+      quote_no: null,
+      valid_until: addDays(today, 7),
+      terms: '',
+      mode: 'new' as const,
+    },
+  };
+  cart = addProduct(cart, product, 1000, money.cost_method);
+  await db.carts.put(cart);
+  const { quote } = await saveQuote(db, {
+    cartId,
+    cart,
+    money,
+    validUntil: addDays(today, 7),
+    terms: '',
+    staffId,
+  });
+  return quote;
+}
+
+function stubWideDesktop() {
+  const originalMatchMedia = window.matchMedia;
+  const originalScrollTo = window.scrollTo;
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: query.includes('min-width:'),
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }),
+  });
+  window.scrollTo = (() => {}) as typeof window.scrollTo;
+  return () => {
+    if (originalMatchMedia === undefined)
+      Reflect.deleteProperty(window, 'matchMedia');
+    else
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: originalMatchMedia,
+      });
+    window.scrollTo = originalScrollTo;
+  };
 }
 
 describe('QuoteDetail product peek links', () => {
@@ -131,5 +202,64 @@ describe('QuoteDetail product peek links', () => {
         `peek=product%3A${liveProduct.id}`,
       );
     });
+  });
+
+  it('moves the list selection with arrows and opens it with Enter while a detail is open (UI-M2)', async () => {
+    const restore = stubWideDesktop();
+    try {
+      const first = await createQuote('c1');
+      const second = await createQuote('c2');
+      const user = userEvent.setup();
+      const router = await renderAt(`${BASE_PATH}/quotations/${second.id}`);
+      await screen.findByTestId('quotations-master');
+      await waitFor(() =>
+        expect(screen.getAllByTestId('quote-row')).toHaveLength(2),
+      );
+      const rows = screen.getAllByTestId('quote-row');
+      // Default order is newest first, so the open quote is row 0 and the older one row 1.
+      expect(rows[0]?.textContent).toContain(second.quote_no);
+      expect(rows[1]?.textContent).toContain(first.quote_no);
+      expect(rows[0]?.getAttribute('aria-current')).toBe('page');
+
+      await user.keyboard('{ArrowDown}');
+      await waitFor(() =>
+        expect(
+          screen.getAllByTestId('quote-row')[1]?.getAttribute('aria-current'),
+        ).toBe('page'),
+      );
+      await user.keyboard('{Enter}');
+      await waitFor(() =>
+        expect(router.state.location.pathname).toBe(`/quotations/${first.id}`),
+      );
+    } finally {
+      restore();
+    }
+  });
+
+  it('rejects blank custom From/To dates instead of querying a wrong range (UI-L1)', async () => {
+    await createQuote('c1');
+    const user = userEvent.setup();
+    await renderAt(`${BASE_PATH}/quotations`);
+    await screen.findByTestId('quote-row');
+    await user.click(screen.getByRole('button', { name: 'Custom' }));
+    const from = screen.getByLabelText('From') as HTMLInputElement;
+    const to = screen.getByLabelText('To') as HTMLInputElement;
+    const initialFrom = from.value;
+    const initialTo = to.value;
+    const alertText = () => screen.queryByRole('alert')?.textContent ?? '';
+
+    fireEvent.change(from, { target: { value: '' } });
+    expect(alertText()).toContain('Choose a valid date range.');
+    fireEvent.change(from, { target: { value: initialFrom } });
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+
+    fireEvent.change(to, { target: { value: '' } });
+    expect(alertText()).toContain('Choose a valid date range.');
+    fireEvent.change(to, { target: { value: initialTo } });
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+
+    fireEvent.change(from, { target: { value: '' } });
+    fireEvent.change(to, { target: { value: '' } });
+    expect(alertText()).toContain('Choose a valid date range.');
   });
 });

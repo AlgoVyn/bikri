@@ -13,6 +13,7 @@ import {
 } from '../components/classes.ts';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { CloudIcon } from '../components/icons.tsx';
+import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { getKv, getRuntimeKv } from '../data/kv.ts';
 import { deviceInfo } from '../data/localTenant.ts';
@@ -41,6 +42,7 @@ export function formatWhen(
 
 function SyncPageContent() {
   const { t, i18n } = useTranslation();
+  const toast = useToast();
   const timeZone = useShopTimeZone();
   const db = getDb();
   const { staff, role } = useCurrentStaff();
@@ -56,6 +58,8 @@ function SyncPageContent() {
   );
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [rebuildBusy, setRebuildBusy] = useState(false);
+  const [rebuildOpen, setRebuildOpen] = useState(false);
   const [storage, setStorage] = useState<{
     usage: number;
     persisted: boolean;
@@ -268,11 +272,11 @@ function SyncPageContent() {
             {error}
           </p>
         ) : null}
-        <div>
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             className={buttonPrimary}
-            disabled={busy || !data.enrolled}
+            disabled={busy || rebuildBusy || !data.enrolled}
             onClick={() => {
               setBusy(true);
               void syncNow()
@@ -282,6 +286,17 @@ function SyncPageContent() {
           >
             {busy ? t('shell.sync_syncing') : t('syncpage.sync_now')}
           </button>
+          {owner ? (
+            <button
+              type="button"
+              className={buttonQuiet}
+              data-testid="rebuild-local-data"
+              disabled={busy || rebuildBusy}
+              onClick={() => setRebuildOpen(true)}
+            >
+              {t('syncpage.rebuild_local_data')}
+            </button>
+          ) : null}
         </div>
 
         {data.failed.length > 0 ? (
@@ -443,6 +458,34 @@ function SyncPageContent() {
               .delete(fileRemoveTarget)
               .catch(() => setError(t('errors.generic')));
           setFileRemoveTarget(null);
+        }}
+      />
+      <ConfirmDialog
+        open={rebuildOpen}
+        onOpenChange={setRebuildOpen}
+        title={t('syncpage.rebuild_title')}
+        body={t('syncpage.rebuild_body')}
+        confirmLabel={t('syncpage.rebuild_local_data')}
+        onConfirm={() => {
+          setRebuildOpen(false);
+          setRebuildBusy(true);
+          void (async () => {
+            try {
+              await syncNow();
+              const { rebuildLocalData } = await import(
+                '../data/cacheMaintenance.ts'
+              );
+              await rebuildLocalData(db, {
+                deviceId: data.device?.id ?? null,
+                staffId,
+              });
+              toast.push(t('syncpage.rebuild_done'), 'info');
+            } catch {
+              setError(t('errors.generic'));
+            } finally {
+              setRebuildBusy(false);
+            }
+          })();
         }}
       />
       <ConfirmDialog

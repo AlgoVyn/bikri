@@ -145,7 +145,7 @@ test.describe('Quotations (v1.2)', () => {
       ).toHaveLength(0);
       expect(await idbAll(page, 'quotation_lines')).toHaveLength(1);
 
-      // Share uses the OS share sheet with the quotation PDF and text.
+      // Share uses the OS share sheet with the quotation PDF only (no duplicate text).
       await page.evaluate(() => {
         Object.defineProperty(navigator, 'canShare', {
           configurable: true,
@@ -167,20 +167,17 @@ test.describe('Quotations (v1.2)', () => {
         .poll(() =>
           page.evaluate(
             () =>
-              (window as unknown as { __shared?: ShareData }).__shared?.text ??
-              '',
-          ),
-        )
-        .toMatch(/QUOTATION|کوٹیشن/u);
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
               (window as unknown as { __shared?: ShareData }).__shared?.files
                 ?.length ?? 0,
           ),
         )
         .toBe(1);
+      expect(
+        await page.evaluate(() => {
+          const data = (window as unknown as { __shared?: ShareData }).__shared;
+          return data ? 'text' in data : false;
+        }),
+      ).toBe(false);
       const pdfHead = await page.evaluate(async () => {
         const file = (window as unknown as { __shared?: ShareData }).__shared
           ?.files?.[0];

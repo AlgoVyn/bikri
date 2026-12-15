@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { readFileSync } from 'node:fs';
 import { LEDGER_TABLES, MASTER_TABLES } from '@bikri/core';
 import Dexie from 'dexie';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -55,6 +56,24 @@ describe('Dexie schema (02 §3)', () => {
         ...LOCAL_ONLY_TABLES,
       ].sort(),
     );
+  });
+
+  it('matches the DEXIE_SCHEMA_V22 block in docs/02-data-model.md', () => {
+    const doc = readFileSync(
+      new URL('../../../docs/02-data-model.md', import.meta.url),
+      'utf8',
+    );
+    const match = /export const DEXIE_SCHEMA_V22 = \{([\s\S]*?)\n\};/u.exec(
+      doc,
+    );
+    expect(match).not.toBeNull();
+    const documented: Record<string, string> = {};
+    for (const line of (match?.[1] ?? '').split('\n')) {
+      const row = /^\s*([a-z_]+): '([^']*)'/u.exec(line);
+      if (row?.[1] !== undefined && row[2] !== undefined)
+        documented[row[1]] = row[2];
+    }
+    expect(documented).toEqual(DEXIE_SCHEMA_V22);
   });
 
   it('moves sync runtime keys out of kv on the V20 upgrade', async () => {

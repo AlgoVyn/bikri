@@ -47,11 +47,11 @@ export type ProductPeekData = {
     billBranchId: string | null;
     /**
      * Unit price on that bill's line for this product, in paisa (the bill's
-     * `sale_lines.unit_price` snapshot, not the current catalogue price);
-     * null when no matching sale line is on this device, when the movement's
+     * `sale_lines.unit_price` snapshot, not the current catalogue price; for a
+     * bundle component this is its allocated component unit price);
+     * null when no matching sale line is on this device or when the movement's
      * line cannot be told apart from another line of the same product on the
-     * bill, or when the line is a bundle component (its unit price is an
-     * allocation of the bundle price, not a price anyone paid for it alone).
+     * bill at a different price.
      */
     soldPrice: number | null;
   }[];
