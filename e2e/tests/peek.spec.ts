@@ -82,7 +82,7 @@ test('a bill line opens a product peek and returns to the bill', async ({
   await expect(page.getByTestId('bill-status')).toBeVisible();
 });
 
-test('a bill customer opens a customer peek, then the khata', async ({
+test('a bill customer opens a customer peek, then the ledger', async ({
   page,
 }, testInfo) => {
   const phone = testInfo.project.name === 'phone';
@@ -99,7 +99,7 @@ test('a bill customer opens a customer peek, then the khata', async ({
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Customer reference');
   await expect(dialog).toContainText('12-A Gulberg III, Lahore');
-  await dialog.getByRole('button', { name: 'Open khata' }).click();
+  await dialog.getByRole('button', { name: 'Open ledger' }).click();
 
   await expect(page).toHaveURL(/\/bikri\/udhaar\//u);
   if (phone) {

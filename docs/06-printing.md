@@ -175,7 +175,7 @@ Starter Pack               2      Rs 1,13,000
   Screen protector                 x 2
 ```
 
-- Header: the bundle name in the name columns, the number of bundles in the qty columns, `bundle_price × bundle_qty` in the amount columns. The header is bold; the price is the only price printed for the group. Do not print the word `Bundle` on the receipt.
+- Header: the bundle name in the name columns, the number of bundles in the qty columns, `(bundle_price − bundle_discount) × bundle_qty` in the amount columns. The header is bold; this net price is the only price printed for the group, so it reconciles with `Subtotal = Σ line.net`. A manual per-pack bundle discount is reflected in this net header (and in "You saved" when enabled) rather than itemised as a separate row. Do not print the word `Bundle` on the receipt.
 - Component rows: two-space indent, component name, then the **total** component quantity (`per-bundle qty × bundle qty`) in the qty columns; the amount columns stay blank. No component prices. If a component has more than one per bundle, append `(n each)` only when it fits; otherwise the total qty is enough.
 - The bundle product itself is never printed as an item and never adds a separate amount. The totals block remains `Subtotal = Σ line.net`; the bundle header/component rows must not be summed again.
 - A bundle with zero tracked components still prints its component names; the stock warning is a UI concern, not a receipt line.

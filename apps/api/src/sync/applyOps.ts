@@ -57,6 +57,7 @@ import {
   writtenValue,
 } from './applyOpsShared.ts';
 import { effectiveBundleItem } from './checks/bundles.ts';
+import { refundRestockExcess } from './checks/stock.ts';
 import type { OpResult, PushOp } from './opSchema.ts';
 import { applyRank } from './tables.ts';
 
@@ -99,6 +100,45 @@ class CostOverlay implements CostMap {
   commit(): void {
     for (const [id, value] of this.touched) this.base.set(id, value);
   }
+}
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const ULID_SHAPE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/u;
+
+function ulidTime(id: string): number | null {
+  if (!ULID_SHAPE.test(id)) return null;
+  let time = 0;
+  for (const char of id.slice(0, 10)) {
+    const value = CROCKFORD.indexOf(char);
+    if (value < 0) return null;
+    time = time * 32 + value;
+  }
+  return time;
+}
+
+function encodeUlidTime(time: number): string {
+  let value = time;
+  let out = '';
+  for (let i = 0; i < 10; i += 1) {
+    out = CROCKFORD.charAt(value % 32) + out;
+    value = Math.floor(value / 32);
+  }
+  return out;
+}
+
+/**
+ * A server-authored correction sorts before its refund movement (`ORDER BY id` backup
+ * streams restore it first, so the cap trigger sees the net), while keeping the fresh
+ * 80-bit suffix from `newId(now)` for uniqueness.
+ */
+function correctionIdBefore(
+  rowId: string,
+  createdAt: number,
+  now: number,
+): string {
+  const base = ulidTime(rowId) ?? createdAt;
+  const timestamp = Math.max(1, base - 1);
+  return `${encodeUlidTime(timestamp)}${newId(now).slice(10)}`;
 }
 
 /** Builds the statements of one op (03 §4.1 step 4). Throws Reject for checks it can do. */
@@ -245,7 +285,51 @@ function planOp(
     }
     const insertCols = [...cols];
     const insertValues = cols.map((c) => sqlValue(row[c]));
+    const correctionStmts: D1PreparedStatement[] = [];
+    if (tbl === 'stock_movements') {
+      const excess = refundRestockExcess(row);
+      if (excess > 0) {
+        // Over-refund race: keep the real money refund and the client's movement, but
+        // offset the part above the quantity sold with an append-only adjustment before
+        // the positive row so the D1 cap trigger sees the net. The correction is logged
+        // for pull so every till converges to the capped stock.
+        const correctionId = correctionIdBefore(
+          id,
+          Number(row.created_at ?? now),
+          now,
+        );
+        correctionStmts.push(
+          db.insert('stock_movements', {
+            id: correctionId,
+            product_id: String(row.product_id),
+            qty_delta_milli: -excess,
+            reason_code: 'entry_fix',
+            ref_type: 'refund',
+            ref_id: String(row.ref_id ?? ''),
+            unit_cost: null,
+            note: '',
+            branch_id: String(row.branch_id),
+            device_id: String(row.device_id),
+            staff_id: String(row.staff_id),
+            business_date: String(row.business_date),
+            created_at: now,
+          }),
+          changeLog(
+            db,
+            'stock_movements',
+            correctionId,
+            'upsert',
+            deviceId,
+            now,
+            true,
+          ),
+        );
+        const state = avg.get(String(row.product_id));
+        if (state) state.on_hand -= excess;
+      }
+    }
     const stmts = [
+      ...correctionStmts,
       db.prepare(
         `INSERT INTO ${tbl} (tenant_id, id${insertCols.map((c) => `, ${c}`).join('')}) VALUES (?1, ?2${insertCols.map((_, i) => `, ?${i + 3}`).join('')}) ON CONFLICT (tenant_id, id) DO NOTHING`,
         id,
@@ -331,7 +415,11 @@ function planOp(
         })()
       : null;
   const assignments = [
-    ...set.map((c, i) => `${c} = ?${i + 4}`),
+    ...set.map((c, i) =>
+      merge && c === 'updated_at'
+        ? `updated_at = MAX(COALESCE(updated_at, 0), ?${i + 4})`
+        : `${c} = ?${i + 4}`,
+    ),
     ...(costChangedFloor === null
       ? []
       : [
@@ -627,13 +715,17 @@ function applyProductChanges(
     }
     if (!op.row) continue;
     if (!previous) {
+      const createdAt = Number(op.row.created_at ?? op.row.updated_at ?? 0);
+      const updatedAt = Number(op.row.updated_at ?? op.row.created_at ?? 0);
+      const kind = String(op.row.kind ?? 'simple');
       look.products.set(id, {
         price: Number(op.row.price ?? 0),
         avg_cost: Number(op.row.last_cost ?? 0),
         last_cost: Number(op.row.last_cost ?? 0),
         track_stock: Number(op.row.track_stock ?? 0),
-        updated_at: Number(op.row.updated_at ?? op.row.created_at ?? 0),
-        kind: String(op.row.kind ?? 'simple'),
+        updated_at: updatedAt,
+        kind,
+        bundle_since: kind === 'bundle' ? updatedAt || createdAt : null,
         deleted_at:
           op.row.deleted_at === null || op.row.deleted_at === undefined
             ? null
@@ -656,6 +748,8 @@ function applyProductChanges(
       previous.track_stock,
       cost?.pushed === true,
     );
+    const updatedAt = Number(op.row.updated_at ?? previous.updated_at);
+    const nextKind = String(pick('kind'));
     look.products.set(id, {
       price: Number(pick('price')),
       avg_cost: previous.avg_cost,
@@ -665,8 +759,14 @@ function applyProductChanges(
         ? Number(cost?.last_cost ?? pick('last_cost'))
         : Number(pick('last_cost')),
       track_stock: Number(pick('track_stock')),
-      updated_at: Number(op.row.updated_at ?? previous.updated_at),
-      kind: String(pick('kind')),
+      updated_at: updatedAt,
+      kind: nextKind,
+      bundle_since:
+        nextKind === 'bundle'
+          ? previous.kind === 'bundle'
+            ? previous.bundle_since
+            : updatedAt
+          : null,
       deleted_at: previous.deleted_at ?? (pick('deleted_at') as number | null),
       pushed: true,
     });

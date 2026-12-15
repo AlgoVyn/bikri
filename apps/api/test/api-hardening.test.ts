@@ -363,9 +363,36 @@ describe('API-H2: only an owner voids a past-day bill', () => {
     const shop = await seedShop('H2 voids');
     const manager = await addStaff(shop, 'manager');
     const granted = await addStaff(shop, 'cashier', { 'sale.void': true });
-    const old = saleOps(shop, shop.till, 903, { now: Date.now() - 3 * DAY });
-    await pushOk(shop.till, old);
+    const old = saleOps(shop, shop.till, 903);
     const oldSale = String(old[0]?.row?.id);
+    const oldDate = businessDate(Date.now() - 3 * DAY);
+    for (const entry of old) {
+      if (entry.row && 'business_date' in entry.row)
+        entry.row.business_date = oldDate;
+    }
+    old.push(
+      op(
+        'audit_log',
+        'insert',
+        {
+          id: newId(),
+          action: 'sale_backdated',
+          entity: 'sales',
+          entity_id: oldSale,
+          before_json: null,
+          after_json: JSON.stringify({
+            attributed_staff_id: IDS.cashier,
+            business_date: oldDate,
+            reason: 'Old bill fixture',
+          }),
+          device_id: shop.till.id,
+          staff_id: IDS.owner,
+          created_at: Date.now(),
+        },
+        { tx_id: old[0]?.tx_id },
+      ),
+    );
+    await pushOk(shop.till, old);
 
     const selfApproved = await pushOk(
       shop.till,
@@ -903,6 +930,14 @@ describe('API-M1: offline sales and same-day cashier reversals', () => {
     // Pin the fixture to midday in the shop zone: near PKT midnight a "now + 1 hour"
     // reversal would cross into today and turn this into a false FORBIDDEN.
     const midday = Date.parse(`${date}T12:00:00+05:00`);
+    await env.DB.prepare(
+      'UPDATE devices SET last_seen_at = ?2, enrolled_at = ?2 WHERE tenant_id = ?1 AND id = ?3',
+    )
+      .bind(shop.tenantId, midday, shop.till.id)
+      .run();
+    await env.DB.prepare('UPDATE tenants SET created_at = ?2 WHERE id = ?1')
+      .bind(shop.tenantId, midday - 1_000)
+      .run();
     const original = {
       id: newId(midday),
       category_id: 'tea_snacks',
@@ -953,7 +988,7 @@ describe('API-M1: offline sales and same-day cashier reversals', () => {
       device_id: shop.till.id,
       staff_id: IDS.cashier,
       business_date: date,
-      created_at: twoDays,
+      created_at: now,
     };
     await pushOk(shop.till, [op('expenses', 'insert', original)]);
     // The reversal keeps the original's business date (the client rule) but was made

@@ -16,7 +16,6 @@ const blob = new Blob(['x'], { type: 'application/pdf' });
 const base = {
   blob,
   filename: 'statement-A/B.pdf',
-  text: 'Hello',
   title: 'Statement',
   phone: '+923001234567',
   win: {} as Window,
@@ -38,7 +37,7 @@ describe('deliverFile', () => {
     expect(downloadBlob).toHaveBeenLastCalledWith('statement-A-B.pdf', blob);
     expect(navigateShareWindow).toHaveBeenCalledWith(
       base.win,
-      expect.any(String),
+      'https://wa.me/923001234567',
     );
   });
 
@@ -61,6 +60,9 @@ describe('deliverFile', () => {
     await expect(
       deliverFile({ ...base, delivery: 'share', win: null }),
     ).resolves.toBe('shared');
+    expect(shareImage).toHaveBeenCalledWith(expect.any(File), {
+      title: 'Statement',
+    });
 
     expect(sendResultMessage('cancelled')).toBeNull();
     expect(sendResultMessage('whatsapp')).toBe('ui.send_attach');

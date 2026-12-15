@@ -95,7 +95,7 @@ Shop name, device name/code/branch, admin or not. `Leave this shop` (owner PIN; 
 
 ## Sync (everyone sees status; actions need owner)
 
-Last push/pull time, pending ops count, failed ops with error and `Retry` / (owner) `Discard` (writes `audit_log sync_ops_discarded`), rejected unique conflicts with links to fix, **Conflicts** list from `sync_conflicts` (owner on an admin device can `Acknowledge`), "Daily sync limit reached — sales are safe on this device and will sync after <local time of 00:00 UTC>" when the shop is over its budget (`TENANT_QUOTA`), "Waiting: this shop is read-only" next to ops held back while the shop is read-only, `Sync now`, device name/code/branch, storage used and persisted status, `Rebuild local data` (owner; re-pulls everything after pushing; `audit_log cache_rebuilt`).
+Last push/pull time, pending ops count, failed ops with error and `Retry` / (owner) `Discard` (writes `audit_log sync_ops_discarded`), rejected unique conflicts with links to fix, **Conflicts** list from `sync_conflicts` (owner on an admin device can `Acknowledge`), "Daily sync limit reached — sales are safe on this device and will sync after <local time of 00:00 UTC>" when the shop is over its budget (`TENANT_QUOTA`), "Waiting: this shop is read-only" next to ops held back while the shop is read-only, `Sync now`, device name/code/branch, storage used and persisted status, `Rebuild local data` (owner; pushes waiting changes, then clears and rebuilds `stock_levels` and `party_balances` from local records; writes `audit_log cache_rebuilt`; sales and bills are not deleted).
 
 ## Backup and export (`export.data`)
 

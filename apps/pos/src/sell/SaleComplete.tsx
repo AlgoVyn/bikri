@@ -13,7 +13,6 @@ import {
   type PrinterKv,
   printerKind,
   queueSalePrint,
-  receiptShareText,
   salePrintState,
 } from '../data/receipt.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
@@ -240,7 +239,6 @@ export function SaleComplete({
       );
       const r = await saleReceipt(getDb(), saleId);
       if (!r) throw new Error('missing sale');
-      const text = receiptShareText(r.input);
       let blob: Blob;
       let filename: string;
       if (sendKind === 'a4') {
@@ -261,7 +259,6 @@ export function SaleComplete({
       const result = await deliverFile({
         blob,
         filename,
-        text,
         title: invoice,
         phone,
         delivery,

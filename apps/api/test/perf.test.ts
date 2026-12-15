@@ -126,6 +126,16 @@ const HOT_QUERIES: Array<{
     index: 'ledger_source',
   },
   {
+    name: 'refund restocked by sale',
+    sql: `SELECT r.sale_id AS sale_id, m.product_id AS product_id, SUM(m.qty_delta_milli) AS qty
+      FROM refunds r JOIN stock_movements m
+        ON m.tenant_id = r.tenant_id AND m.ref_id = r.id AND m.reason_code = 'refund_return'
+      WHERE r.tenant_id = ?1 AND m.tenant_id = ?1 AND r.sale_id IN (?) AND m.qty_delta_milli > 0
+      GROUP BY r.sale_id, m.product_id`,
+    args: ['t', 's'],
+    index: 'stock_movements_refund_return',
+  },
+  {
     name: 'sale movements for a refund',
     sql: "SELECT ref_id FROM stock_movements WHERE tenant_id = ? AND ref_id = ? AND reason_code = 'sale'",
     args: ['t', 's'],

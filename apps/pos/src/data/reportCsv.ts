@@ -13,6 +13,8 @@ export type ReportTab =
 
 type CsvOptions = {
   includeCost: boolean;
+  /** `dayclose.view_expected`; without it Day closes lists only date/device/cashier/note. */
+  showExpected?: boolean;
   /** Localized label for expense rows without a category. */
   uncategorizedLabel?: string;
 };
@@ -194,23 +196,26 @@ export function reportCsv(
   }
 
   if (tab === 'day_closes') {
+    const showExpected = options.showExpected ?? true;
     return lines(
       [
         'date',
         'device',
         'cashier',
-        'expected',
-        'counted',
-        'difference',
+        ...(showExpected ? ['expected', 'counted', 'difference'] : []),
         'note',
       ],
       bundle.dayCloses.rows.map((row) => [
         String(row.close.business_date),
         csvCell(row.deviceName),
         csvCell(row.staffName),
-        money(Number(row.close.expected_cash)),
-        money(Number(row.close.counted_cash)),
-        money(Number(row.close.difference)),
+        ...(showExpected
+          ? [
+              money(Number(row.close.expected_cash)),
+              money(Number(row.close.counted_cash)),
+              money(Number(row.close.difference)),
+            ]
+          : []),
         csvCell(String(row.close.note ?? '')),
       ]),
     );

@@ -334,6 +334,36 @@ describe('stock count (screens/09)', () => {
     ).toEqual([-2000]);
   });
 
+  it('derives the count from the movement ledger even when stock_levels drifted (POS-M1)', async () => {
+    const { db, ctx, p } = await shop('cnt-drift');
+    const draft = await startCount(db, { kind: 'all' }, NOW);
+    draft.counted[p.id] = 10000;
+    await saveCountDraft(db, draft);
+    // Corrupt the cache: true movements are 12,000, cache says 8,000.
+    await db.stock_levels.put({ product_id: p.id, on_hand_milli: 8000 });
+    const r = await finishCount(db, draft, { zeroUncounted: false }, ctx, NOW);
+    expect(r).toEqual({ movements: 1, counted: 1, valueDiff: -220000 });
+    expect(
+      (await movements(db, 'count')).map((m) => m.qty_delta_milli),
+    ).toEqual([-2000]);
+    expect(await onHand(db, p.id)).toBe(10000);
+    const ledgerSum = (await db.stock_movements.toArray())
+      .filter((m) => m.product_id === p.id)
+      .reduce((sum, m) => sum + Number(m.qty_delta_milli), 0);
+    expect(ledgerSum).toBe(10000);
+  });
+
+  it('repairs a drifted cache when the counted quantity already matches the ledger', async () => {
+    const { db, ctx, p } = await shop('cnt-drift-equal');
+    const draft = await startCount(db, { kind: 'all' }, NOW);
+    draft.counted[p.id] = 12000;
+    await saveCountDraft(db, draft);
+    await db.stock_levels.put({ product_id: p.id, on_hand_milli: 8000 });
+    const r = await finishCount(db, draft, { zeroUncounted: false }, ctx, NOW);
+    expect(r).toEqual({ movements: 0, counted: 1, valueDiff: 0 });
+    expect(await onHand(db, p.id)).toBe(12000);
+  });
+
   it('skips chunks already applied before a partial count retry', async () => {
     const { db, ctx, p } = await shop('stk-applied');
     const draft = await startCount(db, { kind: 'all' }, NOW);

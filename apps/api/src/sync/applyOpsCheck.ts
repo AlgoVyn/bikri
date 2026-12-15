@@ -21,6 +21,7 @@ import {
   type CostMap,
   changedField,
   DAY_MS,
+  inRestoreRecovery,
   isBusinessDate,
   key,
   type Lookups,
@@ -34,6 +35,7 @@ import {
   saleOf,
   staffForHistory,
   staffOf,
+  trustedBusinessDay,
 } from './applyOpsShared.ts';
 import {
   activeBundleComponents,
@@ -195,10 +197,15 @@ export function checkOp(
     throw new Reject('CONSTRAINT_FAILED');
   if (op.tbl === 'staff' && removesOwner(look, op))
     assertOwnerRemains(look, group);
+  const tenantFloor = Number(ctx.tenant.created_at ?? 0) - DAY_MS;
+  const saleFloor =
+    Math.max(
+      Number(ctx.tenant.created_at ?? 0),
+      Number(ctx.device.enrolled_at ?? 0),
+    ) - DAY_MS;
   if (
     typeof op.created_at === 'number' &&
-    (op.created_at > ctx.now + DAY_MS ||
-      op.created_at < ctx.tenant.created_at - DAY_MS)
+    (op.created_at > ctx.now + DAY_MS || op.created_at < tenantFloor)
   )
     throw new Reject('CONSTRAINT_FAILED');
   if (op.kind === 'delete') {
@@ -298,13 +305,23 @@ export function checkOp(
     !isBusinessDate(row.promised_on)
   )
     throw new Reject('CONSTRAINT_FAILED');
+  const storedCurrent = look.current.get(key(op.tbl, String(row.id)));
+  const writesTime = (field: 'created_at' | 'updated_at' | 'deleted_at') =>
+    op.kind === 'insert' ||
+    storedCurrent === undefined ||
+    field === 'updated_at' ||
+    changedField(op, field);
   for (const field of ['created_at', 'updated_at', 'deleted_at'] as const) {
     if (!(field in row) || row[field] === null) continue;
     if (typeof row[field] !== 'number' || !Number.isSafeInteger(row[field]))
       throw new Reject('CONSTRAINT_FAILED');
+    const value = row[field] as number;
     // A future updated_at would make every later sale look older than the row and
-    // silently disable the price/tax/limit freshness checks.
-    if (field !== 'created_at' && (row[field] as number) > ctx.now + DAY_MS)
+    // silently disable the price/tax/limit freshness checks. Client timestamps are
+    // also bounded below so old/fabricated times cannot skip policies or audits.
+    if (writesTime(field) && field !== 'created_at' && value > ctx.now + DAY_MS)
+      throw new Reject('CONSTRAINT_FAILED');
+    if (writesTime(field) && value < tenantFloor)
       throw new Reject('CONSTRAINT_FAILED');
   }
   for (const [column, value] of Object.entries(row)) {
@@ -381,7 +398,7 @@ export function checkOp(
           typeof op.created_at === 'number'
             ? op.created_at
             : Number(row.created_at);
-        if (!Number.isSafeInteger(entryAt))
+        if (!Number.isSafeInteger(entryAt) || entryAt < saleFloor)
           throw new Reject('CONSTRAINT_FAILED');
         try {
           checkSalePolicy(
@@ -396,7 +413,19 @@ export function checkOp(
             Number(ctx.devicePrevSeenAt ?? ctx.device.prev_seen_at ?? 0),
             Number(ctx.device.enrolled_at ?? 0),
           );
-          checkBackdatedSale(look, group, row, entryAt, ctx.now);
+          checkBackdatedSale(
+            look,
+            group,
+            row,
+            entryAt,
+            ctx.now,
+            inRestoreRecovery(ctx, entryAt)
+              ? entryAt
+              : Math.max(
+                  Number(ctx.device.last_seen_at ?? 0),
+                  Number(ctx.device.enrolled_at ?? 0),
+                ) || ctx.now,
+          );
         } catch (error) {
           // Money helpers throw RangeError on malformed arithmetic; that is a bad row,
           // not an internal failure, so the op is rejected instead of retried forever.
@@ -469,7 +498,13 @@ export function checkOp(
         // owner override (API-H2).
         const saleId = String(row.sale_id);
         const saleDate = saleOf(look, group, saleId)?.business_date;
-        if (saleDate !== undefined && saleDate !== voidDate) {
+        const trustedDay = inRestoreRecovery(ctx, createdAt)
+          ? businessDate(createdAt, tz)
+          : trustedBusinessDay(ctx, tz);
+        if (
+          saleDate !== undefined &&
+          (saleDate !== voidDate || saleDate < trustedDay)
+        ) {
           const ownerOver = overrideFor(
             group,
             'sale_voids',
@@ -566,13 +601,18 @@ export function checkOp(
             const reversalDate = Number.isSafeInteger(createdAt)
               ? businessDate(createdAt, tz)
               : '';
+            const originalDate = String(
+              (original as { business_date?: unknown }).business_date ?? '',
+            );
+            const trustedDay = inRestoreRecovery(ctx, createdAt)
+              ? reversalDate
+              : trustedBusinessDay(ctx, tz);
             if (
               reversalDate === '' ||
               String(row.business_date) !== reversalDate ||
               reversalDate > businessDate(ctx.now, tz) ||
-              String(
-                (original as { business_date?: unknown }).business_date ?? '',
-              ) !== reversalDate
+              originalDate !== reversalDate ||
+              originalDate < trustedDay
             )
               throw new Reject('FORBIDDEN');
           }

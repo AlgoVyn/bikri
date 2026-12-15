@@ -93,9 +93,6 @@ export function DeliveryDetailDialog({
       const result = await deliverFile({
         blob,
         filename: `delivery-${invoiceNo.replace(/[^a-z0-9-]+/giu, '-')}.pdf`,
-        text: `${t('office.suppliers.delivery_detail')} · ${String(
-          detail.supplier.name,
-        )} · ${invoiceNo}`,
         title: invoiceNo,
         phone: phone && waNumber(phone) ? phone : null,
         delivery,

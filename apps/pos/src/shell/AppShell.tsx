@@ -312,10 +312,25 @@ function AppShellInner({ children }: { children: ReactNode }) {
   }, [i18n.language]);
 
   // Local-only logs (completed print jobs, failed uploads, quarantined pull rows) are
-  // trimmed once a day after the shell is usable. Business records are never deleted.
+  // trimmed once a day after the shell is usable, and derived caches are sampled/repaired
+  // once a day at first unlock. Business records are never deleted.
   useEffect(() => {
     const run = () => {
-      void pruneLocalHistoryIfDue(getDb()).catch(() => undefined);
+      const db = getDb();
+      void pruneLocalHistoryIfDue(db).catch(() => undefined);
+      void (async () => {
+        const [{ checkCachesIfDue }, { deviceInfo }, { useSession }] =
+          await Promise.all([
+            import('../data/cacheMaintenance.ts'),
+            import('../data/localTenant.ts'),
+            import('../state/session.ts'),
+          ]);
+        const device = await deviceInfo(db);
+        await checkCachesIfDue(db, {
+          deviceId: device?.id ?? null,
+          staffId: useSession.getState().session?.staff_id ?? null,
+        });
+      })().catch(() => undefined);
     };
     let timer: number | undefined;
     let idle: number | undefined;

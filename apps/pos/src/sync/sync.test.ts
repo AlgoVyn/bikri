@@ -3421,6 +3421,66 @@ describe('status, me and engine (03 §6–7)', () => {
     expect(streamCalls).toBe(2);
   });
 
+  it('does not retry non-idempotent POSTs by default; GET, PUT and explicit opt-in retry once', async () => {
+    let calls = 0;
+    vi.stubGlobal('fetch', async () => {
+      calls += 1;
+      throw new TypeError('quic reset');
+    });
+    await expect(
+      request('/shop/owner-signin/start', { method: 'POST', json: {} }),
+    ).rejects.toBeInstanceOf(OfflineError);
+    expect(calls).toBe(1);
+
+    let streamCalls = 0;
+    vi.stubGlobal('fetch', async () => {
+      streamCalls += 1;
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers(),
+        text: async () => {
+          throw new TypeError('body stream aborted');
+        },
+      } as unknown as Response;
+    });
+    await expect(
+      request('/shop/owner-export/start', { method: 'POST', json: {} }),
+    ).rejects.toBeInstanceOf(OfflineError);
+    expect(streamCalls).toBe(1);
+
+    let putCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        putCalls += 1;
+        expect(init?.method).toBe('PUT');
+        if (putCalls === 1) throw new TypeError('quic reset');
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    );
+    expect(
+      await request<{ ok: boolean }>('/files/x', { method: 'PUT' }),
+    ).toEqual({ ok: true });
+    expect(putCalls).toBe(2);
+
+    let postCalls = 0;
+    vi.stubGlobal('fetch', async () => {
+      postCalls += 1;
+      if (postCalls === 1) throw new TypeError('quic reset');
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    expect(
+      await request<{ ok: boolean }>('/sync/push', {
+        method: 'POST',
+        retries: 1,
+        json: {},
+      }),
+    ).toEqual({ ok: true });
+    expect(postCalls).toBe(2);
+  });
+
   it('manual syncNow probes the server even when navigator.onLine is false', async () => {
     const db = await enrolled('force-online');
     const engine = await SyncEngine.start(db);

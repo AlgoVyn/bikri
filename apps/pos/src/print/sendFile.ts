@@ -24,7 +24,6 @@ export function sendResultMessage(
 export async function deliverFile({
   blob,
   filename,
-  text,
   title,
   phone,
   delivery,
@@ -32,7 +31,6 @@ export async function deliverFile({
 }: {
   blob: Blob;
   filename: string;
-  text: string;
   title: string;
   phone: string | null;
   delivery: SendDelivery;
@@ -40,7 +38,9 @@ export async function deliverFile({
 }): Promise<SendResult> {
   const name = safeFilename(filename);
   if (delivery === 'whatsapp' && phone) {
-    const link = waLink(phone, text);
+    // The customer receives the rendered receipt/invoice file only; the chat is opened
+    // without a duplicate text summary, and the toast tells the cashier to attach it.
+    const link = waLink(phone);
     if (link && win) {
       downloadBlob(name, blob);
       if (navigateShareWindow(win, link)) return 'whatsapp';
@@ -50,7 +50,7 @@ export async function deliverFile({
   if (delivery === 'share') {
     const file = new File([blob], name, { type: blob.type });
     try {
-      const result = await shareImage(file, { text, title });
+      const result = await shareImage(file, { title });
       return result === 'shared' ? 'shared' : 'downloaded';
     } catch (err) {
       // The user dismissed the OS share sheet; this is not a document failure.

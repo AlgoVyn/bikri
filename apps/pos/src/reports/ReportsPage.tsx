@@ -576,6 +576,7 @@ function ReportsPageContent() {
     try {
       const csv = reportCsv(tab, bundle, {
         includeCost: cost,
+        showExpected: can('dayclose.view_expected'),
         uncategorizedLabel: t('office.reports.uncategorized'),
       });
       downloadText(

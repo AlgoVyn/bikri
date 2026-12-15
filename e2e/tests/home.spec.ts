@@ -33,7 +33,10 @@ test.describe('Home and shell (T-013)', () => {
     await expect(
       page.getByTestId('today-refunds').getByText('Refunds', { exact: true }),
     ).toBeVisible();
-    await expect(page.getByTestId('today-refunds')).toContainText('1 refunds');
+    await expect(page.getByTestId('today-refunds')).toContainText('1 refund');
+    await expect(page.getByTestId('today-refunds')).not.toContainText(
+      '1 refunds',
+    );
     await expect(page.getByTestId('today-sold')).not.toContainText('Net sales');
     await expect(page.getByTestId('today-sold')).not.toContainText('Rs 1,000');
     await expect(page.getByTestId('today-profit')).toHaveCount(0);

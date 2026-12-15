@@ -134,9 +134,6 @@ export function SupplierReturnPage({
           },
           filename: `supplier-return-${returnId.slice(-8)}.pdf`,
           title: t('ui.a4_return_title'),
-          text: `${t('office.suppliers.return_title')} · ${
-            data ? String(data.supplier.name) : ''
-          }`,
           phone:
             data?.supplier.phone && waNumber(String(data.supplier.phone))
               ? String(data.supplier.phone)

@@ -3258,34 +3258,84 @@ BEGIN
 END;
 ```
 
+### 2.51 Refund restock cap and index (migration `0051_refund_restock_guard.sql`)
+
+Adds a partial index for refund-return movement references (used by the push lookup and the trigger below) and a database trigger that caps the net cumulative refund restock for each sale/product at the quantity sold. A server-authored negative `entry_fix` movement linked to the refund (`ref_type='refund'`) offsets an over-refund race so the money event stays accepted as `over_refund` while stock stays bounded. This closes the cross-transaction and concurrent-push races in API-H3; index/trigger-only, so `SCHEMA_VERSION` and `CLIENT_SCHEMA_VERSION` stay **11**.
+
+```sql
+-- API-H3: cap cumulative refund restock movements per sale/product and index the
+-- refund-return reference path used by the push lookup and the trigger. Server-authored
+-- negative `entry_fix` rows (ref_type='refund') offset an over-refund race so net restock
+-- stays bounded while the money event is still accepted as an over_refund conflict.
+-- Index and trigger only; SCHEMA_VERSION and CLIENT_SCHEMA_VERSION stay 11.
+CREATE INDEX stock_movements_refund_return
+  ON stock_movements (tenant_id, ref_id, product_id, qty_delta_milli)
+  WHERE reason_code = 'refund_return' AND ref_id IS NOT NULL;
+
+CREATE TRIGGER stock_movements_refund_restock_cap
+BEFORE INSERT ON stock_movements
+WHEN NEW.reason_code = 'refund_return'
+  AND NEW.qty_delta_milli > 0
+  AND COALESCE((
+    SELECT SUM(m.qty_delta_milli)
+    FROM refunds r
+    JOIN stock_movements m
+      ON m.tenant_id = r.tenant_id
+     AND m.ref_id = r.id
+     AND m.ref_type = 'refund'
+     AND (
+       m.reason_code = 'refund_return'
+       OR (m.reason_code = 'entry_fix' AND m.qty_delta_milli < 0)
+     )
+    WHERE r.tenant_id = NEW.tenant_id
+      AND r.sale_id = (
+        SELECT r2.sale_id FROM refunds r2
+        WHERE r2.tenant_id = NEW.tenant_id AND r2.id = NEW.ref_id
+      )
+      AND m.product_id = NEW.product_id
+  ), 0) + NEW.qty_delta_milli > COALESCE((
+    SELECT SUM(sl.qty_milli)
+    FROM sale_lines sl
+    WHERE sl.tenant_id = NEW.tenant_id
+      AND sl.sale_id = (
+        SELECT r2.sale_id FROM refunds r2
+        WHERE r2.tenant_id = NEW.tenant_id AND r2.id = NEW.ref_id
+      )
+      AND sl.product_id = NEW.product_id
+  ), 0)
+BEGIN
+  SELECT RAISE(ABORT, 'constraint failed: refund restock exceeds sold quantity');
+END;
+```
+
 ## 3. Dexie schema (till)
 
 `packages/db/src/dexie.ts`. Same table and column names as D1, **without `tenant_id`**: each tenant has its own Dexie database named **`bikri-<tenant_id>`**, so a till's local data can only ever be one shop's (D-073). `localStorage['bikri.active_tenant']` (non-secret) names the database to open; before enrolment there is none. Index strings list only indexed fields; Dexie stores every column.
 
 ```ts
 // Example only — exact index strings to implement.
-export const DEXIE_SCHEMA_V21 = {
+export const DEXIE_SCHEMA_V22 = {
   // master
   shop: 'id',
-  branches: 'id, deleted_at',
-  devices: 'id, branch_id',
-  staff: 'id, active, deleted_at',
-  categories: 'id, sort_order, deleted_at',
+  branches: 'id',
+  devices: 'id',
+  staff: 'id',
+  categories: 'id, sort_order',
   products: 'id, sku, category_id, deleted_at, track_stock', // V9 track_stock; V12 drops name_en/updated_at/kind (filtered in memory)
   bundle_items: 'id, bundle_id, component_product_id', // V8; V18 drops deleted_at (filtered in memory); fixed recipe; repository checks one active row per (bundle, component), like barcodes
   product_barcodes: 'id, barcode, product_id', // NOT unique in Dexie: D1 uniqueness ignores soft-deleted rows; the repository checks "no other non-deleted row" for sku and barcode; V18 drops deleted_at
   customers: 'id, phone, credit_limit', // V12 drops name/deleted_at (filtered in memory)
   suppliers: 'id',
-  expense_categories: 'id, code, sort_order',
+  expense_categories: 'id',
   promises: 'id, customer_id, [status+promised_on]',
   quotations: 'id, &quote_no, business_date, [device_id+quote_seq], [status+valid_until], converted_sale_id, [status+converted_at], [status+cancelled_at]', // V16; V17 &quote_no + device/seq + terminal-today indexes, drops customer_id
   quotation_lines: 'id, quote_id', // V16; V17 drops product_id (restore reads all lines by quote)
   sync_conflicts: 'id, resolution, [tbl+row_id]',   // pulled read-only; V12 drops row_id/at; V18 adds the bill-detail conflict lookup
   // ledger
-  sales: 'id, &invoice_no, business_date, created_at, [device_id+invoice_seq], [device_id+created_at], status', // V19 device/time
+  sales: 'id, &invoice_no, business_date, created_at, [device_id+invoice_seq], status, [device_id+created_at], [branch_id+business_date], [device_id+business_date]', // V19 device/time; V22 branch/date and device/date
   sale_lines: 'id, sale_id, business_date, [product_id+business_date], [bundle_id+business_date]', // V7 date/product; V8 bundle; V11 bundle+date; V12 drops standalone product_id; V14 drops standalone bundle_id
 
-  payments: 'id, business_date, sale_id, [device_id+created_at], created_at', // V7 adds created_at for the promise refresh; V18 drops the unused party index
+  payments: 'id, business_date, sale_id, [device_id+created_at], created_at, [purpose+created_at]', // V7 adds created_at for the promise refresh; V18 drops the unused party index; V22 purpose/date
   refunds: 'id, sale_id, business_date, [device_id+created_at], created_at',
   refund_lines: 'id, refund_id, sale_line_id, business_date', // V10 adds the refund's business date (till-only; reports count refunds on their own date)
   sale_voids: 'id, &sale_id, created_at, business_date',
@@ -3341,7 +3391,7 @@ export const DEXIE_SCHEMA_V21 = {
 
 **Dexie V21 (2 Dec review remediation, POS-H1–H3)** repairs `stock_levels` once from `stock_movements` (`on_hand_milli`) and clears `last_sold_date`. Tills that ran v1.2.13–v1.2.16 could have a stock balance clobbered by the report backfill, a `null` stamped on a legacy row by a non-sale movement, or a stale date left by a void-only pull; the first `slowMoversReport` then backfills dates from non-voided `sale_lines`. It is a data-only local upgrade (no index or wire change; `CLIENT_SCHEMA_VERSION` stays 11).
 
-**Dexie V22 (7 Dec performance review, H11/L5)** adds `payments.[purpose+created_at]`, `sales.[branch_id+business_date]`, and `sales.[device_id+business_date]` for promise/statement and branch/device scans, and drops seven unqueried small-table indexes (`branches.deleted_at`, `devices.branch_id`, `staff.active`, `staff.deleted_at`, `categories.deleted_at`, `expense_categories.code`, `expense_categories.sort_order`). It also moves `local_prune_at` into `kv_runtime`. Index-only local upgrade; D1, money rules, and the wire schema stay unchanged (`CLIENT_SCHEMA_VERSION` remains 11).
+**Dexie V22 (7 Dec performance review, H11/L5)** adds `payments.[purpose+created_at]`, `sales.[branch_id+business_date]`, and `sales.[device_id+business_date]` for promise/statement and branch/device scans, and drops seven unqueried small-table indexes (`branches.deleted_at`, `devices.branch_id`, `staff.active`, `staff.deleted_at`, `categories.deleted_at`, `expense_categories.code`, `expense_categories.sort_order`). It also stores `local_prune_at` in `kv_runtime` (with a one-time fallback read from the old `kv` key). Index-only local upgrade; D1, money rules, and the wire schema stay unchanged (`CLIENT_SCHEMA_VERSION` remains 11).
 
 ### 3.1 Local-only tables
 
@@ -3353,7 +3403,7 @@ export const DEXIE_SCHEMA_V21 = {
 | `held_bills` | same as cart + `{ held_at, held_by, label }` | Parked bills |
 | `file_queue` | `{ id, kind: 'product_image'|'logo', target_id, blob, sha256, status, created_at? }` | Images waiting for upload; failed entries older than 30 days are trimmed |
 | `print_jobs` | `{ id, sale_id?, refund_id?, quotation_id?, day_close_id?, supplier_return_id?, kind: 'sale'|'refund'|'void'|'test'|'day_close'|'statement'|'supplier'|'quotation', status: 'queued'|'printing'|'done'|'failed', started_at?, error?, reprint?, created_at }` | Print history and retry; `done` jobs older than 90 days are trimmed |
-| `kv_runtime` | `{ key, value }` | Sync and retention runtime keys (V20/V22): `last_sync_at`, `last_pull_at`, `last_push_at`, `clock_skew_ms`, `local_prune_at`. Kept separate from `kv` so background cycles do not invalidate user-setting live queries |
+| `kv_runtime` | `{ key, value }` | Sync, retention and maintenance runtime keys (V20/V22): `last_sync_at`, `last_pull_at`, `last_push_at`, `clock_skew_ms`, `local_prune_at` (with a one-time fallback read from the old `kv` key), `local_cache_check_at`. Kept separate from `kv` so background cycles do not invalidate user-setting live queries |
 | `stock_levels` | `{ product_id, on_hand_milli, last_sold_date? }` | Cache = Σ `stock_movements.qty_delta_milli`; updated in the same transaction as each movement; `last_sold_date` is a non-indexed slow-mover cache; rebuildable |
 | `party_balances` | `{ party_type, party_id, balance, last_activity_at, oldest_unpaid_at, last_payment_at?, last_delivery_date? }` | Cache = Σ `ledger_entries.amount`; rebuildable. `last_delivery_date` (supplier rows, V18) = latest `purchases.business_date`, maintained on write/pull/rebuild |
 

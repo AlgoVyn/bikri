@@ -80,13 +80,17 @@ export function pushedProduct(
   if (!op?.row) return undefined;
   const stored = look.products.get(id);
   if (!stored) {
+    const createdAt = Number(op.row.created_at ?? op.row.updated_at ?? 0);
+    const updatedAt = Number(op.row.updated_at ?? op.row.created_at ?? 0);
+    const kind = String(op.row.kind ?? 'simple');
     return {
       price: Number(op.row.price ?? 0),
       avg_cost: Number(op.row.last_cost ?? 0),
       last_cost: Number(op.row.last_cost ?? 0),
       track_stock: Number(op.row.track_stock ?? 0),
-      updated_at: Number(op.row.updated_at ?? op.row.created_at ?? 0),
-      kind: String(op.row.kind ?? 'simple'),
+      updated_at: updatedAt,
+      kind,
+      bundle_since: kind === 'bundle' ? updatedAt || createdAt : null,
       deleted_at:
         op.row.deleted_at === null || op.row.deleted_at === undefined
           ? null
@@ -97,6 +101,8 @@ export function pushedProduct(
   const pick = <K extends keyof ProductLookupRow>(
     field: K,
   ): ProductLookupRow[K] => changedValue(op, field, stored[field]);
+  const updatedAt = Number(op.row.updated_at ?? stored.updated_at);
+  const kind = String(pick('kind'));
   return {
     price: Number(pick('price')),
     // `avg_cost` is server-managed and never written from a client row.
@@ -104,8 +110,14 @@ export function pushedProduct(
     last_cost: Number(pick('last_cost')),
     track_stock: Number(pick('track_stock')),
     // `planOp` always writes updated_at for an existing row.
-    updated_at: Number(op.row.updated_at ?? stored.updated_at),
-    kind: String(pick('kind')),
+    updated_at: updatedAt,
+    kind,
+    bundle_since:
+      kind === 'bundle'
+        ? stored.kind === 'bundle'
+          ? stored.bundle_since
+          : updatedAt
+        : null,
     deleted_at: stored.deleted_at ?? (pick('deleted_at') as number | null),
     pushed: true,
   };

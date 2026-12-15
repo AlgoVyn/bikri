@@ -161,6 +161,17 @@ describe('backdated sales (D-173)', () => {
     const shop = await seedShop('BackdateOffline');
     const offlineAt = now - 6 * 60 * 60 * 1000;
     const date = businessDate(offlineAt, TZ);
+    // The device was last seen before the offline sale (pin to midday on the sale's
+    // business date so the test is independent of the wall-clock time of day).
+    const midday = Date.parse(`${date}T12:00:00+05:00`);
+    await env.DB.prepare(
+      'UPDATE devices SET last_seen_at = ?2, enrolled_at = ?2 WHERE tenant_id = ?1 AND id = ?3',
+    )
+      .bind(shop.tenantId, midday, shop.till.id)
+      .run();
+    await env.DB.prepare('UPDATE tenants SET created_at = ?2 WHERE id = ?1')
+      .bind(shop.tenantId, midday - 2 * 86_400_000)
+      .run();
     const ops = saleOps(shop, shop.till, 1);
     for (const entry of ops) {
       entry.created_at = offlineAt;

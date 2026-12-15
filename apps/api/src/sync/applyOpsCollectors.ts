@@ -97,6 +97,7 @@ export function quoteLineFromRow(r: LookupRow): QuoteLineInfo {
         ? Number(r.bundle_component_qty_milli)
         : null,
     bundle_discount: Number(r.bundle_discount ?? 0),
+    created_at: Number(r.created_at ?? 0),
     deleted_at: typeof r.deleted_at === 'number' ? Number(r.deleted_at) : null,
     rev: Number(r.rev),
     updated_by: typeof r.updated_by === 'string' ? r.updated_by : null,
@@ -148,6 +149,10 @@ export const collectProducts: LookupCollector = (look, rows) => {
       track_stock: Number(r.track_stock ?? 0),
       updated_at: Number(r.updated_at ?? 0),
       kind: String(r.kind ?? 'simple'),
+      bundle_since:
+        r.bundle_since === null || r.bundle_since === undefined
+          ? null
+          : Number(r.bundle_since),
       deleted_at: deletedAt,
       pushed: false,
     });
@@ -275,6 +280,16 @@ export const collectSaleMoved: LookupCollector = (look, rows) => {
     const moved = look.saleMoved.get(saleId) ?? new Map<string, number>();
     moved.set(String(r.product_id), Number(r.qty ?? 0));
     look.saleMoved.set(saleId, moved);
+  }
+};
+
+export const collectRefundRestocked: LookupCollector = (look, rows) => {
+  for (const r of rows) {
+    const saleId = String(r.sale_id);
+    const productId = String(r.product_id);
+    const map = look.refundRestocked.get(saleId) ?? new Map<string, number>();
+    map.set(productId, Number(r.qty ?? 0));
+    look.refundRestocked.set(saleId, map);
   }
 };
 

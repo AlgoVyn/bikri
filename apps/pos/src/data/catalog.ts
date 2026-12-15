@@ -792,10 +792,9 @@ async function loadHistorySoldPrices(
           )
         : lines;
     if (pool.length === 0) continue;
-    // A bundle component's unit_price allocates the bundle price; it is not a
-    // price paid for the component alone, and its presence also makes the
-    // movement's own line ambiguous. Show no price rather than a wrong one.
-    if (pool.some((line) => Boolean(line.bundle_group))) continue;
+    // A bundle component line stores its cost-weighted share of the bundle price as
+    // `unit_price` (the same snapshot Bill detail shows); it is the price to display.
+    // Only ambiguous multi-price candidates are omitted below.
     const prices = new Set<number>();
     let valid = true;
     for (const line of pool) {

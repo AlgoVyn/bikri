@@ -1322,6 +1322,15 @@ describe('report bundle (screens/16 ACs 1–3, 6)', () => {
     expect(reportCsv('staff', bundle)).toContain('Adnan');
     const closesCsv = reportCsv('day_closes', bundle);
     expect(closesCsv).toContain('"Short, counted twice"');
+    const restrictedCloses = reportCsv('day_closes', bundle, {
+      includeCost: true,
+      showExpected: false,
+    });
+    expect(restrictedCloses.split('\r\n')[0]).toBe('date,device,cashier,note');
+    expect(restrictedCloses).toContain('"Short, counted twice"');
+    expect(restrictedCloses).not.toContain('1000.00');
+    expect(restrictedCloses).not.toContain('990.00');
+    expect(restrictedCloses).not.toContain('-10.00');
     expect(reportCsv('expenses', bundle)).toContain('Uncategorized');
     expect(reportTotal('summary', bundle)).toBe(bundle.summary.sold);
     expect(reportTotal('products', bundle)).toBeGreaterThan(0);
@@ -1360,6 +1369,12 @@ describe('report bundle (screens/16 ACs 1–3, 6)', () => {
     expect(reportCsv('day_closes', bundle).split('\r\n')[0]).toBe(
       'date,device,cashier,expected,counted,difference,note',
     );
+    expect(
+      reportCsv('day_closes', bundle, {
+        includeCost: true,
+        showExpected: false,
+      }).split('\r\n')[0],
+    ).toBe('date,device,cashier,note');
     expect(reportCsv('expenses', bundle).split('\r\n')[0]).toBe(
       'category,amount,share_pct',
     );

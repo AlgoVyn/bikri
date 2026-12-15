@@ -357,7 +357,6 @@ export function SupplierStatement({
       const result = await deliverFile({
         blob,
         filename: `statement-${name}.pdf`,
-        text: `${t('office.suppliers.statement')} · ${name}`,
         title: name,
         phone: sharePhone,
         delivery,
@@ -389,7 +388,6 @@ export function SupplierStatement({
       const result = await deliverFile({
         blob: await a4DocumentPdf(doc),
         filename: `supplier-return-${currentReturnId.slice(-8)}.pdf`,
-        text: `${t('office.suppliers.return_title')} · ${name}`,
         title: name,
         phone: sharePhone,
         delivery,

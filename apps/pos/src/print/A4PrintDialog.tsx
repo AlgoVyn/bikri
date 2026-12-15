@@ -33,7 +33,6 @@ export type A4ShareSpec = {
   build: () => Promise<Blob>;
   filename: string;
   title: string;
-  text: string;
   phone: string | null;
   optionLabel: string;
   optionHint?: string;
@@ -419,7 +418,6 @@ export function useA4PrintAction({
       const result = await deliverFile({
         blob,
         filename: share.filename,
-        text: share.text,
         title: share.title,
         phone: share.phone,
         delivery,
