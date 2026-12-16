@@ -1052,6 +1052,28 @@ describe('push (03 §3, §4.1)', () => {
     expect(await db.outbox.where('status').equals('pending').count()).toBe(1);
   });
 
+  it('keeps the authoritative average parked at the same revision without rolling back product edits', async () => {
+    const db = await enrolled('shadow-cost');
+    await db.products.add(product('p1', { avg_cost: 6000, rev: 3 }));
+    await writeAction(db, (w) =>
+      w.update('products', 'p1', { name_en: 'Edited' }),
+    );
+    await db.pull_shadow.put({
+      tbl: 'products',
+      id: 'p1',
+      source: 'server',
+      row: product('p1', { avg_cost: 5000, rev: 3 }),
+    });
+    server.results = () => ({ result: 'applied', server_rev: 3 });
+    await pushAll(db);
+    expect(await db.products.get('p1')).toMatchObject({
+      name_en: 'Edited',
+      avg_cost: 5000,
+      rev: 3,
+    });
+    expect(await db.pull_shadow.count()).toBe(0);
+  });
+
   it('applies a pulled server shadow when a conflict_merged push settles', async () => {
     const db = await enrolled('shadow-merged');
     const category = await writeAction(
@@ -1624,6 +1646,15 @@ describe('pull (03 §4.2)', () => {
       { id: 'l-old', sale_id: 's-old', created_at: NOW - 1000 },
       { id: 'l-new', sale_id: 's-new', created_at: NOW + 1000 },
     ]);
+    await db.audit_log.add({
+      id: 'server-approval',
+      action: 'sale_recovered',
+      entity: 'sales',
+      entity_id: 's-new',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      created_at: NOW + 2000,
+    });
     server.restoreEpoch = '99';
     server.restorePointAt = NOW + 1;
     server.tables = {

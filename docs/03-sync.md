@@ -38,6 +38,12 @@ type Op =
 - After a successful push, acknowledged entries are deleted (not kept) and `kv_runtime.last_push_at` is set. Settlement writes the live rows, `pull_shadow` changes and revision updates as one `bulkPut`/`bulkDelete` pass per store instead of one `put`/`update` per op; a batch's restore-point rule is unchanged. A push with no pending or sending row skips the reclaim transaction entirely (two indexed counts and return).
 - An entry rejected by the server (`result: 'rejected'`) stays with `status: 'failed'` and `last_error`; the avatar status dot turns red and Settings → Sync lists failed ops with the error and a "Discard" (owner only) or "Retry" action. Failed ops do not block later ops. Retry reads the rejected transaction through the `tx_id` index and rewrites its rows in one `bulkPut`.
 
+### Owner recovery of rejected sales (D-367)
+
+Settings → Sync offers **Recover sales and closes** for failed sale transactions on this till with `CONSTRAINT_FAILED` or `FORBIDDEN`. The owner reviews invoice numbers and counts. On confirmation the repository checks the current staff row, writable device and reviewed op ids again in one transaction. It requeues those bills and subsequent failed day closes with fresh op ids, keeping their original sequence, transaction ids, timestamps and row data. Offline approvals survive reconnect. A new rejection removes approval so an ordinary Retry cannot inherit it.
+
+The Worker requires the same tenant, till, transaction and full set of rejected op ids from the retained receipt. New sale rejection receipts store an internal SHA-256 digest of the ordered rows and original op timestamps. Earlier receipts have no digest and require the approving owner to be the recorded seller. An entry-day sale can retain its original date after later pulls. A simple line may retain a higher average-cost snapshot if the same push did not calculate its cost. The normal checks still apply to intentionally backdated sales, lower costs, bundles, payments, stock, permissions and drawer totals. Each recovered sale writes a server audit named `sale_recovered` and republishes affected products at their existing revision. A replay uses the applied receipt. Closes use ordinary validation, with the preceding payments available in sequence.
+
 ## 4. Protocol
 
 API paths in this doc are relative to the `/bikri` base path (full URL `https://algovyn.com/bikri/api/...`, see [01 §1.1](01-architecture.md#11-url-layout-and-the-path-convention-used-in-these-docs)).

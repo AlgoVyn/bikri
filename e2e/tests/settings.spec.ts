@@ -1,6 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
-import { idbAll, openReadyShop } from './helpers.ts';
+import {
+  expectNoHorizontalScroll,
+  idbAll,
+  idbPut,
+  openReadyShop,
+  setLanguage,
+} from './helpers.ts';
 
 // T-050: remaining Settings sections, tax mode and Activity (screens/17 ACs 1–3, 8; journey 19).
 
@@ -31,6 +37,77 @@ test('an unpaired device does not claim server backup coverage', async ({
     0,
   );
 });
+
+for (const locale of ['en', 'ur'] as const) {
+  test(`review rejected sales offline in ${locale}`, async ({
+    page,
+    context,
+  }) => {
+    await openReadyShop(page);
+    await setLanguage(page, locale);
+    const device = (
+      await idbAll<{ key: string; value: { id: string } }>(page, 'kv')
+    ).find((r) => r.key === 'device')?.value;
+    await idbPut(page, 'kv', { key: 'device_token', value: 'offline-fixture' });
+    for (const tbl of ['sales', 'sale_lines', 'payments', 'day_closes']) {
+      await idbPut(page, 'outbox', {
+        tbl,
+        kind: 'insert',
+        tx_id: tbl === 'day_closes' ? 'close' : 'bill',
+        op_id: tbl,
+        row_id: tbl,
+        status: 'failed',
+        last_error: 'CONSTRAINT_FAILED',
+        attempts: 1,
+        created_at: 100,
+        row: {
+          id: tbl,
+          device_id: device?.id,
+          invoice_no: 'INV-A-127',
+          method: 'cash',
+          created_at: 100,
+          period_start: 80,
+          period_end: 120,
+        },
+      });
+    }
+    await navigate(page, '/settings/sync');
+    const review = page.getByRole('button', {
+      name:
+        locale === 'en'
+          ? 'Recover sales and closes'
+          : 'فروخت اور دن کی بندش بحال کریں',
+    });
+    await expect(review).toBeVisible();
+    await context.setOffline(true);
+    await review.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('INV-A-127');
+    await expectNoHorizontalScroll(page);
+    await dialog
+      .getByRole('button', {
+        name:
+          locale === 'en'
+            ? 'Approve and retry'
+            : 'منظور کر کے دوبارہ کوشش کریں',
+      })
+      .click();
+    await expect(page.getByTestId('failed-op')).toHaveCount(0);
+    const queued = (await idbAll(page, 'outbox')).filter(
+      (e) => e.tx_id === 'bill' || e.tx_id === 'close',
+    );
+    expect(queued.map((e) => e.status)).toEqual([
+      'pending',
+      'pending',
+      'pending',
+      'pending',
+    ]);
+    expect(queued[0]?.sale_recovery).toMatchObject({
+      rejected_op_ids: ['sales', 'sale_lines', 'payments'],
+    });
+    expect(queued[3]?.sale_recovery).toBeUndefined();
+  });
+}
 
 test.describe('Settings (T-050)', () => {
   test('AC 1, 8: tax 17 + inclusive updates the preview, saves and appears in Activity', async ({

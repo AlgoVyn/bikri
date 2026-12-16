@@ -56,9 +56,16 @@ import {
   writesField,
   writtenValue,
 } from './applyOpsShared.ts';
+import { auditStatements } from './audit.ts';
 import { effectiveBundleItem } from './checks/bundles.ts';
 import { refundRestockExcess } from './checks/stock.ts';
 import type { OpResult, PushOp } from './opSchema.ts';
+import {
+  approvedSaleRecovery,
+  type RejectedResult,
+  type SaleRecovery,
+  saleHash,
+} from './saleRecovery.ts';
 import { applyRank } from './tables.ts';
 
 export type { ApplyContext, ApplyOutcome } from './applyOpsShared.ts';
@@ -148,10 +155,11 @@ function planOp(
   group: PushOp[],
   op: PushOp,
   avg: CostMap,
+  recovery?: SaleRecovery,
 ): Planned {
   const { db, now } = ctx;
   const deviceId = ctx.device.id;
-  checkOp(ctx, look, group, op, avg);
+  checkOp(ctx, look, group, op, avg, recovery);
   const tbl = op.tbl as D1Table;
 
   if (op.kind === 'delete') {
@@ -342,6 +350,29 @@ function planOp(
       changeLog(db, tbl, id, 'upsert', deviceId, now, true),
       ...sideEffects(ctx, tbl, row, avg, group, op.tx_id),
     ];
+    if (recovery) {
+      stmts.push(
+        ...auditStatements(db, {
+          action: 'sale_recovered',
+          entity: 'sales',
+          entityId: id,
+          deviceId,
+          staffId: recovery.owner,
+          now,
+          after: {
+            business_date: row.business_date,
+            invoice_no: row.invoice_no,
+            attributed_staff_id: row.staff_id,
+            tx_id: op.tx_id,
+            refreshed_products: recovery.refresh.size,
+          },
+        }),
+      );
+      // Publish the authoritative row even at the same rev. Never edit a sale
+      // snapshot, copy its cost into the catalogue, or increment the product rev.
+      for (const productId of recovery.refresh)
+        stmts.push(changeLog(db, 'products', productId, 'upsert', null, now));
+    }
     if (
       tbl === 'sales' ||
       tbl === 'purchases' ||
@@ -504,7 +535,11 @@ function planOp(
 async function alreadyApplied(
   ctx: ApplyContext,
   ops: PushOp[],
-): Promise<{ seen: Map<string, OpResult>; rowsRead: number }> {
+): Promise<{
+  seen: Map<string, OpResult>;
+  rowsRead: number;
+  prior: Map<string, RejectedResult[]>;
+}> {
   const txIds = [...new Set(ops.map((o) => o.tx_id))];
   const ids = ops.map((o) => o.op_id);
   const stmts: D1PreparedStatement[] = [];
@@ -512,7 +547,7 @@ async function alreadyApplied(
     const chunk = txIds.slice(i, i + 99);
     stmts.push(
       ctx.db.prepare(
-        `SELECT tx_id, result, results_json FROM applied_tx WHERE tenant_id = ?1 AND tx_id IN (${chunk.map((_, j) => `?${j + 2}`).join(', ')})`,
+        `SELECT tx_id, device_id, result, results_json FROM applied_tx WHERE tenant_id = ?1 AND tx_id IN (${chunk.map((_, j) => `?${j + 2}`).join(', ')})`,
         ...chunk,
       ),
     );
@@ -525,10 +560,12 @@ async function alreadyApplied(
   );
   const wanted = new Set(ids);
   const txSeen = new Set<string>();
+  const prior = new Map<string, RejectedResult[]>();
   const out = new Map<string, OpResult>();
   for (const r of res) {
     for (const row of (r.results ?? []) as Array<{
       tx_id: string;
+      device_id: string;
       result: 'applied' | 'rejected';
       results_json: string;
     }>) {
@@ -537,9 +574,12 @@ async function alreadyApplied(
       // must be allowed to re-plan. Only an applied tx blocks new ids.
       if (row.result === 'applied') txSeen.add(row.tx_id);
       try {
-        for (const result of JSON.parse(row.results_json) as OpResult[]) {
+        const results = JSON.parse(row.results_json) as RejectedResult[];
+        for (const { sale_hash: _hash, ...result } of results) {
           if (wanted.has(result.op_id)) out.set(result.op_id, result);
         }
+        if (row.result === 'rejected' && row.device_id === ctx.device.id)
+          prior.set(row.tx_id, results);
       } catch {
         // A malformed receipt must not re-apply the transaction; the txSeen check
         // below answers its requested ops as rejected instead.
@@ -615,7 +655,7 @@ async function alreadyApplied(
         out.set(op.op_id, { ...answer, server_rev: rev });
     }
   }
-  return { seen: out, rowsRead };
+  return { seen: out, rowsRead, prior };
 }
 
 function groupByTx(ops: PushOp[]): PushOp[][] {
@@ -1063,6 +1103,7 @@ export async function applyOps(
   let rowsRead = 0;
 
   const applied = await alreadyApplied(ctx, ops);
+  let prior = applied.prior;
   for (const [id, r] of applied.seen) final.set(id, r);
   rowsRead += applied.rowsRead;
   const fresh = ops.filter((o) => !applied.seen.has(o.op_id));
@@ -1099,6 +1140,7 @@ export async function applyOps(
       // `applied_tx` read and the batch. Re-read before planning again,
       // so a replay is answered from the receipt instead of being merged a second time.
       const again = await alreadyApplied(ctx, pending.flat());
+      prior = again.prior;
       rowsRead += again.rowsRead;
       for (const [id, result] of again.seen) final.set(id, result);
       pending = pending
@@ -1157,7 +1199,24 @@ export async function applyOps(
             pushed: true,
           });
         }
-        const planned = ops.map((op) => planOp(ctx, look, ops, op, groupAvg));
+        const recovery = ops.some((o) => o.sale_recovery)
+          ? await approvedSaleRecovery(
+              ctx,
+              look,
+              ops,
+              prior.get(ops[0]?.tx_id ?? ''),
+            )
+          : undefined;
+        const planned = ops.map((op) =>
+          planOp(
+            ctx,
+            look,
+            ops,
+            op,
+            groupAvg,
+            recovery?.sale === op ? recovery : undefined,
+          ),
+        );
         // A stored parent must not receive new children from a duplicate row. If every
         // `insert` in the transaction already exists this is a true replay (no side
         // effects); a partially existing insert set is a forged/invalid document and is
@@ -1341,19 +1400,27 @@ export async function applyOps(
     list.push(entry);
     rejectedByTx.set(entry.op.tx_id, list);
   }
-  const tail: D1PreparedStatement[] = [...rejectedByTx].map(([txId, entries]) =>
-    appliedTx(
-      db,
-      txId,
-      ctx.device.id,
-      ctx.now,
-      'rejected',
-      entries.map(({ op, code }) => ({
-        op_id: op.op_id,
-        result: 'rejected' as const,
-        error_code: code,
-      })),
-    ),
+  const tail: D1PreparedStatement[] = await Promise.all(
+    [...rejectedByTx].map(async ([txId, entries]) => {
+      const original = applied.prior.get(txId)?.[0]?.sale_hash;
+      const hash =
+        original === undefined
+          ? ((await saleHash(entries.map((e) => e.op))) ?? null)
+          : original;
+      return appliedTx(
+        db,
+        txId,
+        ctx.device.id,
+        ctx.now,
+        'rejected',
+        entries.map(({ op, code }, index) => ({
+          ...(index === 0 ? { sale_hash: hash } : {}),
+          op_id: op.op_id,
+          result: 'rejected' as const,
+          error_code: code,
+        })),
+      );
+    }),
   );
   for (const { op, code } of rejected) {
     final.set(op.op_id, {

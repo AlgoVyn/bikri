@@ -1041,6 +1041,9 @@ async function restoreRecoveryUnlocked(
           for (const row of rows) {
             if (
               row.device_id !== device.id ||
+              // The Worker alone can author this receipt. Replaying it as a
+              // client audit would reject the sale it is grouped with.
+              (tbl === 'audit_log' && row.action === 'sale_recovered') ||
               queued.has(`${tbl}:${row.id}`) ||
               failedKeys.has(`${tbl}:${row.id}`)
             )

@@ -25,6 +25,7 @@ import {
   staffForHistory,
 } from '../applyOpsShared.ts';
 import type { PushOp } from '../opSchema.ts';
+import type { SaleRecovery } from '../saleRecovery.ts';
 import { checkBundleSaleGroups } from './bundles.ts';
 import { deviceKnewAt } from './freshness.ts';
 
@@ -177,6 +178,7 @@ export function checkSalePolicy(
   deviceSeenAt: number,
   devicePrevSeenAt: number,
   deviceEnrolledAt: number,
+  recovery?: SaleRecovery,
 ): void {
   const n = (value: unknown) => Number(value ?? 0);
   if (!allowed('sale.create')) throw new Reject('FORBIDDEN');
@@ -397,7 +399,19 @@ export function checkSalePolicy(
       (look.shop?.cost_method ?? 'avg') === 'last'
         ? (costState?.last_cost ?? product?.last_cost ?? 0)
         : (costState?.avg_cost ?? product?.avg_cost ?? 0);
-    if ((product || costState) && costKnown) {
+    // A higher historical average can only make the below-cost test stricter.
+    // Never substitute a lower cost or waive deterministic same-push calculations.
+    const higherAverage =
+      recovery &&
+      product &&
+      product.kind !== 'bundle' &&
+      !line.bundle_id &&
+      look.shop?.cost_method === 'avg' &&
+      !costState?.pushed &&
+      unitCost > expectedCost;
+    if (higherAverage && typeof line.product_id === 'string')
+      recovery.refresh.add(line.product_id);
+    if ((product || costState) && costKnown && !higherAverage) {
       if (shopKnown) {
         if (unitCost !== expectedCost) throw new Reject('CONSTRAINT_FAILED');
       } else if (

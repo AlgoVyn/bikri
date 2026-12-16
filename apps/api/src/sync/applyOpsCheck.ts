@@ -63,6 +63,7 @@ import {
   supplierReturnLineTotal,
 } from './checks/suppliers.ts';
 import type { PushOp } from './opSchema.ts';
+import type { SaleRecovery } from './saleRecovery.ts';
 import { columnsSet } from './tables.ts';
 
 const COSTED_RECEIPT_REASONS = new Set([
@@ -183,6 +184,7 @@ export function checkOp(
   group: PushOp[],
   op: PushOp,
   costs: CostMap,
+  recovery?: SaleRecovery,
 ): void {
   /** An insert for a row D1 already has writes nothing and never proves a companion exists. */
   const existingLedgerInsert = (candidate: PushOp): boolean =>
@@ -412,6 +414,7 @@ export function checkOp(
             Number(ctx.deviceSeenAt ?? ctx.device.last_seen_at ?? 0),
             Number(ctx.devicePrevSeenAt ?? ctx.device.prev_seen_at ?? 0),
             Number(ctx.device.enrolled_at ?? 0),
+            recovery,
           );
           checkBackdatedSale(
             look,
@@ -419,7 +422,8 @@ export function checkOp(
             row,
             entryAt,
             ctx.now,
-            inRestoreRecovery(ctx, entryAt)
+            // An owner confirmed this rejected sale was rung on its entry day.
+            recovery || inRestoreRecovery(ctx, entryAt)
               ? entryAt
               : Math.max(
                   Number(ctx.device.last_seen_at ?? 0),

@@ -60,7 +60,9 @@ export function ConfirmDialog({
           <Dialog.Title className="text-title font-semibold">
             {titleText}
           </Dialog.Title>
-          <Dialog.Description>{bodyText}</Dialog.Description>
+          <Dialog.Description className="overflow-y-auto break-words">
+            {bodyText}
+          </Dialog.Description>
           <div className="flex flex-wrap justify-end gap-2">
             <Dialog.Close asChild>
               <button ref={cancelRef} type="button" className={buttonQuiet}>

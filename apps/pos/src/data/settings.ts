@@ -441,6 +441,7 @@ for (const action of [
   'reissue',
   'refund',
   'sale_backdated',
+  'sale_recovered',
   'discount_over_limit',
   'product_delete',
   'party_delete',

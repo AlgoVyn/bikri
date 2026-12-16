@@ -40,6 +40,13 @@ export const PushOpSchema = z.object({
   updated_by: z.string().max(40).nullable().optional(),
   /** When the till queued the op; used for the read-only cutoff (13 §7.2). */
   created_at: z.number().int().optional(),
+  /** Explicit owner approval on a previously rejected sale header only. */
+  sale_recovery: z
+    .object({
+      approved_by: Ulid,
+      rejected_op_ids: z.array(Ulid).min(1).max(200),
+    })
+    .optional(),
 });
 export type PushOp = z.infer<typeof PushOpSchema>;
 
