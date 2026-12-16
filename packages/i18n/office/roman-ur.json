@@ -1056,6 +1056,7 @@
       "action_ops_import": "Pending changes import",
       "action_pin_reset": "Malik ka PIN reset",
       "action_supplier_return": "Supplier ko wapsi",
+      "action_sale_recovered": "Mustarad sale bahaal hui",
       "action_sale_backdated": "Purani sale darj"
     },
     "about": {
@@ -1233,6 +1234,9 @@
     "rebuild_title": "Local data dobara banayein?",
     "rebuild_body": "Yeh baqi tabdeeliyan bhej kar local record se stock aur balance dobara banata hai. Sales aur bill delete nahin hote.",
     "rebuild_done": "Local data dobara ban gaya.",
+    "recover": "Sales aur din ki bandish bahaal karein",
+    "recover_body": "Sales ({{sales}}) • Din ki bandish ({{closes}}). Asal tareekh aur darj laagat manzoor karne se pehle yeh bill dekh lein. Laagat mojooda ausat se zyada ho sakti hai. Server har lain dain dobara check karega aur bahaal hone wali har sale ke liye aap ki manzoori darj karega. Bill — {{invoices}}",
+    "recover_confirm": "Manzoor kar ke dobara koshish karein",
     "failed_title": "Qabool nahin huin ({{count}})",
     "retry": "Dobara koshish",
     "discard": "Khatam karein",

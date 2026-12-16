@@ -378,6 +378,8 @@ export type OutboxEntry = {
   last_error?: string;
   /** Local-only marker for rows re-queued by restore recovery. */
   recovery?: boolean;
+  /** Owner-approved retry of this sale. Kept across lost push responses. */
+  sale_recovery?: { approved_by: string; rejected_op_ids: string[] };
 };
 
 export type KvRow = { key: string; value: unknown };

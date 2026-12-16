@@ -1056,6 +1056,7 @@
       "action_ops_import": "Pending changes imported",
       "action_pin_reset": "Owner PIN reset",
       "action_supplier_return": "Return to supplier",
+      "action_sale_recovered": "Rejected sale recovered",
       "action_sale_backdated": "Past sale recorded"
     },
     "about": {
@@ -1233,6 +1234,9 @@
     "rebuild_title": "Rebuild local data?",
     "rebuild_body": "This pushes waiting changes, then rebuilds stock levels and balances from local records. Sales and bills are not deleted.",
     "rebuild_done": "Local data rebuilt.",
+    "recover": "Recover sales and closes",
+    "recover_body": "Sales ({{sales}}) • Day closes ({{closes}}). Review these invoices before approving their original dates and recorded costs, which may be higher than the current average. The server checks each transaction again and logs your approval for each recovered sale. Invoices — {{invoices}}",
+    "recover_confirm": "Approve and retry",
     "failed_title": "Not accepted ({{count}})",
     "retry": "Retry",
     "discard": "Discard",

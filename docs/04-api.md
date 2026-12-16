@@ -259,6 +259,10 @@ export const PushOpSchema = z.object({
   changed_fields: z.array(z.string().max(40)).max(80).optional(),
   updated_by: z.string().max(40).nullable().optional(),
   created_at: z.number().int().optional(),
+  sale_recovery: z.object({
+    approved_by: Ulid,
+    rejected_op_ids: z.array(Ulid).min(1).max(200),
+  }).optional(),
 });
 
 export const PushBody = z.object({
@@ -275,6 +279,8 @@ export const PullQuery = z.object({
 ```
 
 `Ulid` and `RowId` are defined at the top of `opSchema.ts`. Every route parses its body/query before doing any work; parse failures become `400 VALIDATION_FAILED` with the failing path and no echoed input.
+
+Only the `sales` insert in an [owner-approved retry](03-sync.md#owner-recovery-of-rejected-sales-d-367) carries `sale_recovery`. The approval identifies an active owner in the authenticated device's shop and the complete prior rejection receipt. The response shape is unchanged. The server keeps the sale digest private.
 
 ## 5. Server-side checks beyond the request envelope
 

@@ -18,6 +18,11 @@ import { getDb } from '../data/db.ts';
 import { getKv, getRuntimeKv } from '../data/kv.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
+import {
+  type RecoveryGroup,
+  recoverSales,
+  recoveryGroups,
+} from '../data/saleRecovery.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { auditLog, writeAction, writeScope } from '../data/write.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
@@ -60,6 +65,7 @@ function SyncPageContent() {
   const [busy, setBusy] = useState(false);
   const [rebuildBusy, setRebuildBusy] = useState(false);
   const [rebuildOpen, setRebuildOpen] = useState(false);
+  const [review, setReview] = useState<RecoveryGroup[] | null>(null);
   const [storage, setStorage] = useState<{
     usage: number;
     persisted: boolean;
@@ -131,6 +137,10 @@ function SyncPageContent() {
   const readOnly = useReadOnly();
   if (!data) return null;
   const owner = role === 'owner';
+  const eligible =
+    owner && !readOnly && data.enrolled && data.device
+      ? recoveryGroups(data.failed, data.device.id)
+      : [];
 
   const discard = async (entries: OutboxEntry[]) => {
     const seqs = entries
@@ -304,6 +314,16 @@ function SyncPageContent() {
             <h2 className="text-title font-semibold">
               {t('syncpage.failed_title', { count: data.failed.length })}
             </h2>
+            {eligible.length > 0 ? (
+              <button
+                type="button"
+                className={buttonQuiet}
+                disabled={busy || rebuildBusy}
+                onClick={() => setReview(eligible)}
+              >
+                {t('syncpage.recover')}
+              </button>
+            ) : null}
             <ul className="flex flex-col divide-y divide-divider rounded-card border border-divider bg-surface">
               {data.failed.map((e) => (
                 <li
@@ -444,6 +464,36 @@ function SyncPageContent() {
         </section>
         {dialog}
       </div>
+      <ConfirmDialog
+        open={review !== null && owner && !readOnly}
+        onOpenChange={(open) => {
+          if (!open) setReview(null);
+        }}
+        title={t('syncpage.recover')}
+        body={t('syncpage.recover_body', {
+          sales: review?.filter((g) => g.header.tbl === 'sales').length ?? 0,
+          closes:
+            review?.filter((g) => g.header.tbl === 'day_closes').length ?? 0,
+          invoices: review
+            ?.filter((g) => g.header.tbl === 'sales')
+            .map(({ header }) =>
+              [discardLabel(header), header.row?.business_date]
+                .filter(Boolean)
+                .join(' · '),
+            )
+            .join(', '),
+        })}
+        confirmLabel={t('syncpage.recover_confirm')}
+        onConfirm={() => {
+          if (!review || !owner || !staffId || readOnly) return;
+          setBusy(true);
+          setError(null);
+          void recoverSales(db, staffId, review)
+            .then(() => syncNow())
+            .catch(() => setError(t('errors.generic')))
+            .finally(() => setBusy(false));
+        }}
+      />
       <ConfirmDialog
         open={fileRemoveTarget !== null}
         onOpenChange={(open) => {

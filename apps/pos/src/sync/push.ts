@@ -36,6 +36,7 @@ export type WireOp = {
   changed_fields?: string[];
   updated_by?: string | null;
   created_at?: number;
+  sale_recovery?: OutboxEntry['sale_recovery'];
 };
 
 export function toWire(e: OutboxEntry): WireOp {
@@ -70,6 +71,7 @@ export function toWire(e: OutboxEntry): WireOp {
     kind: 'insert',
     row: e.row ?? {},
     created_at: e.created_at,
+    ...(e.sale_recovery ? { sale_recovery: e.sale_recovery } : {}),
   };
 }
 
@@ -296,6 +298,7 @@ async function pushAllUnlocked(
               rejectedRows.push({
                 ...current,
                 status: 'failed',
+                sale_recovery: undefined,
                 last_error: r.error_code ?? 'REJECTED',
                 sending_at: undefined,
                 claim_token: undefined,
@@ -447,6 +450,19 @@ async function pushAllUnlocked(
                 if (local && shadowRev > localRev && shadowRev >= serverRev) {
                   liveByKey.set(key, shadow.row as Record<string, unknown>);
                   queueRowPut(entry.tbl, entry.row_id, shadow.row);
+                } else if (
+                  local &&
+                  entry.tbl === 'products' &&
+                  shadowRev === localRev &&
+                  shadowRev >= serverRev &&
+                  Number.isSafeInteger(shadow.row.avg_cost) &&
+                  shadow.row.avg_cost !== local.avg_cost
+                ) {
+                  // A costed receipt can publish its final average at the same
+                  // revision as the product edit. The pull cursor has passed it.
+                  const settled = { ...local, avg_cost: shadow.row.avg_cost };
+                  liveByKey.set(key, settled);
+                  queueRowPut(entry.tbl, entry.row_id, settled);
                 }
               }
               queueShadowDelete(entry.tbl, entry.row_id);

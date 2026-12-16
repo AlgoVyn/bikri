@@ -16,11 +16,13 @@ import i18n from 'i18next';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDb } from '../data/db.ts';
 import { setKv } from '../data/kv.ts';
+import { deviceInfo } from '../data/localTenant.ts';
 import { seedReadyShop, seedTodaySales, unlockAs } from '../dev/seed.ts';
 import { initI18n, setLanguage } from '../i18n/i18n.ts';
 import { resetUpdateStore, setUpdateReady } from '../pwa/updateStore.ts';
 import { routeTree } from '../routeTree.gen.ts';
 import { useSession } from '../state/session.ts';
+import { SyncEngine } from '../sync/engine.ts';
 import { PENDING_DOT_STALE_MS, staffStatusDotClass } from './TopBarParts.tsx';
 
 async function renderAt(entry: string) {
@@ -421,6 +423,55 @@ describe('app shell', () => {
     expect(
       await screen.findByRole('heading', { name: 'A-A-1' }, { timeout: 5000 }),
     ).toBeTruthy();
+  });
+
+  it('asks the owner to review failed invoices before requeuing the whole sale', async ({
+    onTestFinished,
+  }) => {
+    // Inspect the queue without starting a real background push for the test token.
+    const start = vi.spyOn(SyncEngine, 'start').mockResolvedValue(null);
+    onTestFinished(() => {
+      start.mockRestore();
+    });
+    const user = userEvent.setup();
+    const ownerId = await unlockAs('owner');
+    const db = getDb();
+    const device = await deviceInfo(db);
+    await setKv(db, 'device_token', 'test-token');
+    await db.outbox.bulkAdd(
+      (['sales', 'sale_lines'] as const).map((tbl) => ({
+        tbl,
+        tx_id: 'bill',
+        op_id: tbl,
+        row_id: tbl,
+        kind: 'insert' as const,
+        row: { id: tbl, device_id: device?.id, invoice_no: 'INV-A-129' },
+        status: 'failed' as const,
+        attempts: 1,
+        last_error: 'CONSTRAINT_FAILED',
+        created_at: Date.now(),
+      })),
+    );
+    await renderAt(`${BASE_PATH}/settings/sync`);
+    const button = await screen.findByRole('button', {
+      name: 'Recover sales and closes',
+    });
+    await user.click(button);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('INV-A-129');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await db.outbox.where('status').equals('failed').count()).toBe(2);
+    await user.click(button);
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Approve and retry',
+      }),
+    );
+    await waitFor(async () => {
+      const entries = await db.outbox.where('tx_id').equals('bill').toArray();
+      expect(entries.map((e) => e.status)).toEqual(['pending', 'pending']);
+      expect(entries[0]?.sale_recovery?.approved_by).toBe(ownerId);
+    });
   });
 
   it('shows the owner Rebuild local data action on Sync and records cache_rebuilt (POS-L1)', async () => {

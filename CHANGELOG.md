@@ -2,6 +2,13 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.40] — 2026-12-16
+
+### Recover rejected sales and linked day closes
+- Owners can review failed invoices in Settings → Sync and retry the original transactions in order. The server checks the rejection receipt, records each recovered sale and sends the current product average back to the till. Bills, payments, stock movements and historical costs keep their original values.
+- The till now keeps the server average when a pending product edit settles at the same revision as a parked server update.
+- No database migration. Schema version stays 11.
+
 ## [1.2.39] — 2026-12-15
 
 ### Sync safety fixes, bundle stock prices & customer polish
