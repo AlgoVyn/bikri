@@ -654,6 +654,29 @@ describe('operator tenants (04 §3.7, screens/19)', () => {
     ).toBe(1);
   });
 
+  it('shows the latest app version a device reports in the operator console', async () => {
+    const a = await seedShop('Version A');
+    const b = await seedShop('Version B');
+    const reported = await api('/me', {
+      token: a.till.token,
+      headers: { 'x-bikri-app': '1.2.42' },
+    });
+    expect(reported.status).toBe(200);
+    const devicesA = await json<{
+      devices: { id: string; app_version: string | null }[];
+    }>(await api(`/admin/tenants/${a.tenantId}/devices`));
+    expect(
+      devicesA.devices.find((device) => device.id === a.till.id)?.app_version,
+    ).toBe('1.2.42');
+    // Another tenant's device with the same shared fixture ids stays untouched.
+    const devicesB = await json<{
+      devices: { id: string; app_version: string | null }[];
+    }>(await api(`/admin/tenants/${b.tenantId}/devices`));
+    expect(
+      devicesB.devices.find((device) => device.id === b.till.id)?.app_version,
+    ).toBeNull();
+  });
+
   it('owners, devices, enrolment branches and files stay inside the tenant (I11)', async () => {
     const a = await seedShop('Scope A');
     const b = await seedShop('Scope B');

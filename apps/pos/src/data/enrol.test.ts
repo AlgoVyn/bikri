@@ -1,3 +1,4 @@
+import { APP_VERSION, CLIENT_SCHEMA_VERSION } from '@bikri/core';
 import { deleteTenantDb, openTenantDb } from '@bikri/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeServer } from '../sync/fakeServer.ts';
@@ -334,6 +335,10 @@ describe('file queue (T-033)', () => {
       `/files/product_image/01J0000000000000000000000A/${'a'.repeat(64)}`,
     );
     expect(put?.headers.get('authorization')).toBe('Bearer tok');
+    expect(put?.headers.get('x-bikri-app')).toBe(APP_VERSION);
+    expect(put?.headers.get('x-bikri-schema')).toBe(
+      String(CLIENT_SCHEMA_VERSION),
+    );
     expect(
       server.log.some((l) => l.path === `/files/logo/shop/${'b'.repeat(64)}`),
     ).toBe(true);
@@ -374,6 +379,13 @@ describe('file queue (T-033)', () => {
         ? { status: 200, json: { ok: 1 } }
         : { status: 404, json: {} };
     expect(await fetchRemoteFile(db, 'products/x/y.webp')).not.toBeNull();
+    const get = server.log.find(
+      (l) => l.method === 'GET' && l.path === '/files/products/x/y.webp',
+    );
+    expect(get?.headers.get('x-bikri-app')).toBe(APP_VERSION);
+    expect(get?.headers.get('x-bikri-schema')).toBe(
+      String(CLIENT_SCHEMA_VERSION),
+    );
     expect(await fetchRemoteFile(db, 'products/x/z.webp')).toBeNull();
     server.online = false;
     expect(await fetchRemoteFile(db, 'products/x/y.webp')).toBeNull();

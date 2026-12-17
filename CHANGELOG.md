@@ -2,6 +2,13 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.42] — 2026-12-17
+
+### Live device app versions & print agent 0.1.14
+- **Device version reporting:** Tills now send `X-Bikri-App` on every device request (sync, shop-admin and file transfer), so the Worker updates `devices.app_version` instead of keeping the version registered at enrolment. The operator console and Settings → Devices show each device's latest reported version once the 15-minute report window allows an update.
+- **Print agent 0.1.14:** Published the previously unshipped agent changes: optional multi-page driver jobs (`pages[]`/`multiPage`), lower-memory NRGBA image conversion, CUPS stale-while-revalidate printer caching, 64 KiB Windows raw writes, clean force-shutdown cancellation, single-pass auth hashing, and a local UI with 44 px controls and explicit unpair confirmation. The wizard download links and installer fallback now point to `print-agent-v0.1.14`; protocol 1 and the 0.1.9/0.1.12 minimums are unchanged.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.41] — 2026-12-17
 
 ### Layout polish, payment notes & statement references

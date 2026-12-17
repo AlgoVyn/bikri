@@ -1,5 +1,5 @@
 /** File queue upload and download (T-033, 04 §3.5–3.6). R2 keys get the tenant prefix on the server. */
-import { API_BASE } from '@bikri/core';
+import { API_BASE, APP_VERSION, CLIENT_SCHEMA_VERSION } from '@bikri/core';
 import type { BikriDb } from '@bikri/db';
 import { putFile } from '../data/fileCache.ts';
 import {
@@ -49,6 +49,8 @@ async function uploadQueuedUnlocked(
           headers: {
             authorization: `Bearer ${token}`,
             'content-type': e.blob.type || 'image/webp',
+            'x-bikri-app': APP_VERSION,
+            'x-bikri-schema': String(CLIENT_SCHEMA_VERSION),
             ...(e.staff_id ? { 'x-bikri-staff': e.staff_id } : {}),
           },
           body: e.blob,
@@ -147,7 +149,11 @@ async function downloadRemoteFile(
     const res = await fetch(
       `${API_BASE}/files/${key.split('/').map(encodeURIComponent).join('/')}`,
       {
-        headers: { authorization: `Bearer ${token}` },
+        headers: {
+          authorization: `Bearer ${token}`,
+          'x-bikri-app': APP_VERSION,
+          'x-bikri-schema': String(CLIENT_SCHEMA_VERSION),
+        },
         credentials: 'omit',
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       },
