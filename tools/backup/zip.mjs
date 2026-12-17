@@ -147,12 +147,52 @@ export function createStreamingZip(outPath, now = Date.now()) {
   const centrals = [];
   let offset = 0;
   let closed = false;
-  const writeAll = (bytes) => {
+  const writeAt = (bytes, position) => {
     let at = 0;
     while (at < bytes.length) {
-      at += writeSync(fd, bytes, at, bytes.length - at);
+      at += writeSync(fd, bytes, at, bytes.length - at, position + at);
     }
   };
+  const writeAll = (bytes) => {
+    writeAt(bytes, offset);
+    offset += bytes.length;
+  };
+  const makeLocalHeader = (name, crc, size) =>
+    concat([
+      u32(SIG_LOCAL),
+      u16(VERSION),
+      u16(FLAG_UTF8),
+      u16(0),
+      u16(dos.time),
+      u16(dos.date),
+      u32(crc),
+      u32(size),
+      u32(size),
+      u16(name.length),
+      u16(0),
+      name,
+    ]);
+  const makeCentral = (name, crc, size, at) =>
+    concat([
+      u32(SIG_CENTRAL),
+      u16(VERSION),
+      u16(VERSION),
+      u16(FLAG_UTF8),
+      u16(0),
+      u16(dos.time),
+      u16(dos.date),
+      u32(crc),
+      u32(size),
+      u32(size),
+      u16(name.length),
+      u16(0),
+      u16(0),
+      u16(0),
+      u16(0),
+      u32(0),
+      u32(at),
+      name,
+    ]);
   return {
     add(name, data) {
       if (centrals.length >= 0xffff)
@@ -169,7 +209,45 @@ export function createStreamingZip(outPath, now = Date.now()) {
       writeAll(localHeader);
       writeAll(data);
       centrals.push(central);
-      offset += entryLength;
+    },
+    /**
+     * Begins a STORE entry whose bytes arrive in bounded chunks. The local header is
+     * patched with the incremental CRC and size when `end()` is called.
+     */
+    begin(name) {
+      if (centrals.length >= 0xffff)
+        throw new RangeError('ZIP32 supports at most 65,535 entries');
+      const nameBytes = encoder.encode(name);
+      if (nameBytes.length > 0xffff)
+        throw new RangeError(`ZIP entry name is too long: ${name}`);
+      const entryOffset = offset;
+      const header = makeLocalHeader(nameBytes, 0, 0);
+      writeAll(header);
+      let crc = 0;
+      let size = 0;
+      let ended = false;
+      return {
+        write(data) {
+          if (ended) throw new Error('ZIP entry already ended');
+          const bytes = typeof data === 'string' ? encoder.encode(data) : data;
+          if (bytes.length === 0) return;
+          if (entryOffset + header.length + size + bytes.length > 0xfffffffe)
+            throw new RangeError('ZIP entry too large (ZIP32)');
+          crc = nodeCrc32(bytes, crc) >>> 0;
+          size += bytes.length;
+          writeAll(bytes);
+        },
+        end() {
+          if (ended) return;
+          ended = true;
+          if (entryOffset + header.length + size > 0xfffffffe)
+            throw new RangeError('ZIP entry too large (ZIP32)');
+          writeAt(u32(crc), entryOffset + 14);
+          writeAt(u32(size), entryOffset + 18);
+          writeAt(u32(size), entryOffset + 22);
+          centrals.push(makeCentral(nameBytes, crc, size, entryOffset));
+        },
+      };
     },
     finish() {
       if (closed) return;
@@ -177,8 +255,8 @@ export function createStreamingZip(outPath, now = Date.now()) {
       try {
         const central = concat(centrals);
         const end = buildEocd(centrals.length, central.length, offset);
-        writeAll(central);
-        writeAll(end);
+        writeAt(central, offset);
+        writeAt(end, offset + central.length);
       } finally {
         closeSync(fd);
       }

@@ -20,6 +20,7 @@ import {
   reportBundle,
   type SlowMover,
   slowMoversReport,
+  summaryOnlyBundle,
 } from '../data/reportBundle.ts';
 import type { ReportRange } from '../data/reports.ts';
 import { dbFor, dropDb } from '../workerDb.ts';
@@ -42,8 +43,8 @@ export type ReportWorkerResponse = {
 
 type ReportCache = {
   key: string;
-  base: ReportBundle;
-  slow?: SlowMover[];
+  summary?: ReportBundle;
+  full?: ReportBundle;
 };
 let reportCache: ReportCache | null = null;
 /**
@@ -51,6 +52,14 @@ let reportCache: ReportCache | null = null;
  * data version and business day so fetching slow movers never recomputes the bundle.
  */
 let slowCache: { key: string; items: SlowMover[] } | null = null;
+
+const slowKeyFor = (request: ReportWorkerRequest, today: string): string =>
+  JSON.stringify({
+    tenantId: request.tenantId,
+    version: request.version,
+    today,
+    timeZone: request.options.timeZone,
+  });
 
 async function compute(
   request: ReportWorkerRequest,
@@ -83,29 +92,51 @@ async function compute(
       version,
       timeZone: options.timeZone,
       today,
-      summaryOnly: Boolean(options.summaryOnly),
     });
     let cached =
       reportCache !== null && reportCache.key === key ? reportCache : null;
     if (cached === null) {
-      const baseOptions: ReportOptions = { ...options, slowMovers: false };
-      const base = await reportBundle(db, range, baseOptions);
-      cached = { key, base, slow: undefined };
+      cached = { key };
       reportCache = cached;
     }
-    let slow = cached.slow;
+    let bundle: ReportBundle;
+    if (options.summaryOnly === true) {
+      if (cached.summary === undefined && cached.full !== undefined) {
+        cached.summary = summaryOnlyBundle(cached.full);
+      }
+      if (cached.summary === undefined) {
+        cached.summary = await reportBundle(db, range, {
+          ...options,
+          slowMovers: false,
+          summaryOnly: true,
+        });
+      }
+      bundle = cached.summary;
+    } else {
+      if (cached.full === undefined) {
+        cached.full = await reportBundle(db, range, {
+          ...options,
+          slowMovers: false,
+          summaryOnly: false,
+        });
+        cached.summary ??= summaryOnlyBundle(cached.full);
+      }
+      bundle = cached.full;
+    }
     if (options.slowMovers === true) {
+      let slow: SlowMover[] | undefined;
+      if (slowCache?.key === slowKeyFor(request, today)) slow = slowCache.items;
       slow ??= await slowMoversReport(db, today);
-      cached.slow = slow;
+      slowCache = { key: slowKeyFor(request, today), items: slow };
       return {
         id,
         bundle: {
-          ...cached.base,
-          products: { ...cached.base.products, slowMovers: slow },
+          ...bundle,
+          products: { ...bundle.products, slowMovers: slow },
         },
       };
     }
-    return { id, bundle: cached.base };
+    return { id, bundle };
   } catch (error) {
     if (db !== null) dropDb(db);
     return {

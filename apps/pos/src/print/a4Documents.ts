@@ -14,6 +14,7 @@ import {
   type ReceiptShop,
 } from '@bikri/printer';
 import { loadDayCloseReceipt } from '../data/dayCloseReceipt.ts';
+import { shopLogoBitmap } from '../data/logoBitmap.ts';
 import { deliveryDetail } from '../data/purchases.ts';
 import { loadQuotationReceipt } from '../data/quotationReceipt.ts';
 import {
@@ -38,15 +39,14 @@ async function context(
   db: BikriDb,
   preloadedReceiptLanguage?: string,
 ): Promise<A4Context> {
-  const [shopResult, logoRow, printerRow] = await Promise.all([
+  const [shopResult, logo, printerRow] = await Promise.all([
     preloadedReceiptLanguage !== undefined
       ? Promise.resolve({ receiptLanguage: preloadedReceiptLanguage })
       : receiptShop(db),
-    db.kv.get('logo_bitmap'),
+    shopLogoBitmap(db),
     db.kv.get('printer'),
   ]);
   const lang = resolveReceiptLanguage(shopResult.receiptLanguage);
-  const logo = (logoRow?.value ?? null) as RasterSource | null;
   const printer = (printerRow?.value ?? null) as PrinterKv | null;
   return {
     lang,

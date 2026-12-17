@@ -371,6 +371,16 @@ function emptySections(): Pick<
   };
 }
 
+/** Summary-only shape derived from a complete bundle (worker cache reuse). */
+export function summaryOnlyBundle(bundle: ReportBundle): ReportBundle {
+  return {
+    range: bundle.range,
+    summary: bundle.summary,
+    ...emptySections(),
+    taxEnabled: bundle.taxEnabled,
+  };
+}
+
 /** All report tabs for one range, computed on the device from Dexie (screens/16). */
 export async function reportBundle(
   db: BikriDb,

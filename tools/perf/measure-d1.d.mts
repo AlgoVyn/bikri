@@ -3,6 +3,7 @@ export type FixtureRow = { id: string; [key: string]: unknown };
 export function parseArgs(argv: string[]): Record<string, unknown>;
 export function bytes(db: unknown): number;
 export function isoDate(at: number): string;
+export function fullId(prefix: string, ...parts: (string | number)[]): string;
 export function productRow(
   tenant: string,
   index: number,

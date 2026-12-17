@@ -43,9 +43,41 @@ export function isoDate(at) {
   return new Date(at).toISOString().slice(0, 10);
 }
 
+const ID_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/**
+ * Deterministic 26-character Crockford-base32 identifier (valid ULID shape, matching
+ * the length and alphabet Bikri stores) derived from a stable logical key.
+ */
+export function fullId(prefix, ...parts) {
+  const text = `${prefix.toUpperCase()}|${parts.map(String).join('|')}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  let h3 = 0x85ebca6b;
+  let h4 = 0xc2b2ae35;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ c, 0x85ebca6b) >>> 0;
+    h3 = Math.imul(h3 ^ c, 0x27d4eb2f) >>> 0;
+    h4 = Math.imul(h4 ^ c, 0x165667b1) >>> 0;
+  }
+  let value =
+    (BigInt(h1) << 96n) |
+    (BigInt(h2) << 64n) |
+    (BigInt(h3) << 32n) |
+    BigInt(h4);
+  let out = '';
+  for (let i = 0; i < 26; i += 1) {
+    out = ID_ALPHABET[Number(value & 31n)] + out;
+    value >>= 5n;
+  }
+  return out;
+}
+
 export function productRow(tenant, index, now) {
   return {
-    id: `p-${tenant}-${index}`,
+    id: fullId('P', tenant, index),
     name_en: `Product ${index}`,
     name_ur: '',
     brand: 'Perf',
@@ -73,7 +105,7 @@ export function productRow(tenant, index, now) {
 
 export function customerRow(tenant, index, now) {
   return {
-    id: `c-${tenant}-${index}`,
+    id: fullId('C', tenant, index),
     name: `Customer ${index}`,
     phone: `+92300${String(index).padStart(7, '0')}`,
     address: '',
@@ -89,7 +121,7 @@ export function customerRow(tenant, index, now) {
 }
 
 export function saleRows(tenant, bill, products, customer, day) {
-  const saleId = `s-${tenant}-${bill}`;
+  const saleId = fullId('S', tenant, bill);
   const unit = 100_000 + (bill % 50) * 1_000;
   const total = 3 * unit;
   const paid = Math.floor(total / 2);
@@ -98,9 +130,9 @@ export function saleRows(tenant, bill, products, customer, day) {
     id: saleId,
     invoice_no: `INV-${tenant}-${bill}`,
     invoice_seq: bill,
-    branch_id: `b-${tenant}`,
-    device_id: `d-${tenant}`,
-    staff_id: `st-${tenant}`,
+    branch_id: fullId('B', tenant),
+    device_id: fullId('D', tenant),
+    staff_id: fullId('W', tenant),
     customer_id: customer,
     business_date: isoDate(day),
     created_at: day,
@@ -126,7 +158,7 @@ export function saleRows(tenant, bill, products, customer, day) {
     note: '',
   };
   const lines = [0, 1, 2].map((n) => ({
-    id: `l-${tenant}-${bill}-${n}`,
+    id: fullId('L', tenant, bill, n),
     sale_id: saleId,
     line_no: n + 1,
     product_id: products[(bill * 3 + n) % products.length],
@@ -150,7 +182,7 @@ export function saleRows(tenant, bill, products, customer, day) {
     created_at: day,
   }));
   const payment = {
-    id: `pay-${tenant}-${bill}`,
+    id: fullId('Y', tenant, bill),
     direction: 'in',
     method: 'cash',
     purpose: 'sale',
@@ -165,28 +197,28 @@ export function saleRows(tenant, bill, products, customer, day) {
     party_type: null,
     party_id: null,
     note: '',
-    branch_id: `b-${tenant}`,
-    device_id: `d-${tenant}`,
-    staff_id: `st-${tenant}`,
+    branch_id: fullId('B', tenant),
+    device_id: fullId('D', tenant),
+    staff_id: fullId('W', tenant),
     business_date: isoDate(day),
     created_at: day,
   };
   const ledger = {
-    id: `le-${tenant}-${bill}`,
+    id: fullId('E', tenant, bill),
     party_type: 'customer',
     party_id: customer,
     amount: udhaar,
     source_type: 'sale',
     source_id: saleId,
     note: '',
-    branch_id: `b-${tenant}`,
-    device_id: `d-${tenant}`,
-    staff_id: `st-${tenant}`,
+    branch_id: fullId('B', tenant),
+    device_id: fullId('D', tenant),
+    staff_id: fullId('W', tenant),
     business_date: isoDate(day),
     created_at: day,
   };
   const movements = lines.map((line, n) => ({
-    id: `sm-${tenant}-${bill}-${n}`,
+    id: fullId('M', tenant, bill, n),
     product_id: line.product_id,
     qty_delta_milli: -1000,
     reason_code: 'sale',
@@ -194,9 +226,9 @@ export function saleRows(tenant, bill, products, customer, day) {
     ref_id: saleId,
     unit_cost: null,
     note: '',
-    branch_id: `b-${tenant}`,
-    device_id: `d-${tenant}`,
-    staff_id: `st-${tenant}`,
+    branch_id: fullId('B', tenant),
+    device_id: fullId('D', tenant),
+    staff_id: fullId('W', tenant),
     business_date: isoDate(day),
     created_at: day,
   }));
@@ -225,7 +257,7 @@ export function insert(db, table, row) {
   prepareCached(db, sql).run(...fields.map((field) => row[field]));
 }
 
-function writeBill(db, tenant, bill, products, customer, day) {
+function writeBill(db, tenant, tenantId, bill, products, customer, day) {
   const { sale, lines, payment, ledger, movements } = saleRows(
     tenant,
     bill,
@@ -233,13 +265,13 @@ function writeBill(db, tenant, bill, products, customer, day) {
     customer,
     day,
   );
-  insert(db, 'sales', { tenant_id: tenant, ...sale });
+  insert(db, 'sales', { tenant_id: tenantId, ...sale });
   for (const line of lines)
-    insert(db, 'sale_lines', { tenant_id: tenant, ...line });
-  insert(db, 'payments', { tenant_id: tenant, ...payment });
-  insert(db, 'ledger_entries', { tenant_id: tenant, ...ledger });
+    insert(db, 'sale_lines', { tenant_id: tenantId, ...line });
+  insert(db, 'payments', { tenant_id: tenantId, ...payment });
+  insert(db, 'ledger_entries', { tenant_id: tenantId, ...ledger });
   for (const movement of movements)
-    insert(db, 'stock_movements', { tenant_id: tenant, ...movement });
+    insert(db, 'stock_movements', { tenant_id: tenantId, ...movement });
   const all = [
     ['sales', sale],
     ...lines.map((line) => ['sale_lines', line]),
@@ -253,26 +285,26 @@ function writeBill(db, tenant, bill, products, customer, day) {
   );
   for (const [table, row] of all) {
     changeLogStmt.run(
-      tenant,
+      tenantId,
       table,
       row.id,
       'upsert',
       JSON.stringify(row),
-      `d-${tenant}`,
+      fullId('D', tenant),
       day,
     );
   }
   const results = Array.from({ length: 9 }, (_, index) => ({
-    op_id: `op-${tenant}-${bill}-${index}`,
+    op_id: fullId('O', tenant, bill, index),
     result: 'applied',
   }));
   prepareCached(
     db,
     'INSERT INTO applied_tx (tenant_id, tx_id, device_id, applied_at, result, results_json) VALUES (?, ?, ?, ?, ?, ?)',
   ).run(
-    tenant,
-    `tx-${tenant}-${bill}`,
-    `d-${tenant}`,
+    tenantId,
+    fullId('X', tenant, bill),
+    fullId('D', tenant),
     day,
     'applied',
     JSON.stringify(results),
@@ -290,36 +322,41 @@ export function measure({ bills = 20_000, days = 120 } = {}) {
       db.exec(readFileSync(join(ROOT, 'packages/db/migrations', name), 'utf8'));
     // Sizing only: no need to materialise every parent row.
     db.exec('PRAGMA foreign_keys = OFF');
-    const tenants = ['perf-a', 'perf-b'];
-    const products = [];
-    const customers = [];
-    for (const tenant of tenants) {
+    const tenantKeys = ['perf-a', 'perf-b'];
+    const productsByTenant = new Map();
+    const customersByTenant = new Map();
+    for (const key of tenantKeys) {
+      const tenantId = fullId('T', key);
       db.prepare(
         'INSERT INTO tenants (id, slug, display_name, restore_epoch, created_by_email, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      ).run(tenant, tenant, tenant, String(NOW), 'operator@test', NOW, NOW);
+      ).run(tenantId, key, key, String(NOW), 'operator@test', NOW, NOW);
+      const mine = [];
+      const myCustomers = [];
       for (let i = 0; i < 1000; i += 1) {
-        const row = productRow(tenant, i, NOW);
-        products.push(row.id);
-        insert(db, 'products', { tenant_id: tenant, ...row });
+        const row = productRow(key, i, NOW);
+        mine.push(row.id);
+        insert(db, 'products', { tenant_id: tenantId, ...row });
       }
       for (let i = 0; i < 500; i += 1) {
-        const row = customerRow(tenant, i, NOW);
-        customers.push(row.id);
-        insert(db, 'customers', { tenant_id: tenant, ...row });
+        const row = customerRow(key, i, NOW);
+        myCustomers.push(row.id);
+        insert(db, 'customers', { tenant_id: tenantId, ...row });
       }
+      productsByTenant.set(key, mine);
+      customersByTenant.set(key, myCustomers);
     }
     const baseline = bytes(db);
     db.exec('BEGIN');
-    for (const tenant of tenants) {
-      const mine = products.filter((id) => id.startsWith(`p-${tenant}-`));
-      const myCustomers = customers.filter((id) =>
-        id.startsWith(`c-${tenant}-`),
-      );
+    for (const key of tenantKeys) {
+      const tenantId = fullId('T', key);
+      const mine = productsByTenant.get(key) ?? [];
+      const myCustomers = customersByTenant.get(key) ?? [];
       for (let bill = 1; bill <= bills; bill += 1) {
         const day = NOW - (bill % days) * DAY;
         writeBill(
           db,
-          tenant,
+          key,
+          tenantId,
           bill,
           mine,
           myCustomers[bill % myCustomers.length],
@@ -338,9 +375,10 @@ export function measure({ bills = 20_000, days = 120 } = {}) {
     // Separate the unbounded ledger tables from the retention-limited sync tables.
     db.exec('DELETE FROM change_log; DELETE FROM applied_tx; VACUUM');
     const unboundedFinal = bytes(db);
-    const baselinePerShop = baseline / tenants.length;
-    const unboundedPerShop = (unboundedFinal - baseline) / tenants.length;
-    const retainedPerShop = (retainedFinal - unboundedFinal) / tenants.length;
+    const baselinePerShop = baseline / tenantKeys.length;
+    const unboundedPerShop = (unboundedFinal - baseline) / tenantKeys.length;
+    const retainedPerShop =
+      (retainedFinal - unboundedFinal) / tenantKeys.length;
     const billsPerDay = bills / days;
     const bytesPerBill = unboundedPerShop / bills;
     // Reference shop = 150 bills/day. The retained sync tables are already at
@@ -353,7 +391,7 @@ export function measure({ bills = 20_000, days = 120 } = {}) {
       billsPerShop: bills,
       days,
       billsPerDay,
-      tenants: tenants.length,
+      tenants: tenantKeys.length,
       baselineBytes: baseline,
       retainedFinalBytes: retainedFinal,
       unboundedFinalBytes: unboundedFinal,

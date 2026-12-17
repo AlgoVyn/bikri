@@ -306,9 +306,36 @@ describe('settings helpers', () => {
     await updateShopLogo(db, logo, null, NOW + 1);
     expect((await db.shop.get('shop'))?.logo_key).toBe('shop/logo-abc123.png');
     expect((await db.kv.get('logo_bitmap'))?.value).toBeDefined();
+    expect((await db.kv.get('logo_bitmap_key'))?.value).toBe(
+      'shop/logo-abc123.png',
+    );
+    // Re-selecting the same image repairs a missing local bitmap (e.g. a restored
+    // or synced shop that only had shop.logo_key).
+    await db.kv.delete('logo_bitmap');
+    await db.kv.delete('logo_bitmap_key');
+    const outboxAtRepair = await db.outbox.count();
+    const filesAtRepair = await db.file_queue.count();
+    await updateShopLogo(db, logo, null, NOW + 1);
+    expect((await db.kv.get('logo_bitmap'))?.value).toBeDefined();
+    expect((await db.kv.get('logo_bitmap_key'))?.value).toBe(
+      'shop/logo-abc123.png',
+    );
+    expect(await db.outbox.count()).toBe(outboxAtRepair);
+    expect(await db.file_queue.count()).toBe(filesAtRepair);
+    // If the upload queue is empty, re-selecting the same logo queues the PNG again
+    // so another till can fetch it from R2.
+    await db.file_queue.clear();
+    await updateShopLogo(db, logo, null, NOW + 1);
+    expect(await db.file_queue.count()).toBe(1);
+    expect((await db.file_queue.toArray())[0]).toMatchObject({
+      kind: 'logo',
+      sha256: 'abc123',
+      status: 'pending',
+    });
     await updateShopLogo(db, null, 'st-1', NOW + 2);
     expect((await db.shop.get('shop'))?.logo_key).toBeNull();
     expect(await db.kv.get('logo_bitmap')).toBeUndefined();
+    expect(await db.kv.get('logo_bitmap_key')).toBeUndefined();
     // No-op branch and logo saves write neither an audit/file_queue row nor an outbox op.
     const outboxBefore = await db.outbox.count();
     const auditBefore = await db.audit_log.count();

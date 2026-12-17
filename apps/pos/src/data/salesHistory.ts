@@ -705,12 +705,15 @@ function csvStatus(status: string): string {
 export async function loadSaleLineDiscounts(
   src: TableSource,
   saleIds: readonly string[],
+  yieldTo?: () => Promise<void>,
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   const list = [...new Set(saleIds.filter((id) => id !== ''))];
   if (list.length === 0) return out;
   const table = src.table('sale_lines') as Table<SyncedRow>;
   for (let at = 0; at < list.length; at += 100) {
+    // Large exports read hundreds of groups; let queued page requests run between them.
+    await yieldTo?.();
     const chunk = list.slice(at, at + 100);
     const lines = await table.where('sale_id').anyOf(chunk).toArray();
     const bySale = new Map<string, SyncedRow[]>();

@@ -6,6 +6,7 @@
  */
 import type { BikriDb } from '@bikri/db';
 import { getKv, getRuntimeKv, setKv, setRuntimeKv } from '../data/kv.ts';
+import { ensureShopLogoBitmap } from '../data/logoBitmap.ts';
 import { onLocalWrite } from '../data/write.ts';
 import { deviceToken, OfflineError, SyncHttpError } from './client.ts';
 import { uploadQueued } from './files.ts';
@@ -325,6 +326,13 @@ export class SyncEngine {
         } catch (uploadError) {
           if (!(uploadError instanceof OfflineError)) throw uploadError;
         }
+      }
+      // Keep the local printer bitmap in step with a shop logo uploaded or removed
+      // on another till (the PNG lives in R2; only `logo_key` syncs in the shop row).
+      try {
+        await ensureShopLogoBitmap(this.db);
+      } catch {
+        // A failed logo refresh must not fail the data sync.
       }
       this.failures = 0;
       const sync = await this.recordSyncTime(

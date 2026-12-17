@@ -121,7 +121,7 @@ async function withRefundDates(
 export async function mergeRows(
   tx: Transaction,
   incoming: ServerRow[],
-  opts: { caches: boolean },
+  opts: { caches: boolean; snapshot?: boolean },
 ): Promise<number> {
   if (incoming.length === 0) return 0;
   const rows = await withRefundDates(tx, incoming);
@@ -231,7 +231,28 @@ export async function mergeRows(
     }
     if (tbl === 'sales') {
       // A sale is fetched even during a snapshot because its status is derived locally.
-      if ((await table.count()) === 0) {
+      // On a snapshot page, prove the page's primary-key range is disjoint from local
+      // sales with one key lookup before skipping the per-row status read. If any local
+      // key overlaps, keep the existing status-preserving path.
+      let disjointSnapshot = false;
+      if (opts.snapshot === true && list.length > 0) {
+        let minId = String(list[0]?.id ?? '');
+        let maxId = minId;
+        for (const row of list) {
+          const id = String(row.id);
+          if (id < minId) minId = id;
+          if (id > maxId) maxId = id;
+        }
+        const overlap = await table
+          .where(':id')
+          .between(minId, maxId, true, true)
+          .limit(1)
+          .firstKey();
+        disjointSnapshot = overlap === undefined;
+      }
+      if (disjointSnapshot) {
+        await write(list);
+      } else if ((await table.count()) === 0) {
         await write(list);
       } else {
         const locals = await table.bulkGet(list.map((row) => row.id));

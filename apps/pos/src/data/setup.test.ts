@@ -224,6 +224,9 @@ describe('finishSetup (screens/01)', () => {
     };
     expect(bitmap.width).toBe(1);
     expect(Array.from(bitmap.data)).toEqual([0]);
+    expect((await db.kv.get('logo_bitmap_key'))?.value).toBe(
+      `shop/logo-${'ab'.repeat(32)}.png`,
+    );
     db.close();
     await db.delete();
   });

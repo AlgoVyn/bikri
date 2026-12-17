@@ -6,6 +6,7 @@ import {
 } from '@bikri/db';
 import { getKv, setKv } from './kv.ts';
 import { defaultBranch, deviceInfo } from './localTenant.ts';
+import { LOGO_BITMAP_KEY, LOGO_BITMAP_SOURCE_KEY } from './logoBitmap.ts';
 import { createProduct, type NewProduct } from './products.ts';
 import { writeAction, writeScope } from './write.ts';
 
@@ -189,9 +190,11 @@ export async function finishSetup(
           status: 'pending',
           created_at: now,
         } as never);
-        await w
-          .table('kv')
-          .put({ key: 'logo_bitmap', value: logo.bitmap } as never);
+        const kv = w.table<{ key: string; value: unknown }, string>('kv');
+        await kv.bulkPut([
+          { key: LOGO_BITMAP_KEY, value: logo.bitmap },
+          { key: LOGO_BITMAP_SOURCE_KEY, value: logoKey },
+        ] as never);
       }
       await w.table('kv').delete('setup_draft');
       return { owner, product };

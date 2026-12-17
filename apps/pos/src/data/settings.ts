@@ -4,11 +4,12 @@ import {
   type PinHash,
   type Role,
 } from '@bikri/core';
-import type { BikriDb, MasterRow, SyncedRow } from '@bikri/db';
+import type { BikriDb, FileQueueEntry, MasterRow, SyncedRow } from '@bikri/db';
 import { csvCell } from '../lib/csv.ts';
 import { parseJsonObject } from '../lib/jsonObject.ts';
 import { isBusinessDate } from './dates.ts';
 import { deviceInfo } from './localTenant.ts';
+import { LOGO_BITMAP_KEY, LOGO_BITMAP_SOURCE_KEY } from './logoBitmap.ts';
 import { type LogoData, SHOP_GOVT_ID_MAX } from './setup.ts';
 import { shopTimeZoneValue } from './shopTimeZone.ts';
 import { auditLog, writeAction, writeScope } from './write.ts';
@@ -740,27 +741,43 @@ export async function updateShopLogo(
     async (w) => {
       const current = await w.table<MasterRow, string>('shop').get('shop');
       if (!current) throw new SettingsError('name');
-      if (String(current.logo_key ?? '') === String(logoKey ?? '')) return;
-      await w.update('shop', 'shop', { logo_key: logoKey });
+      const keyChanged =
+        String(current.logo_key ?? '') !== String(logoKey ?? '');
+      if (keyChanged) await w.update('shop', 'shop', { logo_key: logoKey });
       if (logo) {
-        await w.table('file_queue').add({
-          kind: 'logo',
-          target_id: 'shop',
-          blob: logo.png,
-          sha256: logo.sha256,
-          staff_id: actor,
-          status: 'pending',
-          created_at: now,
-        } as never);
-        await w
-          .table<{ key: string; value: unknown }, string>('kv')
-          .put({ key: 'logo_bitmap', value: logo.bitmap });
+        // A restored/synced shop can carry `logo_key` without the local bitmap;
+        // re-selecting the same image on this till must still restore it. Also
+        // re-queue the upload when no pending copy exists: the shop row can sync
+        // before the PNG upload finishes/fails, leaving other tills unable to fetch it.
+        const queue = w.table<FileQueueEntry, number>('file_queue');
+        const existing = await queue.toArray();
+        if (
+          !existing.some(
+            (entry) =>
+              entry.kind === 'logo' &&
+              entry.sha256 === logo.sha256 &&
+              (entry.status === 'pending' || entry.status === 'uploading'),
+          )
+        )
+          await queue.add({
+            kind: 'logo',
+            target_id: 'shop',
+            blob: logo.png,
+            sha256: logo.sha256,
+            staff_id: actor,
+            status: 'pending',
+            created_at: now,
+          });
+        const kv = w.table<{ key: string; value: unknown }, string>('kv');
+        await kv.bulkPut([
+          { key: LOGO_BITMAP_KEY, value: logo.bitmap },
+          { key: LOGO_BITMAP_SOURCE_KEY, value: logoKey },
+        ]);
       } else {
-        await w
-          .table<{ key: string; value: unknown }, string>('kv')
-          .delete('logo_bitmap');
+        const kv = w.table<{ key: string; value: unknown }, string>('kv');
+        await kv.bulkDelete([LOGO_BITMAP_KEY, LOGO_BITMAP_SOURCE_KEY]);
       }
-      if (w.opCount > 0)
+      if (keyChanged)
         await auditLog(w, {
           action: 'shop_change',
           entity: 'shop',

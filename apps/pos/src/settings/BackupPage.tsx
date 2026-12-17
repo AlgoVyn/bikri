@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { buttonPrimary, buttonQuiet } from '../components/classes.ts';
 import { CloudIcon } from '../components/icons.tsx';
@@ -8,6 +8,7 @@ import { getDb } from '../data/db.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 import type { ShopExportProgress } from '../data/shopExport.ts';
+import type { ShopExportHandle } from '../data/shopExportClient.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { downloadBlob } from '../lib/download.ts';
 import { rememberPersistentStorage } from '../pwa/persist.ts';
@@ -50,6 +51,8 @@ function BackupContent() {
     enrolled;
   const [building, setBuilding] = useState(false);
   const [progress, setProgress] = useState<ShopExportProgress | null>(null);
+  const activeExport = useRef<ShopExportHandle | null>(null);
+  const mounted = useRef(true);
   const [done, setDone] = useState<string | null>(null);
   const [serverBuilding, setServerBuilding] = useState(false);
   const [serverDone, setServerDone] = useState<string | null>(null);
@@ -59,6 +62,14 @@ function BackupContent() {
     void Promise.resolve(navigator.storage?.persisted?.())
       .then((value) => setPersisted(value ?? false))
       .catch(() => setPersisted(false));
+  }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      activeExport.current?.cancel();
+      activeExport.current = null;
+    };
   }, []);
   const askPersist = async () => {
     await rememberPersistentStorage();
@@ -80,19 +91,33 @@ function BackupContent() {
     setDone(null);
     setProgress(null);
     try {
-      const { buildShopExport } = await import('../data/shopExport.ts');
-      const result = await buildShopExport(getDb(), {
+      const { exportShopInWorker } = await import(
+        '../data/shopExportClient.ts'
+      );
+      if (!mounted.current) return;
+      const handle = exportShopInWorker(getDb().tenantId, {
         onProgress: setProgress,
       });
+      activeExport.current = handle;
+      const result = await handle.promise;
+      if (!mounted.current) return;
       downloadBlob(result.filename, result.blob);
       setDone(result.filename);
       toast.push(t('office.backup.done'));
-    } catch {
-      toast.push(t('office.backup.error'), 'error');
+    } catch (error) {
+      if ((error as Error).name !== 'AbortError' && mounted.current)
+        toast.push(t('office.backup.error'), 'error');
     } finally {
-      setBuilding(false);
-      setProgress(null);
+      if (mounted.current) {
+        activeExport.current = null;
+        setBuilding(false);
+        setProgress(null);
+      }
     }
+  };
+
+  const cancelDownload = () => {
+    activeExport.current?.cancel();
   };
 
   const downloadServer = async () => {
@@ -148,17 +173,28 @@ function BackupContent() {
           <p className="mt-1 text-small text-text-muted">
             {t('office.backup.hint')}
           </p>
-          <button
-            type="button"
-            className={`${buttonPrimary} mt-3`}
-            disabled={building}
-            aria-busy={building}
-            onClick={() => void download()}
-          >
-            {building
-              ? t('office.backup.building')
-              : t('office.backup.download')}
-          </button>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={buttonPrimary}
+              disabled={building}
+              aria-busy={building}
+              onClick={() => void download()}
+            >
+              {building
+                ? t('office.backup.building')
+                : t('office.backup.download')}
+            </button>
+            {building ? (
+              <button
+                type="button"
+                className={buttonQuiet}
+                onClick={cancelDownload}
+              >
+                {t('common.cancel')}
+              </button>
+            ) : null}
+          </div>
           {building && progress ? (
             <div className="mt-3 flex flex-col gap-1">
               <progress

@@ -195,6 +195,7 @@ function ReportsPageContent() {
   const workerFailures = useRef(new Map<number, (error: Error) => void>());
   const firstRequest = useRef(true);
   const lastRequestKey = useRef('');
+  const lastRequestIdentity = useRef('');
   const firstDay = useLiveQuery(() => firstBusinessDay(getDb()), []);
   // Rerun the live query when the business date passes midnight on an idle screen.
   const { today: businessToday } = useBusinessDates(timeZone);
@@ -296,6 +297,7 @@ function ReportsPageContent() {
       return dataVersionRef.current;
     }, [workerState, limited, timeZone, businessToday]) ?? 0;
 
+  const needsDetail = tab !== 'summary';
   const data = useLiveQuery(async () => {
     if (workerState === 'starting' || dataVersion === 0) return undefined;
     const db = getDb();
@@ -315,28 +317,41 @@ function ReportsPageContent() {
       ...range,
       deviceId: deviceId || undefined,
     };
-    // The base bundle is tab-independent. Products asks for slow movers separately so
-    // a tab click never clones the whole multi-megabyte bundle.
+    // The summary loads first and detail waits until a tab/export needs it. Products
+    // asks for slow movers separately so a tab click never clones the whole bundle.
     const options: ReportOptions = {
       now,
       today,
       timeZone,
       slowMovers: false,
+      summaryOnly: !needsDetail,
     };
-    // Coalesce a burst of invalidations (a pull page, a sale, a settings write) before
-    // asking the worker. A tab switch with the same range/data version skips the wait;
-    // the worker serves the cached bundle.
+    const identityKey = JSON.stringify({
+      from: range.from,
+      to: range.to,
+      deviceId,
+      detail: needsDetail,
+    });
     const requestKey = JSON.stringify({
       from: range.from,
       to: range.to,
       deviceId,
       dataVersion,
+      detail: needsDetail,
     });
     const sameRequest = lastRequestKey.current === requestKey;
-    if (!firstRequest.current && !sameRequest)
+    // Coalesce a burst of invalidations (a pull page, a sale, a settings write) before
+    // asking the worker. Explicit range/device/tab changes ask immediately; data-version
+    // bursts with the same identity wait briefly.
+    if (
+      !firstRequest.current &&
+      !sameRequest &&
+      lastRequestIdentity.current === identityKey
+    )
       await new Promise((resolve) => setTimeout(resolve, 250));
     firstRequest.current = false;
     lastRequestKey.current = requestKey;
+    lastRequestIdentity.current = identityKey;
     const worker = workerRef.current;
     let bundle: ReportBundle;
     const onMainThread = (): Promise<ReportBundle> =>
@@ -391,6 +406,7 @@ function ReportsPageContent() {
       devices,
       shopName: String(shop?.name ?? ''),
       range: reportRangeValue,
+      summaryOnly: !needsDetail,
     };
   }, [
     preset,
@@ -402,6 +418,7 @@ function ReportsPageContent() {
     timeZone,
     businessToday,
     dataVersion,
+    needsDetail,
   ]);
 
   useEffect(() => {
@@ -423,7 +440,8 @@ function ReportsPageContent() {
   }, [dataVersion]);
 
   useEffect(() => {
-    if (tab !== 'products' || slowMovers !== null || !data) return;
+    if (tab !== 'products' || slowMovers !== null || !data || data.summaryOnly)
+      return;
     let alive = true;
     const fallback = () =>
       slowMoversReport(getDb(), businessDate(Date.now(), timeZone)).then(
@@ -504,6 +522,8 @@ function ReportsPageContent() {
     );
 
   if (data === undefined) return <PageLoading compact />;
+  if (data !== null && needsDetail && data.summaryOnly)
+    return <PageLoading compact />;
   if (data === null)
     return (
       <div className={pageClass('standard')} data-testid="reports-page">

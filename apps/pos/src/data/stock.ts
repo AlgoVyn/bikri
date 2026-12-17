@@ -67,11 +67,16 @@ export async function onHand(
   return (await table.get(productId))?.on_hand_milli ?? 0;
 }
 
+/** Rows materialised on the fast ledger path; a longer history streams instead. */
+const MOVEMENT_READ_PAGE = 1_024;
+
 /**
  * On hand computed from the product's movements (02 §3.1). A stock count is an absolute
  * write, so its delta must not depend on a cache that may still be rebuilding after a
  * restore/initial snapshot (the snapshot clears `stock_levels` and rebuilds it at the end).
- * Only the counted product's movements are read, so this stays bounded.
+ * A normal product reads its short history with one native `getAll` (`toArray`, much faster
+ * than a per-row Dexie cursor). A heavily sold SKU streams with a cursor so peak memory
+ * stays bounded instead of materialising its whole history.
  */
 export async function onHandExact(
   db: BikriDb | Writer,
@@ -81,13 +86,23 @@ export async function onHandExact(
     { product_id: string; qty_delta_milli: number },
     string
   >('stock_movements');
+  const movements = () =>
+    table
+      .where('[product_id+created_at]')
+      .between([productId, -Infinity], [productId, Infinity]);
+  const page = await movements()
+    .limit(MOVEMENT_READ_PAGE + 1)
+    .toArray();
+  if (page.length <= MOVEMENT_READ_PAGE) {
+    let total = 0;
+    for (const row of page) total += Number(row.qty_delta_milli ?? 0);
+    return total;
+  }
+  // Long history: stream row-by-row without keeping the whole product ledger in RAM.
   let total = 0;
-  await table
-    .where('[product_id+created_at]')
-    .between([productId, -Infinity], [productId, Infinity])
-    .each((row) => {
-      total += Number(row.qty_delta_milli ?? 0);
-    });
+  await movements().each((row) => {
+    total += Number(row.qty_delta_milli ?? 0);
+  });
   return total;
 }
 
@@ -603,19 +618,27 @@ export async function finishCount(
             string
           >('stock_levels');
           const levels = await levelTable.bulkGet(levelIds);
-          await levelTable.bulkPut(
-            levelIds.map((id, index) => {
-              const level = levels[index];
-              return {
+          const repaired = levelIds.flatMap((id, index) => {
+            const level = levels[index];
+            const onHand = finalQty.get(id) ?? 0;
+            if (
+              level &&
+              Number(level.on_hand_milli) === onHand &&
+              level.last_sold_date !== undefined
+            )
+              return [];
+            return [
+              {
                 product_id: id,
-                on_hand_milli: finalQty.get(id) ?? 0,
+                on_hand_milli: onHand,
                 last_sold_date:
                   level && level.last_sold_date !== undefined
                     ? level.last_sold_date
                     : null,
-              };
-            }),
-          );
+              },
+            ];
+          });
+          if (repaired.length > 0) await levelTable.bulkPut(repaired);
         }
         // Persist the applied ids in the same transaction as the movements. If the tab
         // dies after this commit, the retry skips the chunk instead of re-applying the

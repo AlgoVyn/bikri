@@ -8,7 +8,9 @@ import { lazy, Suspense, useEffect } from 'react';
 import { MoneyGroupingProvider } from '../components/MoneyGrouping.tsx';
 import { PageLoading } from '../components/PageLoading.tsx';
 import { ToastProvider } from '../components/Toast.tsx';
+import { ensureShopLogoBitmap } from '../data/logoBitmap.ts';
 import { useAppGate } from '../data/useAppGate.ts';
+import { lazyRouteComponent } from '../lib/lazyRouteComponent.ts';
 import { useAutoLock } from '../lock/autoLock.ts';
 import { useSession } from '../state/session.ts';
 import type { SyncEngine } from '../sync/engine.ts';
@@ -25,8 +27,9 @@ const EnrolPage = lazy(() =>
   import('../enrol/EnrolPage.tsx').then((m) => ({ default: m.EnrolPage })),
 );
 
-const AppShell = lazy(() =>
-  import('../shell/AppShell.tsx').then((m) => ({ default: m.AppShell })),
+const AppShell = lazyRouteComponent(
+  () => import('../shell/AppShell.tsx'),
+  'AppShell',
 );
 
 function Gate() {
@@ -40,6 +43,9 @@ function Gate() {
     if (!db || !enrolled || revoked || initialSyncPending) return;
     let engine: SyncEngine | null = null;
     let cancelled = false;
+    // Repair a missing local logo bitmap from the synced logo_key/cached PNG even
+    // before the first sync cycle finishes (or offline from the file cache).
+    void ensureShopLogoBitmap(db).catch(() => undefined);
     void import('../sync/engine.ts')
       .then((m) => m.SyncEngine.start(db))
       .then((e) => {
@@ -56,10 +62,26 @@ function Gate() {
   const onSetup = pathname === '/setup' || pathname === '/setup/';
   const devUi = import.meta.env.DEV && pathname.startsWith('/dev/');
   const devDemo = import.meta.env.DEV && pathname.startsWith('/dev/demo');
+  const onEnrol = pathname === '/enrol' || pathname === '/enrol/';
+  // Warm the lazy shell while the till is locked (only its code, not the screen) so
+  // unlocking does not have to fetch/parse it; the auth gate still mounts it only
+  // after a successful PIN unlock.
+  useEffect(() => {
+    if (
+      gate === 'ready' &&
+      enrolled &&
+      !revoked &&
+      !session &&
+      !devUi &&
+      !onEnrol
+    ) {
+      const preload = AppShell.preload;
+      if (preload) void Promise.resolve(preload()).catch(() => undefined);
+    }
+  }, [gate, enrolled, revoked, session, devUi, onEnrol]);
   if (gate === 'loading') return <PageLoading />;
   // The demo seeder resets the database, so it runs without the app shell's queries.
   if (devDemo) return <Outlet />;
-  const onEnrol = pathname === '/enrol' || pathname === '/enrol/';
   if (gate === 'enrol' || revoked || onEnrol)
     return (
       <Suspense fallback={<PageLoading />}>

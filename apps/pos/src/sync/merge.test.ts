@@ -1,5 +1,5 @@
 import type { SyncedRow } from '@bikri/db';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dropTestDbs } from '../data/testDb.ts';
 import { readyDb } from '../data/testShop.ts';
 import { mergeRows, mergeScope, PullRowError } from './merge.ts';
@@ -326,6 +326,42 @@ describe('mergeRows', () => {
       name: 'Counter 2',
       code: 'B',
     });
+  });
+
+  it('skips local sale reads on a disjoint snapshot page but preserves overlapping status', async () => {
+    const db = await readyDb('merge-snapshot-sales');
+    await db.sales.put({
+      id: 's-local',
+      status: 'part_refunded',
+      total: 100,
+      created_at: 1,
+    } as never);
+    const bulkGet = vi.spyOn(Object.getPrototypeOf(db.sales), 'bulkGet');
+    const page = ['s-a', 's-b', 's-c'].map((id) => ({
+      tbl: 'sales',
+      row: row(id, { status: 'paid', total: 100, created_at: 1 }),
+    }));
+    const mergeSnapshot = (rows: { tbl: string; row: SyncedRow }[]) =>
+      db.transaction('rw', mergeScope(['sales'], false), (tx) =>
+        mergeRows(tx, rows, { caches: false, snapshot: true }),
+      );
+    expect(await mergeSnapshot(page)).toBe(3);
+    expect(bulkGet).not.toHaveBeenCalled();
+    expect((await db.sales.get('s-a'))?.status).toBe('paid');
+
+    // A local row inside the incoming key range is an overlap: use the status-preserving
+    // bulk read instead of the fast path.
+    await db.sales.put({
+      id: 's-b',
+      status: 'part_refunded',
+      total: 100,
+      created_at: 1,
+    } as never);
+    bulkGet.mockClear();
+    await mergeSnapshot(page);
+    expect(bulkGet).toHaveBeenCalledTimes(1);
+    expect((await db.sales.get('s-b'))?.status).toBe('part_refunded');
+    bulkGet.mockRestore();
   });
 
   it('stores a pending row in pull_shadow and applies the others', async () => {

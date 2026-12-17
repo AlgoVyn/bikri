@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { businessDate, newId } from '@bikri/core';
+import { APP_VERSION, businessDate, newId } from '@bikri/core';
 import { describe, expect, it } from 'vitest';
 import { resetJwksCache, verifyAccessJwt } from '../src/auth/access.ts';
 import { base64url } from '../src/auth/crypto.ts';
@@ -659,7 +659,7 @@ describe('operator tenants (04 §3.7, screens/19)', () => {
     const b = await seedShop('Version B');
     const reported = await api('/me', {
       token: a.till.token,
-      headers: { 'x-bikri-app': '1.2.42' },
+      headers: { 'x-bikri-app': APP_VERSION },
     });
     expect(reported.status).toBe(200);
     const devicesA = await json<{
@@ -667,7 +667,7 @@ describe('operator tenants (04 §3.7, screens/19)', () => {
     }>(await api(`/admin/tenants/${a.tenantId}/devices`));
     expect(
       devicesA.devices.find((device) => device.id === a.till.id)?.app_version,
-    ).toBe('1.2.42');
+    ).toBe(APP_VERSION);
     // Another tenant's device with the same shared fixture ids stays untouched.
     const devicesB = await json<{
       devices: { id: string; app_version: string | null }[];

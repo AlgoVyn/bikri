@@ -364,6 +364,104 @@ describe('stock count (screens/09)', () => {
     expect(await onHand(db, p.id)).toBe(12000);
   });
 
+  it('sums a heavily sold ledger past the in-memory page bound', async () => {
+    const { db, ctx, p } = await shop('cnt-heavy', 1000);
+    // 1,031 movements (opening + additions) crosses the 1,024-row getAll page.
+    const extra = 1_030;
+    await db.stock_movements.bulkPut(
+      Array.from({ length: extra }, (_, index) => ({
+        id: `heavy-${index}`,
+        product_id: p.id,
+        qty_delta_milli: 1000,
+        reason_code: 'adjustment',
+        ref_type: 'adjustment',
+        ref_id: null,
+        unit_cost: null,
+        note: '',
+        branch_id: ctx.branch_id,
+        device_id: ctx.device_id,
+        staff_id: ctx.staff_id,
+        business_date: '2026-10-27',
+        created_at: NOW - 20_000 + index,
+      })),
+    );
+    const total = 1000 + extra * 1000;
+    const draft = await startCount(db, { kind: 'all' }, NOW);
+    draft.counted[p.id] = total;
+    await saveCountDraft(db, draft);
+    const equal = await finishCount(
+      db,
+      draft,
+      { zeroUncounted: false },
+      ctx,
+      NOW,
+    );
+    expect(equal).toEqual({ movements: 0, counted: 1, valueDiff: 0 });
+    expect(await onHand(db, p.id)).toBe(total);
+  });
+
+  it('finishes a multi-chunk count and honours already-applied chunks', async () => {
+    const { db, ctx } = await shop('cnt-chunks', 0);
+    await db.products.clear();
+    await db.stock_levels.clear();
+    await db.stock_movements.clear();
+    const products = Array.from({ length: 95 }, (_, index) => ({
+      id: `mc-${String(index).padStart(3, '0')}`,
+      name_en: `Item ${index}`,
+      sku: `MC-${index}`,
+      price: 1000,
+      avg_cost: 1000,
+      last_cost: 1000,
+      track_stock: 1,
+      kind: 'simple',
+      deleted_at: null,
+      created_at: NOW,
+      updated_at: NOW,
+      rev: 1,
+    }));
+    await db.products.bulkPut(products as never);
+    await db.stock_levels.bulkPut(
+      products.map((product) => ({
+        product_id: product.id,
+        on_hand_milli: 1000,
+        last_sold_date: null,
+      })),
+    );
+    await db.stock_movements.bulkPut(
+      products.map((product, index) => ({
+        id: `mc-m-${index}`,
+        product_id: product.id,
+        qty_delta_milli: 1000,
+        reason_code: 'opening',
+        ref_type: 'opening',
+        ref_id: product.id,
+        unit_cost: 1000,
+        note: '',
+        branch_id: ctx.branch_id,
+        device_id: ctx.device_id,
+        staff_id: ctx.staff_id,
+        business_date: '2026-10-27',
+        created_at: NOW - index,
+      })) as never,
+    );
+    const draft = await startCount(db, { kind: 'all' }, NOW);
+    for (const product of products.slice(0, 92))
+      draft.counted[product.id] = product.id === 'mc-091' ? 900 : 1000;
+    // Pretend the first 90-product chunk committed in an earlier interrupted finish.
+    draft.applied = products.slice(0, 90).map((product) => product.id);
+    await saveCountDraft(db, draft);
+    const result = await finishCount(
+      db,
+      draft,
+      { zeroUncounted: false },
+      ctx,
+      NOW,
+    );
+    expect(result).toEqual({ movements: 1, counted: 2, valueDiff: -100 });
+    expect(await onHand(db, 'mc-091')).toBe(900);
+    expect(await loadCountDraft(db)).toBeNull();
+  });
+
   it('skips chunks already applied before a partial count retry', async () => {
     const { db, ctx, p } = await shop('stk-applied');
     const draft = await startCount(db, { kind: 'all' }, NOW);

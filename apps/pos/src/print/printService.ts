@@ -15,6 +15,7 @@ import {
   scaleToFit,
 } from '@bikri/printer';
 import { deviceInfo } from '../data/localTenant.ts';
+import { shopLogoBitmap } from '../data/logoBitmap.ts';
 import {
   logDrawerOpen,
   type PrinterKv,
@@ -26,6 +27,7 @@ import { ReadOnlyError } from '../data/write.ts';
 import { isReadOnly } from '../sync/status.ts';
 import {
   type AgentClient,
+  type AgentHealth,
   type AgentJob,
   type AgentPrintRequest,
   AgentRequestError,
@@ -66,8 +68,7 @@ export async function readPrinter(db: BikriDb): Promise<PrinterKv | null> {
 }
 
 async function readLogo(db: BikriDb): Promise<RasterSource | null> {
-  return ((await db.kv.get('logo_bitmap'))?.value ??
-    null) as RasterSource | null;
+  return shopLogoBitmap(db);
 }
 
 async function receiptLanguage(db: BikriDb): Promise<'ur' | 'en'> {
@@ -306,6 +307,8 @@ export type A4AgentPrintOptions = {
   signal?: AbortSignal;
   /** Called after each page is spooled, with its zero-based page index. */
   onPage?: (index: number) => void;
+  /** Capability verified by the dialog for this job; a direct caller probes instead. */
+  agentHealth?: AgentHealth;
 };
 
 function printAbortError(): Error {
@@ -331,7 +334,9 @@ export async function printA4PagesWithAgent(
   const client = deps.agent ?? httpAgentClient;
   const remainingCount = pages.length - start;
   let supportsMultiPage = false;
-  if (remainingCount > 1) {
+  if (options.agentHealth !== undefined) {
+    supportsMultiPage = options.agentHealth.multiPage === true;
+  } else if (remainingCount > 1) {
     const health = await client.health(config.url).catch(() => null);
     supportsMultiPage = health?.multiPage === true;
   }
