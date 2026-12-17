@@ -20,6 +20,7 @@ import {
   type VoidReceipt,
 } from '@bikri/printer';
 import { loadDayCloseReceipt } from '../data/dayCloseReceipt.ts';
+import { shopLogoBitmap } from '../data/logoBitmap.ts';
 import { loadQuotationReceipt } from '../data/quotationReceipt.ts';
 import {
   loadSaleReceipt,
@@ -63,8 +64,7 @@ async function layoutOf(db: BikriDb) {
   const printer = ((await db.kv.get('printer'))?.value ??
     null) as PrinterKv | null;
   const paper = receiptPaper(printer);
-  const logo = ((await db.kv.get('logo_bitmap'))?.value ??
-    null) as RasterSource | null;
+  const logo = await shopLogoBitmap(db);
   return { printer, paper, logo };
 }
 

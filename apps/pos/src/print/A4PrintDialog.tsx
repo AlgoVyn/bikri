@@ -6,7 +6,12 @@ import { DialogFooter } from '../components/DialogFooter.tsx';
 import { Modal } from '../components/Modal.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
-import { agentCompatible, agentSupportsA4, httpAgentClient } from './agent.ts';
+import {
+  type AgentHealth,
+  agentCompatible,
+  agentSupportsA4,
+  httpAgentClient,
+} from './agent.ts';
 import type { PrintDeps } from './printService.ts';
 import { SendDialog } from './SendDialog.tsx';
 import {
@@ -104,8 +109,9 @@ export async function printA4Preview(
     if (config?.mode === 'driver') {
       let agentReady = false;
       let probeError: unknown = null;
+      let health: AgentHealth | null = null;
       try {
-        const health = await (deps.agent ?? httpAgentClient).health(config.url);
+        health = await (deps.agent ?? httpAgentClient).health(config.url);
         agentReady =
           health.paired === true &&
           agentCompatible(health) &&
@@ -113,8 +119,14 @@ export async function printA4Preview(
       } catch (err) {
         probeError = err;
       }
-      if (agentReady) {
-        await printA4PagesWithAgent(printer, blobs, deps, options);
+      if (agentReady && health !== null) {
+        await printA4PagesWithAgent(printer, blobs, deps, {
+          jobId: options.jobId,
+          startPage: options.startPage,
+          signal: options.signal,
+          onPage: options.onPage,
+          agentHealth: health,
+        });
         return;
       }
       if (start > 0) {

@@ -2,6 +2,17 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.43] — 2026-12-17
+
+### Performance recheck remediation, shop logo repair & backup polish
+- **Stock count and catalogue writes:** Stock count now reads each product's movement ledger through native `getAll` pages (`onHandExact`) and streams only very long histories, while finishing skips unchanged `stock_levels` rows. Product import batches new products, barcodes and opening stock with `createMany`/`insertMany`.
+- **Search, exports and reports:** The sales worker keeps its line-text search index across clear/retype with idle-time and size caps and yields between CSV line-discount read groups so queued page requests settle first. Reports loads the summary first and defers detail until a non-summary tab or export needs it, reuses summary/full worker caches, and drops the fixed 250 ms wait for explicit range/device/tab changes.
+- **Startup, printing and backup:** The lock gate preloads the lazy AppShell code without mounting it, and the scanner beep primes WebAudio on an earlier gesture/idle instead of on the scan path. Multi-page A4 reuses the dialog's verified agent capability (one health probe), owner backup runs in a worker with progress and cancellation, and `tenant-extract` streams bounded pages into streaming ZIP entries.
+- **Sync and D1 sizing:** Snapshot sales pages use a primary-key overlap probe to skip local status reads when disjoint. The D1 sizing fixture now uses full 26-character ULIDs (3,292 bytes/bill, ~218.5 MB/shop-year, ~2.1 shop-years per 450 MB shard) and capacity docs are updated.
+- **Shop logo on every till:** `kv.logo_bitmap_key` tracks the synced `shop.logo_key`; the Gate, SyncEngine and print/receipt/A4 readers reconstruct a missing local bitmap from the cached/R2 PNG. Printing/preview repair is cache-only so a missing logo never waits on the network; re-selecting the same logo repairs the local bitmap and re-queues the PNG upload when no pending copy exists.
+- **Backup review follow-ups:** The owner export worker reports database-open failures instead of hanging, and leaving Settings → Backup during the dynamic import no longer starts a download.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.42] — 2026-12-17
 
 ### Live device app versions & print agent 0.1.14

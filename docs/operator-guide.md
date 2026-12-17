@@ -110,7 +110,7 @@ Status changes, exports, imports, restores and support access write an audit row
 
 - `GET /bikri/api/health` returns `{ ok, db, schema_version }`.
 - Console Overview shows D1 size vs 500 MB, rows written/read vs 100k/5M per day, per-shop budget use, last backup age, tenant statuses.
-- Free-plan production limits and the reference-shop measurement are in [13 §6](13-multi-tenancy.md#6-free-tier-budget-per-shop). The measured shop-year is **153 MB**, so start a new shard around 450 MB per DB.
+- Free-plan production limits and the reference-shop measurement are in [13 §6](13-multi-tenancy.md#6-free-tier-budget-per-shop). The measured shop-year is **218.5 MB** with full-length ULIDs (two reference shops approach 437 MB in year one), so start a new shard around 450 MB per DB.
 - `wrangler tail` shows JSON request logs; never log tokens, PINs, codes, phone numbers or customer names.
 
 ## 7. Secrets and rotation

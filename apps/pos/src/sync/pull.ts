@@ -290,12 +290,16 @@ async function mergePage<T>(
     progressKey: 'pull_cursor' | 'snapshot_state';
     progress: T;
     rebuildOnCollision: boolean;
+    snapshot?: boolean;
   },
 ): Promise<void> {
   const tbls = new Set(rows.map((row) => row.tbl));
   try {
     await db.transaction('rw', mergeScope(tbls, options.caches), async (tx) => {
-      await mergeRows(tx, rows, { caches: options.caches });
+      await mergeRows(tx, rows, {
+        caches: options.caches,
+        snapshot: options.snapshot,
+      });
       await tx.table('kv').put({
         key: options.progressKey,
         value: options.progress,
@@ -408,6 +412,7 @@ async function mergeSnapshotPage(
       progressKey: 'snapshot_state',
       progress: next,
       rebuildOnCollision: false,
+      snapshot: true,
     },
   );
 }

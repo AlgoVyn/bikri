@@ -152,9 +152,7 @@ function csvCell(value) {
   return /[",\n\r]/u.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-export function tableCsv(rows, timeZone = DEFAULT_TIME_ZONE, table = '') {
-  const zone = isTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
-  if (rows.length === 0) return '\uFEFF';
+export function csvFields(rows, table = '') {
   const hidden = HIDDEN_SETS.get(table);
   const fields = [];
   const fieldSet = new Set();
@@ -164,6 +162,13 @@ export function tableCsv(rows, timeZone = DEFAULT_TIME_ZONE, table = '') {
         fieldSet.add(field);
         fields.push(field);
       }
+  return fields;
+}
+
+export function tableCsv(rows, timeZone = DEFAULT_TIME_ZONE, table = '') {
+  const zone = isTimeZone(timeZone) ? timeZone : DEFAULT_TIME_ZONE;
+  if (rows.length === 0) return '\uFEFF';
+  const fields = csvFields(rows, table);
   const lines = [fields.map(csvCell).join(',')];
   for (const row of rows)
     lines.push(
@@ -286,8 +291,7 @@ async function query({ db, local, sql }) {
   );
 }
 
-async function pageTable({ db, local, tenantId, table }) {
-  const out = [];
+async function* tablePages({ db, local, tenantId, table }) {
   let after = '';
   for (let guard = 0; guard < 1_000_000; guard += 1) {
     const where = [`tenant_id = ${sqlString(tenantId)}`];
@@ -299,12 +303,11 @@ async function pageTable({ db, local, tenantId, table }) {
         sql: `SELECT * FROM "${table}" WHERE ${where.join(' AND ')} ORDER BY id LIMIT ${PAGE}`,
       })
     ).map((row) => stripRow(table, row));
-    out.push(...rowsPage);
-    if (rowsPage.length < PAGE) break;
+    yield rowsPage;
+    if (rowsPage.length < PAGE) return;
     after = String(rowsPage.at(-1)?.id ?? '');
-    if (!after) break;
+    if (!after) return;
   }
-  return out;
 }
 
 export async function main(argv = process.argv.slice(2)) {
@@ -340,13 +343,45 @@ export async function main(argv = process.argv.slice(2)) {
   const zip = createStreamingZip(outPath, now);
   try {
     for (const table of EXPORT_TABLES) {
-      const rowsPage = await pageTable({ db, local, tenantId, table });
-      counts[table] = rowsPage.length;
-      zip.add(`json/${table}.json`, encoder.encode(JSON.stringify(rowsPage)));
-      zip.add(
-        `csv/${table}.csv`,
-        encoder.encode(tableCsv(rowsPage, timeZone, table)),
-      );
+      const json = zip.begin(`json/${table}.json`);
+      const csv = zip.begin(`csv/${table}.csv`);
+      csv.write('\uFEFF');
+      let fields = null;
+      let firstJson = true;
+      let count = 0;
+      for await (const rowsPage of tablePages({
+        db,
+        local,
+        tenantId,
+        table,
+      })) {
+        if (rowsPage.length === 0) continue;
+        count += rowsPage.length;
+        json.write(
+          `${firstJson ? '[' : ','}${rowsPage.map((row) => JSON.stringify(row)).join(',')}`,
+        );
+        firstJson = false;
+        if (fields === null) {
+          fields = csvFields(rowsPage, table);
+          csv.write(`${fields.map(csvCell).join(',')}\r\n`);
+        }
+        csv.write(
+          rowsPage
+            .map((row) =>
+              fields
+                .map((field) =>
+                  csvCell(csvValue(field, row[field], row, timeZone)),
+                )
+                .join(','),
+            )
+            .map((line) => `${line}\r\n`)
+            .join(''),
+        );
+      }
+      json.write(firstJson ? '[]' : ']');
+      json.end();
+      csv.end();
+      counts[table] = count;
     }
     const manifest = {
       format: 'bikri-export',

@@ -22,6 +22,7 @@ import { pruneLocalHistoryIfDue } from '../data/retention.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 import { ReadOnlyError } from '../data/write.ts';
 import { preloadArea } from '../i18n/areas.tsx';
+import { primeBeep } from '../lib/beep.ts';
 import { composing, dialogOpen, ignoresHotkey } from '../lib/hotkeys.ts';
 import { PeekGate } from '../peek/PeekGate.tsx';
 import { recordBackForPath, useRecordBack } from '../peek/recordBack.ts';
@@ -282,6 +283,30 @@ function AppShellInner({ children }: { children: ReactNode }) {
       alive = false;
     };
   }, [i18n.language]);
+
+  // Prepare the scanner beep's AudioContext before the first scan: construction is
+  // expensive on a cold process, so warm it while idle and resume on the first user
+  // gesture (a scanner key press or a tap).
+  useEffect(() => {
+    const prime = () => {
+      primeBeep();
+      window.removeEventListener('keydown', prime, true);
+      window.removeEventListener('pointerdown', prime, true);
+    };
+    window.addEventListener('keydown', prime, true);
+    window.addEventListener('pointerdown', prime, true);
+    const idle =
+      typeof window.requestIdleCallback === 'function'
+        ? window.requestIdleCallback(() => primeBeep(), { timeout: 2_000 })
+        : window.setTimeout(() => primeBeep(), 0);
+    return () => {
+      window.removeEventListener('keydown', prime, true);
+      window.removeEventListener('pointerdown', prime, true);
+      if (typeof window.cancelIdleCallback === 'function')
+        window.cancelIdleCallback(Number(idle));
+      else window.clearTimeout(Number(idle));
+    };
+  }, []);
 
   // Warm the lazily loaded sale-completion screen as soon as the shell is up, so the first
   // offline sale on a freshly loaded till can still show "Sale complete" (D-114).

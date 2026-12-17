@@ -131,6 +131,13 @@ function ShopForm() {
     if (data.logo) setLogoBitmap(data.logo);
   }, [data]);
 
+  // A logo restored from the synced shop row / R2 file by the background repair
+  // should appear here without reopening the screen. Local unsaved edits win.
+  useEffect(() => {
+    if (!data || logoDirty) return;
+    setLogoBitmap(data.logo ?? null);
+  }, [data, logoDirty]);
+
   useEffect(() => {
     if (!logoBitmap) {
       setLogoUrl(null);

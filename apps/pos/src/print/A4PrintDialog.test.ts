@@ -109,6 +109,52 @@ describe('A4 print fallback', () => {
     revoke.mockRestore();
   });
 
+  it('passes the verified multi-page capability to the sender (one health call)', async () => {
+    await a4Agent();
+    let healthCalls = 0;
+    const requests: AgentPrintRequest[] = [];
+    const agent = fakeAgent({
+      health: async () => {
+        healthCalls += 1;
+        return { ...health, version: '0.1.14', multiPage: true };
+      },
+      print: async (_url, _token, request) => {
+        requests.push(request);
+        return done;
+      },
+    });
+    await printA4Preview([page(), page(), page()], ['blob:1', 'blob:2'], {
+      jobId: 'one-probe',
+      deps: { usb: null, serial: null, agent },
+    });
+    expect(healthCalls).toBe(1);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.pages).toHaveLength(3);
+  });
+
+  it('keeps per-page output when an older agent does not advertise multiPage', async () => {
+    await a4Agent();
+    let healthCalls = 0;
+    const requests: AgentPrintRequest[] = [];
+    const agent = fakeAgent({
+      health: async () => {
+        healthCalls += 1;
+        return { ...health, version: '0.1.14' };
+      },
+      print: async (_url, _token, request) => {
+        requests.push(request);
+        return done;
+      },
+    });
+    await printA4Preview([page(), page()], ['blob:1', 'blob:2'], {
+      jobId: 'older-agent',
+      deps: { usb: null, serial: null, agent },
+    });
+    expect(healthCalls).toBe(1);
+    expect(requests).toHaveLength(2);
+    expect(requests.every((request) => request.data !== undefined)).toBe(true);
+  });
+
   it('propagates an agent page failure instead of reprinting the first page', async () => {
     await a4Agent();
     let calls = 0;

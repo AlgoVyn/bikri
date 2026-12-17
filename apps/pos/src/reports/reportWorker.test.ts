@@ -66,7 +66,7 @@ const flush = async (): Promise<void> => {
 
 describe('reportWorker queue', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     slowMoversReport.mockResolvedValue([]);
   });
 
@@ -110,6 +110,61 @@ describe('reportWorker queue', () => {
       .map(([response]) => response)
       .find((response) => response.id === 21);
     expect(superseded).toMatchObject({ error: 'slow report failed' });
+  });
+
+  it('reuses the summary derived from a full bundle when switching back', async () => {
+    const summaryBundle = {
+      marker: 'summary',
+      range: { from: '2026-11-01', to: '2026-11-30' },
+      summary: { bills: 1 },
+      taxEnabled: false,
+    } as unknown as ReportBundle;
+    const fullBundle = {
+      marker: 'full',
+      range: { from: '2026-11-01', to: '2026-11-30' },
+      summary: { bills: 1 },
+      products: { rows: [], slowMovers: [] },
+      taxEnabled: false,
+    } as unknown as ReportBundle;
+    reportBundle
+      .mockImplementationOnce(async () => summaryBundle)
+      .mockImplementationOnce(async () => fullBundle);
+    const post = vi.fn<(response: ReportWorkerResponse) => void>();
+    const base = {
+      ...request(30, { summaryOnly: true }),
+      tenantId: 't-cache-full-summary',
+    };
+    enqueueReport(base, post);
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(reportBundle).toHaveBeenCalledWith(
+      expect.anything(),
+      base.range,
+      expect.objectContaining({ summaryOnly: true }),
+    );
+
+    enqueueReport(
+      {
+        ...base,
+        id: 31,
+        options: { ...base.options, summaryOnly: false },
+      },
+      post,
+    );
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(post.mock.calls[1]?.[0].bundle).toEqual(fullBundle);
+    expect(reportBundle).toHaveBeenCalledWith(
+      expect.anything(),
+      base.range,
+      expect.objectContaining({ summaryOnly: false }),
+    );
+
+    enqueueReport({ ...base, id: 32 }, post);
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+    expect(reportBundle).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[2]?.[0].bundle).toMatchObject({
+      marker: 'summary',
+      summary: { bills: 1 },
+    });
   });
 
   it('settles a superseded bundle with the next bundle, never a slow response', async () => {

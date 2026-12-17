@@ -5,9 +5,13 @@ import {
   parseQtyToMilli,
   qtyAllowsDecimals,
 } from '@bikri/core';
-import type { BikriDb, MasterRow } from '@bikri/db';
+import type { BikriDb, MasterRow, SyncedRow } from '@bikri/db';
 import { csvCell } from '../lib/csv.ts';
-import { createProduct, type LedgerContext } from './products.ts';
+import {
+  type LedgerContext,
+  openingMovementRow,
+  prepareNewProduct,
+} from './products.ts';
 import {
   type AuditLogInput,
   auditLogMany,
@@ -644,6 +648,7 @@ export async function runImport(
           id: string;
           patch: Record<string, string | number | null>;
         }[] = [];
+        const newProducts: ReturnType<typeof prepareNewProduct>[] = [];
         const barcodeCreates: { product_id: string; barcode: string }[] = [];
         const audits: AuditLogInput[] = [];
         for (const r of chunk) {
@@ -652,9 +657,8 @@ export async function runImport(
             let sku = p.sku;
             while (!sku || usedSkus.has(sku)) sku = generateSku(p.name_en);
             usedSkus.add(sku);
-            await createProduct(
-              w,
-              {
+            newProducts.push(
+              prepareNewProduct({
                 name_en: p.name_en,
                 name_ur: p.name_ur,
                 brand: p.brand,
@@ -667,10 +671,8 @@ export async function runImport(
                 track_stock: p.track_stock ?? true,
                 opening_milli: p.stock_milli ?? 0,
                 min_stock_milli: p.min_stock_milli ?? 0,
-              },
-              ctx,
+              }),
             );
-            result.created += 1;
             continue;
           }
           const id = r.productId as string;
@@ -753,8 +755,29 @@ export async function runImport(
           }
           result.updated += 1;
         }
+        const movements: SyncedRow[] = [];
+        if (newProducts.length > 0) {
+          const created = await w.createMany(
+            'products',
+            newProducts.map((prepared) => prepared.row),
+          );
+          for (let i = 0; i < created.length; i += 1) {
+            const product = created[i];
+            const prepared = newProducts[i];
+            if (!product || !prepared) continue;
+            for (const barcode of prepared.barcodes)
+              barcodeCreates.push({ product_id: product.id, barcode });
+            if (prepared.opening)
+              movements.push(
+                openingMovementRow(w.now, product.id, prepared.opening, ctx),
+              );
+            result.created += 1;
+          }
+        }
         await w.updateMany('products', productUpdates);
         await w.createMany('product_barcodes', barcodeCreates);
+        if (movements.length > 0)
+          await w.insertMany('stock_movements', movements);
         await auditLogMany(w, audits);
       },
       {

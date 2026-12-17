@@ -48,22 +48,57 @@ type Cache = {
   version: number;
   data: SalesHistoryData;
   lineText?: Map<string, string>;
+  /** Last non-empty search that used the line-text index; empty queries keep it. */
+  lineTextAt?: number;
 };
 
 const IDLE_CACHE_MS = 60_000;
+/** Keep a repeat search fast, but cap the retained line-text index by size and idle time. */
+const LINE_TEXT_IDLE_MS = 60_000;
+const LINE_TEXT_MAX_ENTRIES = 25_000;
+const LINE_TEXT_MAX_CHARS = 4_000_000;
 let cache: Cache | null = null;
 let cacheExpiry: ReturnType<typeof setTimeout> | null = null;
+let lineTextExpiry: ReturnType<typeof setTimeout> | null = null;
+
+function lineTextWithinBounds(text: ReadonlyMap<string, string>): boolean {
+  if (text.size > LINE_TEXT_MAX_ENTRIES) return false;
+  let chars = 0;
+  for (const value of text.values()) {
+    chars += value.length;
+    if (chars > LINE_TEXT_MAX_CHARS) return false;
+  }
+  return true;
+}
+
+function clearLineTextExpiry(): void {
+  if (lineTextExpiry !== null) clearTimeout(lineTextExpiry);
+  lineTextExpiry = null;
+}
+
+function scheduleLineTextExpiry(): void {
+  clearLineTextExpiry();
+  lineTextExpiry = setTimeout(() => {
+    if (cache !== null) {
+      cache.lineText = undefined;
+      cache.lineTextAt = undefined;
+    }
+    lineTextExpiry = null;
+  }, LINE_TEXT_IDLE_MS);
+}
 
 function refreshIdleExpiry(): void {
   if (cacheExpiry !== null) clearTimeout(cacheExpiry);
   cacheExpiry = setTimeout(() => {
     cache = null;
     cacheExpiry = null;
+    clearLineTextExpiry();
   }, IDLE_CACHE_MS);
 }
 
 async function compute(
   request: SalesWorkerRequest,
+  yieldTo?: () => Promise<void>,
 ): Promise<SalesWorkerResponse> {
   const { id, tenantId, range, filter, page, pageSize, version } = request;
   let db: ReturnType<typeof dbFor> | null = null;
@@ -75,6 +110,7 @@ async function compute(
       cache.key !== key ||
       cache.version !== version
     ) {
+      clearLineTextExpiry();
       cache = {
         tenantId,
         key,
@@ -83,23 +119,45 @@ async function compute(
       };
     }
     const query = (filter.query ?? '').trim();
-    if (query === '') {
-      // Release the line-text index when the search box clears to keep worker RAM flat.
-      cache.lineText = undefined;
-    } else if (cache.lineText === undefined) {
-      cache.lineText = await loadSalesLineText(db, range);
+    let lineText = query === '' ? undefined : cache.lineText;
+    let retainLineText = true;
+    if (query !== '') {
+      const now = Date.now();
+      if (
+        lineText !== undefined &&
+        cache.lineTextAt !== undefined &&
+        now - cache.lineTextAt > LINE_TEXT_IDLE_MS
+      ) {
+        clearLineTextExpiry();
+        cache.lineText = undefined;
+        cache.lineTextAt = undefined;
+        lineText = undefined;
+      }
+      if (lineText === undefined) {
+        const loaded = await loadSalesLineText(db, range);
+        lineText = loaded;
+        retainLineText = lineTextWithinBounds(loaded);
+        if (retainLineText) {
+          cache.lineText = loaded;
+          cache.lineTextAt = now;
+          scheduleLineTextExpiry();
+        }
+      } else {
+        // Extend the idle window only while searches use the index, not on page turns.
+        cache.lineTextAt = Date.now();
+        scheduleLineTextExpiry();
+      }
     }
     refreshIdleExpiry();
-    const history = filterSalesHistory(
-      cache.data,
-      filter,
-      query === '' ? undefined : cache.lineText,
-    );
+    const history = filterSalesHistory(cache.data, filter, lineText);
+    if (query !== '' && !retainLineText) cache.lineText = undefined;
     if (request.csv === true) {
       const lineDiscounts = await loadSaleLineDiscounts(
         db,
         history.rows.map((row) => row.sale.id),
+        yieldTo,
       );
+      await yieldTo?.();
       return {
         id,
         csv: salesCsv(
@@ -141,6 +199,18 @@ const pendingCsv: SalesWorkerRequest[] = [];
 /** Page requests replaced before they ran; they receive the next page result. */
 const superseded = new Set<number>();
 
+async function settlePendingPage(): Promise<void> {
+  if (pending === null) return;
+  const request = pending;
+  pending = null;
+  const response = await compute(request);
+  postResponse?.(response);
+  if (pending === null) {
+    for (const id of superseded) postResponse?.({ ...response, id });
+    superseded.clear();
+  }
+}
+
 async function pump(): Promise<void> {
   if (running) return;
   running = true;
@@ -151,12 +221,16 @@ async function pump(): Promise<void> {
       const request = pending ?? pendingCsv.shift() ?? null;
       if (request === null) break;
       if (request === pending) pending = null;
-      const response = await compute(request);
+      const isCsv = request.csv === true;
+      const response = await compute(
+        request,
+        isCsv ? settlePendingPage : undefined,
+      );
       postResponse?.(response);
       // A page that posted while this request ran must settle even when its own
       // request was replaced. The next page result is the current one; never settle
       // those listeners with a CSV response (it has no summary/days).
-      if (request.csv !== true && pending === null) {
+      if (!isCsv && pending === null) {
         for (const id of superseded) postResponse?.({ ...response, id });
         superseded.clear();
       }

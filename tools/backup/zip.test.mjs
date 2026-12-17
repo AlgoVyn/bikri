@@ -1,5 +1,8 @@
+import { readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { zipStore } from './zip.mjs';
+import { crc32, createStreamingZip, zipStore } from './zip.mjs';
 
 function dosDate(bytes) {
   return new DataView(
@@ -36,5 +39,39 @@ describe('STORE-only ZIP writer', () => {
       data: new Uint8Array(),
     }));
     expect(() => zipStore(files)).toThrow(/65,535 entries/u);
+  });
+});
+
+describe('streaming STORE ZIP writer', () => {
+  it('writes chunked entries and patches the CRC and sizes', () => {
+    const path = join(tmpdir(), `bikri-zip-${process.pid}-${Date.now()}.zip`);
+    const z = createStreamingZip(path, Date.UTC(2026, 10, 22, 5, 5, 5));
+    const entry = z.begin('json/items.json');
+    entry.write('[');
+    entry.write('{"a":1}');
+    entry.write(']');
+    entry.end();
+    const csv = z.begin('csv/items.csv');
+    csv.write('\uFEFF');
+    csv.write('a\r\n1\r\n');
+    csv.end();
+    z.finish();
+    try {
+      const bytes = readFileSync(path);
+      const view = new DataView(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+      );
+      const data = '[{"a":1}]';
+      expect(view.getUint32(14, true)).toBe(crc32(Buffer.from(data)));
+      expect(view.getUint32(18, true)).toBe(Buffer.byteLength(data));
+      expect(view.getUint32(22, true)).toBe(Buffer.byteLength(data));
+      expect([...bytes.subarray(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
+      expect(new TextDecoder().decode(bytes)).toContain('json/items.json');
+      expect(new TextDecoder().decode(bytes)).toContain('csv/items.csv');
+    } finally {
+      rmSync(path, { force: true });
+    }
   });
 });

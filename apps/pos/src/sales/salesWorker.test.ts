@@ -10,9 +10,17 @@ import {
 // serializes overlapping requests, the full-day page header that `pageOf` preserves,
 // and the error response that makes `SalesList` switch to its main-thread fallback.
 
-const { loadSalesHistory, filterSalesHistory, post } = vi.hoisted(() => ({
+const {
+  loadSalesHistory,
+  filterSalesHistory,
+  loadSalesLineText,
+  loadSaleLineDiscounts,
+  post,
+} = vi.hoisted(() => ({
   loadSalesHistory: vi.fn(),
   filterSalesHistory: vi.fn(),
+  loadSalesLineText: vi.fn(),
+  loadSaleLineDiscounts: vi.fn(),
   post: vi.fn(),
 }));
 
@@ -31,8 +39,8 @@ vi.mock('../data/salesHistory.ts', async (importOriginal) => {
   return {
     ...actual,
     loadSalesHistory,
-    loadSaleLineDiscounts: vi.fn(async () => new Map()),
-    loadSalesLineText: vi.fn(async () => new Map()),
+    loadSaleLineDiscounts,
+    loadSalesLineText,
     filterSalesHistory,
   };
 });
@@ -107,6 +115,8 @@ describe('salesWorker', () => {
       return next.promise;
     });
     filterSalesHistory.mockReturnValue(filteredHistory());
+    loadSalesLineText.mockResolvedValue(new Map());
+    loadSaleLineDiscounts.mockResolvedValue(new Map());
   });
 
   it('serializes overlapping requests and never starts a second load while one runs', async () => {
@@ -205,6 +215,120 @@ describe('salesWorker', () => {
     expect(
       posted().some((row) => row.id === 32 && row.summary !== undefined),
     ).toBe(false);
+  });
+
+  it('keeps the line-text index across clear/retype and drops it on version change', async () => {
+    const lineText = new Map([['sale-1', 'cable sku']]);
+    loadSalesLineText.mockResolvedValue(lineText);
+    const withQuery = (id: number, query: string, version = 1) =>
+      request({
+        id,
+        tenantId: 't-retain',
+        filter: {
+          from: '2026-11-01',
+          to: '2026-11-30',
+          sort: 'time',
+          query,
+        },
+        version,
+      });
+
+    enqueueSales(withQuery(40, 'sku'), post);
+    await vi.waitFor(() => expect(loaded).toHaveLength(1));
+    loaded[0]?.resolve(emptyHistory());
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 40)).toBe(true),
+    );
+    expect(loadSalesLineText).toHaveBeenCalledTimes(1);
+
+    enqueueSales(withQuery(41, ''), post);
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 41)).toBe(true),
+    );
+    enqueueSales(withQuery(42, 'sku'), post);
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 42)).toBe(true),
+    );
+    expect(loadSalesLineText).toHaveBeenCalledTimes(1);
+
+    // A new data version invalidates the retained index and data cache together.
+    enqueueSales(withQuery(43, 'sku', 2), post);
+    await vi.waitFor(() => expect(loaded).toHaveLength(2));
+    loaded[1]?.resolve(emptyHistory());
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 43)).toBe(true),
+    );
+    expect(loadSalesLineText).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retain an unbounded line-text map across searches', async () => {
+    const huge = new Map([['sale-1', 'x'.repeat(4_000_001)]]);
+    loadSalesLineText.mockResolvedValueOnce(huge);
+    const withQuery = (id: number, query: string) =>
+      request({
+        id,
+        tenantId: 't-cap',
+        filter: {
+          from: '2026-11-01',
+          to: '2026-11-30',
+          sort: 'time',
+          query,
+        },
+      });
+    enqueueSales(withQuery(44, 'sku'), post);
+    await vi.waitFor(() => expect(loaded).toHaveLength(1));
+    loaded[0]?.resolve(emptyHistory());
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 44)).toBe(true),
+    );
+    enqueueSales(withQuery(45, ''), post);
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 45)).toBe(true),
+    );
+    enqueueSales(withQuery(46, 'sku'), post);
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 46)).toBe(true),
+    );
+    expect(loadSalesLineText).toHaveBeenCalledTimes(2);
+  });
+
+  it('yields to a queued page request while a CSV export reads line discounts', async () => {
+    const withQuery = (id: number, csv: boolean) =>
+      request({
+        id,
+        tenantId: 't-csv-yield',
+        csv,
+        filter: { from: '2026-11-01', to: '2026-11-30', sort: 'time' },
+      });
+    enqueueSales(withQuery(50, false), post);
+    await vi.waitFor(() => expect(loaded).toHaveLength(1));
+    loaded[0]?.resolve(emptyHistory());
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 50)).toBe(true),
+    );
+
+    let release!: () => void;
+    const group = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    loadSaleLineDiscounts.mockImplementationOnce(
+      async (_src, _ids, onYield) => {
+        await group;
+        await onYield?.();
+        return new Map();
+      },
+    );
+    enqueueSales(withQuery(51, true), post);
+    await vi.waitFor(() => expect(loadSaleLineDiscounts).toHaveBeenCalled());
+    enqueueSales(withQuery(52, false), post);
+    release();
+    await vi.waitFor(() =>
+      expect(posted().map((row) => row.id)).toEqual(
+        expect.arrayContaining([51, 52]),
+      ),
+    );
+    const ids = posted().map((row) => row.id);
+    expect(ids.indexOf(52)).toBeLessThan(ids.indexOf(51));
   });
 
   it('returns an error envelope that SalesList treats as a main-thread fallback', async () => {
