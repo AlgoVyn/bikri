@@ -473,7 +473,7 @@ function PreviewTable({
   return (
     <div className="overflow-x-auto rounded-card border border-divider">
       <table className="w-full text-start text-small">
-        <thead className="bg-surface-2">
+        <thead className="bg-table-head text-text-muted">
           <tr>
             <th className="px-2 py-2 text-start">{t('import.col_line')}</th>
             <th className="px-2 py-2 text-start">

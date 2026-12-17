@@ -239,7 +239,7 @@ export function DevicesTab({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] text-start text-small">
               <caption className="sr-only">{t('admin.tab_devices')}</caption>
-              <thead className="border-b border-divider bg-surface-2 text-text-muted">
+              <thead className="border-b border-divider bg-table-head text-text-muted">
                 <tr>
                   <th scope="col" className="px-4 py-3 text-start font-medium">
                     {t('admin.col_name')}

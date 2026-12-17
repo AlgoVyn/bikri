@@ -14,6 +14,10 @@ import { MoneyText } from '../components/MoneyText.tsx';
 import { PageActions } from '../components/PageActions.tsx';
 import { PageLoading } from '../components/PageLoading';
 import {
+  PaymentDetailDialog,
+  PaymentEntryMeta,
+} from '../components/PaymentDetails.tsx';
+import {
   StatementMobileList,
   StatementPager,
   StatementRangeBar,
@@ -90,6 +94,7 @@ export function CustomerStatement({
   const readOnly = useReadOnly();
   const canEditPromises = can('party.edit');
   const [receiveOpen, setReceiveOpen] = useState(false);
+  const [paymentDetailId, setPaymentDetailId] = useState<string | null>(null);
   const [promiseOpen, setPromiseOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const rangeKey = `customer:${customerId}`;
@@ -214,6 +219,12 @@ export function CustomerStatement({
         balance: row.balance,
         voided: row.voided,
         items: row.items,
+        paymentId:
+          row.paymentPurpose === 'customer_payment' && row.entry.source_id
+            ? String(row.entry.source_id)
+            : null,
+        reference: row.reference,
+        paymentNote: row.paymentNote,
       })),
     [i18n.language, tz, t],
   );
@@ -298,6 +309,7 @@ export function CustomerStatement({
       periodValue,
       date: t('office.udhaar.date'),
       description: t('office.udhaar.description'),
+      reference: t('office.payments.reference'),
       debit: t('office.udhaar.statement_debit'),
       credit: t('office.udhaar.statement_credit'),
       balance: t('office.udhaar.balance'),
@@ -709,6 +721,16 @@ export function CustomerStatement({
                   >
                     {rows[index]?.description}
                   </Link>
+                ) : rows[index]?.paymentId ? (
+                  <button
+                    type="button"
+                    className="inline-flex min-h-11 items-center text-start underline"
+                    onClick={() =>
+                      setPaymentDetailId(rows[index]?.paymentId ?? null)
+                    }
+                  >
+                    {rows[index]?.description}
+                  </button>
                 ) : (
                   rows[index]?.description
                 )}
@@ -718,6 +740,10 @@ export function CustomerStatement({
                   </span>
                 ) : null}
               </p>
+              <PaymentEntryMeta
+                reference={rows[index]?.reference ?? ''}
+                note={rows[index]?.paymentNote ?? ''}
+              />
               <dl className="mt-2 grid grid-cols-2 gap-2">
                 <div>
                   <dt className="text-text-muted">
@@ -756,35 +782,51 @@ export function CustomerStatement({
               key: 'description',
               header: t('office.udhaar.description'),
               cell: (row, index) => (
-                <span className="flex flex-wrap items-center gap-2">
-                  {row.saleId && canViewBill(row) ? (
-                    <Link
-                      to="/sales/$id"
-                      params={{ id: row.saleId }}
-                      className="inline-flex min-h-11 items-center underline"
-                      onClick={(event) =>
-                        openPeek(
-                          event,
-                          { kind: 'bill', id: String(row.saleId) },
-                          {
-                            key: 'peek.origin_customer',
-                            params: {
-                              name: String(data.customer.name),
+                <span className="flex flex-col gap-0.5">
+                  <span className="flex flex-wrap items-center gap-2">
+                    {row.saleId && canViewBill(row) ? (
+                      <Link
+                        to="/sales/$id"
+                        params={{ id: row.saleId }}
+                        className="inline-flex min-h-11 items-center underline"
+                        onClick={(event) =>
+                          openPeek(
+                            event,
+                            { kind: 'bill', id: String(row.saleId) },
+                            {
+                              key: 'peek.origin_customer',
+                              params: {
+                                name: String(data.customer.name),
+                              },
                             },
-                          },
-                        )
-                      }
-                    >
-                      {rows[index]?.description}
-                    </Link>
-                  ) : (
-                    rows[index]?.description
-                  )}
-                  {rows[index]?.voided ? (
-                    <span className="rounded-full bg-danger-subtle px-2 text-caption font-medium text-danger-subtle-ink">
-                      {t('office.udhaar.voided_bill')}
-                    </span>
-                  ) : null}
+                          )
+                        }
+                      >
+                        {rows[index]?.description}
+                      </Link>
+                    ) : rows[index]?.paymentId ? (
+                      <button
+                        type="button"
+                        className="inline-flex min-h-11 items-center text-start underline"
+                        onClick={() =>
+                          setPaymentDetailId(rows[index]?.paymentId ?? null)
+                        }
+                      >
+                        {rows[index]?.description}
+                      </button>
+                    ) : (
+                      rows[index]?.description
+                    )}
+                    {rows[index]?.voided ? (
+                      <span className="rounded-full bg-danger-subtle px-2 text-caption font-medium text-danger-subtle-ink">
+                        {t('office.udhaar.voided_bill')}
+                      </span>
+                    ) : null}
+                  </span>
+                  <PaymentEntryMeta
+                    reference={rows[index]?.reference ?? ''}
+                    note={rows[index]?.paymentNote ?? ''}
+                  />
                 </span>
               ),
             },
@@ -838,6 +880,17 @@ export function CustomerStatement({
           customerId={customerId}
           customerName={name}
           balance={balance}
+        />
+      ) : null}
+      {paymentDetailId !== null ? (
+        <PaymentDetailDialog
+          key={paymentDetailId}
+          open
+          onOpenChange={(open) => {
+            if (!open) setPaymentDetailId(null);
+          }}
+          paymentId={paymentDetailId}
+          partyName={name}
         />
       ) : null}
       {promiseOpen ? (

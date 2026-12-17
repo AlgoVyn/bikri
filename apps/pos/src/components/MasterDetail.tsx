@@ -79,9 +79,19 @@ export function MasterDetail({
           return;
         }
         // Restoring the page offset can put the selected row behind the
-        // newly pinned controls. Correct only after the restore has finished.
-        const sticky = pane.querySelector('[data-list-sticky]');
-        if (!sticky) return;
+        // newly pinned controls. Measure whichever sticky item is currently
+        // pinned at the pane top (Sales has one column header per day).
+        const paneTop = pane.getBoundingClientRect().top;
+        let stickyBottom = 0;
+        for (const sticky of pane.querySelectorAll<HTMLElement>(
+          '[data-list-sticky]',
+        )) {
+          const rect = sticky.getBoundingClientRect();
+          if (rect.top <= paneTop + 1 && rect.bottom > paneTop + 1) {
+            stickyBottom = Math.max(stickyBottom, rect.bottom);
+          }
+        }
+        if (stickyBottom === 0) return;
         const keepSelectionVisible = (retries: number) => {
           rafId = null;
           const selected = pane.querySelector('[aria-current="page"]');
@@ -93,9 +103,7 @@ export function MasterDetail({
             return;
           }
           if (!selected) return;
-          const obscured =
-            sticky.getBoundingClientRect().bottom -
-            selected.getBoundingClientRect().top;
+          const obscured = stickyBottom - selected.getBoundingClientRect().top;
           if (obscured > 0) pane.scrollTop -= obscured + 8;
         };
         keepSelectionVisible(2);

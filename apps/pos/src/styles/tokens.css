@@ -57,6 +57,7 @@
   --color-bg: #f1f5f9;
   --color-surface: #ffffff;
   --color-surface-2: #f1f5f9;
+  --color-table-head: #f1f5f9;
   --color-border: #e2e8f0;
   /* Passive card, row and section lines. Interactive controls use border-border/strong. */
   --color-divider: #e2e8f0;
@@ -134,6 +135,7 @@
   --dark-bg: #0e1014;
   --dark-surface: #1c2027;
   --dark-surface-2: #2e333e;
+  --dark-table-head: #242a35;
   --dark-border: #656b7b;
   --dark-divider: #2f3541;
   --dark-border-strong: #8f95a3;
@@ -201,6 +203,7 @@
   --color-bg: var(--dark-bg);
   --color-surface: var(--dark-surface);
   --color-surface-2: var(--dark-surface-2);
+  --color-table-head: var(--dark-table-head);
   --color-border: var(--dark-border);
   --color-divider: var(--dark-divider);
   --color-border-strong: var(--dark-border-strong);
@@ -253,6 +256,7 @@
     --color-bg: var(--dark-bg);
     --color-surface: var(--dark-surface);
     --color-surface-2: var(--dark-surface-2);
+    --color-table-head: var(--dark-table-head);
     --color-border: var(--dark-border);
     --color-divider: var(--dark-divider);
     --color-border-strong: var(--dark-border-strong);

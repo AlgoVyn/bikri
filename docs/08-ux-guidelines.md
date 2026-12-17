@@ -42,6 +42,7 @@ Bikri uses the **Algovyn brand colours** (Bikri is an Algovyn product), not a pa
 | `--color-bg` | `#F1F5F9` | `#0E1014` | App background | slate-100 (site) / Graphite near-black (D-217) |
 | `--color-surface` | `#FFFFFF` | `#1C2027` | Cards, modals | site / Graphite surface (D-217) |
 | `--color-surface-2` | `#F1F5F9` | `#2E333E` | Inputs, hover, elevated surfaces | slate-100 (site) / Graphite elevated (D-217) |
+| `--color-table-head` | `#F1F5F9` | `#242A35` | Column-header band in lists and detail tables | derived between surface and surface-2 (D-368) |
 | `--color-border` | `#E2E8F0` | `#656B7B` | Control/overlay boundaries (≥ 3:1 on Graphite surfaces) | slate-200 / Graphite (D-217) |
 | `--color-divider` | `#E2E8F0` | `#2F3541` | Passive card, row and section lines (≈1.3:1 in Graphite) | D-311 |
 | `--color-border-strong` | `#64748B` | `#8F95A3` | Input outlines, controls (≥ 3:1) | slate-500 (site) / Graphite (D-217) |
@@ -95,6 +96,7 @@ Computed with the WCAG relative-luminance formula (light pairs 27–28 Oct 2026;
 | Light | text `#0F172A` on bg `#F1F5F9` | 16.30 | 4.5 | pass |
 | Light | text-muted `#475569` on surface-2 `#F1F5F9` | 6.92 | 4.5 | pass |
 | Light | text-muted `#475569` on bg `#F1F5F9` | 6.92 | 4.5 | pass |
+| Light | text-muted `#475569` on table-head `#F1F5F9` | 6.92 | 4.5 | pass |
 | Light | white on primary `#006BB3` | 5.59 | 4.5 | pass |
 | Light | white on primary-hover `#005A96` | 7.23 | 4.5 | pass |
 | Light | primary `#006BB3` (links) on bg `#F1F5F9` | 5.11 | 4.5 | pass |
@@ -117,6 +119,7 @@ Computed with the WCAG relative-luminance formula (light pairs 27–28 Oct 2026;
 | Dark | text `#E6E8ED` on bg `#0E1014` | 15.53 | 4.5 | pass |
 | Dark | text `#E6E8ED` on surface `#1C2027` | 13.33 | 4.5 | pass |
 | Dark | text-muted `#9BA1AC` on surface-2 `#2E333E` | 4.87 | 4.5 | pass |
+| Dark | text-muted `#9BA1AC` on table-head `#242A35` | 5.55 | 4.5 | pass |
 | Dark | primary-ink `#0B283C` on primary `#5EA5D4` | 5.65 | 4.5 | pass |
 | Dark | primary `#5EA5D4` (links) on surface `#1C2027` | 6.08 | 4.5 | pass |
 | Dark | accent-ink `#0E1014` on accent `#4BC2BF` | 8.86 | 4.5 | pass |
@@ -167,6 +170,8 @@ Shop screens use one of the four widths below through `pageClass()`; `MasterDeta
 Widths are explicit pixels because the document root is 15 px, so Tailwind's `max-w-6xl` would resolve to 1080 px, not 1152 px.
 
 Page anatomy, top to bottom: **header** (title, one-line purpose, actions) → **context strip** (date presets, filters — flat, not another card) → **content** (one surface per job) → **sticky action bar** on forms. On phones the header keeps title + avatar; search and everything else move into the account sheet.
+
+**Tables and record surfaces.** Column-header bands use `--color-table-head`, muted medium-weight text and a divider; list column headers stick below the shell top bar (or at the top of the scrolling pane in master–detail). Day-group headings stay above the column band with a stronger title and a subtle `surface-2` band. A detail record's header (title, status, actions) owns a bottom divider and sticks at the top of the scrolling pane; status banners stay outside the record card. Related detail sections — metadata, line table, totals/payments and refunds — group into one record surface with internal section dividers and a single tinted table header rather than separate stacked cards.
 
 ### Action hierarchy
 

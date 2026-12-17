@@ -824,7 +824,7 @@ export function ProductDetailPage({
             {wide ? (
               <div className="overflow-x-auto rounded-card border border-divider bg-surface">
                 <table className="w-full text-start">
-                  <thead className="bg-surface-2 text-small text-text-muted">
+                  <thead className="bg-table-head text-small font-medium text-text-muted">
                     <tr className="border-b border-divider">
                       <th className="px-3 py-2 text-start font-medium">
                         {t('products.history_when')}

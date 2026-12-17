@@ -1,5 +1,19 @@
 {
   "office": {
+    "payments": {
+      "details_title": "Payment ki tafseel",
+      "amount": "Raqam",
+      "method": "Tareeqa",
+      "date": "Tareekh",
+      "reference": "Hawala",
+      "note": "Note",
+      "cashier": "Cashier",
+      "device": "Device",
+      "branch": "Branch",
+      "received_from": "{{name}} se raqam wasool",
+      "paid_to": "{{name}} ko payment",
+      "not_found": "Yeh payment is dukan ke data mein nahi hai."
+    },
     "loading": "…",
     "quotations": {
       "tabs_label": "Bill aur quotations",

@@ -18,6 +18,7 @@ import {
   buttonPrimary,
   buttonQuiet,
   pageClass,
+  tableHeadClass,
 } from '../components/classes.ts';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { FilterIcon, ProductsIcon, SearchIcon } from '../components/icons.tsx';
@@ -574,7 +575,7 @@ function ListHeader({
   return (
     <div
       data-testid="products-list-header"
-      className={`hidden gap-3 border-s-2 border-b border-s-transparent border-divider bg-surface-2 px-3 py-2 text-small text-text-muted lg:grid ${gridCols(showCost, embedded)}`}
+      className={`${tableHeadClass} sticky top-0 z-10 hidden gap-3 border-s-2 border-b border-s-transparent border-divider px-3 py-2 lg:grid ${gridCols(showCost, embedded)}`}
     >
       <span />
       <SortHeader

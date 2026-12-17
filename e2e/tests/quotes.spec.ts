@@ -90,6 +90,10 @@ test.describe('Quotations (v1.2)', () => {
     page,
   }) => {
     await createQuote(page, 'en');
+    const quoteRecord = page.getByTestId('quote-record');
+    await expect(page.getByTestId('quote-record-header')).toBeVisible();
+    await expect(quoteRecord).toBeVisible();
+    await expect(quoteRecord.locator('thead')).toHaveClass(/bg-table-head/);
     await page.evaluate(() =>
       window.__bikriTest?.setKv('printer', {
         kind: 'a4',

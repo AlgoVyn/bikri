@@ -130,6 +130,64 @@ test.describe('design layout invariants', () => {
       .toBeGreaterThanOrEqual(0);
   });
 
+  test('opening a row under a scrolled list header keeps it below the sticky header', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/udhaar');
+    await page.evaluate(async () => {
+      for (let i = 0; i < 30; i += 1) {
+        await window.__bikriTest?.seedCustomer({
+          name: `Sticky header ${String(i).padStart(2, '0')}`,
+          phone: `+9230011${String(i).padStart(5, '0')}`,
+          balance: 100000,
+        });
+      }
+    });
+    const header = page.getByTestId('udhaar-list-header');
+    await expect(header).toBeVisible();
+    const rows = page.locator('[data-testid="udhaar-list-header"] ~ li a');
+    await expect.poll(() => rows.count()).toBeGreaterThan(20);
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await page.waitForTimeout(120);
+    const target = await page.evaluate(() => {
+      const h = document.querySelector('[data-testid="udhaar-list-header"]');
+      if (!h) return null;
+      const hb = h.getBoundingClientRect();
+      const row = [
+        ...document.querySelectorAll(
+          '[data-testid="udhaar-list-header"] ~ li a',
+        ),
+      ].find((candidate) => {
+        const box = candidate.getBoundingClientRect();
+        return box.top < hb.bottom && box.bottom > hb.bottom + 24;
+      });
+      if (!row) return null;
+      const box = row.getBoundingClientRect();
+      return {
+        href: row.getAttribute('href'),
+        y: hb.bottom - box.top + 12,
+      };
+    });
+    expect(target?.href).toBeTruthy();
+    await page
+      .locator(`a[href=${JSON.stringify(target?.href)}]`)
+      .click({ position: { x: 120, y: target?.y ?? 12 } });
+    const master = page.getByTestId('udhaar-master');
+    const selected = master.locator('[aria-current="page"]');
+    await expect(selected).toHaveAttribute('href', target?.href ?? '');
+    const sticky = master.locator('[data-list-sticky]');
+    await expect
+      .poll(async () => {
+        const headerBox = await sticky.boundingBox();
+        const rowBox = await selected.boundingBox();
+        const viewport = page.viewportSize()?.height ?? 800;
+        if (!headerBox || !rowBox) return -999;
+        const below = rowBox.y - (headerBox.y + headerBox.height);
+        return rowBox.y + rowBox.height <= viewport ? below : -999;
+      })
+      .toBeGreaterThanOrEqual(0);
+  });
+
   test('Urdu core screens stay inside the viewport', async ({ page }) => {
     await seedVisualShop(page);
     await page.evaluate(() => localStorage.setItem('bikri.language', 'ur'));

@@ -882,7 +882,7 @@ function ReportTable<T>({
         <div className="overflow-x-auto rounded-card border border-divider bg-surface">
           <table className="w-full border-collapse text-small md:min-w-[36rem]">
             <thead className="max-md:sr-only">
-              <tr className="border-b border-divider bg-surface-2 text-start">
+              <tr className="border-b border-divider bg-table-head text-start text-text-muted">
                 {headers.map((header) => (
                   <th
                     key={header}

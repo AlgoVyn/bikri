@@ -44,6 +44,13 @@ const textPairs: readonly TokenPair[] = [
     needed: 4.5,
   },
   {
+    name: 'light text-muted on table-head',
+    fg: '#475569',
+    bg: '#F1F5F9',
+    ratio: 6.92,
+    needed: 4.5,
+  },
+  {
     name: 'light white on primary',
     fg: '#FFFFFF',
     bg: '#006BB3',
@@ -188,6 +195,13 @@ const textPairs: readonly TokenPair[] = [
     fg: '#9BA1AC',
     bg: '#2E333E',
     ratio: 4.87,
+    needed: 4.5,
+  },
+  {
+    name: 'dark text-muted on table-head',
+    fg: '#9BA1AC',
+    bg: '#242A35',
+    ratio: 5.55,
     needed: 4.5,
   },
   {

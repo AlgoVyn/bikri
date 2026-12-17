@@ -43,6 +43,7 @@ describe('customer statement print blocks', () => {
           dateShort: '13/11/26',
           description: 'Payment received - Cash',
           descriptionShort: 'Payment - Cash',
+          reference: 'TX-99',
           debit: 0,
           credit: 25000,
           balance: 125000,
@@ -58,6 +59,7 @@ describe('customer statement print blocks', () => {
         periodValue: 'All time',
         date: 'Date',
         description: 'Description',
+        reference: 'Reference',
         debit: 'Debit',
         credit: 'Credit',
         balance: 'Balance',
@@ -124,6 +126,11 @@ describe('customer statement print blocks', () => {
       left: '13/11/26 - Payment - Cash',
       right: '-Rs 250',
     });
+    expect(blocks).toContainEqual({
+      t: 'text',
+      text: '  Reference: TX-99',
+      size: 'small',
+    });
     expect(blocks).not.toContainEqual(
       expect.objectContaining({ t: 'pair', left: 'Debit' }),
     );
@@ -153,6 +160,7 @@ const labels = {
   periodValue: 'All time',
   date: 'Date',
   description: 'Description',
+  reference: 'Reference',
   debit: 'Debit',
   credit: 'Credit',
   balance: 'Balance',

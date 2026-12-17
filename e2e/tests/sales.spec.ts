@@ -51,6 +51,10 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
 
     await page.getByRole('link', { name: /A-A-1/ }).click();
     await expect(page.getByTestId('bill-status')).toHaveText('Part refunded');
+    await expect(page.getByTestId('bill-record-header')).toBeVisible();
+    const billRecord = page.getByTestId('bill-record');
+    await expect(billRecord).toBeVisible();
+    await expect(billRecord.locator('thead')).toHaveClass(/bg-table-head/);
     const line = page.getByRole('row').filter({ hasText: 'Charger' });
     await expect(line).toContainText('Refunded: 1');
     await expect(line).toContainText('On bill: 1');
@@ -128,6 +132,8 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
     await page.evaluate(() => window.__bikriTest?.seedTodaySales());
     const header = page.getByTestId('sales-list-header');
     await expect(header).toBeVisible();
+    await expect(header).toHaveClass(/bg-table-head/);
+    await expect(header).toHaveCSS('position', 'sticky');
     for (const column of [
       'Time',
       'Invoice',
@@ -316,6 +322,35 @@ test.describe('Void and reissue (T-042)', () => {
     await expect(
       page.getByTestId('sales-detail').getByRole('link', { name: 'A-A-2' }),
     ).toBeVisible();
+    // The cancellation notice action is its own control beside (wide) or below
+    // (phone) the reason/replacement text, never cramped inline against the link.
+    const voidBanner = page.getByTestId('bill-void-banner');
+    const replacedLink = voidBanner.getByRole('link', { name: 'A-A-2' });
+    const noticeButton = voidBanner.getByRole('button', {
+      name: 'Print cancellation notice',
+    });
+    await expect(noticeButton).toBeVisible();
+    const [bannerBox, linkBox, buttonBox] = await Promise.all([
+      voidBanner.boundingBox(),
+      replacedLink.boundingBox(),
+      noticeButton.boundingBox(),
+    ]);
+    expect(bannerBox && linkBox && buttonBox).toBeTruthy();
+    if (bannerBox && linkBox && buttonBox) {
+      expect(buttonBox.x).toBeGreaterThanOrEqual(bannerBox.x);
+      expect(buttonBox.y).toBeGreaterThanOrEqual(bannerBox.y);
+      expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(
+        bannerBox.x + bannerBox.width,
+      );
+      expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(
+        bannerBox.y + bannerBox.height,
+      );
+      if ((page.viewportSize()?.width ?? 1280) < 640) {
+        expect(buttonBox.y).toBeGreaterThanOrEqual(linkBox.y + linkBox.height);
+      } else {
+        expect(buttonBox.x).toBeGreaterThanOrEqual(linkBox.x + linkBox.width);
+      }
+    }
     const voids = await idbAll<Row>(page, 'sale_voids');
     expect(voids).toMatchObject([
       { sale_id: expect.any(String), replacement_sale_id: expect.any(String) },

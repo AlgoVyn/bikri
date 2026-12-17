@@ -15,6 +15,7 @@ import {
   buttonPrimary,
   buttonQuiet,
   pageClass,
+  tableHeadClass,
 } from '../components/classes.ts';
 import { DateRangeControls } from '../components/DateRangeControls.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
@@ -1019,8 +1020,8 @@ function SalesListContent({
           ) : null}
 
           {pageDays.map((day) => (
-            <section key={day.date} className="flex flex-col gap-1">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-divider px-3 pt-3 pb-1">
+            <section key={day.date} className="flex flex-col">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-divider bg-surface-2/35 px-3 py-2.5">
                 <h2 className="text-title font-semibold">
                   {dayHeading(
                     t,
@@ -1041,7 +1042,8 @@ function SalesListContent({
               <ul className="flex flex-col">
                 <li
                   data-testid="sales-list-header"
-                  className={`${embedded ? SALE_GRID_EMBEDDED : SALE_GRID_FULL} hidden border-b border-divider bg-surface-2 px-2 py-2 pe-12 text-small text-text-muted sm:grid`}
+                  data-list-sticky=""
+                  className={`${embedded ? SALE_GRID_EMBEDDED : SALE_GRID_FULL} ${tableHeadClass} sticky top-topbar z-10 hidden border-b border-divider px-2 py-2 pe-12 lg:top-0 sm:grid`}
                 >
                   <SortHeader
                     label={t('office.sales.col_time')}

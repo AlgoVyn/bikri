@@ -24,6 +24,8 @@ export function statementItemLabel(item: StatementItem): string {
 export type StatementCsvRow = {
   date: string;
   description: string;
+  /** Payment reference (payment rows only); notes intentionally stay out of exports. */
+  reference?: string;
   debit: number;
   credit: number;
   balance: number;
@@ -151,11 +153,19 @@ export function statementCsvRows(
   debitHeader: string,
   creditHeader: string,
 ): string {
-  const header = ['date', 'description', debitHeader, creditHeader, 'balance'];
+  const header = [
+    'date',
+    'description',
+    'reference',
+    debitHeader,
+    creditHeader,
+    'balance',
+  ];
   const lines = rows.flatMap((row) => {
     const main = [
       row.date,
       row.description,
+      row.reference ?? '',
       rupeesCsv(row.debit),
       rupeesCsv(row.credit),
       rupeesCsv(row.balance),
@@ -163,6 +173,7 @@ export function statementCsvRows(
     const items = (row.items ?? []).map((item) => [
       '',
       `  ${statementItemLabel(item)}`,
+      '',
       '',
       '',
       '',

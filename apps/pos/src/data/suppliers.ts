@@ -86,6 +86,10 @@ export type SupplierStatementEntry = {
   method: string | null;
   reason: string | null;
   note: string;
+  /** Linked payments row details for payment entries. */
+  paymentPurpose: string | null;
+  reference: string;
+  paymentNote: string;
   got: number;
   paid: number;
   balance: number;
@@ -399,6 +403,9 @@ export async function supplierStatement(
     let lineCount = 0;
     let method: string | null = null;
     let reason: string | null = null;
+    let paymentPurpose: string | null = null;
+    let reference = '';
+    let paymentNote = '';
     if (entry.source_type === 'purchase') {
       kind = 'purchase';
       const row = purchases.get(id);
@@ -407,6 +414,9 @@ export async function supplierStatement(
     } else if (entry.source_type === 'payment') {
       const row = payments.get(id);
       method = row ? String(row.method) : null;
+      paymentPurpose = row ? String(row.purpose) : null;
+      reference = String(row?.reference ?? '');
+      paymentNote = String(row?.note ?? '');
       if (row?.purpose === 'supplier_refund') kind = 'refund';
       else kind = 'payment';
     } else if (entry.source_type === 'supplier_return') {
@@ -425,6 +435,9 @@ export async function supplierStatement(
       method,
       reason,
       note: String(entry.note ?? ''),
+      paymentPurpose,
+      reference,
+      paymentNote,
       got: Math.max(0, amount),
       paid: Math.max(0, -amount),
       balance: balances[index] ?? 0,
@@ -497,6 +510,7 @@ export function supplierStatementCsv(
   rows: readonly {
     date: string;
     description: string;
+    reference?: string;
     got: number;
     paid: number;
     balance: number;

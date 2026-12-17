@@ -458,7 +458,7 @@ test.describe('Products (T-014)', () => {
     );
     const header = page.getByTestId('products-list-header');
     await expect(header).toBeVisible();
-    await expect(header).toHaveClass(/bg-surface-2/);
+    await expect(header).toHaveClass(/bg-table-head/);
     const headerName = await header
       .getByRole('button', { name: /Name/ })
       .boundingBox();

@@ -14,6 +14,7 @@ import {
   buttonQuiet,
   fieldClass,
   pageClass,
+  tableHeadClass,
 } from '../components/classes.ts';
 import {
   DetailMeta as Meta,
@@ -530,40 +531,69 @@ export function BillDetail({
         embedded ? 'flex min-w-0 flex-col gap-3' : pageClass('focused')
       }
     >
-      <div className="flex flex-wrap items-center gap-2">
-        {recordBack ? (
-          <Link
-            to="/sales"
-            aria-label={recordBack.label}
-            title={recordBack.label}
-            onClick={(event) => {
-              event.preventDefault();
-              recordBack.onActivate();
-            }}
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-control border border-border-strong bg-surface text-text hover:bg-surface-2 max-lg:hidden"
+      <header
+        data-testid="bill-record-header"
+        className={`flex min-w-0 flex-col gap-3 border-b border-divider bg-bg pb-3 ${
+          embedded ? 'sticky top-0 z-20' : 'lg:sticky lg:top-0 lg:z-20'
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          {recordBack ? (
+            <Link
+              to="/sales"
+              aria-label={recordBack.label}
+              title={recordBack.label}
+              onClick={(event) => {
+                event.preventDefault();
+                recordBack.onActivate();
+              }}
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-control border border-border-strong bg-surface text-text hover:bg-surface-2 max-lg:hidden"
+            >
+              <ChevronLeftIcon className="size-5 rtl:rotate-180" />
+            </Link>
+          ) : null}
+          <h1 className="me-auto font-sans text-h1 font-semibold">
+            {String(sale.invoice_no)}
+          </h1>
+          <span
+            className={`rounded-full px-2 text-small font-medium ${statusTone(status)}`}
+            data-testid="bill-status"
           >
-            <ChevronLeftIcon className="size-5 rtl:rotate-180" />
-          </Link>
-        ) : null}
-        <h1 className="me-auto font-sans text-h1 font-semibold">
-          {String(sale.invoice_no)}
-        </h1>
-        <span
-          className={`rounded-full px-2 text-small font-medium ${statusTone(status)}`}
-          data-testid="bill-status"
-        >
-          {statusLabel(t, status)}
-        </span>
-        {role === 'owner' ? (
-          <button
-            type="button"
-            className="min-h-11 px-2 text-small text-text-muted underline underline-offset-2 hover:text-text"
-            onClick={() => setAuditOpen(true)}
-          >
-            {t('office.bill.audit')}
-          </button>
-        ) : null}
-      </div>
+            {statusLabel(t, status)}
+          </span>
+          {role === 'owner' ? (
+            <button
+              type="button"
+              className="min-h-11 px-2 text-small text-text-muted underline underline-offset-2 hover:text-text"
+              onClick={() => setAuditOpen(true)}
+            >
+              {t('office.bill.audit')}
+            </button>
+          ) : null}
+        </div>
+
+        <PageActions
+          primary={
+            <button
+              type="button"
+              className={buttonPrimary}
+              onClick={() => void print()}
+            >
+              {t('office.bill.print')}
+            </button>
+          }
+          secondary={
+            <button
+              type="button"
+              className={buttonQuiet}
+              onClick={() => setSendOpen(true)}
+            >
+              {t('ui.send')}
+            </button>
+          }
+          more={moreActions}
+        />
+      </header>
 
       {backdate ? (
         <p
@@ -577,28 +607,6 @@ export function BillDetail({
           })}
         </p>
       ) : null}
-
-      <PageActions
-        primary={
-          <button
-            type="button"
-            className={buttonPrimary}
-            onClick={() => void print()}
-          >
-            {t('office.bill.print')}
-          </button>
-        }
-        secondary={
-          <button
-            type="button"
-            className={buttonQuiet}
-            onClick={() => setSendOpen(true)}
-          >
-            {t('ui.send')}
-          </button>
-        }
-        more={moreActions}
-      />
 
       {linkedQuote ? (
         <div
@@ -658,35 +666,42 @@ export function BillDetail({
         </p>
       ) : null}
       {status === 'void' ? (
-        <div className="rounded-card border-2 border-danger bg-danger-subtle p-3 text-danger-subtle-ink">
-          <p className="text-title font-semibold">
-            {t('office.bill.voided_title')}
-          </p>
-          <p>{t('office.bill.voided_body', { reason: voidReason })}</p>
-          {detail.replacementSaleId ? (
-            <Link
-              to="/sales/$id"
-              params={{ id: detail.replacementSaleId }}
-              className="underline"
-              onClick={(event) =>
-                openPeek(
-                  event,
-                  { kind: 'bill', id: detail.replacementSaleId ?? '' },
-                  {
-                    key: 'peek.origin_bill',
-                    params: { invoice: String(sale.invoice_no) },
-                  },
-                )
-              }
-            >
-              {t('office.bill.replaced_by', {
-                invoice: detail.replacementInvoiceNo ?? '',
-              })}
-            </Link>
-          ) : null}
+        <div
+          data-testid="bill-void-banner"
+          className="flex flex-wrap items-center gap-3 rounded-card border-2 border-danger bg-danger-subtle p-3 text-danger-subtle-ink"
+        >
+          <div className="min-w-56 flex-1">
+            <p className="text-title font-semibold">
+              {t('office.bill.voided_title')}
+            </p>
+            <p>{t('office.bill.voided_body', { reason: voidReason })}</p>
+            {detail.replacementSaleId ? (
+              <p className="mt-1">
+                <Link
+                  to="/sales/$id"
+                  params={{ id: detail.replacementSaleId }}
+                  className="underline underline-offset-2"
+                  onClick={(event) =>
+                    openPeek(
+                      event,
+                      { kind: 'bill', id: detail.replacementSaleId ?? '' },
+                      {
+                        key: 'peek.origin_bill',
+                        params: { invoice: String(sale.invoice_no) },
+                      },
+                    )
+                  }
+                >
+                  {t('office.bill.replaced_by', {
+                    invoice: detail.replacementInvoiceNo ?? '',
+                  })}
+                </Link>
+              </p>
+            ) : null}
+          </div>
           <button
             type="button"
-            className={`${buttonQuiet} mt-2`}
+            className={`${buttonQuiet} w-full shrink-0 sm:w-auto`}
             onClick={() => {
               if (printerKind(printer) === 'a4') {
                 void voidA4.start();
@@ -724,589 +739,594 @@ export function BillDetail({
         </p>
       ) : null}
 
-      <dl
-        className={`grid grid-cols-2 gap-2 rounded-card border border-divider bg-surface p-3 text-small ${embedded ? '' : 'sm:grid-cols-4'}`}
+      <div
+        data-testid="bill-record"
+        className="overflow-clip rounded-card border border-divider bg-surface"
       >
-        <Meta
-          label={t('office.bill.date')}
-          value={
-            <span className="flex flex-wrap gap-x-1">
-              <span>{billDate}</span>
-              <bdi dir="ltr" className="whitespace-nowrap">
-                {billTime}
-              </bdi>
-            </span>
-          }
-        />
-        <Meta label={t('office.bill.cashier')} value={detail.staffName} />
-        <Meta label={t('office.bill.device')} value={detail.deviceName} />
-        <Meta label={t('office.bill.branch')} value={detail.branchName} />
-        <Meta
-          label={t('office.bill.customer')}
-          value={
-            detail.customer ? (
-              can('payment.receive') ? (
-                <Link
-                  to="/udhaar/$customerId"
-                  params={{ customerId: String(detail.customer.id) }}
-                  className="inline-flex min-h-11 min-w-11 items-center underline"
-                  onClick={(event) =>
-                    openPeek(
-                      event,
-                      { kind: 'customer', id: String(detail.customer?.id) },
-                      {
-                        key: 'peek.origin_bill',
-                        params: { invoice: String(sale.invoice_no) },
-                      },
-                    )
+        <dl
+          className={`grid grid-cols-2 gap-2 border-b border-divider p-3 text-small ${embedded ? '' : 'sm:grid-cols-4'}`}
+        >
+          <Meta
+            label={t('office.bill.date')}
+            value={
+              <span className="flex flex-wrap gap-x-1">
+                <span>{billDate}</span>
+                <bdi dir="ltr" className="whitespace-nowrap">
+                  {billTime}
+                </bdi>
+              </span>
+            }
+          />
+          <Meta label={t('office.bill.cashier')} value={detail.staffName} />
+          <Meta label={t('office.bill.device')} value={detail.deviceName} />
+          <Meta label={t('office.bill.branch')} value={detail.branchName} />
+          <Meta
+            label={t('office.bill.customer')}
+            value={
+              detail.customer ? (
+                can('payment.receive') ? (
+                  <Link
+                    to="/udhaar/$customerId"
+                    params={{ customerId: String(detail.customer.id) }}
+                    className="inline-flex min-h-11 min-w-11 items-center underline"
+                    onClick={(event) =>
+                      openPeek(
+                        event,
+                        { kind: 'customer', id: String(detail.customer?.id) },
+                        {
+                          key: 'peek.origin_bill',
+                          params: { invoice: String(sale.invoice_no) },
+                        },
+                      )
+                    }
+                  >
+                    {String(detail.customer.name)}
+                  </Link>
+                ) : (
+                  String(detail.customer.name)
+                )
+              ) : (
+                t('office.sales.walk_in')
+              )
+            }
+          />
+        </dl>
+
+        <section>
+          <table className="w-full text-small">
+            <thead
+              className={`${tableHeadClass} ${
+                masterDetailWide ? 'sticky top-0 z-10' : ''
+              }`}
+            >
+              <tr className="border-b border-divider">
+                <th className="px-3 py-2 text-start font-medium">
+                  {t('office.bill.col_name')}
+                </th>
+                <th className="px-3 py-2 text-start font-medium">
+                  {t('office.bill.col_qty')}
+                </th>
+                <th
+                  className={
+                    embedded
+                      ? 'hidden'
+                      : 'hidden px-3 py-2 text-start font-medium sm:table-cell'
                   }
                 >
-                  {String(detail.customer.name)}
-                </Link>
-              ) : (
-                String(detail.customer.name)
-              )
-            ) : (
-              t('office.sales.walk_in')
-            )
-          }
-        />
-      </dl>
-
-      <section className="overflow-clip rounded-card border border-divider bg-surface">
-        <table className="w-full text-small">
-          <thead
-            className={
-              masterDetailWide
-                ? 'sticky top-0 z-10 bg-surface-2 text-text-muted'
-                : 'bg-surface-2 text-text-muted'
-            }
-          >
-            <tr className="border-b border-divider">
-              <th className="p-2 text-start font-medium">
-                {t('office.bill.col_name')}
-              </th>
-              <th className="p-2 text-start font-medium">
-                {t('office.bill.col_qty')}
-              </th>
-              <th
-                className={
-                  embedded
-                    ? 'hidden'
-                    : 'hidden p-2 text-start font-medium sm:table-cell'
-                }
-              >
-                {t('office.bill.col_price')}
-              </th>
-              <th
-                className={
-                  embedded
-                    ? 'hidden'
-                    : 'hidden p-2 text-start font-medium sm:table-cell'
-                }
-              >
-                {t('office.bill.col_discount')}
-              </th>
-              <th className="p-2 text-start font-medium">
-                {t('office.bill.col_total')}
-              </th>
-              <th
-                className={
-                  embedded
-                    ? 'hidden'
-                    : 'hidden p-2 text-start font-medium sm:table-cell'
-                }
-              >
-                {t('office.bill.col_refunded')}
-              </th>
-              <th
-                className={
-                  embedded
-                    ? 'hidden'
-                    : 'hidden p-2 text-start font-medium sm:table-cell'
-                }
-              >
-                {t('office.bill.col_kept')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {detail.lines.map(
-              (
-                {
-                  line,
-                  refundedMilli,
-                  keptMilli,
-                  unit,
-                  product,
-                  bundleProduct,
-                  note,
-                },
-                lineIndex,
-              ) => {
-                const qty = Number(line.qty_milli);
-                const group = line.bundle_group
-                  ? String(line.bundle_group)
-                  : null;
-                const firstOfGroup =
-                  group !== null &&
-                  detail.lines.findIndex(
-                    (row) => String(row.line.bundle_group ?? '') === group,
-                  ) === lineIndex;
-                const bundleTotal = firstOfGroup
-                  ? detail.lines
-                      .filter(
-                        (row) => String(row.line.bundle_group ?? '') === group,
-                      )
-                      .reduce(
-                        (sum, row) =>
-                          sum +
-                          saleLineFinal(
-                            {
-                              net: Number(row.line.net),
-                              bill_discount_alloc: Number(
-                                row.line.bill_discount_alloc,
-                              ),
-                              tax_alloc: Number(row.line.tax_alloc),
-                              rounding_alloc: Number(row.line.rounding_alloc),
-                            },
-                            inclusive,
-                          ),
-                        0,
-                      )
-                  : 0;
-                return (
-                  <Fragment key={line.id}>
-                    {firstOfGroup ? (
-                      <tr className="border-b border-divider bg-surface-2/60">
-                        <td className="p-2">
-                          <span className="flex flex-wrap items-center gap-2 font-medium">
-                            <span>
-                              {t('office.bill.bundle_label')}{' '}
-                              <ProductNameLink
-                                id={bundleProduct?.id ?? null}
-                                name={String(line.bundle_name ?? '')}
-                                latin={isLatinName(
-                                  String(line.bundle_name ?? ''),
-                                )}
-                                saleInvoice={String(sale.invoice_no)}
-                              />
-                            </span>
-                            <span className="rounded-full bg-surface px-1.5 text-caption font-medium text-text-muted">
-                              {t('sell.bundle_pill')}
-                            </span>
-                          </span>
-                        </td>
-                        <td className="whitespace-nowrap p-2 text-start tabular-nums">
-                          {Number(line.bundle_qty)} {t('unit.pc')}
-                        </td>
-                        <td
-                          className={
-                            embedded
-                              ? 'hidden'
-                              : 'hidden p-2 text-start sm:table-cell'
-                          }
-                        >
-                          <MoneyText paisa={Number(line.bundle_price)} />
-                        </td>
-                        <td
-                          className={
-                            embedded
-                              ? 'hidden'
-                              : 'hidden p-2 text-start sm:table-cell'
-                          }
-                        >
-                          <MoneyText
-                            paisa={
-                              commercial.groups.get(String(group))?.discount ??
-                              0
-                            }
-                          />
-                        </td>
-                        <td className="p-2 text-start">
-                          <MoneyText paisa={bundleTotal} />
-                        </td>
-                        <td
-                          className={
-                            embedded
-                              ? 'hidden'
-                              : 'hidden p-2 text-start sm:table-cell'
-                          }
-                        />
-                        <td
-                          className={
-                            embedded
-                              ? 'hidden'
-                              : 'hidden p-2 text-start sm:table-cell'
-                          }
-                        />
-                      </tr>
-                    ) : null}
-                    <tr className="border-b border-divider last:border-0">
-                      <td className={group ? 'p-2 ps-6' : 'p-2'}>
-                        <ProductNameLink
-                          id={product?.id ?? null}
-                          name={String(line.name_snapshot)}
-                          latin={isLatinName(String(line.name_snapshot))}
-                          saleInvoice={String(sale.invoice_no)}
-                        />
-                        {note ? (
-                          <span
-                            className="block text-small text-text-muted"
-                            data-testid="bill-line-note"
-                          >
-                            {t('office.bill.line_note')}:{' '}
-                            <bdi
-                              dir="auto"
-                              className={isLatinName(note) ? '' : 'font-urdu'}
-                            >
-                              {note}
-                            </bdi>
-                          </span>
-                        ) : null}
-                        {embedded || group ? null : (
-                          <span className="block text-text-muted sm:hidden">
-                            {t('office.bill.qty_price', {
-                              qty: `${formatQtyFromMilli(qty, unit)} ${t(`unit.${unit}`)}`,
-                              price: money(Number(line.unit_price)),
-                            })}
-                          </span>
-                        )}
-                        {!embedded || refundedMilli > 0 ? (
-                          <span
-                            className={
-                              embedded
-                                ? 'block text-small text-text-muted'
-                                : 'block text-small text-text-muted sm:hidden'
-                            }
-                          >
-                            {refundedMilli > 0
-                              ? `${t('office.bill.col_refunded')}: ${formatQtyFromMilli(refundedMilli, unit)} · `
-                              : ''}
-                            {`${t('office.bill.col_kept')}: ${formatQtyFromMilli(keptMilli, unit)}`}
-                          </span>
-                        ) : null}
-                      </td>
-                      <td className="whitespace-nowrap p-2 text-start tabular-nums">
-                        <bdi dir="ltr">{formatQtyFromMilli(qty, unit)}</bdi>{' '}
-                        {t(`unit.${unit}`)}
-                      </td>
-                      <td
-                        className={
-                          embedded
-                            ? 'hidden'
-                            : 'hidden p-2 text-start sm:table-cell'
-                        }
-                      >
-                        {group ? null : (
-                          <MoneyText paisa={Number(line.unit_price)} />
-                        )}
-                      </td>
-                      <td
-                        className={
-                          embedded
-                            ? 'hidden'
-                            : 'hidden p-2 text-start sm:table-cell'
-                        }
-                      >
-                        {group ? null : (
-                          <MoneyText paisa={Number(line.discount ?? 0)} />
-                        )}
-                      </td>
-                      <td className="p-2 text-start">
-                        {group ? null : (
-                          <MoneyText
-                            paisa={saleLineFinal(
+                  {t('office.bill.col_price')}
+                </th>
+                <th
+                  className={
+                    embedded
+                      ? 'hidden'
+                      : 'hidden px-3 py-2 text-start font-medium sm:table-cell'
+                  }
+                >
+                  {t('office.bill.col_discount')}
+                </th>
+                <th className="px-3 py-2 text-start font-medium">
+                  {t('office.bill.col_total')}
+                </th>
+                <th
+                  className={
+                    embedded
+                      ? 'hidden'
+                      : 'hidden px-3 py-2 text-start font-medium sm:table-cell'
+                  }
+                >
+                  {t('office.bill.col_refunded')}
+                </th>
+                <th
+                  className={
+                    embedded
+                      ? 'hidden'
+                      : 'hidden px-3 py-2 text-start font-medium sm:table-cell'
+                  }
+                >
+                  {t('office.bill.col_kept')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {detail.lines.map(
+                (
+                  {
+                    line,
+                    refundedMilli,
+                    keptMilli,
+                    unit,
+                    product,
+                    bundleProduct,
+                    note,
+                  },
+                  lineIndex,
+                ) => {
+                  const qty = Number(line.qty_milli);
+                  const group = line.bundle_group
+                    ? String(line.bundle_group)
+                    : null;
+                  const firstOfGroup =
+                    group !== null &&
+                    detail.lines.findIndex(
+                      (row) => String(row.line.bundle_group ?? '') === group,
+                    ) === lineIndex;
+                  const bundleTotal = firstOfGroup
+                    ? detail.lines
+                        .filter(
+                          (row) =>
+                            String(row.line.bundle_group ?? '') === group,
+                        )
+                        .reduce(
+                          (sum, row) =>
+                            sum +
+                            saleLineFinal(
                               {
-                                net: Number(line.net),
+                                net: Number(row.line.net),
                                 bill_discount_alloc: Number(
-                                  line.bill_discount_alloc,
+                                  row.line.bill_discount_alloc,
                                 ),
-                                tax_alloc: Number(line.tax_alloc),
-                                rounding_alloc: Number(line.rounding_alloc),
+                                tax_alloc: Number(row.line.tax_alloc),
+                                rounding_alloc: Number(row.line.rounding_alloc),
                               },
                               inclusive,
-                            )}
+                            ),
+                          0,
+                        )
+                    : 0;
+                  return (
+                    <Fragment key={line.id}>
+                      {firstOfGroup ? (
+                        <tr className="border-b border-divider bg-surface-2/60">
+                          <td className="px-3 py-2">
+                            <span className="flex flex-wrap items-center gap-2 font-medium">
+                              <span>
+                                {t('office.bill.bundle_label')}{' '}
+                                <ProductNameLink
+                                  id={bundleProduct?.id ?? null}
+                                  name={String(line.bundle_name ?? '')}
+                                  latin={isLatinName(
+                                    String(line.bundle_name ?? ''),
+                                  )}
+                                  saleInvoice={String(sale.invoice_no)}
+                                />
+                              </span>
+                              <span className="rounded-full bg-surface px-1.5 text-caption font-medium text-text-muted">
+                                {t('sell.bundle_pill')}
+                              </span>
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-start tabular-nums">
+                            {Number(line.bundle_qty)} {t('unit.pc')}
+                          </td>
+                          <td
+                            className={
+                              embedded
+                                ? 'hidden'
+                                : 'hidden px-3 py-2 text-start sm:table-cell'
+                            }
+                          >
+                            <MoneyText paisa={Number(line.bundle_price)} />
+                          </td>
+                          <td
+                            className={
+                              embedded
+                                ? 'hidden'
+                                : 'hidden px-3 py-2 text-start sm:table-cell'
+                            }
+                          >
+                            <MoneyText
+                              paisa={
+                                commercial.groups.get(String(group))
+                                  ?.discount ?? 0
+                              }
+                            />
+                          </td>
+                          <td className="px-3 py-2 text-start">
+                            <MoneyText paisa={bundleTotal} />
+                          </td>
+                          <td
+                            className={
+                              embedded
+                                ? 'hidden'
+                                : 'hidden px-3 py-2 text-start sm:table-cell'
+                            }
                           />
-                        )}
-                      </td>
-                      <td
-                        className={
-                          embedded
-                            ? 'hidden'
-                            : 'hidden p-2 text-start sm:table-cell'
-                        }
-                      >
-                        {refundedMilli > 0
-                          ? formatQtyFromMilli(refundedMilli, unit)
-                          : '—'}
-                      </td>
-                      <td
-                        className={
-                          embedded
-                            ? 'hidden'
-                            : 'hidden p-2 text-start sm:table-cell'
-                        }
-                      >
-                        {formatQtyFromMilli(keptMilli, unit)}
-                      </td>
-                    </tr>
-                  </Fragment>
-                );
-              },
-            )}
-          </tbody>
-        </table>
-      </section>
-
-      {String(sale.note ?? '').trim() !== '' ? (
-        <p
-          data-testid="bill-remark"
-          className="rounded-control bg-surface-2 p-2 text-small"
-        >
-          <span className="font-medium">{t('office.bill.remark')}: </span>
-          <span
-            dir="auto"
-            className={`whitespace-pre-wrap break-words ${
-              isLatinName(String(sale.note)) ? '' : 'font-urdu'
-            }`}
-          >
-            {String(sale.note)}
-          </span>
-        </p>
-      ) : null}
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <section className="rounded-card border border-divider bg-surface p-3 text-small">
-          <h2 className="mb-2 text-caption font-semibold uppercase tracking-wide text-text-muted">
-            {t('office.bill.totals')}
-          </h2>
-          <Row
-            label={t('office.bill.totals_subtotal')}
-            value={<MoneyText paisa={Number(sale.subtotal)} />}
-          />
-          {commercial.itemDiscount > 0 ? (
-            <Row
-              label={t('office.bill.totals_item_discount')}
-              value={<MoneyText paisa={commercial.itemDiscount} />}
-            />
-          ) : null}
-          {commercial.bundleDiscount > 0 ? (
-            <Row
-              label={t('office.bill.totals_bundle_discount')}
-              value={<MoneyText paisa={commercial.bundleDiscount} />}
-            />
-          ) : null}
-          {Number(sale.bill_discount) > 0 ? (
-            <Row
-              label={t('office.bill.totals_bill_discount')}
-              value={<MoneyText paisa={Number(sale.bill_discount)} />}
-            />
-          ) : null}
-          {!inclusive && Number(sale.tax) > 0 ? (
-            <Row
-              label={`${data.taxLabel} (${Number(sale.tax_rate_bp) / 100}%)`}
-              value={<MoneyText paisa={Number(sale.tax)} />}
-            />
-          ) : null}
-          {Number(sale.rounding) !== 0 ? (
-            <Row
-              label={t('office.bill.totals_rounding')}
-              value={<MoneyText paisa={Number(sale.rounding)} />}
-            />
-          ) : null}
-          <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-divider pt-1">
-            <span className="font-semibold">
-              {t('office.bill.totals_total')}
-            </span>
-            <span className="text-h2 font-semibold tabular-nums">
-              <MoneyText paisa={Number(sale.total)} />
-            </span>
-          </div>
-          {inclusive && Number(sale.tax) > 0 ? (
-            <Row
-              label={t('office.bill.totals_includes', {
-                label: data.taxLabel,
-              })}
-              value={<MoneyText paisa={Number(sale.tax)} />}
-            />
-          ) : null}
-          <Row
-            label={t('office.bill.totals_paid')}
-            value={<MoneyText paisa={Number(sale.paid_total)} />}
-          />
-          {Number(sale.udhaar_amount) > 0 ? (
-            <Row
-              label={t('office.bill.totals_udhaar')}
-              value={<MoneyText paisa={Number(sale.udhaar_amount)} />}
-            />
-          ) : null}
-          {Number(sale.change_given) > 0 ? (
-            <Row
-              label={t('office.bill.totals_change')}
-              value={<MoneyText paisa={Number(sale.change_given)} />}
-            />
-          ) : null}
+                          <td
+                            className={
+                              embedded
+                                ? 'hidden'
+                                : 'hidden px-3 py-2 text-start sm:table-cell'
+                            }
+                          />
+                        </tr>
+                      ) : null}
+                      <tr className="border-b border-divider last:border-0">
+                        <td className={group ? 'px-3 py-2 ps-6' : 'px-3 py-2'}>
+                          <ProductNameLink
+                            id={product?.id ?? null}
+                            name={String(line.name_snapshot)}
+                            latin={isLatinName(String(line.name_snapshot))}
+                            saleInvoice={String(sale.invoice_no)}
+                          />
+                          {note ? (
+                            <span
+                              className="block text-small text-text-muted"
+                              data-testid="bill-line-note"
+                            >
+                              {t('office.bill.line_note')}:{' '}
+                              <bdi
+                                dir="auto"
+                                className={isLatinName(note) ? '' : 'font-urdu'}
+                              >
+                                {note}
+                              </bdi>
+                            </span>
+                          ) : null}
+                          {embedded || group ? null : (
+                            <span className="block text-text-muted sm:hidden">
+                              {t('office.bill.qty_price', {
+                                qty: `${formatQtyFromMilli(qty, unit)} ${t(`unit.${unit}`)}`,
+                                price: money(Number(line.unit_price)),
+                              })}
+                            </span>
+                          )}
+                          {!embedded || refundedMilli > 0 ? (
+                            <span
+                              className={
+                                embedded
+                                  ? 'block text-small text-text-muted'
+                                  : 'block text-small text-text-muted sm:hidden'
+                              }
+                            >
+                              {refundedMilli > 0
+                                ? `${t('office.bill.col_refunded')}: ${formatQtyFromMilli(refundedMilli, unit)} · `
+                                : ''}
+                              {`${t('office.bill.col_kept')}: ${formatQtyFromMilli(keptMilli, unit)}`}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2 text-start tabular-nums">
+                          <bdi dir="ltr">{formatQtyFromMilli(qty, unit)}</bdi>{' '}
+                          {t(`unit.${unit}`)}
+                        </td>
+                        <td
+                          className={
+                            embedded
+                              ? 'hidden'
+                              : 'hidden px-3 py-2 text-start sm:table-cell'
+                          }
+                        >
+                          {group ? null : (
+                            <MoneyText paisa={Number(line.unit_price)} />
+                          )}
+                        </td>
+                        <td
+                          className={
+                            embedded
+                              ? 'hidden'
+                              : 'hidden px-3 py-2 text-start sm:table-cell'
+                          }
+                        >
+                          {group ? null : (
+                            <MoneyText paisa={Number(line.discount ?? 0)} />
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-start">
+                          {group ? null : (
+                            <MoneyText
+                              paisa={saleLineFinal(
+                                {
+                                  net: Number(line.net),
+                                  bill_discount_alloc: Number(
+                                    line.bill_discount_alloc,
+                                  ),
+                                  tax_alloc: Number(line.tax_alloc),
+                                  rounding_alloc: Number(line.rounding_alloc),
+                                },
+                                inclusive,
+                              )}
+                            />
+                          )}
+                        </td>
+                        <td
+                          className={
+                            embedded
+                              ? 'hidden'
+                              : 'hidden px-3 py-2 text-start sm:table-cell'
+                          }
+                        >
+                          {refundedMilli > 0
+                            ? formatQtyFromMilli(refundedMilli, unit)
+                            : '—'}
+                        </td>
+                        <td
+                          className={
+                            embedded
+                              ? 'hidden'
+                              : 'hidden px-3 py-2 text-start sm:table-cell'
+                          }
+                        >
+                          {formatQtyFromMilli(keptMilli, unit)}
+                        </td>
+                      </tr>
+                    </Fragment>
+                  );
+                },
+              )}
+            </tbody>
+          </table>
         </section>
 
-        <section className="rounded-card border border-divider bg-surface p-3 text-small">
-          <h2 className="mb-2 text-title font-semibold">
-            {t('office.bill.payments')}
-          </h2>
-          {detail.payments.filter((p) => p.direction === 'in').length === 0 ? (
-            <p className="text-text-muted">{t('office.bill.no_payments')}</p>
-          ) : (
-            <ul className="flex flex-col gap-1">
-              {detail.payments
-                .filter((p) => p.direction === 'in')
-                .map((p) => (
-                  <li
-                    key={p.id}
-                    className="flex flex-wrap justify-between gap-2"
-                  >
-                    <span>
-                      {t(
-                        METHOD_KEYS[
-                          String(p.method) as keyof typeof METHOD_KEYS
-                        ] ?? 'payment.cash',
-                      )}
-                      {p.reference ? (
-                        <span className="block text-text-muted">
-                          {String(p.reference)}
-                        </span>
-                      ) : null}
-                      {Number(p.cash_tendered ?? 0) > 0 ? (
-                        <span className="block text-small text-text-muted">
-                          {t('office.bill.tendered', {
-                            amount: money(Number(p.cash_tendered)),
-                          })}{' '}
-                          ·{' '}
-                          {t('office.bill.change', {
-                            amount: money(Number(p.change_given ?? 0)),
-                          })}
-                        </span>
-                      ) : null}
-                    </span>
-                    <MoneyText paisa={Number(p.amount)} />
-                  </li>
-                ))}
-            </ul>
-          )}
-          {detail.payments.filter((p) => p.direction === 'out').length > 0 ? (
-            <>
-              <h3 className="mb-1 mt-3 font-medium">
-                {t('office.bill.money_out')}
-              </h3>
+        {String(sale.note ?? '').trim() !== '' ? (
+          <p
+            data-testid="bill-remark"
+            className="border-t border-divider bg-surface-2/30 px-3 py-2 text-small"
+          >
+            <span className="font-medium">{t('office.bill.remark')}: </span>
+            <span
+              dir="auto"
+              className={`whitespace-pre-wrap break-words ${
+                isLatinName(String(sale.note)) ? '' : 'font-urdu'
+              }`}
+            >
+              {String(sale.note)}
+            </span>
+          </p>
+        ) : null}
+
+        <div className="grid border-t border-divider sm:grid-cols-2">
+          <section className="border-b border-divider p-3 text-small sm:border-b-0 sm:border-e">
+            <h2 className="mb-2 text-small font-semibold">
+              {t('office.bill.totals')}
+            </h2>
+            <Row
+              label={t('office.bill.totals_subtotal')}
+              value={<MoneyText paisa={Number(sale.subtotal)} />}
+            />
+            {commercial.itemDiscount > 0 ? (
+              <Row
+                label={t('office.bill.totals_item_discount')}
+                value={<MoneyText paisa={commercial.itemDiscount} />}
+              />
+            ) : null}
+            {commercial.bundleDiscount > 0 ? (
+              <Row
+                label={t('office.bill.totals_bundle_discount')}
+                value={<MoneyText paisa={commercial.bundleDiscount} />}
+              />
+            ) : null}
+            {Number(sale.bill_discount) > 0 ? (
+              <Row
+                label={t('office.bill.totals_bill_discount')}
+                value={<MoneyText paisa={Number(sale.bill_discount)} />}
+              />
+            ) : null}
+            {!inclusive && Number(sale.tax) > 0 ? (
+              <Row
+                label={`${data.taxLabel} (${Number(sale.tax_rate_bp) / 100}%)`}
+                value={<MoneyText paisa={Number(sale.tax)} />}
+              />
+            ) : null}
+            {Number(sale.rounding) !== 0 ? (
+              <Row
+                label={t('office.bill.totals_rounding')}
+                value={<MoneyText paisa={Number(sale.rounding)} />}
+              />
+            ) : null}
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-divider pt-1">
+              <span className="font-semibold">
+                {t('office.bill.totals_total')}
+              </span>
+              <span className="text-h2 font-semibold tabular-nums">
+                <MoneyText paisa={Number(sale.total)} />
+              </span>
+            </div>
+            {inclusive && Number(sale.tax) > 0 ? (
+              <Row
+                label={t('office.bill.totals_includes', {
+                  label: data.taxLabel,
+                })}
+                value={<MoneyText paisa={Number(sale.tax)} />}
+              />
+            ) : null}
+            <Row
+              label={t('office.bill.totals_paid')}
+              value={<MoneyText paisa={Number(sale.paid_total)} />}
+            />
+            {Number(sale.udhaar_amount) > 0 ? (
+              <Row
+                label={t('office.bill.totals_udhaar')}
+                value={<MoneyText paisa={Number(sale.udhaar_amount)} />}
+              />
+            ) : null}
+            {Number(sale.change_given) > 0 ? (
+              <Row
+                label={t('office.bill.totals_change')}
+                value={<MoneyText paisa={Number(sale.change_given)} />}
+              />
+            ) : null}
+          </section>
+
+          <section className="p-3 text-small">
+            <h2 className="mb-2 text-small font-semibold">
+              {t('office.bill.payments')}
+            </h2>
+            {detail.payments.filter((p) => p.direction === 'in').length ===
+            0 ? (
+              <p className="text-text-muted">{t('office.bill.no_payments')}</p>
+            ) : (
               <ul className="flex flex-col gap-1">
                 {detail.payments
-                  .filter((p) => p.direction === 'out')
+                  .filter((p) => p.direction === 'in')
                   .map((p) => (
                     <li
                       key={p.id}
                       className="flex flex-wrap justify-between gap-2"
                     >
                       <span>
-                        {String(p.purpose) === 'void'
-                          ? t('office.bill.void_money_out')
-                          : t('office.bill.refund_money_out')}
+                        {t(
+                          METHOD_KEYS[
+                            String(p.method) as keyof typeof METHOD_KEYS
+                          ] ?? 'payment.cash',
+                        )}
+                        {p.reference ? (
+                          <span className="block text-text-muted">
+                            {String(p.reference)}
+                          </span>
+                        ) : null}
+                        {Number(p.cash_tendered ?? 0) > 0 ? (
+                          <span className="block text-small text-text-muted">
+                            {t('office.bill.tendered', {
+                              amount: money(Number(p.cash_tendered)),
+                            })}{' '}
+                            ·{' '}
+                            {t('office.bill.change', {
+                              amount: money(Number(p.change_given ?? 0)),
+                            })}
+                          </span>
+                        ) : null}
                       </span>
                       <MoneyText paisa={Number(p.amount)} />
                     </li>
                   ))}
               </ul>
-            </>
-          ) : null}
-        </section>
-      </div>
-
-      {detail.refunds.length > 0 ? (
-        <section className="rounded-card border border-divider bg-surface p-3 text-small">
-          <h2 className="mb-2 text-title font-semibold">
-            {t('office.bill.refunds')}
-          </h2>
-          <ul className="flex flex-col gap-3">
-            {detail.refunds.map(({ refund, lines, staffName }) => (
-              <li
-                key={refund.id}
-                className="rounded-control border border-divider p-2"
-              >
-                <div className="flex flex-wrap justify-between gap-2">
-                  <span>
-                    {formatTimestamp(
-                      Number(refund.created_at),
-                      i18n.language,
-                      timeZone,
-                    )}
-                    {staffName ? ` · ${staffName}` : ''}
-                  </span>
-                  <span className="font-medium">
-                    <MoneyText paisa={Number(refund.amount)} />
-                  </span>
-                </div>
-                <p className="text-text-muted">
-                  {t('office.bill.refund_reason', {
-                    reason: String(refund.reason),
-                  })}
-                </p>
-                <ul className="my-1 text-text-muted">
-                  {lines.map((rl) => {
-                    const saleLine = detail.lines.find(
-                      (l) => l.line.id === rl.sale_line_id,
-                    );
-                    return (
-                      <li key={rl.id}>
-                        {String(saleLine?.line.name_snapshot ?? '')} ×{' '}
-                        <bdi dir="ltr">
-                          {formatQtyFromMilli(
-                            Number(rl.qty_milli),
-                            saleLine?.unit ?? 'pc',
-                          )}
-                        </bdi>
+            )}
+            {detail.payments.filter((p) => p.direction === 'out').length > 0 ? (
+              <>
+                <h3 className="mb-1 mt-3 font-medium">
+                  {t('office.bill.money_out')}
+                </h3>
+                <ul className="flex flex-col gap-1">
+                  {detail.payments
+                    .filter((p) => p.direction === 'out')
+                    .map((p) => (
+                      <li
+                        key={p.id}
+                        className="flex flex-wrap justify-between gap-2"
+                      >
+                        <span>
+                          {String(p.purpose) === 'void'
+                            ? t('office.bill.void_money_out')
+                            : t('office.bill.refund_money_out')}
+                        </span>
+                        <MoneyText paisa={Number(p.amount)} />
                       </li>
-                    );
-                  })}
+                    ))}
                 </ul>
-                {Number(refund.udhaar_part) > 0 ? (
-                  <p>
-                    {t('office.bill.refund_khata', {
-                      amount: money(Number(refund.udhaar_part)),
+              </>
+            ) : null}
+          </section>
+        </div>
+
+        {detail.refunds.length > 0 ? (
+          <section className="border-t border-divider p-3 text-small">
+            <h2 className="mb-2 text-small font-semibold">
+              {t('office.bill.refunds')}
+            </h2>
+            <ul className="flex flex-col gap-3">
+              {detail.refunds.map(({ refund, lines, staffName }) => (
+                <li
+                  key={refund.id}
+                  className="rounded-control border border-divider p-2"
+                >
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <span>
+                      {formatTimestamp(
+                        Number(refund.created_at),
+                        i18n.language,
+                        timeZone,
+                      )}
+                      {staffName ? ` · ${staffName}` : ''}
+                    </span>
+                    <span className="font-medium">
+                      <MoneyText paisa={Number(refund.amount)} />
+                    </span>
+                  </div>
+                  <p className="text-text-muted">
+                    {t('office.bill.refund_reason', {
+                      reason: String(refund.reason),
                     })}
                   </p>
-                ) : null}
-                {refund.method ? (
-                  <p className="text-text-muted">
-                    {t(
-                      METHOD_KEYS[
-                        String(refund.method) as keyof typeof METHOD_KEYS
-                      ] ?? 'payment.cash',
-                    )}
-                    {Number(refund.rounding) !== 0
-                      ? ` · ${t('office.bill.refund_rounding', {
-                          amount: money(Number(refund.rounding)),
-                        })}`
-                      : ''}
-                  </p>
-                ) : null}
-                <button
-                  type="button"
-                  className="mt-1 inline-flex min-h-11 items-center underline"
-                  onClick={() => {
-                    if (printerKind(printer) === 'a4') {
+                  <ul className="my-1 text-text-muted">
+                    {lines.map((rl) => {
+                      const saleLine = detail.lines.find(
+                        (l) => l.line.id === rl.sale_line_id,
+                      );
+                      return (
+                        <li key={rl.id}>
+                          {String(saleLine?.line.name_snapshot ?? '')} ×{' '}
+                          <bdi dir="ltr">
+                            {formatQtyFromMilli(
+                              Number(rl.qty_milli),
+                              saleLine?.unit ?? 'pc',
+                            )}
+                          </bdi>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {Number(refund.udhaar_part) > 0 ? (
+                    <p>
+                      {t('office.bill.refund_khata', {
+                        amount: money(Number(refund.udhaar_part)),
+                      })}
+                    </p>
+                  ) : null}
+                  {refund.method ? (
+                    <p className="text-text-muted">
+                      {t(
+                        METHOD_KEYS[
+                          String(refund.method) as keyof typeof METHOD_KEYS
+                        ] ?? 'payment.cash',
+                      )}
+                      {Number(refund.rounding) !== 0
+                        ? ` · ${t('office.bill.refund_rounding', {
+                            amount: money(Number(refund.rounding)),
+                          })}`
+                        : ''}
+                    </p>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="mt-1 inline-flex min-h-11 items-center underline"
+                    onClick={() => {
+                      if (printerKind(printer) === 'a4') {
+                        refundPrintRef.current = String(refund.id);
+                        void refundA4.start();
+                        return;
+                      }
                       refundPrintRef.current = String(refund.id);
-                      void refundA4.start();
-                      return;
-                    }
-                    refundPrintRef.current = String(refund.id);
-                    void refundThermal.start();
-                  }}
-                >
-                  {t('office.bill.print_refund')}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+                      void refundThermal.start();
+                    }}
+                  >
+                    {t('office.bill.print_refund')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </div>
 
       {voidOpen ? (
         <VoidDialog

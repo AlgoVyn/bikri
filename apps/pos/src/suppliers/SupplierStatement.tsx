@@ -14,6 +14,10 @@ import { MoneyText } from '../components/MoneyText.tsx';
 import { PageActions } from '../components/PageActions.tsx';
 import { PageLoading } from '../components/PageLoading';
 import {
+  PaymentDetailDialog,
+  PaymentEntryMeta,
+} from '../components/PaymentDetails.tsx';
+import {
   StatementMobileList,
   StatementPager,
   StatementRangeBar,
@@ -78,6 +82,7 @@ export function SupplierStatement({
   const canSeeCosts = can('cost.view') || can('purchase.create');
   const readOnly = useReadOnly();
   const [payOpen, setPayOpen] = useState(false);
+  const [paymentDetailId, setPaymentDetailId] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [deliveryId, setDeliveryId] = useState<string | null>(
     canSeeDelivery ? (initialDeliveryId ?? null) : null,
@@ -216,6 +221,12 @@ export function SupplierStatement({
         credit: row.paid,
         balance: row.balance,
         items: row.items,
+        paymentId:
+          row.paymentPurpose === 'supplier_payment' && row.entry.source_id
+            ? String(row.entry.source_id)
+            : null,
+        reference: row.reference,
+        paymentNote: row.paymentNote,
       })),
     [i18n.language, tz, t],
   );
@@ -294,6 +305,7 @@ export function SupplierStatement({
       periodValue,
       date: t('office.suppliers.date'),
       description: t('office.suppliers.description'),
+      reference: t('office.payments.reference'),
       debit: t('office.suppliers.statement_debit'),
       credit: t('office.suppliers.statement_credit'),
       balance: t('office.suppliers.balance'),
@@ -313,6 +325,7 @@ export function SupplierStatement({
     list.map((row) => ({
       date: row.date,
       description: row.description,
+      reference: row.reference,
       debit: row.got,
       credit: row.paid,
       balance: row.balance,
@@ -616,21 +629,40 @@ export function SupplierStatement({
                     <ChevronRightIcon className="size-3.5 shrink-0 rtl:rotate-180" />
                   </button>
                 ) : (
-                  <span className="mt-1 flex items-center gap-2">
-                    {rows[index]?.description}
-                    {returnIdFor(row) ? (
-                      <button
-                        type="button"
-                        className="inline-flex min-h-11 items-center text-caption underline underline-offset-2"
-                        aria-label={`${t('ui.send')} · ${rows[index]?.description ?? ''}`}
-                        onClick={() =>
-                          setReturnShareId(returnIdFor(row) ?? null)
-                        }
-                      >
-                        {t('ui.send')}
-                      </button>
-                    ) : null}
-                  </span>
+                  <div className="mt-1 flex flex-col items-start gap-0.5">
+                    <span className="flex flex-wrap items-center gap-2">
+                      {rows[index]?.paymentId ? (
+                        <button
+                          type="button"
+                          className="inline-flex min-h-11 items-center gap-1 text-start underline-offset-2 hover:underline"
+                          onClick={() =>
+                            setPaymentDetailId(rows[index]?.paymentId ?? null)
+                          }
+                        >
+                          {rows[index]?.description}
+                          <ChevronRightIcon className="size-3.5 shrink-0 rtl:rotate-180" />
+                        </button>
+                      ) : (
+                        <span>{rows[index]?.description}</span>
+                      )}
+                      {returnIdFor(row) ? (
+                        <button
+                          type="button"
+                          className="inline-flex min-h-11 items-center text-caption underline underline-offset-2"
+                          aria-label={`${t('ui.send')} · ${rows[index]?.description ?? ''}`}
+                          onClick={() =>
+                            setReturnShareId(returnIdFor(row) ?? null)
+                          }
+                        >
+                          {t('ui.send')}
+                        </button>
+                      ) : null}
+                    </span>
+                    <PaymentEntryMeta
+                      reference={rows[index]?.reference ?? ''}
+                      note={rows[index]?.paymentNote ?? ''}
+                    />
+                  </div>
                 )}
                 <dl className="mt-2 grid grid-cols-2 gap-2">
                   <div>
@@ -684,18 +716,37 @@ export function SupplierStatement({
                     </button>
                   );
                 return (
-                  <span className="inline-flex items-center gap-2">
-                    {rows[index]?.description}
-                    {returnId ? (
-                      <button
-                        type="button"
-                        className="inline-flex min-h-11 items-center text-caption underline underline-offset-2"
-                        aria-label={`${t('ui.send')} · ${rows[index]?.description ?? ''}`}
-                        onClick={() => setReturnShareId(returnId)}
-                      >
-                        {t('ui.send')}
-                      </button>
-                    ) : null}
+                  <span className="flex flex-col gap-0.5">
+                    <span className="flex flex-wrap items-center gap-2">
+                      {rows[index]?.paymentId ? (
+                        <button
+                          type="button"
+                          className="inline-flex min-h-11 items-center gap-1 text-start underline-offset-2 hover:underline"
+                          onClick={() =>
+                            setPaymentDetailId(rows[index]?.paymentId ?? null)
+                          }
+                        >
+                          {rows[index]?.description}
+                          <ChevronRightIcon className="size-3.5 shrink-0 rtl:rotate-180" />
+                        </button>
+                      ) : (
+                        <span>{rows[index]?.description}</span>
+                      )}
+                      {returnId ? (
+                        <button
+                          type="button"
+                          className="inline-flex min-h-11 items-center text-caption underline underline-offset-2"
+                          aria-label={`${t('ui.send')} · ${rows[index]?.description ?? ''}`}
+                          onClick={() => setReturnShareId(returnId)}
+                        >
+                          {t('ui.send')}
+                        </button>
+                      ) : null}
+                    </span>
+                    <PaymentEntryMeta
+                      reference={rows[index]?.reference ?? ''}
+                      note={rows[index]?.paymentNote ?? ''}
+                    />
                   </span>
                 );
               },
@@ -749,6 +800,17 @@ export function SupplierStatement({
           supplierId={supplierId}
           supplierName={name}
           balance={balance}
+        />
+      ) : null}
+      {paymentDetailId !== null ? (
+        <PaymentDetailDialog
+          key={paymentDetailId}
+          open
+          onOpenChange={(open) => {
+            if (!open) setPaymentDetailId(null);
+          }}
+          paymentId={paymentDetailId}
+          partyName={name}
         />
       ) : null}
       {editOpen ? (

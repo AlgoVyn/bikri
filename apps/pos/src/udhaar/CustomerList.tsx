@@ -6,6 +6,7 @@ import {
   buttonPrimary,
   buttonQuiet,
   pageClass,
+  tableHeadClass,
 } from '../components/classes.ts';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { SearchIcon, UdhaarIcon } from '../components/icons.tsx';
@@ -415,8 +416,9 @@ export function UdhaarList({
           <>
             <ul className="flex flex-col divide-y divide-divider">
               <li
-                className={`${CUSTOMER_GRID} hidden border-s-2 border-b border-s-transparent border-divider bg-surface-2 px-3 py-2 text-small text-text-muted sm:grid`}
+                className={`${CUSTOMER_GRID} ${tableHeadClass} sticky top-topbar z-10 hidden border-s-2 border-b border-s-transparent border-divider px-3 py-2 lg:top-0 sm:grid`}
                 data-testid="udhaar-list-header"
+                data-list-sticky=""
               >
                 <SortHeader
                   label={t('office.udhaar.col_customer')}
