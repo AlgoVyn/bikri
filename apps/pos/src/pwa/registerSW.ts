@@ -3,6 +3,13 @@ import { startUpdateChecks } from './updateCheck.ts';
 import { setApplyUpdate, setUpdateReady } from './updateStore.ts';
 
 let applying = false;
+let reloadStarted = false;
+
+function reloadForUpdate(): void {
+  if (reloadStarted) return;
+  reloadStarted = true;
+  window.location.reload();
+}
 
 /**
  * Activate a waiting worker and reload the page. `vite-plugin-pwa`'s returned
@@ -20,32 +27,34 @@ export function requestUpdate(): void {
     window.location.reload();
     return;
   }
-  let reloaded = false;
-  const reload = (): void => {
-    if (reloaded) return;
-    reloaded = true;
-    window.location.reload();
-  };
-  worker.addEventListener('controllerchange', reload, { once: true });
+  worker.addEventListener('controllerchange', reloadForUpdate, { once: true });
   void navigator.serviceWorker
     .getRegistration()
     .then((registration) => {
       const waiting = registration?.waiting;
       if (!waiting) {
         // The update already activated (or another tab did it): just reload.
-        reload();
+        reloadForUpdate();
         return;
       }
       waiting.postMessage({ type: 'SKIP_WAITING' });
       // `clientsClaim: true` normally fires `controllerchange` immediately. Keep a
       // fallback for engines that do not, and for a page that was never controlled.
-      window.setTimeout(reload, 3_000);
+      window.setTimeout(reloadForUpdate, 3_000);
     })
-    .catch(() => reload());
+    .catch(() => reloadForUpdate());
 }
 
 /** Registers the prompt-mode service worker. Reload happens only when the user taps. */
 export function registerAppUpdate(): void {
+  // Another tab activating an update claims every controlled tab (`clientsClaim`)
+  // and drops the old precache; reload controlled tabs so their old chunk names do
+  // not request the new deployment's SPA fallback HTML. The first install does not
+  // reload a page that was never controlled.
+  const hadController = Boolean(navigator.serviceWorker?.controller);
+  navigator.serviceWorker?.addEventListener('controllerchange', () => {
+    if (hadController && !applying) reloadForUpdate();
+  });
   registerSW({
     immediate: true,
     onNeedRefresh() {

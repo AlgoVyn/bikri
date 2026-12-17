@@ -3,8 +3,17 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { router } from './app.tsx';
 import { initI18n } from './i18n/i18n.ts';
+import { reloadForMissingChunk } from './lib/lazyRouteComponent.ts';
 import { rememberPersistentStorage } from './pwa/persist.ts';
 import './styles.css';
+
+// A deploy removes earlier content-hashed chunks. An already-open tab or cached
+// shell that requests one gets the SPA fallback HTML instead of JavaScript, so its
+// dynamic import fails with a MIME/type error. Vite fires this event before rejecting
+// any dynamic import; reload once to pick up the new index, guarded per failed chunk.
+window.addEventListener('vite:preloadError', (event) => {
+  if (reloadForMissingChunk(event.payload)) event.preventDefault();
+});
 
 // Register on load/idle: the service worker precaches ~2.4 MB, and the first visit should
 // not compete with the shell, the locale chunk and the first sync for bandwidth. The

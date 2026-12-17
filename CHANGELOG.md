@@ -2,6 +2,13 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.44] — 2026-12-17
+
+### Recover open tills after a deployment
+- **Stale chunk reload:** Vite's `vite:preloadError` now triggers one guarded page reload when an already-open tab or cached shell requests a content-hashed chunk removed by a deployment (the assets SPA fallback answers `text/html`, which browsers reject as a module script). The existing route loader shares the same once-per-chunk guard, and MIME-type module errors are recognised too.
+- **Multi-tab service-worker updates:** When one tab activates a waiting service worker (`clientsClaim` drops the old precache), other controlled tabs reload instead of continuing to request old chunk names; first installs and the tab already applying the update do not double-reload.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.43] — 2026-12-17
 
 ### Performance recheck remediation, shop logo repair & backup polish
