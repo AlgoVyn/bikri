@@ -1,5 +1,19 @@
 {
   "office": {
+    "payments": {
+      "details_title": "ادائیگی کی تفصیلات",
+      "amount": "رقم",
+      "method": "طریقہ",
+      "date": "تاریخ",
+      "reference": "حوالہ",
+      "note": "نوٹ",
+      "cashier": "کیشیئر",
+      "device": "ڈیوائس",
+      "branch": "برانچ",
+      "received_from": "{{name}} سے رقم وصول",
+      "paid_to": "{{name}} کو ادائیگی",
+      "not_found": "یہ ادائیگی اس دکان کے ڈیٹا میں نہیں ہے۔"
+    },
     "loading": "…",
     "quotations": {
       "tabs_label": "بل اور کوٹیشنز",

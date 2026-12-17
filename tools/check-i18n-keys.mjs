@@ -219,6 +219,7 @@ function allowedKeys(file) {
     rel === 'components/PastDatePicker.tsx' ||
     rel === 'components/ListPager.tsx' ||
     rel === 'components/SalesTabs.tsx' ||
+    rel === 'components/PaymentDetails.tsx' ||
     // These formatters moved out of their feature directories so the shell and
     // cross-feature imports no longer pull the whole feature chunk (D-310).
     rel === 'lib/salesFormat.ts' ||

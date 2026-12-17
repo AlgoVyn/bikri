@@ -2,6 +2,14 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.41] — 2026-12-17
+
+### Layout polish, payment notes & statement references
+- **Table and detail layout:** Added the shared tinted `--color-table-head` column-header band with sticky list headers, stronger Sales date-group headings, grouped bill/quotation detail record surfaces with sticky record headers, and fixed sticky-header selection visibility in master–detail panes. Documented in `docs/08` and decision `D-368`.
+- **Payment references and notes:** Customer payments now accept an optional reference for Cash, Bank/wallet and Card. Customer and supplier statement rows show reference and note details with a read-only Payment details sheet; references also appear in statement CSVs, A4/PDF/Shared and thermal statements while internal notes stay unshared. Documented in decision `D-369`.
+- **Cancellation notice banner:** Kept the cancelled-bill reason/replacement link and **Print cancellation notice** action as separate, aligned groups on wide panes and stacked full-width on phones.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.40] — 2026-12-16
 
 ### Recover rejected sales and linked day closes

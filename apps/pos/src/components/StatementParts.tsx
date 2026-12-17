@@ -1,5 +1,5 @@
 import type { ReactNode, Ref } from 'react';
-import { buttonQuiet } from './classes.ts';
+import { buttonQuiet, tableHeadClass } from './classes.ts';
 import { DateField } from './DateField.tsx';
 import { MoneyText } from './MoneyText.tsx';
 
@@ -107,11 +107,7 @@ export function StatementTable<Row>({
     >
       <table className={`w-full text-small ${minWidthClass}`}>
         <thead
-          className={
-            stickyHeader
-              ? 'sticky top-0 z-10 bg-surface-2 text-text-muted'
-              : 'bg-surface-2 text-text-muted'
-          }
+          className={`${tableHeadClass} ${stickyHeader ? 'sticky top-0 z-10' : ''}`}
         >
           <tr className="border-b border-divider">
             {columns.map((column) => (

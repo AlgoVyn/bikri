@@ -14,6 +14,7 @@ import {
   buttonPrimary,
   buttonQuiet,
   pageClass,
+  tableHeadClass,
 } from '../components/classes.ts';
 import { DateRangeControls } from '../components/DateRangeControls.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
@@ -878,7 +879,8 @@ function QuotesListContent({
           <ul aria-label={t('office.quotations.list_label')}>
             <li
               data-testid="quotes-list-header"
-              className={`${embedded ? QUOTE_GRID_EMBEDDED : QUOTE_GRID_FULL} hidden border-b border-divider bg-surface-2 py-2 text-small text-text-muted lg:grid`}
+              data-list-sticky=""
+              className={`${embedded ? QUOTE_GRID_EMBEDDED : QUOTE_GRID_FULL} ${tableHeadClass} sticky top-0 z-10 hidden border-b border-divider py-2 lg:grid`}
             >
               <SortHeader
                 label={t('office.quotations.col_quote')}

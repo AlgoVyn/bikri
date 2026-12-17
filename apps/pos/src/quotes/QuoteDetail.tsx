@@ -9,6 +9,7 @@ import {
   buttonDangerQuiet,
   buttonPrimary,
   buttonQuiet,
+  tableHeadClass,
 } from '../components/classes.ts';
 import {
   DetailMeta,
@@ -405,93 +406,98 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
 
   return (
     <div data-testid="quote-detail" className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        {recordBack ? (
-          <Link
-            to="/quotations"
-            search={{ quote: undefined }}
-            data-testid="quote-back"
-            aria-label={recordBack.label}
-            title={recordBack.label}
-            onClick={(event) => {
-              event.preventDefault();
-              recordBack.onActivate();
-            }}
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-control border border-border-strong bg-surface text-text hover:bg-surface-2 max-lg:hidden"
+      <header
+        data-testid="quote-record-header"
+        className="flex min-w-0 flex-col gap-3 border-b border-divider bg-bg pb-3 lg:sticky lg:top-0 lg:z-20"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          {recordBack ? (
+            <Link
+              to="/quotations"
+              search={{ quote: undefined }}
+              data-testid="quote-back"
+              aria-label={recordBack.label}
+              title={recordBack.label}
+              onClick={(event) => {
+                event.preventDefault();
+                recordBack.onActivate();
+              }}
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-control border border-border-strong bg-surface text-text hover:bg-surface-2 max-lg:hidden"
+            >
+              <ChevronLeftIcon className="size-5 rtl:rotate-180" />
+            </Link>
+          ) : null}
+          <h1 className="me-auto font-sans text-h1 font-semibold">
+            {String(quote.quote_no)}
+          </h1>
+          <span
+            data-testid="quote-status"
+            className={`rounded-full px-2 text-small font-medium ${
+              display === 'open'
+                ? 'bg-primary-subtle text-primary-subtle-ink'
+                : display === 'converted'
+                  ? 'bg-success-subtle text-success-subtle-ink'
+                  : display === 'expired'
+                    ? 'bg-warning-subtle text-warning-subtle-ink'
+                    : 'bg-danger-subtle text-danger-subtle-ink'
+            }`}
           >
-            <ChevronLeftIcon className="size-5 rtl:rotate-180" />
-          </Link>
-        ) : null}
-        <h1 className="me-auto font-sans text-h1 font-semibold">
-          {String(quote.quote_no)}
-        </h1>
-        <span
-          data-testid="quote-status"
-          className={`rounded-full px-2 text-small font-medium ${
-            display === 'open'
-              ? 'bg-primary-subtle text-primary-subtle-ink'
-              : display === 'converted'
-                ? 'bg-success-subtle text-success-subtle-ink'
-                : display === 'expired'
-                  ? 'bg-warning-subtle text-warning-subtle-ink'
-                  : 'bg-danger-subtle text-danger-subtle-ink'
-          }`}
-        >
-          {t(`office.quotations.status_${display}`)}
-        </span>
-      </div>
-      <PageActions
-        primary={
-          canConvert ? (
-            <button
-              type="button"
-              data-testid="convert-quote"
-              className={wide ? buttonQuiet : buttonPrimary}
-              disabled={busy}
-              onClick={() =>
-                expired ? setExpiredOpen(true) : void openCart('convert')
-              }
-            >
-              {t('office.quotations.convert')}
-            </button>
-          ) : (
-            <button
-              type="button"
-              data-testid="print-quote"
-              className={wide ? buttonQuiet : buttonPrimary}
-              onClick={() => void doPrint()}
-            >
-              {t('office.quotations.print')}
-            </button>
-          )
-        }
-        secondary={
-          <>
-            {desktop && canConvert ? (
+            {t(`office.quotations.status_${display}`)}
+          </span>
+        </div>
+        <PageActions
+          primary={
+            canConvert ? (
+              <button
+                type="button"
+                data-testid="convert-quote"
+                className={wide ? buttonQuiet : buttonPrimary}
+                disabled={busy}
+                onClick={() =>
+                  expired ? setExpiredOpen(true) : void openCart('convert')
+                }
+              >
+                {t('office.quotations.convert')}
+              </button>
+            ) : (
               <button
                 type="button"
                 data-testid="print-quote"
-                className={buttonQuiet}
+                className={wide ? buttonQuiet : buttonPrimary}
                 onClick={() => void doPrint()}
               >
                 {t('office.quotations.print')}
               </button>
-            ) : null}
-            <button
-              type="button"
-              data-testid="send-quote"
-              className={buttonQuiet}
-              disabled={sending}
-              aria-busy={sending}
-              onClick={() => setSendOpen(true)}
-            >
-              {t('ui.send')}
-            </button>
-          </>
-        }
-        more={moreActions}
-        primaryLast={!wide}
-      />
+            )
+          }
+          secondary={
+            <>
+              {desktop && canConvert ? (
+                <button
+                  type="button"
+                  data-testid="print-quote"
+                  className={buttonQuiet}
+                  onClick={() => void doPrint()}
+                >
+                  {t('office.quotations.print')}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                data-testid="send-quote"
+                className={buttonQuiet}
+                disabled={sending}
+                aria-busy={sending}
+                onClick={() => setSendOpen(true)}
+              >
+                {t('ui.send')}
+              </button>
+            </>
+          }
+          more={moreActions}
+          primaryLast={!wide}
+        />
+      </header>
 
       {quote.converted_sale_id && data.convertedInvoice ? (
         <div
@@ -537,317 +543,330 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
         </div>
       ) : null}
 
-      <dl
-        className={`grid grid-cols-2 gap-2 rounded-card border border-divider bg-surface p-3 text-small ${
-          wide ? '' : 'sm:grid-cols-4'
-        }`}
+      <div
+        data-testid="quote-record"
+        className="overflow-clip rounded-card border border-divider bg-surface"
       >
-        <DetailMeta
-          wrap
-          label={t('office.quotations.created')}
-          value={formatBusinessDate(String(quote.business_date), i18n.language)}
-        />
-        <DetailMeta
-          wrap
-          label={t('office.quotations.valid_until')}
-          value={formatBusinessDate(String(quote.valid_until), i18n.language)}
-        />
-        <DetailMeta
-          wrap
-          label={t('office.quotations.customer')}
-          value={
-            quote.customer_name ? (
-              <span className="flex flex-col">
-                <span>{String(quote.customer_name)}</span>
-                {quote.customer_phone ? (
-                  <bdi dir="ltr" className="text-caption text-text-muted">
-                    {String(quote.customer_phone)}
-                  </bdi>
-                ) : null}
-              </span>
-            ) : (
-              t('sell.walk_in')
-            )
-          }
-        />
-        <DetailMeta
-          wrap
-          label={t('office.quotations.staff')}
-          value={data.staffName || '—'}
-        />
-        <DetailMeta
-          wrap
-          label={t('office.quotations.device')}
-          value={data.deviceName || '—'}
-        />
-        <DetailMeta
-          wrap
-          label={t('office.quotations.branch')}
-          value={data.branchName || '—'}
-        />
-      </dl>
+        <dl
+          className={`grid grid-cols-2 gap-2 border-b border-divider p-3 text-small ${
+            wide ? '' : 'sm:grid-cols-4'
+          }`}
+        >
+          <DetailMeta
+            wrap
+            label={t('office.quotations.created')}
+            value={formatBusinessDate(
+              String(quote.business_date),
+              i18n.language,
+            )}
+          />
+          <DetailMeta
+            wrap
+            label={t('office.quotations.valid_until')}
+            value={formatBusinessDate(String(quote.valid_until), i18n.language)}
+          />
+          <DetailMeta
+            wrap
+            label={t('office.quotations.customer')}
+            value={
+              quote.customer_name ? (
+                <span className="flex flex-col">
+                  <span>{String(quote.customer_name)}</span>
+                  {quote.customer_phone ? (
+                    <bdi dir="ltr" className="text-caption text-text-muted">
+                      {String(quote.customer_phone)}
+                    </bdi>
+                  ) : null}
+                </span>
+              ) : (
+                t('sell.walk_in')
+              )
+            }
+          />
+          <DetailMeta
+            wrap
+            label={t('office.quotations.staff')}
+            value={data.staffName || '—'}
+          />
+          <DetailMeta
+            wrap
+            label={t('office.quotations.device')}
+            value={data.deviceName || '—'}
+          />
+          <DetailMeta
+            wrap
+            label={t('office.quotations.branch')}
+            value={data.branchName || '—'}
+          />
+        </dl>
 
-      <section className="rounded-card border border-divider bg-surface">
-        <table className="w-full text-small">
-          <thead>
-            <tr className="border-b border-divider text-start text-text-muted">
-              <th className="p-2 text-start">{t('office.quotations.item')}</th>
-              <th className="p-2 text-start">{t('office.quotations.qty')}</th>
-              <th
-                className={
-                  wide ? 'hidden' : 'hidden p-2 text-start sm:table-cell'
-                }
-              >
-                {t('office.quotations.unit_price')}
-              </th>
-              <th
-                className={
-                  wide ? 'hidden' : 'hidden p-2 text-start sm:table-cell'
-                }
-              >
-                {t('office.quotations.discount')}
-              </th>
-              <th className="p-2 text-start">
-                {t('office.quotations.amount')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((line) => {
-              if (line.bundle_group) {
-                const group = String(line.bundle_group);
-                if (seenGroups.has(group)) return null;
-                seenGroups.add(group);
-                const groupLines = groupNames.get(group) ?? [line];
-                const first = groupLines[0] ?? line;
-                const totals = commercial.groups.get(group);
-                const qty = Number(first.bundle_qty ?? 0);
-                const rate = Number(first.bundle_price ?? 0);
-                return (
-                  <Fragment key={group}>
-                    <tr className="border-b border-divider bg-surface-2">
-                      <td className="p-2 wrap-anywhere">
-                        <span className="flex flex-wrap items-center gap-2 font-medium">
-                          <QuoteProductLink
-                            id={
-                              first.bundle_id &&
-                              data.liveProductIds.has(String(first.bundle_id))
-                                ? String(first.bundle_id)
-                                : null
-                            }
-                            name={String(
-                              first.bundle_name ?? first.name_snapshot,
-                            )}
-                            quoteNo={String(quote.quote_no)}
-                          />
-                          <span className="rounded-full bg-surface px-1.5 text-caption font-medium text-text-muted">
-                            {t('office.quotations.bundle')}
+        <section>
+          <table className="w-full text-small">
+            <thead className={tableHeadClass}>
+              <tr className="border-b border-divider text-start">
+                <th className="p-2 text-start">
+                  {t('office.quotations.item')}
+                </th>
+                <th className="p-2 text-start">{t('office.quotations.qty')}</th>
+                <th
+                  className={
+                    wide ? 'hidden' : 'hidden p-2 text-start sm:table-cell'
+                  }
+                >
+                  {t('office.quotations.unit_price')}
+                </th>
+                <th
+                  className={
+                    wide ? 'hidden' : 'hidden p-2 text-start sm:table-cell'
+                  }
+                >
+                  {t('office.quotations.discount')}
+                </th>
+                <th className="p-2 text-start">
+                  {t('office.quotations.amount')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((line) => {
+                if (line.bundle_group) {
+                  const group = String(line.bundle_group);
+                  if (seenGroups.has(group)) return null;
+                  seenGroups.add(group);
+                  const groupLines = groupNames.get(group) ?? [line];
+                  const first = groupLines[0] ?? line;
+                  const totals = commercial.groups.get(group);
+                  const qty = Number(first.bundle_qty ?? 0);
+                  const rate = Number(first.bundle_price ?? 0);
+                  return (
+                    <Fragment key={group}>
+                      <tr className="border-b border-divider bg-surface-2">
+                        <td className="p-2 wrap-anywhere">
+                          <span className="flex flex-wrap items-center gap-2 font-medium">
+                            <QuoteProductLink
+                              id={
+                                first.bundle_id &&
+                                data.liveProductIds.has(String(first.bundle_id))
+                                  ? String(first.bundle_id)
+                                  : null
+                              }
+                              name={String(
+                                first.bundle_name ?? first.name_snapshot,
+                              )}
+                              quoteNo={String(quote.quote_no)}
+                            />
+                            <span className="rounded-full bg-surface px-1.5 text-caption font-medium text-text-muted">
+                              {t('office.quotations.bundle')}
+                            </span>
                           </span>
-                        </span>
-                        <span
+                          <span
+                            className={
+                              wide
+                                ? 'block text-caption text-text-muted'
+                                : 'block text-caption text-text-muted sm:hidden'
+                            }
+                          >
+                            {qty} × <MoneyText paisa={rate} />
+                            {totals?.discount ? (
+                              <>
+                                {' '}
+                                · <MoneyText paisa={-totals.discount} />
+                              </>
+                            ) : null}
+                          </span>
+                        </td>
+                        <td className="p-2 tabular-nums">{qty}</td>
+                        <td
                           className={
                             wide
-                              ? 'block text-caption text-text-muted'
-                              : 'block text-caption text-text-muted sm:hidden'
+                              ? 'hidden'
+                              : 'hidden p-2 text-start sm:table-cell'
                           }
                         >
-                          {qty} × <MoneyText paisa={rate} />
-                          {totals?.discount ? (
-                            <>
-                              {' '}
-                              · <MoneyText paisa={-totals.discount} />
-                            </>
-                          ) : null}
-                        </span>
-                      </td>
-                      <td className="p-2 tabular-nums">{qty}</td>
-                      <td
-                        className={
-                          wide
-                            ? 'hidden'
-                            : 'hidden p-2 text-start sm:table-cell'
-                        }
-                      >
-                        <MoneyText paisa={rate} />
-                      </td>
-                      <td
-                        className={
-                          wide
-                            ? 'hidden'
-                            : 'hidden p-2 text-start sm:table-cell'
-                        }
-                      >
-                        <MoneyText paisa={totals?.discount ?? 0} />
-                      </td>
-                      <td
-                        className="p-2 text-start font-semibold"
-                        data-testid="quote-bundle-amount"
-                      >
-                        <MoneyText paisa={totals?.amount ?? 0} />
-                      </td>
-                    </tr>
-                    {groupLines.map((component) => (
-                      <tr
-                        key={String(component.id)}
-                        className="border-b border-divider last:border-0"
-                      >
-                        <td className="p-2 ps-6">
-                          <QuoteProductLink
-                            id={
-                              component.product_id &&
-                              data.liveProductIds.has(
-                                String(component.product_id),
-                              )
-                                ? String(component.product_id)
-                                : null
-                            }
-                            name={String(component.name_snapshot)}
-                            quoteNo={String(quote.quote_no)}
-                          />
+                          <MoneyText paisa={rate} />
                         </td>
-                        <td className="p-2 tabular-nums">
-                          {formatQtyFromMilli(Number(component.qty_milli), '')}
+                        <td
+                          className={
+                            wide
+                              ? 'hidden'
+                              : 'hidden p-2 text-start sm:table-cell'
+                          }
+                        >
+                          <MoneyText paisa={totals?.discount ?? 0} />
                         </td>
-                        <td colSpan={3} />
+                        <td
+                          className="p-2 text-start font-semibold"
+                          data-testid="quote-bundle-amount"
+                        >
+                          <MoneyText paisa={totals?.amount ?? 0} />
+                        </td>
                       </tr>
-                    ))}
-                  </Fragment>
-                );
-              }
-              return (
-                <tr
-                  key={String(line.id)}
-                  className="border-b border-divider last:border-0"
-                >
-                  <td className="p-2">
-                    <QuoteProductLink
-                      id={
-                        line.product_id &&
-                        data.liveProductIds.has(String(line.product_id))
-                          ? String(line.product_id)
-                          : null
+                      {groupLines.map((component) => (
+                        <tr
+                          key={String(component.id)}
+                          className="border-b border-divider last:border-0"
+                        >
+                          <td className="p-2 ps-6">
+                            <QuoteProductLink
+                              id={
+                                component.product_id &&
+                                data.liveProductIds.has(
+                                  String(component.product_id),
+                                )
+                                  ? String(component.product_id)
+                                  : null
+                              }
+                              name={String(component.name_snapshot)}
+                              quoteNo={String(quote.quote_no)}
+                            />
+                          </td>
+                          <td className="p-2 tabular-nums">
+                            {formatQtyFromMilli(
+                              Number(component.qty_milli),
+                              '',
+                            )}
+                          </td>
+                          <td colSpan={3} />
+                        </tr>
+                      ))}
+                    </Fragment>
+                  );
+                }
+                return (
+                  <tr
+                    key={String(line.id)}
+                    className="border-b border-divider last:border-0"
+                  >
+                    <td className="p-2">
+                      <QuoteProductLink
+                        id={
+                          line.product_id &&
+                          data.liveProductIds.has(String(line.product_id))
+                            ? String(line.product_id)
+                            : null
+                        }
+                        name={String(line.name_snapshot)}
+                        quoteNo={String(quote.quote_no)}
+                      />
+                      {line.note ? (
+                        <span className="block text-small text-text-muted">
+                          {String(line.note)}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="p-2 tabular-nums">
+                      {formatQtyFromMilli(Number(line.qty_milli), '')}
+                    </td>
+                    <td
+                      className={
+                        wide ? 'hidden' : 'hidden p-2 text-start sm:table-cell'
                       }
-                      name={String(line.name_snapshot)}
-                      quoteNo={String(quote.quote_no)}
-                    />
-                    {line.note ? (
-                      <span className="block text-small text-text-muted">
-                        {String(line.note)}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="p-2 tabular-nums">
-                    {formatQtyFromMilli(Number(line.qty_milli), '')}
-                  </td>
-                  <td
-                    className={
-                      wide ? 'hidden' : 'hidden p-2 text-start sm:table-cell'
-                    }
-                  >
-                    <MoneyText paisa={Number(line.unit_price)} />
-                  </td>
-                  <td
-                    className={
-                      wide ? 'hidden' : 'hidden p-2 text-start sm:table-cell'
-                    }
-                  >
-                    <MoneyText paisa={Number(line.discount ?? 0)} />
-                  </td>
-                  <td className="p-2 text-start">
-                    <MoneyText paisa={Number(line.net ?? 0)} />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </section>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <section className="rounded-card border border-divider bg-surface p-3 text-small">
-          <h2 className="sr-only">{t('office.quotations.total')}</h2>
-          <Row
-            label={t('office.quotations.subtotal')}
-            value={<MoneyText paisa={Number(quote.subtotal ?? 0)} />}
-          />
-          {commercial.itemDiscount > 0 ? (
-            <Row
-              label={t('office.quotations.item_discounts')}
-              value={<MoneyText paisa={commercial.itemDiscount} />}
-            />
-          ) : null}
-          {commercial.bundleDiscount > 0 ? (
-            <Row
-              label={t('office.bill.totals_bundle_discount')}
-              value={<MoneyText paisa={commercial.bundleDiscount} />}
-            />
-          ) : null}
-          {Number(quote.bill_discount ?? 0) > 0 ? (
-            <Row
-              label={t('office.quotations.discount')}
-              value={<MoneyText paisa={Number(quote.bill_discount)} />}
-            />
-          ) : null}
-          {Number(quote.tax ?? 0) > 0 && Number(quote.tax_inclusive) !== 1 ? (
-            <Row
-              label={t('office.quotations.tax', {
-                rate: Number(quote.tax_rate_bp) / 100,
+                    >
+                      <MoneyText paisa={Number(line.unit_price)} />
+                    </td>
+                    <td
+                      className={
+                        wide ? 'hidden' : 'hidden p-2 text-start sm:table-cell'
+                      }
+                    >
+                      <MoneyText paisa={Number(line.discount ?? 0)} />
+                    </td>
+                    <td className="p-2 text-start">
+                      <MoneyText paisa={Number(line.net ?? 0)} />
+                    </td>
+                  </tr>
+                );
               })}
-              value={<MoneyText paisa={Number(quote.tax)} />}
-            />
-          ) : null}
-          {Number(quote.rounding ?? 0) !== 0 ? (
-            <Row
-              label={t('office.quotations.rounding')}
-              value={<MoneyText paisa={Number(quote.rounding)} />}
-            />
-          ) : null}
-          <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-divider pt-1">
-            <span className="font-semibold">
-              {t('office.quotations.total')}
-            </span>
-            <span
-              className="text-h2 font-semibold tabular-nums"
-              data-testid="quote-total"
-            >
-              <MoneyText paisa={Number(quote.total ?? 0)} />
-            </span>
-          </div>
-          {Number(quote.tax ?? 0) > 0 && Number(quote.tax_inclusive) === 1 ? (
-            <Row
-              label={t('office.quotations.includes_tax', {
-                rate: Number(quote.tax_rate_bp) / 100,
-              })}
-              value={<MoneyText paisa={Number(quote.tax)} />}
-            />
-          ) : null}
+            </tbody>
+          </table>
         </section>
 
-        <section className="rounded-card border border-divider bg-surface p-3 text-small">
-          <h2 className="mb-2 text-title font-semibold">
-            {t('office.quotations.terms')}
-          </h2>
-          {String(quote.note ?? '').trim() ? (
-            <p
-              dir="auto"
-              className="whitespace-pre-wrap break-words rounded-control bg-surface-2 p-2"
-            >
-              {String(quote.note)}
-            </p>
-          ) : (
-            <p className="text-text-muted">—</p>
-          )}
-          <div className="mt-3 flex flex-wrap justify-between gap-2 border-t border-divider pt-2 text-caption text-text-muted">
-            <span>
-              {t('office.quotations.created_by', {
-                staff: data.staffName || '—',
-              })}
-            </span>
-            <span data-testid="quote-not-invoice">
-              {t('office.quotations.not_tax_invoice')}
-            </span>
-          </div>
-        </section>
+        <div className="grid border-t border-divider sm:grid-cols-2">
+          <section className="border-b border-divider p-3 text-small sm:border-b-0 sm:border-e">
+            <h2 className="sr-only">{t('office.quotations.total')}</h2>
+            <Row
+              label={t('office.quotations.subtotal')}
+              value={<MoneyText paisa={Number(quote.subtotal ?? 0)} />}
+            />
+            {commercial.itemDiscount > 0 ? (
+              <Row
+                label={t('office.quotations.item_discounts')}
+                value={<MoneyText paisa={commercial.itemDiscount} />}
+              />
+            ) : null}
+            {commercial.bundleDiscount > 0 ? (
+              <Row
+                label={t('office.bill.totals_bundle_discount')}
+                value={<MoneyText paisa={commercial.bundleDiscount} />}
+              />
+            ) : null}
+            {Number(quote.bill_discount ?? 0) > 0 ? (
+              <Row
+                label={t('office.quotations.discount')}
+                value={<MoneyText paisa={Number(quote.bill_discount)} />}
+              />
+            ) : null}
+            {Number(quote.tax ?? 0) > 0 && Number(quote.tax_inclusive) !== 1 ? (
+              <Row
+                label={t('office.quotations.tax', {
+                  rate: Number(quote.tax_rate_bp) / 100,
+                })}
+                value={<MoneyText paisa={Number(quote.tax)} />}
+              />
+            ) : null}
+            {Number(quote.rounding ?? 0) !== 0 ? (
+              <Row
+                label={t('office.quotations.rounding')}
+                value={<MoneyText paisa={Number(quote.rounding)} />}
+              />
+            ) : null}
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-divider pt-1">
+              <span className="font-semibold">
+                {t('office.quotations.total')}
+              </span>
+              <span
+                className="text-h2 font-semibold tabular-nums"
+                data-testid="quote-total"
+              >
+                <MoneyText paisa={Number(quote.total ?? 0)} />
+              </span>
+            </div>
+            {Number(quote.tax ?? 0) > 0 && Number(quote.tax_inclusive) === 1 ? (
+              <Row
+                label={t('office.quotations.includes_tax', {
+                  rate: Number(quote.tax_rate_bp) / 100,
+                })}
+                value={<MoneyText paisa={Number(quote.tax)} />}
+              />
+            ) : null}
+          </section>
+
+          <section className="p-3 text-small">
+            <h2 className="mb-2 text-small font-semibold">
+              {t('office.quotations.terms')}
+            </h2>
+            {String(quote.note ?? '').trim() ? (
+              <p
+                dir="auto"
+                className="whitespace-pre-wrap break-words rounded-control bg-surface-2 p-2"
+              >
+                {String(quote.note)}
+              </p>
+            ) : (
+              <p className="text-text-muted">—</p>
+            )}
+            <div className="mt-3 flex flex-wrap justify-between gap-2 border-t border-divider pt-2 text-caption text-text-muted">
+              <span>
+                {t('office.quotations.created_by', {
+                  staff: data.staffName || '—',
+                })}
+              </span>
+              <span data-testid="quote-not-invoice">
+                {t('office.quotations.not_tax_invoice')}
+              </span>
+            </div>
+          </section>
+        </div>
       </div>
 
       <Modal

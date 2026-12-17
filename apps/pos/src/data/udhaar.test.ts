@@ -122,6 +122,8 @@ describe('udhaar data', () => {
         customerId: ali.id,
         amount: 211000,
         method: 'cash',
+        reference: 'TX-123',
+        note: 'Paid at counter',
         date: TODAY,
       },
       ctx,
@@ -132,6 +134,10 @@ describe('udhaar data', () => {
       [300000, 0, 300000],
       [0, 211000, 89000],
     ]);
+    expect(statement.rows[1]).toMatchObject({
+      reference: 'TX-123',
+      paymentNote: 'Paid at counter',
+    });
     expect(statement.balance).toBe(89000);
     expect((await customerList(db, { today: TODAY })).rows[0]).toMatchObject({
       balance: 89000,
@@ -556,6 +562,7 @@ describe('udhaar data', () => {
         customerId: ali.id,
         amount: 100000,
         method: 'cash',
+        reference: 'TX-RANGE',
         date: TODAY,
       },
       ctx,
@@ -571,12 +578,16 @@ describe('udhaar data', () => {
       statement.rows.map((row) => ({
         date: String(row.entry.business_date),
         description: row.kind,
+        reference: row.reference,
         debit: row.debit,
         credit: row.credit,
         balance: row.balance,
       })),
     );
-    expect(csv.split('\r\n')[0]).toBe('date,description,debit,credit,balance');
+    expect(csv.split('\r\n')[0]).toBe(
+      'date,description,reference,debit,credit,balance',
+    );
+    expect(csv).toContain(',payment,TX-RANGE,');
   });
 
   it('receivePayment enforces dates, amounts and idempotency', async () => {

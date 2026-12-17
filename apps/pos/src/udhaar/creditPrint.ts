@@ -55,6 +55,24 @@ function statementItemLine(item: StatementItem, charsPerLine: number): string {
   return `  ${name}${suffix}`;
 }
 
+/** One short reference line for the thermal statement, truncated to stay on one line. */
+function statementReferenceLine(
+  label: string,
+  reference: string,
+  charsPerLine: number,
+): string {
+  const text = `  ${label}: ${reference}`;
+  const capacity = textColumns('small', charsPerLine);
+  const width = hasNonAscii(text) ? Math.floor(capacity * 0.6) : capacity;
+  const chars = Array.from(text);
+  return chars.length > width
+    ? `${chars
+        .slice(0, Math.max(0, width - 3))
+        .join('')
+        .trimEnd()}...`
+    : text;
+}
+
 function finish(blocks: Block[]): Block[] {
   blocks.push({ t: 'feed', lines: 3 });
   blocks.push({ t: 'cut' });
@@ -116,6 +134,18 @@ export function statementBlocks(
       left: `${row.dateShort ?? row.date} - ${row.descriptionShort ?? row.description}`,
       right: signed(delta),
     });
+    const reference = String(row.reference ?? '').trim();
+    if (reference) {
+      blocks.push({
+        t: 'text',
+        text: statementReferenceLine(
+          meta.labels.reference,
+          reference,
+          charsPerLine,
+        ),
+        size: 'small',
+      });
+    }
     for (const item of row.items ?? []) {
       blocks.push({
         t: 'text',

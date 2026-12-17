@@ -1,5 +1,19 @@
 {
   "office": {
+    "payments": {
+      "details_title": "Payment details",
+      "amount": "Amount",
+      "method": "Method",
+      "date": "Date",
+      "reference": "Reference",
+      "note": "Note",
+      "cashier": "Cashier",
+      "device": "Device",
+      "branch": "Branch",
+      "received_from": "Payment received from {{name}}",
+      "paid_to": "Payment paid to {{name}}",
+      "not_found": "This payment is not in this shop's data."
+    },
     "loading": "…",
     "quotations": {
       "tabs_label": "Sales and quotations",

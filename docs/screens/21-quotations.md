@@ -45,12 +45,16 @@ The Sales page places a compact segmented tab switcher in its page header above 
 
 **Header (record header, not the page header)**
 
+The record header keeps a bottom divider and sticks at the top of the scrolling detail pane; its actions sit in the same header block.
+
 - Quote icon, quote number in mono (`QTN-A-1042`), status pill.
 - Created date/time, valid-until date with `n days left` or `Expired`, staff, device, branch.
 - Actions: `Convert to sale` (filled primary; hidden when converted/cancelled), `Print` (profile format; preview, then print), `Share` (Option B A4 quotation PDF; WhatsApp when the customer has a phone, otherwise Web Share/download), and a `More` menu with `Edit`, `Duplicate` and `Cancel`. On phones `Print` moves into the `More` menu; the row keeps `Convert`, `Share` and `More`. The `More` menu keeps `Duplicate` for converted/cancelled quotes.
 - A green `Converted to INV-A-1048` bar with the invoice number opening a read-only bill peek; `Open full bill` opens the sale, when applicable.
 
 **Body**
+
+The metadata, lines table and totals/terms sections group into one record surface with section dividers and a tinted line-table header (`--color-table-head`), not separate stacked cards.
 
 1. **Customer strip**: avatar/initials, customer name and phone, current khata balance if the customer still exists, `Change` to edit the customer on an open quote. Walk-in shows “Walk-in customer · No phone”. The quote stores its own name/phone snapshot, so renaming or deleting the customer later never changes a printed quote.
 2. **Notice banner**: `Quotation only — this is not a tax invoice.` For an expired quote, a warning banner replaces it: `This quotation expired on 22 Nov 2026. Convert at today's prices, or use the quoted prices with a manager approval.`

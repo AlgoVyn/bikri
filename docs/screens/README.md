@@ -47,10 +47,10 @@ Every list exports locally, offline. Amounts are rupees (list exports are compac
 | Sales | `invoice_no,date,time,customer,items,subtotal,discounts,tax,total,cash,card,bank_wallet,udhaar,refunded,status,cashier,device` |
 | Quotations | `quote_no,date,valid_until,customer,phone,items,subtotal,discounts,tax,total,status,staff,device` |
 | Customers | `name,phone,balance,oldest_unpaid_days,credit_limit,promise_on,last_activity` |
-| Customer statement | `date,description,debit,credit,balance` |
+| Customer statement | `date,description,reference,debit,credit,balance` |
 | Chase list | `group,name,phone,balance,age_days,last_payment` |
 | Suppliers | `name,phone,balance,last_delivery` |
-| Supplier statement | `date,description,got,paid,balance` |
+| Supplier statement | `date,description,reference,got,paid,balance` |
 | Expenses | `date,category,payee,note,amount,method,staff,device` |
 | Day close | `date,device,cashier,period_start,period_end,opening,cash_sales,udhaar_in,pay_ins,supplier_in,refunds,expenses,supplier_out,pay_outs,expected,counted,difference,card,bank,udhaar_given,bills,refunds_count,note` |
 | Reports | per-tab headers in [16-reports](16-reports.md#csv-columns) |

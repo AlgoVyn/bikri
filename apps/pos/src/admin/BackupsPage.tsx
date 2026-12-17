@@ -156,7 +156,7 @@ export function BackupsPage() {
           <div className="overflow-x-auto">
             <table className="w-full md:min-w-[760px] text-start text-small">
               <caption className="sr-only">{t('admin.backups_title')}</caption>
-              <thead className="max-md:sr-only border-b border-divider bg-surface-2 text-text-muted">
+              <thead className="max-md:sr-only border-b border-divider bg-table-head text-text-muted">
                 <tr>
                   <th scope="col" className="px-4 py-3 text-start font-medium">
                     {t('admin.col_date')}

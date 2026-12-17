@@ -245,9 +245,26 @@ test.describe('Suppliers and deliveries (T-045)', () => {
     await clickPageAction(page, 'Pay supplier');
     const pay = page.getByRole('dialog', { name: 'Pay supplier' });
     await expect(pay.getByLabel('Amount')).toHaveValue('500');
+    await pay.getByLabel('Reference (optional)').fill('TX-42');
+    await pay.getByLabel('Note').fill('Bank slip 42');
     await pay.getByRole('button', { name: 'Save payment' }).click();
     await expect(pay).toHaveCount(0);
     await expect(page.getByTestId('supplier-balance')).toContainText('Settled');
+    const detail = page.getByTestId('suppliers-detail');
+    await expect(detail).toContainText('Reference: TX-42');
+    await expect(detail).toContainText('Note: Bank slip 42');
+    await detail
+      .getByRole('button', { name: 'Paid · Cash', exact: true })
+      .click();
+    const paymentDialog = page.getByRole('dialog', { name: 'Payment details' });
+    await expect(paymentDialog).toContainText(
+      'Payment paid to Hall Road Traders',
+    );
+    await expect(paymentDialog).toContainText('TX-42');
+    await expect(paymentDialog).toContainText('Bank slip 42');
+    await paymentDialog
+      .getByRole('button', { name: 'Close', exact: true })
+      .click();
     const payments2 = await idbAll<{ purpose: string; amount: number }>(
       page,
       'payments',
@@ -340,7 +357,10 @@ test.describe('Suppliers and deliveries (T-045)', () => {
       (await statementCsv.path()) ?? '',
       'utf8',
     );
-    expect(statementText).toContain('date,description,got,paid,balance');
+    expect(statementText).toContain(
+      'date,description,reference,got,paid,balance',
+    );
+    expect(statementText).toContain('TX-42');
     expect(statementText).toContain('Phone X × 5');
     expect(statementText).toContain('Rs 1,200 each — Rs 6,000');
 

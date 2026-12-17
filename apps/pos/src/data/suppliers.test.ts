@@ -568,6 +568,7 @@ describe('suppliers and deliveries (T-045)', () => {
         amount: 500000,
         method: 'cash',
         reference: 'TX1',
+        note: 'Bank slip 42',
       },
       ctx,
       NOW + 1000,
@@ -579,17 +580,22 @@ describe('suppliers and deliveries (T-045)', () => {
     );
     const statement = await supplierStatement(db, supplier.id);
     expect(statement.rows.map((r) => r.kind)).toEqual(['opening', 'payment']);
+    expect(statement.rows[1]).toMatchObject({
+      reference: 'TX1',
+      paymentNote: 'Bank slip 42',
+    });
     expect(
       supplierStatementCsv(
         statement.rows.map((r) => ({
           date: String(r.entry.business_date),
           description: r.kind,
+          reference: r.reference,
           got: r.got,
           paid: r.paid,
           balance: r.balance,
         })),
       ).split('\r\n')[0],
-    ).toBe('date,description,got,paid,balance');
+    ).toBe('date,description,reference,got,paid,balance');
     expect(await db.payments.count()).toBe(1);
   });
 

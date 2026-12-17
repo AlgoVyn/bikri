@@ -209,7 +209,7 @@ export function TenantsPage() {
                     <caption className="sr-only">
                       {t('admin.tenants_title')}
                     </caption>
-                    <thead className="border-b border-divider bg-surface-2 text-text-muted">
+                    <thead className="border-b border-divider bg-table-head text-text-muted">
                       <tr>
                         <th
                           scope="col"

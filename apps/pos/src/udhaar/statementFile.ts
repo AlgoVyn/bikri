@@ -23,6 +23,8 @@ export type StatementFileRow = {
   /** Shorter description for the thermal print. */
   descriptionShort?: string;
   description: string;
+  /** Payment reference shown as a muted second line; notes stay internal. */
+  reference?: string;
   debit: number;
   credit: number;
   balance: number;
@@ -70,12 +72,14 @@ export type StatementFileMeta = {
     generatedBy: string;
     asOf: string;
     pageOf?: string;
+    reference: string;
   };
 };
 
 const WIDTH = 1240;
 const MARGIN = 80;
 const ROW = 40;
+const REFERENCE_ROW = 22;
 const ITEM_ROW = 27;
 /** First item baseline below a normal ledger row's text. */
 const ITEM_TOP = 16;
@@ -445,6 +449,8 @@ async function draw(
   const drawRow = (values: StatementFileRow | null, index: number): void => {
     const rowStart = rowTop;
     const continuation = values?.continuation === true;
+    const reference = values ? rowReference(values) : '';
+    const referenceExtra = reference ? REFERENCE_ROW : 0;
     const rowHeight = values ? statementRowHeight(values) : ROW;
     if (index % 2 === 1) {
       ctx.fillStyle = CANVAS.stripe;
@@ -470,6 +476,18 @@ async function draw(
       ctx.fillStyle = CANVAS.ink;
       ctx.font = canvasFont(meta.lang, 400, 18);
       fill(values.description, descriptionX, baseline, descriptionWidth);
+      if (reference) {
+        ctx.fillStyle = CANVAS.muted;
+        ctx.font = canvasFont(meta.lang, 400, 14);
+        fill(
+          `${meta.labels.reference}: ${reference}`,
+          descriptionX,
+          rowStart + ROW + 9,
+          descriptionWidth,
+        );
+        ctx.fillStyle = CANVAS.ink;
+        ctx.font = canvasFont(meta.lang, 400, 18);
+      }
       ctx.textAlign = endSide;
       fill(values.debit ? formatShopMoney(values.debit) : '', debitX, baseline);
       fill(
@@ -485,7 +503,9 @@ async function draw(
       ctx.font = canvasFont(meta.lang, 400, 15);
       ctx.fillStyle = CANVAS.muted;
       ctx.textAlign = startSide;
-      let itemY = rowStart + (continuation ? CONTINUATION_TOP : ROW + ITEM_TOP);
+      let itemY =
+        rowStart +
+        (continuation ? CONTINUATION_TOP : ROW + referenceExtra + ITEM_TOP);
       for (const item of items) {
         const detail = statementItemLabel(item);
         fill(
@@ -560,12 +580,20 @@ function statementHeight(
   return Math.max(MIN_HEIGHT, contentBottom + 30);
 }
 
-/** Height of one ledger row, including its item block. */
+/** The trimmed payment reference shown on a normal statement row. */
+function rowReference(row: StatementFileRow): string {
+  return row.continuation ? '' : String(row.reference ?? '').trim();
+}
+
+/** Height of one ledger row, including its reference line and item block. */
 function statementRowHeight(row: StatementFileRow): number {
   const items = row.items?.length ?? 0;
   if (row.continuation)
     return CONTINUATION_TOP + (items > 0 ? items * ITEM_ROW + ITEM_GAP : 0);
-  return ROW + (items > 0 ? ITEM_TOP + items * ITEM_ROW + ITEM_GAP : 0);
+  const reference = rowReference(row) ? REFERENCE_ROW : 0;
+  return (
+    ROW + reference + (items > 0 ? ITEM_TOP + items * ITEM_ROW + ITEM_GAP : 0)
+  );
 }
 
 function statementPageGroups(
@@ -583,10 +611,6 @@ function statementPageGroups(
     150 -
     30 -
     (meta.openingBalance !== 0 ? ROW : 0);
-  const firstItems = Math.max(
-    1,
-    Math.floor((capacity - ROW - ITEM_TOP - ITEM_GAP) / ITEM_ROW),
-  );
   const moreItems = Math.max(
     1,
     Math.floor((capacity - CONTINUATION_TOP - ITEM_GAP) / ITEM_ROW),
@@ -597,6 +621,13 @@ function statementPageGroups(
   const rows: StatementFileRow[] = [];
   for (const row of meta.rows) {
     const items = row.items ?? [];
+    const referenceExtra = rowReference(row) ? REFERENCE_ROW : 0;
+    const firstItems = Math.max(
+      1,
+      Math.floor(
+        (capacity - ROW - referenceExtra - ITEM_TOP - ITEM_GAP) / ITEM_ROW,
+      ),
+    );
     if (items.length <= firstItems) {
       rows.push(row);
       continue;
@@ -613,6 +644,7 @@ function statementPageGroups(
               ...row,
               continuation: true,
               items: chunk,
+              reference: '',
               debit: 0,
               credit: 0,
               balance: 0,

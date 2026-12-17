@@ -145,6 +145,7 @@ export function PaySupplierDialog({
           <input
             className={field}
             value={reference}
+            maxLength={40}
             onChange={(e) => setReference(e.target.value)}
           />
         </label>

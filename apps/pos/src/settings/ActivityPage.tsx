@@ -277,7 +277,7 @@ function ActivityContent() {
           >
             <table className="w-full border-collapse text-small md:min-w-[44rem]">
               <thead className="max-md:sr-only">
-                <tr className="border-b border-divider bg-surface-2">
+                <tr className="border-b border-divider bg-table-head text-text-muted">
                   <th className="px-3 py-2 text-start">
                     {t('office.activity.time')}
                   </th>

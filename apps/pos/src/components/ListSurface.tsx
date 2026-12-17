@@ -17,9 +17,7 @@ export function ListSurface({
 }) {
   const stick = stickyHeader !== undefined;
   return (
-    <div
-      className={`rounded-card border border-divider bg-surface shadow-card ${stick ? 'overflow-clip' : 'overflow-hidden'}`}
-    >
+    <div className="overflow-clip rounded-card border border-divider bg-surface shadow-card">
       <div
         data-list-sticky={stick ? '' : undefined}
         className={stick ? 'sticky top-0 z-10 bg-surface' : undefined}

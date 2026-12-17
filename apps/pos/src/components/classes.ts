@@ -10,6 +10,10 @@ export const buttonDangerQuiet =
 export const buttonQuiet =
   'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-control border border-border-strong bg-surface px-4 text-text transition-colors duration-150 hover:bg-surface-2 active:bg-surface-2 disabled:pointer-events-none disabled:cursor-default disabled:border-divider disabled:bg-surface-2 disabled:text-text-muted';
 
+/** Column-header band shared by list and detail tables (docs/08 §2). */
+export const tableHeadClass =
+  'bg-table-head text-small font-medium text-text-muted';
+
 /** Square 44 px quiet control for dense rows (cart steppers, label copies). */
 export const buttonQuietDense =
   'inline-flex min-h-12 min-w-12 cursor-pointer items-center justify-center rounded-control border border-border-strong bg-surface px-0 text-text transition-colors duration-150 hover:bg-surface-2 active:bg-surface-2 disabled:pointer-events-none disabled:cursor-default disabled:border-divider disabled:bg-surface-2 disabled:text-text-muted';

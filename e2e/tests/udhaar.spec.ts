@@ -235,7 +235,9 @@ test.describe('Credit (T-043, T-044)', () => {
       (await statementCsv.path()) ?? '',
       'utf8',
     );
-    expect(statementText).toContain('date,description,debit,credit,balance');
+    expect(statementText).toContain(
+      'date,description,reference,debit,credit,balance',
+    );
 
     await clickRecordBack(page, 'Back to customers');
     const [csv] = await Promise.all([
@@ -253,6 +255,46 @@ test.describe('Credit (T-043, T-044)', () => {
     await expect(page.getByText('Total owed to you:')).toBeVisible();
     await expect(page.getByTestId('chase-total')).toContainText('Rs 890');
     expect(ali).toBeTruthy();
+  });
+
+  test('a payment reference and note stay visible in the statement and details', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/udhaar');
+    const ali = await seedAli(page);
+    await openAli(page, ali);
+    await expect(page.getByTestId('statement-balance')).toContainText(
+      'Owes you Rs 3,000',
+    );
+    await page.getByRole('button', { name: 'Receive money' }).click();
+    const d = dialog(page, 'Receive money');
+    await d.getByLabel('Amount').fill('500');
+    await d.getByLabel('Reference (optional)').fill('TX-99');
+    await d.getByLabel('Note').fill('Paid by cash');
+    await d.getByRole('button', { name: 'Save payment' }).click();
+    await expect(d).toHaveCount(0);
+    const detail = page.getByTestId('udhaar-detail');
+    await expect(detail).toContainText('Reference: TX-99');
+    await expect(detail).toContainText('Note: Paid by cash');
+    await detail
+      .getByRole('button', { name: 'Payment received · Cash', exact: true })
+      .click();
+    const paymentDialog = page.getByRole('dialog', { name: 'Payment details' });
+    await expect(paymentDialog).toContainText('Payment received from Ali');
+    await expect(paymentDialog).toContainText('TX-99');
+    await expect(paymentDialog).toContainText('Paid by cash');
+    await paymentDialog
+      .getByRole('button', { name: 'Close', exact: true })
+      .click();
+    const [statementCsv] = await Promise.all([
+      page.waitForEvent('download'),
+      exportStatement(page, 'udhaar-detail', 'CSV'),
+    ]);
+    const statementText = await readFile(
+      (await statementCsv.path()) ?? '',
+      'utf8',
+    );
+    expect(statementText).toContain('TX-99');
   });
 
   test('statement export always includes the individual sale items', async ({

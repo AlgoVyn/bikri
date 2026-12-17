@@ -205,41 +205,30 @@ export function ReceivePaymentDialog({
             </div>
           </fieldset>
           {method === 'bank_wallet' ? (
-            <>
-              <label className="flex flex-col gap-1 text-small">
-                {t('office.udhaar.provider')}
-                <select
-                  className={field}
-                  value={provider}
-                  onChange={(e) => setProvider(e.target.value)}
-                >
-                  {PROVIDERS.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {t(p.key)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-small">
-                {t('office.udhaar.reference')}
-                <input
-                  className={field}
-                  value={reference}
-                  onChange={(e) => setReference(e.target.value)}
-                />
-              </label>
-            </>
-          ) : null}
-          {method === 'card' ? (
             <label className="flex flex-col gap-1 text-small sm:col-span-2">
-              {t('office.udhaar.reference')}
-              <input
+              {t('office.udhaar.provider')}
+              <select
                 className={field}
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-              />
+                value={provider}
+                onChange={(e) => setProvider(e.target.value)}
+              >
+                {PROVIDERS.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {t(p.key)}
+                  </option>
+                ))}
+              </select>
             </label>
           ) : null}
+          <label className="flex flex-col gap-1 text-small sm:col-span-2">
+            {t('office.udhaar.reference')}
+            <input
+              className={field}
+              value={reference}
+              maxLength={40}
+              onChange={(e) => setReference(e.target.value)}
+            />
+          </label>
           <label className="flex flex-col gap-1 text-small sm:col-span-2">
             {t('office.udhaar.note')}
             <input

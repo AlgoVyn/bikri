@@ -107,6 +107,10 @@ export type StatementEntry = {
   lineCount: number;
   method: string | null;
   note: string;
+  /** Linked payments row details for payment entries. */
+  paymentPurpose: string | null;
+  reference: string;
+  paymentNote: string;
   debit: number;
   credit: number;
   balance: number;
@@ -590,6 +594,9 @@ export async function customerStatement(
     let saleId: string | null = null;
     let lineCount = 0;
     let method: string | null = null;
+    let paymentPurpose: string | null = null;
+    let reference = '';
+    let paymentNote = '';
     let voided = false;
     if (entry.source_type === 'sale') {
       const sale = sourceId ? saleOf(sourceId) : undefined;
@@ -602,9 +609,11 @@ export async function customerStatement(
         String(sale?.status ?? '') === 'void';
     } else if (entry.source_type === 'payment') {
       kind = 'payment';
-      method = payments.get(sourceId)
-        ? String(payments.get(sourceId)?.method)
-        : null;
+      const payment = payments.get(sourceId);
+      method = payment ? String(payment.method) : null;
+      paymentPurpose = payment ? String(payment.purpose) : null;
+      reference = String(payment?.reference ?? '');
+      paymentNote = String(payment?.note ?? '');
       lastPaymentAt = Math.max(lastPaymentAt ?? 0, n(entry.created_at));
     } else if (entry.source_type === 'refund') {
       kind = 'refund';
@@ -633,6 +642,9 @@ export async function customerStatement(
       lineCount,
       method,
       note: String(entry.note ?? ''),
+      paymentPurpose,
+      reference,
+      paymentNote,
       debit: Math.max(0, amount),
       credit: Math.max(0, -amount),
       balance: balances[index] ?? 0,

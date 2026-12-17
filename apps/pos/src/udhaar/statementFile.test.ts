@@ -114,6 +114,7 @@ function statementMeta(
       periodValue: 'All',
       date: 'Date',
       description: 'Description',
+      reference: 'Reference',
       debit: 'Debit',
       credit: 'Credit',
       balance: 'Balance',
@@ -169,6 +170,7 @@ describe('statement row geometry', () => {
         periodValue: 'All',
         date: 'Date',
         description: 'Description',
+        reference: 'Reference',
         debit: 'Debit',
         credit: 'Credit',
         balance: 'Balance',
@@ -189,6 +191,39 @@ describe('statement row geometry', () => {
     expect(
       lines.some((y) => y > (row2?.y ?? 0) - 18 && y < (row2?.y ?? 0)),
     ).toBe(false);
+  });
+});
+
+describe('statement payment reference geometry', () => {
+  it('draws the payment reference as a second muted line with its own row space', async () => {
+    const { canvas, texts, lines } = fakeCanvas();
+    vi.spyOn(document, 'createElement').mockReturnValue(canvas);
+    await renderStatementPages(
+      statementMeta({
+        rows: [
+          {
+            date: '13 Nov 2026',
+            description: 'Payment received - Cash',
+            reference: 'TX-99',
+            debit: 0,
+            credit: 25000,
+            balance: 0,
+          },
+        ],
+      }),
+    );
+    const description = texts.find(
+      (row) => row.text === 'Payment received - Cash',
+    );
+    const reference = texts.find((row) => row.text === 'Reference: TX-99');
+    expect(description).toBeDefined();
+    expect(reference).toBeDefined();
+    expect((reference?.y ?? 0) - (description?.y ?? 0)).toBeGreaterThan(14);
+    expect(
+      lines.some(
+        (y) => y > (reference?.y ?? 0) + 4 && y < (reference?.y ?? 0) + 30,
+      ),
+    ).toBe(true);
   });
 });
 
@@ -248,6 +283,7 @@ describe('statement item geometry', () => {
         periodValue: 'All',
         date: 'Date',
         description: 'Description',
+        reference: 'Reference',
         debit: 'Debit',
         credit: 'Credit',
         balance: 'Balance',
@@ -350,6 +386,7 @@ describe('statement logo-only render', () => {
         periodValue: 'All',
         date: 'Date',
         description: 'Description',
+        reference: 'Reference',
         debit: 'Debit',
         credit: 'Credit',
         balance: 'Balance',
