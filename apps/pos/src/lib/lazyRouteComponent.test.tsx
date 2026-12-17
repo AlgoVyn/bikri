@@ -1,7 +1,10 @@
 import { act, render, screen } from '@testing-library/react';
 import { Component, type ReactNode, Suspense } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { lazyRouteComponent } from './lazyRouteComponent.ts';
+import {
+  lazyRouteComponent,
+  reloadForMissingChunk,
+} from './lazyRouteComponent.ts';
 
 function Greeting({ name }: { name: string }) {
   return <p>Hello {name}</p>;
@@ -138,5 +141,15 @@ describe('lazyRouteComponent', () => {
     });
     expect(reload).toHaveBeenCalledTimes(1);
     expect(sessionStorage.getItem(`bikri.route_reload:${message}`)).toBe('1');
+  });
+
+  it('treats a module-script MIME error as a missing chunk and reloads once', () => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    const message =
+      'Failed to load module script: Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of "text/html".';
+    expect(reloadForMissingChunk(new TypeError(message))).toBe(true);
+    expect(reloadForMissingChunk(new TypeError(message))).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });

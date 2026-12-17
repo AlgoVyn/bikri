@@ -15,7 +15,7 @@ type Loadable<T> = Promise<T> & {
  * A deployment can remove a route chunk that an already-open tab still names.
  * Reload once per missing chunk instead of leaving the generic route error.
  */
-function reloadForMissingChunk(error: unknown): boolean {
+export function reloadForMissingChunk(error: unknown): boolean {
   if (typeof window === 'undefined' || typeof sessionStorage === 'undefined')
     return false;
   if (typeof navigator !== 'undefined' && navigator.onLine === false)
@@ -24,7 +24,9 @@ function reloadForMissingChunk(error: unknown): boolean {
   if (
     !message.startsWith('Failed to fetch dynamically imported module') &&
     !message.startsWith('error loading dynamically imported module') &&
-    !message.startsWith('Importing a module script failed')
+    !message.startsWith('Importing a module script failed') &&
+    !message.includes('Expected a JavaScript-or-Wasm module script') &&
+    !message.includes('Failed to load module script')
   )
     return false;
   const key = `bikri.route_reload:${message}`;
