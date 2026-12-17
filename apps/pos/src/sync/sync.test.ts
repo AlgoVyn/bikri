@@ -1,4 +1,4 @@
-import { CLIENT_SCHEMA_VERSION, newId } from '@bikri/core';
+import { APP_VERSION, CLIENT_SCHEMA_VERSION, newId } from '@bikri/core';
 import type { OutboxEntry } from '@bikri/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { finishInitialSync } from '../data/enrol.ts';
@@ -90,6 +90,10 @@ describe('client', () => {
     await tillRequest(db, '/me');
     const req = server.log.at(-1);
     expect(req?.headers.get('authorization')).toBe('Bearer tok');
+    expect(req?.headers.get('x-bikri-app')).toBe(APP_VERSION);
+    expect(req?.headers.get('x-bikri-schema')).toBe(
+      String(CLIENT_SCHEMA_VERSION),
+    );
     expect(req?.headers.get('x-bikri-pending')).toBe('1;42');
     server.override = () => ({
       status: 503,

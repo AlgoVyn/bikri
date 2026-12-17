@@ -1,5 +1,5 @@
 /** Till HTTP client (03 §4, 04 §2): bearer token from kv, pending report header, typed errors. */
-import { API_BASE, CLIENT_SCHEMA_VERSION } from '@bikri/core';
+import { API_BASE, APP_VERSION, CLIENT_SCHEMA_VERSION } from '@bikri/core';
 import type { BikriDb } from '@bikri/db';
 import { getKv } from '../data/kv.ts';
 import { readOutboxSummary } from './outbox.ts';
@@ -192,6 +192,7 @@ export async function tillRequest<T>(
     ...rest,
     token: credentials.token,
     headers: {
+      'x-bikri-app': APP_VERSION,
       'x-bikri-pending': credentials.pending,
       'x-bikri-schema': String(CLIENT_SCHEMA_VERSION),
       ...(rest.headers ?? {}),
