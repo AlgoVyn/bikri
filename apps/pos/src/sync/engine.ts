@@ -7,6 +7,7 @@
 import type { BikriDb } from '@bikri/db';
 import { getKv, getRuntimeKv, setKv, setRuntimeKv } from '../data/kv.ts';
 import { ensureShopLogoBitmap } from '../data/logoBitmap.ts';
+import { scheduleReportCacheWarm } from '../data/reportWarm.ts';
 import { onLocalWrite } from '../data/write.ts';
 import { deviceToken, OfflineError, SyncHttpError } from './client.ts';
 import { uploadQueued } from './files.ts';
@@ -143,6 +144,9 @@ export class SyncEngine {
     // Enrolment owns the very first download (SYNC-H4): a competing engine would push
     // and pull the same empty tenant while the enrol page is still downloading it.
     if (await getKv<boolean>(db, 'initial_sync_pending', false)) return null;
+    // Warm the 90-day report summary cache when idle so the first Reports open on
+    // upgraded tills is instant; a complete cache is just 90 tiny kv reads.
+    scheduleReportCacheWarm(db);
     current?.stop();
     const engine = new SyncEngine(db);
     current = engine;

@@ -20,6 +20,7 @@ import {
   applyStockMovement,
   applyStockMovements,
 } from './caches.ts';
+import { invalidateReportDates, reportDateForRow } from './reportCacheKeys.ts';
 
 export class TooManyOpsError extends Error {
   readonly count: number;
@@ -223,6 +224,12 @@ export async function writeAction<T>(
   let opCount = 0;
   /** A coalesced edit changed an already-queued op without adding a new one. */
   let mutated = false;
+  const reportDates = new Set<string>();
+  const markReportDate = (tbl: string, row: unknown) => {
+    if (row === null || typeof row !== 'object') return;
+    const date = reportDateForRow(tbl, row as Record<string, unknown>);
+    if (date !== undefined) reportDates.add(date);
+  };
 
   const run = async (tx: Transaction): Promise<T> => {
     const outbox = tx.table('outbox') as Table<OutboxEntry, number>;
@@ -305,6 +312,7 @@ export async function writeAction<T>(
         });
         if (tbl === 'stock_movements') await applyStockMovement(tx, row);
         if (tbl === 'ledger_entries') await applyLedgerEntry(tx, row);
+        markReportDate(tbl, row);
         return row;
       },
       async insertMany(tbl, rows) {
@@ -327,6 +335,7 @@ export async function writeAction<T>(
         );
         if (tbl === 'stock_movements') await applyStockMovements(tx, rows);
         if (tbl === 'ledger_entries') await applyLedgerEntries(tx, rows);
+        for (const row of rows) markReportDate(tbl, row);
         return [...rows];
       },
       async create(tbl, input) {
@@ -348,6 +357,7 @@ export async function writeAction<T>(
           base_rev: 0,
           changed_fields: [],
         });
+        markReportDate(tbl, row);
         return row;
       },
       async createMany(tbl, inputs) {
@@ -379,6 +389,7 @@ export async function writeAction<T>(
             attempts: 0,
           })),
         );
+        for (const row of rows) markReportDate(tbl, row);
         return rows;
       },
       async updateMany(tbl, updates) {
@@ -511,6 +522,13 @@ export async function writeAction<T>(
             ),
           );
         }
+        for (const existing of existingList) {
+          if (existing) {
+            markReportDate(tbl, existing);
+            const current = localCurrent.get(existing.id);
+            if (current) markReportDate(tbl, current);
+          }
+        }
         return results;
       },
       async update(
@@ -563,6 +581,8 @@ export async function writeAction<T>(
             changed_fields: changed,
           });
         }
+        markReportDate(tbl, existing);
+        markReportDate(tbl, row);
         return row;
       },
       async remove(tbl, id) {
@@ -583,6 +603,7 @@ export async function writeAction<T>(
           base_rev: existing.rev,
           updated_by: actor,
         });
+        markReportDate(tbl, existing);
       },
     };
 
@@ -595,7 +616,14 @@ export async function writeAction<T>(
       | { value?: string }
       | undefined;
     if (kind?.value === 'support') throw new ReadOnlyError();
-    return fn(writer);
+    const result = await fn(writer);
+    if (reportDates.size > 0) {
+      await invalidateReportDates(
+        { table: (name) => tx.table(name) },
+        reportDates,
+      );
+    }
+    return result;
   };
 
   let result: T;

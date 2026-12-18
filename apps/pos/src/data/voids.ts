@@ -3,6 +3,7 @@ import type { BikriDb, DexieTableName, MasterRow, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
 import { recomputeLastSoldDates, type TableSource } from './caches.ts';
 import type { LedgerContext } from './products.ts';
+import { invalidateReportDates } from './reportCacheKeys.ts';
 import { shopTimeZoneValue } from './shopTimeZone.ts';
 import { auditLog, type Writer, writeAction } from './write.ts';
 
@@ -319,6 +320,8 @@ export async function writeVoidRows(
   await (w.table('sales') as Table<SyncedRow>).update(String(sale.id), {
     status: 'void',
   });
+  // The sale leaves its original day's sales totals; the void row itself is dated today.
+  await invalidateReportDates(w, [sale.business_date]);
   return voidRow;
 }
 

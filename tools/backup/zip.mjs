@@ -147,6 +147,7 @@ export function createStreamingZip(outPath, now = Date.now()) {
   const centrals = [];
   let offset = 0;
   let closed = false;
+  let openEntry = false;
   const writeAt = (bytes, position) => {
     let at = 0;
     while (at < bytes.length) {
@@ -195,6 +196,9 @@ export function createStreamingZip(outPath, now = Date.now()) {
     ]);
   return {
     add(name, data) {
+      if (closed) throw new Error('ZIP writer is closed');
+      if (openEntry)
+        throw new Error('finish the open ZIP entry before adding another');
       if (centrals.length >= 0xffff)
         throw new RangeError('ZIP32 supports at most 65,535 entries');
       const { localHeader, central, entryLength } = buildEntryParts(
@@ -215,6 +219,9 @@ export function createStreamingZip(outPath, now = Date.now()) {
      * patched with the incremental CRC and size when `end()` is called.
      */
     begin(name) {
+      if (closed) throw new Error('ZIP writer is closed');
+      if (openEntry)
+        throw new Error('finish the open ZIP entry before starting another');
       if (centrals.length >= 0xffff)
         throw new RangeError('ZIP32 supports at most 65,535 entries');
       const nameBytes = encoder.encode(name);
@@ -222,12 +229,14 @@ export function createStreamingZip(outPath, now = Date.now()) {
         throw new RangeError(`ZIP entry name is too long: ${name}`);
       const entryOffset = offset;
       const header = makeLocalHeader(nameBytes, 0, 0);
+      openEntry = true;
       writeAll(header);
       let crc = 0;
       let size = 0;
       let ended = false;
       return {
         write(data) {
+          if (closed) throw new Error('ZIP writer is closed');
           if (ended) throw new Error('ZIP entry already ended');
           const bytes = typeof data === 'string' ? encoder.encode(data) : data;
           if (bytes.length === 0) return;
@@ -239,18 +248,22 @@ export function createStreamingZip(outPath, now = Date.now()) {
         },
         end() {
           if (ended) return;
-          ended = true;
+          if (closed) throw new Error('ZIP writer is closed');
           if (entryOffset + header.length + size > 0xfffffffe)
             throw new RangeError('ZIP entry too large (ZIP32)');
+          ended = true;
           writeAt(u32(crc), entryOffset + 14);
           writeAt(u32(size), entryOffset + 18);
           writeAt(u32(size), entryOffset + 22);
           centrals.push(makeCentral(nameBytes, crc, size, entryOffset));
+          openEntry = false;
         },
       };
     },
     finish() {
       if (closed) return;
+      if (openEntry)
+        throw new Error('finish the open ZIP entry before finishing');
       closed = true;
       try {
         const central = concat(centrals);
@@ -264,6 +277,7 @@ export function createStreamingZip(outPath, now = Date.now()) {
     abort() {
       if (closed) return;
       closed = true;
+      openEntry = false;
       closeSync(fd);
     },
   };

@@ -8,6 +8,15 @@
  * Use --local when the scratch DB is the local `wrangler dev` one.
  */
 import { spawnSync } from 'node:child_process';
+import {
+  closeSync,
+  mkdtempSync,
+  openSync,
+  readSync,
+  rmSync,
+  writeSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -26,6 +35,7 @@ import { createStreamingZip } from './zip.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const PAGE = 2_000;
+const SPOOL_CHUNK_BYTES = 256 * 1024;
 export const APP_VERSION = process.env.APP_VERSION ?? CORE_APP_VERSION;
 
 const JSON_KEEP_SETS = new Map(
@@ -291,13 +301,18 @@ async function query({ db, local, sql }) {
   );
 }
 
-async function* tablePages({ db, local, tenantId, table }) {
+function writeAllSync(fd, bytes) {
+  let at = 0;
+  while (at < bytes.length) at += writeSync(fd, bytes, at, bytes.length - at);
+}
+
+async function* tablePages({ db, local, tenantId, table, runQuery }) {
   let after = '';
   for (let guard = 0; guard < 1_000_000; guard += 1) {
     const where = [`tenant_id = ${sqlString(tenantId)}`];
     if (after) where.push(`id > ${sqlString(after)}`);
     const rowsPage = (
-      await query({
+      await runQuery({
         db,
         local,
         sql: `SELECT * FROM "${table}" WHERE ${where.join(' AND ')} ORDER BY id LIMIT ${PAGE}`,
@@ -310,7 +325,8 @@ async function* tablePages({ db, local, tenantId, table }) {
   }
 }
 
-export async function main(argv = process.argv.slice(2)) {
+export async function main(argv = process.argv.slice(2), deps = {}) {
+  const runQuery = deps.query ?? query;
   const args = parseArgs(argv);
   const db = args.db ?? 'bikri-restore';
   const tenantId = args.tenant;
@@ -320,13 +336,13 @@ export async function main(argv = process.argv.slice(2)) {
   if (!backupDate) throw new Error('--backup-date YYYY-MM-DD is required');
   const exportedAt = backupExportedAt(backupDate);
   const local = args.local === true;
-  const [tenant] = await query({
+  const [tenant] = await runQuery({
     db,
     local,
     sql: `SELECT id, slug, display_name FROM tenants WHERE id = ${sqlString(tenantId)}`,
   });
   if (!tenant) throw new Error(`tenant ${tenantId} not found in ${db}`);
-  const [shop] = await query({
+  const [shop] = await runQuery({
     db,
     local,
     sql: `SELECT timezone FROM shop WHERE tenant_id = ${sqlString(tenantId)}`,
@@ -340,46 +356,78 @@ export async function main(argv = process.argv.slice(2)) {
   const encoder = new TextEncoder();
   const counts = {};
   const now = Date.now();
-  const zip = createStreamingZip(outPath, now);
+  const workDir = mkdtempSync(join(tmpdir(), 'bikri-tenant-extract-'));
+  const spoolPath = join(workDir, 'table.csv');
+  let zip = null;
   try {
+    zip = createStreamingZip(outPath, now);
     for (const table of EXPORT_TABLES) {
+      // One consistent source pass per table: stream JSON straight into its ZIP
+      // entry and spool the CSV copy for a second entry once JSON is closed. ZIP
+      // entries must be contiguous, so both cannot stay open at the same time.
       const json = zip.begin(`json/${table}.json`);
-      const csv = zip.begin(`csv/${table}.csv`);
-      csv.write('\uFEFF');
+      const spool = openSync(spoolPath, 'w');
+      let spoolClosed = false;
       let fields = null;
       let firstJson = true;
       let count = 0;
-      for await (const rowsPage of tablePages({
-        db,
-        local,
-        tenantId,
-        table,
-      })) {
-        if (rowsPage.length === 0) continue;
-        count += rowsPage.length;
-        json.write(
-          `${firstJson ? '[' : ','}${rowsPage.map((row) => JSON.stringify(row)).join(',')}`,
-        );
-        firstJson = false;
-        if (fields === null) {
-          fields = csvFields(rowsPage, table);
-          csv.write(`${fields.map(csvCell).join(',')}\r\n`);
-        }
-        csv.write(
-          rowsPage
-            .map((row) =>
-              fields
-                .map((field) =>
-                  csvCell(csvValue(field, row[field], row, timeZone)),
+      try {
+        writeAllSync(spool, encoder.encode('\uFEFF'));
+        for await (const rowsPage of tablePages({
+          db,
+          local,
+          tenantId,
+          table,
+          runQuery,
+        })) {
+          if (rowsPage.length === 0) continue;
+          count += rowsPage.length;
+          json.write(
+            `${firstJson ? '[' : ','}${rowsPage.map((row) => JSON.stringify(row)).join(',')}`,
+          );
+          firstJson = false;
+          if (fields === null) {
+            fields = csvFields(rowsPage, table);
+            writeAllSync(
+              spool,
+              encoder.encode(`${fields.map(csvCell).join(',')}\r\n`),
+            );
+          }
+          writeAllSync(
+            spool,
+            encoder.encode(
+              rowsPage
+                .map((row) =>
+                  fields
+                    .map((field) =>
+                      csvCell(csvValue(field, row[field], row, timeZone)),
+                    )
+                    .join(','),
                 )
-                .join(','),
-            )
-            .map((line) => `${line}\r\n`)
-            .join(''),
-        );
+                .map((line) => `${line}\r\n`)
+                .join(''),
+            ),
+          );
+        }
+        json.write(firstJson ? '[]' : ']');
+        json.end();
+        closeSync(spool);
+        spoolClosed = true;
+      } finally {
+        if (!spoolClosed) closeSync(spool);
       }
-      json.write(firstJson ? '[]' : ']');
-      json.end();
+      const csv = zip.begin(`csv/${table}.csv`);
+      const readFd = openSync(spoolPath, 'r');
+      try {
+        const buffer = Buffer.allocUnsafe(SPOOL_CHUNK_BYTES);
+        for (;;) {
+          const read = readSync(readFd, buffer, 0, buffer.length, null);
+          if (read === 0) break;
+          csv.write(buffer.subarray(0, read));
+        }
+      } finally {
+        closeSync(readFd);
+      }
       csv.end();
       counts[table] = count;
     }
@@ -402,8 +450,10 @@ export async function main(argv = process.argv.slice(2)) {
     );
     return manifest;
   } catch (error) {
-    zip.abort();
+    zip?.abort();
     throw error;
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
   }
 }
 
