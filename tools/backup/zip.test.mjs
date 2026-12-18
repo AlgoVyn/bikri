@@ -74,4 +74,32 @@ describe('streaming STORE ZIP writer', () => {
       rmSync(path, { force: true });
     }
   });
+
+  it('rejects a second open entry and finishing with an open entry', () => {
+    const path = join(
+      tmpdir(),
+      `bikri-zip-open-${process.pid}-${Date.now()}.zip`,
+    );
+    const z = createStreamingZip(path, 0);
+    try {
+      const first = z.begin('a.txt');
+      expect(() => z.begin('b.txt')).toThrow(/open ZIP entry/u);
+      expect(() => z.add('b.txt', new Uint8Array([1]))).toThrow(
+        /open ZIP entry/u,
+      );
+      expect(() => z.finish()).toThrow(/open ZIP entry/u);
+      first.write('one');
+      first.end();
+      const second = z.begin('b.txt');
+      second.write('two');
+      second.end();
+      z.finish();
+      const text = readFileSync(path).toString('utf8');
+      expect(text).toContain('a.txt');
+      expect(text).toContain('b.txt');
+    } finally {
+      z.abort();
+      rmSync(path, { force: true });
+    }
+  });
 });

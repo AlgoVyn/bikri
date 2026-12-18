@@ -14,6 +14,7 @@ import { rebuildCaches } from '../data/caches.ts';
 import { getKv, setKv, setRuntimeKv } from '../data/kv.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { clearFirstBusinessDayCache } from '../data/reportRange.ts';
+import { scheduleReportCacheWarm } from '../data/reportWarm.ts';
 import {
   clearCatalogueSearchCache,
   clearInvoiceSearchCache,
@@ -513,7 +514,10 @@ async function runSnapshotUnlocked(
   // A pending restore replays the recovered outbox and rebuilds the caches itself;
   // doing it here as well scanned every movement and ledger row twice.
   const recovering = await getKv<boolean>(db, RECOVERY_KEY, false);
-  if (!recovering) await rebuildCaches(db);
+  if (!recovering) {
+    await rebuildCaches(db);
+    scheduleReportCacheWarm(db);
+  }
   await db.transaction('rw', [db.kv, db.kv_runtime], async () => {
     await setKv(db, 'pull_cursor', state.seq);
     await setRuntimeKv(db, 'last_pull_at', Date.now());
@@ -751,6 +755,7 @@ export async function replayOutboxLocally(db: BikriDb): Promise<void> {
     }
   });
   await rebuildCaches(db);
+  scheduleReportCacheWarm(db);
 }
 
 export async function settleRecovery(db: BikriDb): Promise<boolean> {

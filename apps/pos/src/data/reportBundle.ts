@@ -9,6 +9,7 @@ import {
 } from '@bikri/core';
 import type { BikriDb, MasterRow, StockLevel, SyncedRow } from '@bikri/db';
 import { byIds, rowsAnyOfChunked } from './bulk.ts';
+import { ensureReportDays } from './reportCache.ts';
 import {
   clampReportRange,
   firstBusinessDay,
@@ -240,7 +241,8 @@ export type ReportOptions = {
   today?: string;
   timeZone?: string;
   /**
-   * Only the sales aggregation (summary, daily, hourly), skipping stock and party scans.
+   * Only the sales aggregation (summary, daily, hourly), served from the local daily
+   * report cache and skipping stock and party scans.
    */
   summaryOnly?: boolean;
   /** Defaults to true; the Reports tabs other than Products set false. */
@@ -381,6 +383,83 @@ export function summaryOnlyBundle(bundle: ReportBundle): ReportBundle {
   };
 }
 
+function emptyDaily(date: string): DailyPoint {
+  return {
+    date,
+    sold: 0,
+    bills: 0,
+    grossProfit: 0,
+    expenses: 0,
+    netProfit: 0,
+    tax: 0,
+    udhaarGiven: 0,
+    udhaarReceived: 0,
+    mix: emptyMix(),
+  };
+}
+
+function emptyHourly(): HourlyPoint[] {
+  return Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    sold: 0,
+    bills: 0,
+  }));
+}
+
+function buildSummary(
+  daily: DailyPoint[],
+  hourly: HourlyPoint[],
+  totals: {
+    grossSold: number;
+    revenue: number;
+    refunded: number;
+    refundCount: number;
+  },
+): ReportSummary {
+  for (const day of daily) day.netProfit = day.grossProfit - day.expenses;
+  const summaryTotals = daily.reduce(
+    (out, day) => {
+      out.sold += day.sold;
+      out.bills += day.bills;
+      out.grossProfit += day.grossProfit;
+      out.expenses += day.expenses;
+      out.tax += day.tax;
+      out.udhaarGiven += day.udhaarGiven;
+      out.udhaarReceived += day.udhaarReceived;
+      for (const method of ['cash', 'card', 'bank_wallet', 'udhaar'] as const)
+        out.paymentMix[method] += day.mix[method];
+      return out;
+    },
+    {
+      sold: 0,
+      bills: 0,
+      grossProfit: 0,
+      expenses: 0,
+      tax: 0,
+      udhaarGiven: 0,
+      udhaarReceived: 0,
+      paymentMix: emptyMix(),
+    },
+  );
+  return {
+    ...summaryTotals,
+    grossSold: totals.grossSold,
+    avgBill:
+      summaryTotals.bills > 0
+        ? mulDivRound(summaryTotals.sold, 1, summaryTotals.bills)
+        : 0,
+    netProfit: summaryTotals.grossProfit - summaryTotals.expenses,
+    marginBp:
+      totals.revenue > 0
+        ? mulDivRound(summaryTotals.grossProfit, 10000, totals.revenue)
+        : 0,
+    refunded: totals.refunded,
+    refundCount: totals.refundCount,
+    daily,
+    hourly,
+  };
+}
+
 /** All report tabs for one range, computed on the device from Dexie (screens/16). */
 export async function reportBundle(
   db: BikriDb,
@@ -397,29 +476,68 @@ export async function reportBundle(
     today,
   ).range;
   const days = reportDays(range.from, range.to);
-  const dayMap = new Map<string, DailyPoint>();
-  for (const date of days)
-    dayMap.set(date, {
-      date,
-      sold: 0,
-      bills: 0,
-      grossProfit: 0,
-      expenses: 0,
-      netProfit: 0,
-      tax: 0,
-      udhaarGiven: 0,
-      udhaarReceived: 0,
-      mix: emptyMix(),
-    });
-
-  const hourly: HourlyPoint[] = Array.from({ length: 24 }, (_, hour) => ({
-    hour,
-    sold: 0,
-    bills: 0,
-  }));
   const timeZone = isTimeZone(options.timeZone)
     ? options.timeZone
     : 'Asia/Karachi';
+  if (options.summaryOnly === true) {
+    const entries = await ensureReportDays(db, days, timeZone);
+    const dayMap = new Map<string, DailyPoint>();
+    for (const date of days) dayMap.set(date, emptyDaily(date));
+    const hourly = emptyHourly();
+    const singleDay = days.length === 1;
+    let grossSold = 0;
+    let revenue = 0;
+    let refunded = 0;
+    let refundCount = 0;
+    for (const date of days) {
+      const entry = entries.get(date);
+      if (!entry) continue;
+      for (const [deviceId, totals] of Object.entries(entry.byDevice)) {
+        if (range.deviceId !== undefined && deviceId !== range.deviceId)
+          continue;
+        const day = dayMap.get(date);
+        if (!day) continue;
+        day.sold += totals.sold;
+        day.bills += totals.bills;
+        day.grossProfit += totals.grossProfit;
+        day.expenses += totals.expenses;
+        day.tax += totals.tax;
+        day.udhaarGiven += totals.udhaarGiven;
+        day.udhaarReceived += totals.udhaarReceived;
+        for (const method of ['cash', 'card', 'bank_wallet', 'udhaar'] as const)
+          day.mix[method] += totals.mix[method];
+        grossSold += totals.grossSold;
+        revenue += totals.revenue;
+        refunded += totals.refunded;
+        refundCount += totals.refundCount;
+        for (let hour = 0; hour < 24; hour += 1) {
+          const point = hourly[hour];
+          if (!point) continue;
+          point.sold +=
+            (singleDay
+              ? totals.dayHourlySold[hour]
+              : totals.hourlySold[hour]) ?? 0;
+          point.bills +=
+            (singleDay
+              ? totals.dayHourlyBills[hour]
+              : totals.hourlyBills[hour]) ?? 0;
+        }
+      }
+    }
+    const summary = buildSummary([...dayMap.values()], hourly, {
+      grossSold,
+      revenue,
+      refunded,
+      refundCount,
+    });
+    const shop = await db.shop.get('shop');
+    const taxEnabled = n(shop?.tax_rate_bp) > 0 || summary.tax !== 0;
+    return { range, summary, ...emptySections(), taxEnabled };
+  }
+
+  const dayMap = new Map<string, DailyPoint>();
+  for (const date of days) dayMap.set(date, emptyDaily(date));
+  const hourly = emptyHourly();
   const hourFormat = new Intl.DateTimeFormat('en-GB', {
     hour: '2-digit',
     hour12: false,
@@ -457,14 +575,13 @@ export async function reportBundle(
         .toArray()
     ).filter((sale) => inRange(sale, range) && sale.status !== 'void');
     const saleById = new Map(sales.map((sale) => [sale.id, sale]));
-    const saleLines = (
-      await db.sale_lines
-        .where('business_date')
-        .between(chunk.from, chunk.to, true, true)
-        .toArray()
-    ).filter((line) => saleById.has(String(line.sale_id)));
+    const saleLines = await db.sale_lines
+      .where('business_date')
+      .between(chunk.from, chunk.to, true, true)
+      .toArray();
     const linesBySale = new Map<string, SyncedRow[]>();
     for (const line of saleLines) {
+      if (!saleById.has(String(line.sale_id))) continue;
       const key = String(line.sale_id);
       const list = linesBySale.get(key) ?? [];
       list.push(line);
@@ -474,15 +591,16 @@ export async function reportBundle(
     for (const sale of sales) {
       const day = dayMap.get(String(sale.business_date));
       if (!day) continue;
-      grossSold += n(sale.total);
-      day.sold += n(sale.total);
+      const total = n(sale.total);
+      grossSold += total;
+      day.sold += total;
       day.bills += 1;
       day.tax += n(sale.tax);
       const hour = onBusinessDay(sale.created_at, sale.business_date)
         ? hourly[hourOf(sale.created_at)]
         : undefined;
       if (hour) {
-        hour.sold += n(sale.total);
+        hour.sold += total;
         hour.bills += 1;
       }
       const udhaar = n(sale.udhaar_amount);
@@ -490,10 +608,11 @@ export async function reportBundle(
       day.mix.udhaar += udhaar;
       const staff = staffRowFor(staffAgg, String(sale.staff_id));
       staff.bills += 1;
-      staff.sold += n(sale.total);
+      staff.sold += total;
+      const saleLinesForSale = linesBySale.get(sale.id) ?? [];
       // The bundle allocation residual is not a staff discount (07 §3.1).
       let bundleResidual = 0;
-      for (const line of linesBySale.get(sale.id) ?? []) {
+      for (const line of saleLinesForSale) {
         if (line.bundle_id) bundleResidual += n(line.discount);
       }
       staff.discounts +=
@@ -502,7 +621,7 @@ export async function reportBundle(
         n(sale.bill_discount) +
         n(sale.bundle_discount_total);
       const taxInclusive = sale.tax_inclusive === 1;
-      for (const line of linesBySale.get(sale.id) ?? []) {
+      for (const line of saleLinesForSale) {
         const lineRevenueValue = lineRevenue(line, taxInclusive);
         const lineCost = mulDivRound(
           n(line.qty_milli),
@@ -520,7 +639,6 @@ export async function reportBundle(
         );
       }
     }
-
     const refunds = (
       await db.refunds
         .where('business_date')
@@ -669,56 +787,14 @@ export async function reportBundle(
   }
 
   const daily = [...dayMap.values()];
-  for (const day of daily) day.netProfit = day.grossProfit - day.expenses;
-  const summaryTotals = daily.reduce(
-    (out, day) => {
-      out.sold += day.sold;
-      out.bills += day.bills;
-      out.grossProfit += day.grossProfit;
-      out.expenses += day.expenses;
-      out.tax += day.tax;
-      out.udhaarGiven += day.udhaarGiven;
-      out.udhaarReceived += day.udhaarReceived;
-      for (const method of ['cash', 'card', 'bank_wallet', 'udhaar'] as const)
-        out.paymentMix[method] += day.mix[method];
-      return out;
-    },
-    {
-      sold: 0,
-      bills: 0,
-      grossProfit: 0,
-      expenses: 0,
-      tax: 0,
-      udhaarGiven: 0,
-      udhaarReceived: 0,
-      paymentMix: emptyMix(),
-    },
-  );
-  const summary: ReportSummary = {
-    ...summaryTotals,
+  const summary = buildSummary(daily, hourly, {
     grossSold,
-    avgBill:
-      summaryTotals.bills > 0
-        ? mulDivRound(summaryTotals.sold, 1, summaryTotals.bills)
-        : 0,
-    netProfit: summaryTotals.grossProfit - summaryTotals.expenses,
-    marginBp:
-      revenue > 0 ? mulDivRound(summaryTotals.grossProfit, 10000, revenue) : 0,
+    revenue,
     refunded,
     refundCount,
-    daily,
-    hourly,
-  };
-
+  });
   const shop = await db.shop.get('shop');
   const taxEnabled = n(shop?.tax_rate_bp) > 0 || summary.tax !== 0;
-  if (options.summaryOnly)
-    return {
-      range,
-      summary,
-      ...emptySections(),
-      taxEnabled,
-    };
   const [productRows, trackedProducts, allStockLevels] = await Promise.all([
     byIds(
       db.products,

@@ -7,6 +7,7 @@ import type {
   SyncedRow,
 } from '@bikri/db';
 import type { Table } from 'dexie';
+import { clearReportCache } from './reportCacheKeys.ts';
 
 /**
  * Where tables come from: the db, or a Dexie transaction. Writers pass their transaction so
@@ -386,6 +387,12 @@ export async function applyLedgerEntries(
 
 /** 02 §3.2: clear both caches and recompute them from movements and ledger entries. */
 export async function rebuildCaches(db: BikriDb): Promise<void> {
+  // A restored/snapshot shop can change any day; drop the derived report days too.
+  // Keep the delete + epoch bump in one transaction so a concurrent report/warm cannot
+  // write stale cache rows between the delete and the epoch increment.
+  await db.transaction('rw', db.kv, (tx) =>
+    clearReportCache({ table: (name) => tx.table(name) }),
+  );
   // Two transactions, not one over four stores: the stock cache and the party cache
   // are independent and a large restore should not block both sets of live queries
   // for the whole rebuild. The party pass keeps one party's entries, not every row.

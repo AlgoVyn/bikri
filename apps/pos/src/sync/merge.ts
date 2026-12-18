@@ -11,6 +11,10 @@ import {
   applyStockMovements,
   recomputeLastSoldDates,
 } from '../data/caches.ts';
+import {
+  invalidateReportDates,
+  reportDateForRow,
+} from '../data/reportCacheKeys.ts';
 import { SALE_STATUS_RANK } from '../lib/saleStatus.ts';
 import { isPulledTable } from './tables.ts';
 
@@ -346,6 +350,18 @@ export async function mergeRows(
       { table: (name) => tx.table(name) },
       storedPurchases,
     );
+  if (opts.snapshot !== true) {
+    const reportDates = new Set<string>();
+    for (const { tbl, row } of applied) {
+      const date = reportDateForRow(tbl, row);
+      if (date !== undefined) reportDates.add(date);
+    }
+    if (reportDates.size > 0)
+      await invalidateReportDates(
+        { table: (name) => tx.table(name) },
+        reportDates,
+      );
+  }
   return applied.length;
 }
 
