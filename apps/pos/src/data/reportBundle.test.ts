@@ -1199,8 +1199,8 @@ describe('report bundle (screens/16 ACs 1–3, 6)', () => {
       category_id: 'missing-category',
       amount: 1000,
       method: 'cash',
-      payee: '',
-      note: '',
+      payee: 'K-Electric',
+      note: 'Orphan category expense',
       reverses_id: null,
       branch_id: 'br-1',
       device_id: 'dev-1',
@@ -1298,6 +1298,15 @@ describe('report bundle (screens/16 ACs 1–3, 6)', () => {
     expect(bundle.dayCloses.rows[0]?.close.note).toBe('Short, counted twice');
     expect(bundle.expenses.rows.some((row) => row.category === null)).toBe(
       true,
+    );
+    expect(bundle.expenses.entries).toContainEqual(
+      expect.objectContaining({
+        id: 'expense-missing-category',
+        payee: 'K-Electric',
+        note: 'Orphan category expense',
+        amount: 1000,
+        category: null,
+      }),
     );
 
     expect(

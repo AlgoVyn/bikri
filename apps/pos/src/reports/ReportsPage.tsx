@@ -1771,6 +1771,29 @@ function ExpensesTab({ bundle, lang }: { bundle: ReportBundle; lang: string }) {
         ]}
         empty={t('office.reports.no_expenses')}
       />
+      <ReportTable
+        title={t('office.reports.expense_details')}
+        testId="report-expense-entries"
+        headers={[
+          t('office.reports.date'),
+          t('office.reports.category'),
+          t('office.reports.payee'),
+          t('office.reports.note'),
+          t('office.reports.amount'),
+        ]}
+        rowKeys={bundle.expenses.entries.map((entry) => entry.id)}
+        rows={bundle.expenses.entries}
+        renderRow={(entry) => [
+          longDate(entry.date, lang),
+          entry.category
+            ? categoryName(entry.category, lang)
+            : t('office.reports.uncategorized'),
+          entry.payee || '—',
+          entry.note || '—',
+          <MoneyText key="amount" paisa={entry.amount} />,
+        ]}
+        empty={t('office.reports.no_expenses')}
+      />
     </>
   );
 }

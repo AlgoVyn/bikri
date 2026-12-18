@@ -2,7 +2,6 @@ import { normaliseNumericText } from '@bikri/core';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { buttonPrimary } from '../components/classes.ts';
 import { DisplayIcon } from '../components/icons.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
@@ -15,7 +14,6 @@ import {
   type DevicePrefs,
   loadDevicePrefs,
   saveDevicePrefs,
-  setPrivacyMode,
 } from '../shell/devicePrefs.ts';
 import { SettingsGuard } from './Guard.tsx';
 import { SettingsPageLayout } from './Layout.tsx';
@@ -78,47 +76,44 @@ function DisplayContent() {
     [],
   );
   const [form, setForm] = useState<DevicePrefs>(DEFAULT_PREFS);
+  const formRef = useRef<DevicePrefs>(DEFAULT_PREFS);
   const touched = useRef(false);
   const [gap, setGap] = useState<number | null>(null);
   const last = useRef<number | null>(null);
   const [autoLockText, setAutoLockText] = useState(
     String(DEFAULT_PREFS.autoLockMinutes),
   );
-  const saved = useRef<DevicePrefs>(DEFAULT_PREFS);
   useEffect(() => {
     if (!stored) return;
-    saved.current = stored;
-    setForm((current) =>
-      touched.current
-        ? current.privacyMode === stored.privacyMode
-          ? current
-          : { ...current, privacyMode: stored.privacyMode }
-        : stored,
-    );
-    if (!touched.current) setAutoLockText(String(stored.autoLockMinutes));
+    if (!touched.current) {
+      formRef.current = stored;
+      setForm(stored);
+      setAutoLockText(String(stored.autoLockMinutes));
+      return;
+    }
+    // Another screen (e.g. the privacy hotkey) may change privacy mode while this
+    // page is open; take that value without overwriting the other local choices.
+    if (formRef.current.privacyMode !== stored.privacyMode) {
+      const next = { ...formRef.current, privacyMode: stored.privacyMode };
+      formRef.current = next;
+      setForm(next);
+    }
   }, [stored]);
   useEffect(() => {
     applyDevicePrefs(form, i18n.language);
   }, [form, i18n.language]);
-  // A preview that was never saved must not survive navigation: another screen would
-  // keep the unsaved theme/font-size until reload (screens/17).
-  useEffect(
-    () => () => {
-      applyDevicePrefs(saved.current, i18n.language);
-    },
-    [i18n.language],
-  );
 
   const change = (patch: Partial<DevicePrefs>) => {
     touched.current = true;
-    const next = { ...form, ...patch };
+    const next = { ...formRef.current, ...patch };
+    formRef.current = next;
     setForm(next);
     applyDevicePrefs(next, i18n.language);
-  };
-  const save = async () => {
-    await saveDevicePrefs(getDb(), form);
-    saved.current = form;
-    toast.push(t('office.display.saved'));
+    // Device settings save immediately on selection (screens/17); there is no
+    // separate Save step.
+    void saveDevicePrefs(getDb(), next).catch(() =>
+      toast.push(t('errors.generic'), 'error'),
+    );
   };
 
   return (
@@ -192,13 +187,7 @@ function DisplayContent() {
             className="size-5 shrink-0"
             checked={form.privacyMode}
             data-testid="privacy-setting"
-            onChange={(event) => {
-              const value = event.target.checked;
-              change({ privacyMode: value });
-              void setPrivacyMode(getDb(), value).catch(() =>
-                toast.push(t('errors.generic'), 'error'),
-              );
-            }}
+            onChange={(event) => change({ privacyMode: event.target.checked })}
           />
           <span className="flex flex-col gap-0.5">
             <span className="font-medium">{t('privacy.title')}</span>
@@ -290,13 +279,6 @@ function DisplayContent() {
             ? t('office.display.scanner_hint')
             : t('office.display.scanner_gap', { ms: gap })}
         </p>
-        <button
-          type="button"
-          className={`${buttonPrimary} self-start`}
-          onClick={() => void save()}
-        >
-          {t('office.display.save')}
-        </button>
       </section>
     </SettingsPageLayout>
   );

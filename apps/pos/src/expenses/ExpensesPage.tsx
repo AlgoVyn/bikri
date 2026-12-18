@@ -388,7 +388,7 @@ function ExpensesPageContent() {
                         ? ` · ${t('office.expenses.reversal')}`
                         : ''}
                     </span>
-                    <span className="block truncate text-small text-text-muted">
+                    <span className="block text-small text-text-muted wrap-anywhere">
                       {[row.expense.payee, row.expense.note]
                         .filter(Boolean)
                         .map(String)

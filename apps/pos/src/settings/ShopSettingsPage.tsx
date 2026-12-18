@@ -4,7 +4,6 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  buttonPrimary,
   buttonQuiet,
   fieldClass,
   monoFieldClass,
@@ -18,7 +17,6 @@ import { StoreIcon } from '../components/icons.tsx';
 import { PageLoading } from '../components/PageLoading';
 import { PhoneInput } from '../components/PhoneInput.tsx';
 import { useToast } from '../components/Toast.tsx';
-import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { getDb } from '../data/db.ts';
 import { getKv } from '../data/kv.ts';
 import { defaultBranch } from '../data/localTenant.ts';
@@ -54,6 +52,51 @@ import { useReadOnly } from '../state/readOnly.ts';
 import { SettingsGuard } from './Guard.tsx';
 import { SettingsPageLayout } from './Layout.tsx';
 
+/** How long typed text waits before auto-saving, so a word is one write/audit row. */
+const SAVE_DELAY_MS = 400;
+
+const PHONE_PATTERN = /^\+?[0-9 -]{7,20}$/u;
+const BILL_PREFIX_PATTERN = /^[A-Z]{2,6}$/u;
+
+/** Drop invalid fields from a shop patch and return the first validation problem. */
+function cleanShopPatch(input: Partial<ShopSettings>): {
+  patch: Partial<ShopSettings>;
+  error: SettingsError['code'] | null;
+} {
+  const patch = { ...input };
+  let error: SettingsError['code'] | null = null;
+  if (patch.name !== undefined && patch.name.trim() === '') {
+    delete patch.name;
+    error = 'name';
+  }
+  if (
+    patch.phone !== undefined &&
+    patch.phone.trim() !== '' &&
+    !PHONE_PATTERN.test(patch.phone.trim())
+  ) {
+    delete patch.phone;
+    error = 'phone';
+  }
+  if (
+    patch.tax_rate_bp !== undefined &&
+    (!Number.isInteger(patch.tax_rate_bp) ||
+      patch.tax_rate_bp < 0 ||
+      patch.tax_rate_bp > 5000)
+  ) {
+    delete patch.tax_rate_bp;
+    error = 'tax';
+  }
+  return { patch, error };
+}
+
+function branchSettingsError(
+  snapshot: BranchSettings,
+): SettingsError['code'] | null {
+  if (snapshot.name.trim() === '') return 'name';
+  if (!BILL_PREFIX_PATTERN.test(snapshot.bill_prefix.trim())) return 'prefix';
+  return null;
+}
+
 /** Shop profile, receipt/tax and the single v1 branch (screens/17). */
 export function ShopSettingsPage() {
   return (
@@ -85,6 +128,7 @@ function ShopForm() {
     [],
   );
   const [form, setForm] = useState<ShopSettings>(() => shopSettings(undefined));
+  const formRef = useRef<ShopSettings>(form);
   const [taxText, setTaxText] = useState('0');
   const [branch, setBranch] = useState<BranchSettings>({
     name: '',
@@ -92,22 +136,26 @@ function ShopForm() {
     address: '',
     phone: '',
   });
-  /** A newly chosen logo, saved by the section's Save button with the shop fields. */
-  const [logoDraft, setLogoDraft] = useState<LogoData | null>(null);
-  /** The logo currently shown: the saved bitmap or the draft's bitmap. */
+  const branchRef = useRef<BranchSettings>(branch);
+  const branchIdRef = useRef<string | null>(null);
+  /** The logo currently shown: the saved bitmap or a freshly processed draft. */
   const [logoBitmap, setLogoBitmap] = useState<LogoData['bitmap'] | null>(null);
-  /** Save the logo (new or removed) with the next section Save. */
+  /** A logo change is in flight; a background shop update must not overwrite it. */
   const [logoDirty, setLogoDirty] = useState(false);
-  /** A chosen file is still being resized/dithered; Save must wait for it. */
+  /** A chosen file is still being resized/dithered. */
   const [logoProcessing, setLogoProcessing] = useState(false);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [logoFile, setLogoFile] = useState<File | null>(null);
-  const [saving, setSaving] = useState(false);
-  /** A typed phone that cannot be parsed must block Save, not erase the saved one. */
-  const [phoneValid, setPhoneValid] = useState(true);
-  const [branchPhoneValid, setBranchPhoneValid] = useState(true);
   const fileRef = useRef<HTMLInputElement>(null);
   const loaded = useRef(false);
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
+  const staffIdRef = useRef(staff?.id ?? null);
+  staffIdRef.current = staff?.id ?? null;
+  const shopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingShop = useRef<Partial<ShopSettings>>({});
+  const branchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const branchDirty = useRef(false);
   const cachedLogoPreview = useRef<{
     bitmap: LogoData['bitmap'];
     previewUrl: string;
@@ -117,24 +165,39 @@ function ShopForm() {
     if (!data?.shop || loaded.current) return;
     loaded.current = true;
     const settings = shopSettings(data.shop);
+    formRef.current = settings;
     setForm(settings);
     setTaxText(String(settings.tax_rate_bp / 100));
     if (data.branch) {
-      setBranch({
+      const nextBranch = {
         name: String(data.branch.name ?? ''),
         bill_prefix: String(data.branch.bill_prefix ?? ''),
         address: String(data.branch.address ?? ''),
         phone: String(data.branch.phone ?? ''),
-      });
-      setBranchPhoneValid(true);
+      };
+      branchIdRef.current = String(data.branch.id);
+      branchRef.current = nextBranch;
+      setBranch(nextBranch);
     }
     if (data.logo) setLogoBitmap(data.logo);
   }, [data]);
 
+  /** The synced logo key an in-flight logo save is waiting to see in `data`. */
+  const pendingLogoKey = useRef<string | null | undefined>(undefined);
   // A logo restored from the synced shop row / R2 file by the background repair
-  // should appear here without reopening the screen. Local unsaved edits win.
+  // should appear here without reopening the screen. A local save wins until its key
+  // arrives so the preview does not flash back to the previous logo.
   useEffect(() => {
     if (!data || logoDirty) return;
+    if (pendingLogoKey.current !== undefined) {
+      const pending = pendingLogoKey.current;
+      const keyMatches =
+        String(data.shop?.logo_key ?? '') === String(pending ?? '');
+      const logoMatches =
+        pending === null ? data.logo === null : data.logo !== null;
+      if (!keyMatches || !logoMatches) return;
+      pendingLogoKey.current = undefined;
+    }
     setLogoBitmap(data.logo ?? null);
   }, [data, logoDirty]);
 
@@ -173,26 +236,28 @@ function ShopForm() {
     [form],
   );
 
-  const shopGuard = useSubmitGuard();
-  const branchGuard = useSubmitGuard();
-  const saveShop = async () => {
-    if (!phoneValid) {
-      toast.push(t('errors.phone_invalid'), 'error');
-      return;
-    }
-    if (!shopGuard.lock()) return;
-    setSaving(true);
+  const persistShop = async (
+    input: Partial<ShopSettings>,
+    showErrors: boolean,
+  ) => {
+    if (readOnlyRef.current) return;
+    const { patch, error } = cleanShopPatch(input);
+    if (error !== null && showErrors)
+      toast.push(t(`office.settings.error_${error}`), 'error');
+    if (Object.keys(patch).length === 0) return;
     try {
-      const db = getDb();
-      await updateShopSettings(db, form, staff?.id ?? null);
-      // The logo belongs to the shop section, so its Save also persists a chosen or
-      // removed logo; there is no separate Save logo action (screens/17).
-      if (logoDirty) {
-        await updateShopLogo(db, logoDraft, staff?.id ?? null);
-        setLogoDraft(null);
-        setLogoDirty(false);
+      await updateShopSettings(getDb(), patch, staffIdRef.current);
+      // A zero tax rate turns inclusive mode off on the stored row; keep the local
+      // form/preview in step unless the user has already typed a newer rate.
+      if (
+        patch.tax_rate_bp === 0 &&
+        formRef.current.tax_rate_bp === 0 &&
+        formRef.current.tax_mode !== 'exclusive'
+      ) {
+        const next = { ...formRef.current, tax_mode: 'exclusive' as const };
+        formRef.current = next;
+        setForm(next);
       }
-      toast.push(t('office.settings.saved'));
     } catch (err) {
       toast.push(
         err instanceof SettingsError
@@ -200,25 +265,69 @@ function ShopForm() {
           : t('errors.generic'),
         'error',
       );
-    } finally {
-      shopGuard.unlock();
-      setSaving(false);
     }
   };
-  const saveBranch = async () => {
-    if (!branchPhoneValid) {
-      toast.push(t('errors.phone_invalid'), 'error');
+  const flushShop = (showErrors = false) => {
+    if (shopTimer.current !== null) {
+      clearTimeout(shopTimer.current);
+      shopTimer.current = null;
+    }
+    const patch = pendingShop.current;
+    pendingShop.current = {};
+    if (Object.keys(patch).length > 0) {
+      void persistShop(patch, showErrors);
       return;
     }
-    if (!data?.branch || !branchGuard.lock()) return;
+    // A debounced attempt may already have dropped an invalid field; report it on
+    // blur instead of silently leaving the stale stored value.
+    if (showErrors) {
+      const { error } = cleanShopPatch(formRef.current);
+      if (error !== null)
+        toast.push(t(`office.settings.error_${error}`), 'error');
+    }
+  };
+  const changeShop = (patch: Partial<ShopSettings>, immediate = false) => {
+    const next = { ...formRef.current, ...patch };
+    formRef.current = next;
+    setForm(next);
+    if (readOnlyRef.current) return;
+    if (immediate) {
+      if (shopTimer.current !== null) {
+        clearTimeout(shopTimer.current);
+        shopTimer.current = null;
+      }
+      const combined = { ...pendingShop.current, ...patch };
+      pendingShop.current = {};
+      void persistShop(combined, true);
+      return;
+    }
+    pendingShop.current = { ...pendingShop.current, ...patch };
+    if (shopTimer.current !== null) clearTimeout(shopTimer.current);
+    shopTimer.current = setTimeout(() => {
+      shopTimer.current = null;
+      const pending = pendingShop.current;
+      pendingShop.current = {};
+      if (Object.keys(pending).length > 0) void persistShop(pending, false);
+    }, SAVE_DELAY_MS);
+  };
+  const persistBranch = async (
+    snapshot: BranchSettings,
+    showErrors: boolean,
+  ) => {
+    const branchId = branchIdRef.current;
+    if (readOnlyRef.current || branchId === null) return;
+    const error = branchSettingsError(snapshot);
+    if (error !== null) {
+      if (showErrors) toast.push(t(`office.settings.error_${error}`), 'error');
+      return;
+    }
     try {
       await updateBranchSettings(
         getDb(),
-        String(data.branch.id),
-        branch,
-        staff?.id ?? null,
+        branchId,
+        snapshot,
+        staffIdRef.current,
       );
-      toast.push(t('office.settings.branch_saved'));
     } catch (err) {
       toast.push(
         err instanceof SettingsError
@@ -226,10 +335,62 @@ function ShopForm() {
           : t('errors.generic'),
         'error',
       );
-    } finally {
-      branchGuard.unlock();
     }
   };
+  const flushBranch = (showErrors = false) => {
+    if (branchTimer.current !== null) {
+      clearTimeout(branchTimer.current);
+      branchTimer.current = null;
+    }
+    if (branchDirty.current) {
+      branchDirty.current = false;
+      void persistBranch({ ...branchRef.current }, showErrors);
+      return;
+    }
+    if (!showErrors) return;
+    // The debounce may already have rejected an invalid branch value; surface it
+    // when the field loses focus.
+    const error = branchSettingsError(branchRef.current);
+    if (error !== null)
+      toast.push(t(`office.settings.error_${error}`), 'error');
+  };
+  const changeBranch = (patch: Partial<BranchSettings>) => {
+    const next = { ...branchRef.current, ...patch };
+    branchRef.current = next;
+    setBranch(next);
+    if (readOnlyRef.current) return;
+    branchDirty.current = true;
+    if (branchTimer.current !== null) clearTimeout(branchTimer.current);
+    branchTimer.current = setTimeout(() => {
+      branchTimer.current = null;
+      if (!branchDirty.current) return;
+      branchDirty.current = false;
+      void persistBranch({ ...branchRef.current }, false);
+    }, SAVE_DELAY_MS);
+  };
+  // Flush a final typed edit when leaving the page (e.g. a reload or Back).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: unmount-only flush
+  useEffect(
+    () => () => {
+      if (shopTimer.current !== null) {
+        clearTimeout(shopTimer.current);
+        shopTimer.current = null;
+        const patch = pendingShop.current;
+        pendingShop.current = {};
+        if (Object.keys(patch).length > 0) void persistShop(patch, false);
+      }
+      if (branchTimer.current !== null) {
+        clearTimeout(branchTimer.current);
+        branchTimer.current = null;
+        if (branchDirty.current) {
+          branchDirty.current = false;
+          void persistBranch({ ...branchRef.current }, false);
+        }
+      }
+    },
+    [],
+  );
+
   const chooseLogo = (file: File) => {
     if (!isValidLogoFile(file)) {
       toast.push(t('setup.errors.logo'), 'error');
@@ -240,20 +401,27 @@ function ShopForm() {
   const applyLogo = async (file: File, crop: CropArea) => {
     setLogoFile(null);
     setLogoProcessing(true);
+    const previous = logoBitmap;
     try {
       const processed = await processLogo(file, crop);
       cachedLogoPreview.current = {
         bitmap: processed.bitmap,
         previewUrl: processed.previewUrl,
       };
-      setLogoDraft({
+      const draft: LogoData = {
         png: processed.png,
         sha256: processed.sha256,
         bitmap: processed.bitmap,
-      });
+      };
+      pendingLogoKey.current = `shop/logo-${processed.sha256}.png`;
       setLogoBitmap(processed.bitmap);
       setLogoDirty(true);
+      await updateShopLogo(getDb(), draft, staffIdRef.current);
+      setLogoDirty(false);
     } catch (err) {
+      pendingLogoKey.current = undefined;
+      setLogoBitmap(previous);
+      setLogoDirty(false);
       toast.push(
         err instanceof LogoError ? t('setup.errors.logo') : t('errors.generic'),
         'error',
@@ -262,10 +430,21 @@ function ShopForm() {
       setLogoProcessing(false);
     }
   };
-  const removeLogo = () => {
-    setLogoDraft(null);
+  const removeLogo = async () => {
+    if (readOnlyRef.current || logoProcessing) return;
+    const previous = logoBitmap;
+    pendingLogoKey.current = null;
     setLogoBitmap(null);
     setLogoDirty(true);
+    try {
+      await updateShopLogo(getDb(), null, staffIdRef.current);
+    } catch {
+      pendingLogoKey.current = undefined;
+      setLogoBitmap(previous);
+      toast.push(t('errors.generic'), 'error');
+    } finally {
+      setLogoDirty(false);
+    }
   };
 
   if (!data) return <PageLoading compact />;
@@ -281,7 +460,8 @@ function ShopForm() {
             className={fieldClass}
             maxLength={60}
             value={form.name}
-            onChange={(event) => setForm({ ...form, name: event.target.value })}
+            onChange={(event) => changeShop({ name: event.target.value })}
+            onBlur={() => flushShop(true)}
           />
         </label>
         <fieldset>
@@ -293,10 +473,7 @@ function ShopForm() {
             aria-label={t('setup.business_type')}
             value={form.business_type}
             onChange={(event) =>
-              setForm({
-                ...form,
-                business_type: event.target.value,
-              })
+              changeShop({ business_type: event.target.value }, true)
             }
           >
             {BUSINESS_TYPES.map((type) => (
@@ -312,7 +489,7 @@ function ShopForm() {
                 type="button"
                 aria-pressed={form.business_type === type}
                 className={`${buttonQuiet} px-3 aria-pressed:border-primary aria-pressed:bg-primary-subtle aria-pressed:text-primary-subtle-ink`}
-                onClick={() => setForm({ ...form, business_type: type })}
+                onClick={() => changeShop({ business_type: type }, true)}
               >
                 {t(`setup.biz.${type}`)}
               </button>
@@ -324,8 +501,8 @@ function ShopForm() {
             label={t('setup.phone')}
             showWhatsApp={false}
             value={form.phone}
-            onChange={(phone) => setForm({ ...form, phone: phone ?? '' })}
-            onValidityChange={setPhoneValid}
+            onChange={(phone) => changeShop({ phone: phone ?? '' })}
+            onBlur={() => flushShop(true)}
           />
           <label className="flex flex-col gap-1 text-small">
             {t('setup.city')}
@@ -333,9 +510,8 @@ function ShopForm() {
               className={fieldClass}
               maxLength={40}
               value={form.city}
-              onChange={(event) =>
-                setForm({ ...form, city: event.target.value })
-              }
+              onChange={(event) => changeShop({ city: event.target.value })}
+              onBlur={() => flushShop(true)}
             />
           </label>
         </div>
@@ -345,9 +521,8 @@ function ShopForm() {
             className={fieldClass}
             maxLength={120}
             value={form.address}
-            onChange={(event) =>
-              setForm({ ...form, address: event.target.value })
-            }
+            onChange={(event) => changeShop({ address: event.target.value })}
+            onBlur={() => flushShop(true)}
           />
         </label>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -360,11 +535,11 @@ function ShopForm() {
               maxLength={SHOP_GOVT_ID_MAX}
               value={form.ntn}
               onChange={(event) =>
-                setForm({
-                  ...form,
+                changeShop({
                   ntn: event.target.value.slice(0, SHOP_GOVT_ID_MAX),
                 })
               }
+              onBlur={() => flushShop(true)}
             />
           </label>
           <label className="flex flex-col gap-1 text-small">
@@ -376,11 +551,11 @@ function ShopForm() {
               maxLength={SHOP_GOVT_ID_MAX}
               value={form.strn}
               onChange={(event) =>
-                setForm({
-                  ...form,
+                changeShop({
                   strn: event.target.value.slice(0, SHOP_GOVT_ID_MAX),
                 })
               }
+              onBlur={() => flushShop(true)}
             />
           </label>
         </div>
@@ -412,7 +587,7 @@ function ShopForm() {
               type="button"
               className={buttonQuiet}
               disabled={readOnly || logoProcessing}
-              onClick={removeLogo}
+              onClick={() => void removeLogo()}
             >
               {t('setup.logo_remove')}
             </button>
@@ -426,14 +601,6 @@ function ShopForm() {
             />
           ) : null}
         </div>
-        <button
-          type="button"
-          className={`${buttonPrimary} self-start`}
-          disabled={saving || readOnly || logoProcessing || !phoneValid}
-          onClick={() => void saveShop()}
-        >
-          {t('office.settings.save')}
-        </button>
       </section>
 
       <section className="flex flex-col gap-2 rounded-card border border-divider bg-surface p-4">
@@ -445,8 +612,9 @@ function ShopForm() {
             maxLength={120}
             value={form.receipt_header}
             onChange={(event) =>
-              setForm({ ...form, receipt_header: event.target.value })
+              changeShop({ receipt_header: event.target.value })
             }
+            onBlur={() => flushShop(true)}
           />
         </label>
         <label className="flex flex-col gap-1 text-small">
@@ -456,8 +624,9 @@ function ShopForm() {
             maxLength={160}
             value={form.receipt_footer}
             onChange={(event) =>
-              setForm({ ...form, receipt_footer: event.target.value })
+              changeShop({ receipt_footer: event.target.value })
             }
+            onBlur={() => flushShop(true)}
           />
         </label>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -473,8 +642,7 @@ function ShopForm() {
                 setTaxText(text);
                 const bp = parsePercentToBp(text);
                 if (bp !== null)
-                  setForm({
-                    ...form,
+                  changeShop({
                     tax_rate_bp: Math.max(0, Math.min(5000, bp)),
                   });
               }}
@@ -482,10 +650,11 @@ function ShopForm() {
                 // Empty means "no tax" (screens/17), not a silent revert to the old rate.
                 if (taxText.trim() === '') {
                   setTaxText('0');
-                  setForm({ ...form, tax_rate_bp: 0 });
+                  changeShop({ tax_rate_bp: 0 }, true);
                   return;
                 }
-                setTaxText(String(form.tax_rate_bp / 100));
+                setTaxText(String(formRef.current.tax_rate_bp / 100));
+                flushShop(true);
               }}
             />
           </label>
@@ -496,8 +665,9 @@ function ShopForm() {
               maxLength={30}
               value={form.tax_label}
               onChange={(event) =>
-                setForm({ ...form, tax_label: event.target.value })
+                changeShop({ tax_label: event.target.value })
               }
+              onBlur={() => flushShop(true)}
             />
           </label>
           <label className="flex flex-col gap-1 text-small">
@@ -506,14 +676,16 @@ function ShopForm() {
               className={fieldClass}
               value={form.round_total_to}
               onChange={(event) =>
-                setForm({
-                  ...form,
-                  round_total_to: Number(event.target.value) as
-                    | 1
-                    | 100
-                    | 500
-                    | 1000,
-                })
+                changeShop(
+                  {
+                    round_total_to: Number(event.target.value) as
+                      | 1
+                      | 100
+                      | 500
+                      | 1000,
+                  },
+                  true,
+                )
               }
             >
               <option value={1}>{t('setup.round_none')}</option>
@@ -528,13 +700,15 @@ function ShopForm() {
               className={fieldClass}
               value={form.refund_rounding}
               onChange={(event) =>
-                setForm({
-                  ...form,
-                  refund_rounding: event.target.value as
-                    | 'nearest'
-                    | 'down'
-                    | 'none',
-                })
+                changeShop(
+                  {
+                    refund_rounding: event.target.value as
+                      | 'nearest'
+                      | 'down'
+                      | 'none',
+                  },
+                  true,
+                )
               }
             >
               <option value="nearest">
@@ -550,10 +724,12 @@ function ShopForm() {
               className={fieldClass}
               value={form.receipt_language}
               onChange={(event) =>
-                setForm({
-                  ...form,
-                  receipt_language: event.target.value as 'app' | 'en' | 'ur',
-                })
+                changeShop(
+                  {
+                    receipt_language: event.target.value as 'app' | 'en' | 'ur',
+                  },
+                  true,
+                )
               }
             >
               <option value="app">{t('office.settings.lang_app')}</option>
@@ -567,10 +743,12 @@ function ShopForm() {
               className={fieldClass}
               value={form.number_grouping}
               onChange={(event) =>
-                setForm({
-                  ...form,
-                  number_grouping: event.target.value as 'intl' | 'lakh',
-                })
+                changeShop(
+                  {
+                    number_grouping: event.target.value as 'intl' | 'lakh',
+                  },
+                  true,
+                )
               }
             >
               <option value="intl">{t('office.settings.grouping_intl')}</option>
@@ -585,10 +763,12 @@ function ShopForm() {
               className="size-5 shrink-0"
               checked={form.tax_mode === 'inclusive'}
               onChange={(event) =>
-                setForm({
-                  ...form,
-                  tax_mode: event.target.checked ? 'inclusive' : 'exclusive',
-                })
+                changeShop(
+                  {
+                    tax_mode: event.target.checked ? 'inclusive' : 'exclusive',
+                  },
+                  true,
+                )
               }
             />
             {t('setup.inclusive')}
@@ -608,10 +788,7 @@ function ShopForm() {
               className="size-5 shrink-0"
               checked={form.show_logo_on_receipt}
               onChange={(event) =>
-                setForm({
-                  ...form,
-                  show_logo_on_receipt: event.target.checked,
-                })
+                changeShop({ show_logo_on_receipt: event.target.checked }, true)
               }
             />
             {t('office.settings.show_logo')}
@@ -622,10 +799,10 @@ function ShopForm() {
               className="size-5 shrink-0"
               checked={form.show_shop_name_on_receipt}
               onChange={(event) =>
-                setForm({
-                  ...form,
-                  show_shop_name_on_receipt: event.target.checked,
-                })
+                changeShop(
+                  { show_shop_name_on_receipt: event.target.checked },
+                  true,
+                )
               }
             />
             {t('office.settings.show_shop_name')}
@@ -636,10 +813,10 @@ function ShopForm() {
               className="size-5 shrink-0"
               checked={form.show_cashier_on_receipt}
               onChange={(event) =>
-                setForm({
-                  ...form,
-                  show_cashier_on_receipt: event.target.checked,
-                })
+                changeShop(
+                  { show_cashier_on_receipt: event.target.checked },
+                  true,
+                )
               }
             />
             {t('office.settings.show_cashier')}
@@ -650,7 +827,7 @@ function ShopForm() {
               className="size-5 shrink-0"
               checked={form.show_payment_details}
               onChange={(event) =>
-                setForm({ ...form, show_payment_details: event.target.checked })
+                changeShop({ show_payment_details: event.target.checked }, true)
               }
             />
             {t('office.settings.show_payment_details')}
@@ -661,7 +838,7 @@ function ShopForm() {
               className="size-5 shrink-0"
               checked={form.show_you_saved}
               onChange={(event) =>
-                setForm({ ...form, show_you_saved: event.target.checked })
+                changeShop({ show_you_saved: event.target.checked }, true)
               }
             />
             {t('office.settings.show_you_saved')}
@@ -672,7 +849,7 @@ function ShopForm() {
               className="size-5 shrink-0"
               checked={form.print_warranty}
               onChange={(event) =>
-                setForm({ ...form, print_warranty: event.target.checked })
+                changeShop({ print_warranty: event.target.checked }, true)
               }
             />
             {t('office.settings.print_warranty')}
@@ -686,14 +863,6 @@ function ShopForm() {
             charsPerLine={previewPaper.charsPerLine}
           />
         </Suspense>
-        <button
-          type="button"
-          className={`${buttonQuiet} self-start`}
-          disabled={saving || readOnly || logoProcessing || !phoneValid}
-          onClick={() => void saveShop()}
-        >
-          {t('office.settings.save')}
-        </button>
       </section>
 
       {data.branch ? (
@@ -707,9 +876,8 @@ function ShopForm() {
               <input
                 className={fieldClass}
                 value={branch.name}
-                onChange={(event) =>
-                  setBranch({ ...branch, name: event.target.value })
-                }
+                onChange={(event) => changeBranch({ name: event.target.value })}
+                onBlur={() => flushBranch(true)}
               />
             </label>
             <label className="flex flex-col gap-1 text-small">
@@ -719,11 +887,11 @@ function ShopForm() {
                 maxLength={6}
                 value={branch.bill_prefix}
                 onChange={(event) =>
-                  setBranch({
-                    ...branch,
+                  changeBranch({
                     bill_prefix: event.target.value.toUpperCase(),
                   })
                 }
+                onBlur={() => flushBranch(true)}
               />
             </label>
             <label className="flex flex-col gap-1 text-small">
@@ -732,27 +900,20 @@ function ShopForm() {
                 className={fieldClass}
                 value={branch.address}
                 onChange={(event) =>
-                  setBranch({ ...branch, address: event.target.value })
+                  changeBranch({ address: event.target.value })
                 }
+                onBlur={() => flushBranch(true)}
               />
             </label>
             <PhoneInput
               label={t('setup.phone')}
               showWhatsApp={false}
               value={branch.phone}
-              onChange={(phone) => setBranch({ ...branch, phone: phone ?? '' })}
-              onValidityChange={setBranchPhoneValid}
+              onChange={(phone) => changeBranch({ phone: phone ?? '' })}
+              onBlur={() => flushBranch(true)}
             />
           </div>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={buttonQuiet}
-              disabled={readOnly || !branchPhoneValid}
-              onClick={() => void saveBranch()}
-            >
-              {t('office.settings.save')}
-            </button>
             <button
               type="button"
               className={buttonQuiet}

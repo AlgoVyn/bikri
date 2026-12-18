@@ -2,6 +2,15 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.46] — 2026-12-18
+
+### Expense details, auto-saved settings & products/report polish
+- **Expenses:** the Expenses list wraps full payee/note text instead of truncating it, and Reports → Expenses adds an itemised table with date, category, payee, note and amount.
+- **Settings:** Shop profile, Receipt & tax, Branch, Scanner & display and Labels save automatically on change (selections and logo crops immediately, typed text after a short debounce with blur/unmount flushing); Save buttons were removed and validation errors still surface on blur.
+- **About:** the Terms of use card is expanded by default and remains collapsible.
+- **Products and stock:** the Low filter includes out-of-stock products alongside low-stock items, and the Home low-stock count plus stock-count low scope use the same low-or-out predicate.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.45] — 2026-12-18
 
 ### Performance verification remediation & CLI extraction fix

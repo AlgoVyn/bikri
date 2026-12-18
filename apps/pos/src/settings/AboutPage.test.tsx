@@ -28,6 +28,16 @@ afterEach(() => {
 });
 
 describe('AboutPage update guard', () => {
+  it('shows the terms expanded by default', async () => {
+    carts({ c1: { lines: [] } });
+    render(<AboutPage />);
+    await screen.findByRole('button', { name: 'Restart to update' });
+    const summary = screen.getByText('Terms of use');
+    const details = summary.closest('details');
+    expect(details?.open).toBe(true);
+    expect(screen.getByText(/Who runs Bikri\./u)).not.toBeNull();
+  });
+
   it('keeps Restart disabled until the open carts have loaded', async () => {
     carts(undefined);
     render(<AboutPage />);

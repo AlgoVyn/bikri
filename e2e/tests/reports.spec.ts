@@ -167,6 +167,7 @@ test.describe('Reports (T-048)', () => {
       'Electricity',
     );
     await expect(page.getByTestId('report-expenses')).toContainText('Rs 50');
+    await expect(page.getByTestId('report-expense-entries')).toBeVisible();
     await selectSection(page, 'Day closes');
     await expect(page.getByText('No day closes in this range.')).toBeVisible();
   });
