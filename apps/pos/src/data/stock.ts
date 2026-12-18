@@ -306,7 +306,8 @@ export async function countProductsWithLevels(
     scope.kind === 'low'
       ? active.filter((p) => {
           const min = Number(p.min_stock_milli ?? 0);
-          return min > 0 && (levels.get(p.id) ?? 0) <= min;
+          const level = levels.get(p.id) ?? 0;
+          return level <= 0 || (min > 0 && level <= min);
         })
       : active;
   return {

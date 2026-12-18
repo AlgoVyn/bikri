@@ -127,21 +127,23 @@ test.describe('Settings (T-050)', () => {
     await expect(page.getByTestId('receipt-preview')).toContainText(
       'Includes Sales tax 17%',
     );
-    await page
-      .getByRole('button', { name: 'Save', exact: true })
-      .first()
-      .click();
-    await expect(page.getByText('Settings saved.')).toBeVisible();
-    const [shop] = await idbAll<{ tax_rate_bp: number; tax_mode: string }>(
-      page,
-      'shop',
-    );
-    expect(shop).toMatchObject({ tax_rate_bp: 1700, tax_mode: 'inclusive' });
+    await expect(
+      page.getByRole('button', { name: 'Save', exact: true }),
+    ).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const [shop] = await idbAll<{
+          tax_rate_bp: number;
+          tax_mode: string;
+        }>(page, 'shop');
+        return shop ? [shop.tax_rate_bp, shop.tax_mode] : null;
+      })
+      .toEqual([1700, 'inclusive']);
 
     await page.goto('/bikri/settings/activity');
     await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
     await expect(
-      page.getByRole('cell', { name: 'Shop settings' }),
+      page.getByRole('cell', { name: 'Shop settings' }).first(),
     ).toBeVisible();
     const [csv] = await Promise.all([
       page.waitForEvent('download'),
@@ -156,6 +158,7 @@ test.describe('Settings (T-050)', () => {
     await expect(
       page.getByRole('heading', { name: 'Terms of use' }),
     ).toBeVisible();
+    await expect(page.getByText(/Who runs Bikri\./u)).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Privacy' })).toBeVisible();
     await expect(
       page.getByText('No analytics, ads or tracking scripts.'),
@@ -182,11 +185,17 @@ test.describe('Settings (T-050)', () => {
       await page.mouse.up();
     }
     await page.getByRole('button', { name: 'Use selected area' }).click();
-    await page
-      .getByRole('button', { name: 'Save', exact: true })
-      .first()
-      .click();
-    await expect(page.getByText('Settings saved.')).toBeVisible();
+    await expect
+      .poll(async () => {
+        const row = (
+          await idbAll<{
+            key: string;
+            value: { width: number; height: number };
+          }>(page, 'kv')
+        ).find((entry) => entry.key === 'logo_bitmap');
+        return row?.value.width ?? null;
+      })
+      .not.toBeNull();
     const logo = (
       await idbAll<{ key: string; value: { width: number; height: number } }>(
         page,
@@ -212,11 +221,17 @@ test.describe('Settings (T-050)', () => {
     for (let step = 0; step < 10; step += 1)
       await page.keyboard.press('Shift+ArrowLeft');
     await page.getByRole('button', { name: 'Use selected area' }).click();
-    await page
-      .getByRole('button', { name: 'Save', exact: true })
-      .first()
-      .click();
-    await expect(page.getByText('Settings saved.')).toBeVisible();
+    await expect
+      .poll(async () => {
+        const row = (
+          await idbAll<{
+            key: string;
+            value: { width: number; height: number };
+          }>(page, 'kv')
+        ).find((entry) => entry.key === 'logo_bitmap');
+        return row?.value.width ?? null;
+      })
+      .not.toBeNull();
     const logo = (
       await idbAll<{ key: string; value: { width: number; height: number } }>(
         page,
@@ -228,13 +243,13 @@ test.describe('Settings (T-050)', () => {
     expect(logo?.value.height).toBeLessThanOrEqual(101);
   });
 
-  test('the shop section Save stores the logo, and its preview survives navigation', async ({
+  test('the shop logo auto-saves, and its preview survives navigation', async ({
     page,
   }) => {
     await openReadyShop(page, '/bikri/settings/shop');
-    await expect(page.getByRole('button', { name: 'Save logo' })).toHaveCount(
-      0,
-    );
+    await expect(
+      page.getByRole('button', { name: 'Save', exact: true }),
+    ).toHaveCount(0);
 
     await page.getByTestId('logo-input').setInputFiles({
       name: 'logo.png',
@@ -270,17 +285,12 @@ test.describe('Settings (T-050)', () => {
           ((textBox?.x ?? 0) + (textBox?.width ?? 0) / 2),
       ),
     ).toBeLessThanOrEqual(1);
-    // Choosing is not saving: the section Save button persists it with the shop fields.
-    const beforeSave = await idbAll<{ key: string }>(page, 'kv');
-    expect(beforeSave.some((row) => row.key === 'logo_bitmap')).toBe(false);
-
-    await page
-      .getByRole('button', { name: 'Save', exact: true })
-      .first()
-      .click();
-    await expect(page.getByText('Settings saved.')).toBeVisible();
-    const [shop] = await idbAll<{ logo_key: string | null }>(page, 'shop');
-    expect(shop?.logo_key).toMatch(/^shop\/logo-[0-9a-f]{64}\.png$/u);
+    await expect
+      .poll(async () => {
+        const [shop] = await idbAll<{ logo_key: string | null }>(page, 'shop');
+        return shop?.logo_key ?? null;
+      })
+      .toMatch(/^shop\/logo-[0-9a-f]{64}\.png$/u);
     const saved = await idbAll<{ key: string }>(page, 'kv');
     expect(saved.some((row) => row.key === 'logo_bitmap')).toBe(true);
 
@@ -295,11 +305,15 @@ test.describe('Settings (T-050)', () => {
     // The logo stays uploaded but can be hidden from printed receipts.
     await page.getByLabel('Show logo on receipts').uncheck();
     await expect(receiptLogo).toHaveCount(0);
-    await page
-      .getByRole('button', { name: 'Save', exact: true })
-      .first()
-      .click();
-    await expect(page.getByText('Settings saved.')).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [shop] = await idbAll<{ show_logo_on_receipt: number }>(
+          page,
+          'shop',
+        );
+        return shop?.show_logo_on_receipt;
+      })
+      .toBe(0);
     await page.goto('/bikri/settings/activity');
     await page.goto('/bikri/settings/shop');
     await expect(page.getByLabel('Show logo on receipts')).not.toBeChecked();
@@ -307,16 +321,15 @@ test.describe('Settings (T-050)', () => {
     await expect(receiptLogo).toHaveCount(0);
     await page.getByLabel('Show logo on receipts').check();
 
-    // Removing the logo is also saved by the same section button.
+    // Removing the logo is saved immediately too.
     await page.getByRole('button', { name: 'Remove logo' }).click();
     await expect(logoPreview).toHaveCount(0);
-    await page
-      .getByRole('button', { name: 'Save', exact: true })
-      .first()
-      .click();
-    await expect(page.getByText('Settings saved.')).toBeVisible();
-    const [cleared] = await idbAll<{ logo_key: string | null }>(page, 'shop');
-    expect(cleared?.logo_key).toBeNull();
+    await expect
+      .poll(async () => {
+        const [shop] = await idbAll<{ logo_key: string | null }>(page, 'shop');
+        return shop?.logo_key ?? null;
+      })
+      .toBeNull();
     await page.goto('/bikri/settings/activity');
     await page.goto('/bikri/settings/shop');
     await expect(logoPreview).toHaveCount(0);
@@ -327,6 +340,9 @@ test.describe('Settings (T-050)', () => {
     page,
   }) => {
     await openReadyShop(page, '/bikri/settings/shop');
+    await expect(
+      page.getByRole('button', { name: 'Save', exact: true }),
+    ).toHaveCount(0);
     const preview = page.getByTestId('receipt-preview');
     const shopName = preview.getByText('ALGOVYN MOBILES', { exact: true });
     await expect(shopName).toBeVisible();
@@ -336,11 +352,15 @@ test.describe('Settings (T-050)', () => {
     await expect(shopName).toHaveCount(0);
     await expect(preview).toContainText('Hall Road');
 
-    await page
-      .getByRole('button', { name: 'Save', exact: true })
-      .first()
-      .click();
-    await expect(page.getByText('Settings saved.')).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [shop] = await idbAll<{ show_shop_name_on_receipt: number }>(
+          page,
+          'shop',
+        );
+        return shop?.show_shop_name_on_receipt;
+      })
+      .toBe(0);
     await page.goto('/bikri/settings/shop');
     await expect(
       page.getByLabel('Show shop name on receipts'),
@@ -647,8 +667,18 @@ test.describe('Settings (T-050)', () => {
       .getByRole('group', { name: 'Lock-screen keypad' })
       .getByRole('button', { name: /Computer/ })
       .click();
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByText('Display settings saved.')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Save', exact: true }),
+    ).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const rows = await idbAll<{
+          key: string;
+          value: { keypad?: string };
+        }>(page, 'kv');
+        return rows.find((row) => row.key === 'ui.prefs')?.value.keypad;
+      })
+      .toBe('computer');
     await page.reload();
     await expect(
       page
@@ -663,15 +693,95 @@ test.describe('Settings (T-050)', () => {
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   });
 
-  test('the shop card saves its own details', async ({ page }) => {
+  test('label settings save on selection without a Save button', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/settings/labels');
+    await expect(
+      page.getByRole('button', { name: 'Save', exact: true }),
+    ).toHaveCount(0);
+    await page.getByLabel('Show shop name').check();
+    await page.getByLabel('Label size').selectOption('40x30');
+    await expect
+      .poll(async () => {
+        const rows = await idbAll<{
+          key: string;
+          value: { showShop?: boolean; size?: string };
+        }>(page, 'kv');
+        const label = rows.find((row) => row.key === 'label')?.value;
+        return label ? `${label.showShop}:${label.size}` : null;
+      })
+      .toBe('true:40x30');
+    await page.reload();
+    await expect(page.getByLabel('Show shop name')).toBeChecked();
+    await expect(page.getByLabel('Label size')).toHaveValue('40x30');
+  });
+
+  test('the shop card saves its details automatically', async ({ page }) => {
     await openReadyShop(page, '/bikri/settings/shop');
+    await expect(
+      page.getByRole('button', { name: 'Save', exact: true }),
+    ).toHaveCount(0);
     await page.getByLabel('Shop name', { exact: true }).fill('Saved Shop');
-    await page
-      .getByRole('button', { name: 'Save', exact: true })
-      .first()
-      .click();
-    await expect(page.getByText('Settings saved.')).toBeVisible();
-    const [shop] = await idbAll<{ name: string }>(page, 'shop');
-    expect(shop?.name).toBe('Saved Shop');
+    await expect
+      .poll(async () => {
+        const [shop] = await idbAll<{ name: string }>(page, 'shop');
+        return shop?.name;
+      })
+      .toBe('Saved Shop');
+  });
+
+  test('branch settings save automatically without Save buttons', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/settings/shop');
+    await expect(
+      page.getByRole('button', { name: 'Save', exact: true }),
+    ).toHaveCount(0);
+    await page.getByLabel('Branch name').fill('Main Branch');
+    await page.getByLabel('Bill prefix').fill('MN');
+    await expect
+      .poll(async () => {
+        const [branch] = await idbAll<{
+          name: string;
+          bill_prefix: string;
+        }>(page, 'branches');
+        return branch ? [branch.name, branch.bill_prefix] : null;
+      })
+      .toEqual(['Main Branch', 'MN']);
+  });
+
+  test('branch edit flushes when navigating away before the debounce', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/settings/shop');
+    await page.getByLabel('Branch name').fill('Main Branch');
+    await page.getByLabel('Bill prefix').fill('MN');
+    await navigate(page, '/settings');
+    await expect
+      .poll(async () => {
+        const [branch] = await idbAll<{ name: string }>(page, 'branches');
+        return branch?.name;
+      })
+      .toBe('Main Branch');
+  });
+
+  test('invalid auto-saved values are reported on blur after the debounce', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/settings/shop');
+    const shopName = page.getByLabel('Shop name', { exact: true });
+    await shopName.fill('');
+    await page.waitForTimeout(500);
+    await shopName.blur();
+    await expect(page.getByText('Enter a valid name.')).toBeVisible();
+
+    const prefix = page.getByLabel('Bill prefix');
+    await prefix.fill('M');
+    await page.waitForTimeout(500);
+    await prefix.blur();
+    await expect(
+      page.getByText('Bill prefix must be 2–6 uppercase letters.'),
+    ).toBeVisible();
   });
 });

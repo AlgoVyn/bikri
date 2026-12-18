@@ -30,11 +30,11 @@ Dukaan's account/trial/Shop-ID pages are intentionally not referenced; Bikri has
 
 ## Shop profile (`settings.shop`)
 
-Shop name, business type, phone, address, city, NTN/STRN — same rules as [01 step 1](01-setup-wizard.md#step-1--shop). Logo (REQ-B03) with thermal preview and `Remove`. Choosing a file opens a crop dialog: drag inside the frame to move the selection, drag a corner or edge handle to resize it, or drag outside the frame to draw a new area; the focused crop area also supports arrow keys to move and Shift + arrows to resize. Confirm to apply the crop. Choosing or removing the logo does not save immediately: the section's **Save** stores it with the shop fields (there is no separate Save logo action). A saved logo's thermal preview stays next to `Choose logo` when the section is reopened.
+Shop name, business type, phone, address, city, NTN/STRN — same rules as [01 step 1](01-setup-wizard.md#step-1--shop). Logo (REQ-B03) with thermal preview and `Remove`. Choosing a file opens a crop dialog: drag inside the frame to move the selection, drag a corner or edge handle to resize it, or drag outside the frame to draw a new area; the focused crop area also supports arrow keys to move and Shift + arrows to resize. Confirm to apply the crop. All shop settings — profile fields, logo, receipt/tax options and branch — save automatically on change (typed text after a short pause); there are no Save buttons. A saved logo's thermal preview stays next to `Choose logo` when the section is reopened.
 
 ## Receipt and tax (`settings.shop`)
 
-Header, footer, tax % (bp; default 0 = tax off), **Prices include tax** switch (only shown when tax % > 0; `shop.tax_mode`, default off = tax added on top; changing it shows "Applies to new bills only"), tax label (default "Sales tax"), round total to (No / Rs 1 / Rs 5 / Rs 10), refund rounding (Nearest rupee / Round down / Exact), show logo on receipts (default on; turning it off keeps the uploaded logo but omits it from every receipt), show shop name on receipts (default on; turn off when the logo already contains the name), show cashier name, show payment details, show "You saved Rs …" line (sum of discounts), print warranty line, receipt language (Same as app / English / Urdu), number grouping (International `124,500` or Lakh `1,24,500`). Live 58 mm and 80 mm preview sized to the receipt text (not stretched across the card), including the shop logo above the bold shop-name line when the logo switch is on, which ends with the small "Powered by AlgoVyn" line that every customer receipt carries (not a shop setting, note "Added by AlgoVyn"; [06 §4.4](../06-printing.md#44-powered-by-algovyn-line-d-085), D-085).
+Header, footer, tax % (bp; default 0 = tax off), **Prices include tax** switch (only shown when tax % > 0; `shop.tax_mode`, default off = tax added on top; changing it shows "Applies to new bills only"), tax label (default "Sales tax"), round total to (No / Rs 1 / Rs 5 / Rs 10), refund rounding (Nearest rupee / Round down / Exact), show logo on receipts (default on; turning it off keeps the uploaded logo but omits it from every receipt), show shop name on receipts (default on; turn off when the logo already contains the name), show cashier name, show payment details, show "You saved Rs …" line (sum of discounts), print warranty line, receipt language (Same as app / English / Urdu), number grouping (International `124,500` or Lakh `1,24,500`). Changes save automatically on change (no Save button). Live 58 mm and 80 mm preview sized to the receipt text (not stretched across the card), including the shop logo above the bold shop-name line when the logo switch is on, which ends with the small "Powered by AlgoVyn" line that every customer receipt carries (not a shop setting, note "Added by AlgoVyn"; [06 §4.4](../06-printing.md#44-powered-by-algovyn-line-d-085), D-085).
 
 ## Cashiers (`settings.staff`)
 
@@ -42,7 +42,7 @@ List: name, role, active, last login, PIN status. Add/edit: name (1–40), role 
 
 ## Branches (`settings.shop`)
 
-v1 shows one branch "Main" (rename, bill prefix 2–6 uppercase letters, address, phone for receipts). Adding branches is v2 (button visible with "Coming soon" disabled). Bill prefix change affects only new bills.
+v1 shows one branch "Main" (rename, bill prefix 2–6 uppercase letters, address, phone for receipts), saved automatically on change (no Save button). Adding branches is v2 (button visible with "Coming soon" disabled). Bill prefix change affects only new bills.
 
 ## Categories, expense categories, units
 
@@ -69,11 +69,11 @@ One printer per till ([D-330](../decisions.md)). Top of the section: the **print
 
 ## Labels (`settings.device`, this device only)
 
-Label size (50×25 mm roll, 38×25 mm roll, 40×30 mm roll, A4 sheet 3×8), show shop name, show price, `Print test label`. Stored in `kv.label`. Full spec: [screens/20](20-barcode-labels.md).
+Label size (50×25 mm roll, 38×25 mm roll, 40×30 mm roll, A4 sheet 3×8), show shop name, show price, `Print test label`. Stored in `kv.label`; changes save immediately on selection (no Save button). Full spec: [screens/20](20-barcode-labels.md).
 
 ## Scanner and display (`settings.device`)
 
-Scanner: test field showing keystroke timing; "suffix Enter" check; camera scanning on/off for phones. Display: theme (Light / Dark / System), text size (100/115/130%), **Hide amounts** (device-wide privacy stored in `kv.ui.prefs.privacyMode`, also `Ctrl+Shift+H`; it masks figures on browsing/reporting screens but never in Sell, Pay, Price check or printed/exported output — Home's Today card has its own local eye as well), lock-screen keypad (Phone: 1 2 3 on top, or Computer: 7 8 9 on top; stored in `kv.ui.prefs.keypad`), cart order (newest on top/bottom), auto-close sale complete, sounds on/off, auto-lock minutes.
+Scanner: test field showing keystroke timing; "suffix Enter" check; camera scanning on/off for phones. Display: theme (Light / Dark / System), text size (100/115/130%), **Hide amounts** (device-wide privacy stored in `kv.ui.prefs.privacyMode`, also `Ctrl+Shift+H`; it masks figures on browsing/reporting screens but never in Sell, Pay, Price check or printed/exported output — Home's Today card has its own local eye as well), lock-screen keypad (Phone: 1 2 3 on top, or Computer: 7 8 9 on top; stored in `kv.ui.prefs.keypad`), cart order (newest on top/bottom), auto-close sale complete, sounds on/off, auto-lock minutes. Every change is saved immediately on selection (no Save button).
 
 ## Language (inside Scanner & display)
 
@@ -115,7 +115,7 @@ Audit log viewer: filters action, staff, device, date; rows show time, staff, ac
 
 ## About
 
-Version and build hash, **Check for updates** with truthful states (checking, latest, update ready, offline, no registration, error), a **Restart to update** action when a new worker is waiting, a "Terms of use" card ([09 §6.1](../09-backups-and-ops.md#61-terms-and-privacy-notes-for-shop-owners)) and a separate "Privacy" card with the no-analytics/no-tracking note. The check waits for the new service worker to install; **Restart to update** is disabled while any cart has lines, so a sale cannot be lost. The same waiting state feeds the rail/phone Update pill.
+Version and build hash, **Check for updates** with truthful states (checking, latest, update ready, offline, no registration, error), a **Restart to update** action when a new worker is waiting, a "Terms of use" card ([09 §6.1](../09-backups-and-ops.md#61-terms-and-privacy-notes-for-shop-owners)) shown expanded by default (still collapsible) and a separate "Privacy" card with the no-analytics/no-tracking note. The check waits for the new service worker to install; **Restart to update** is disabled while any cart has lines, so a sale cannot be lost. The same waiting state feeds the rail/phone Update pill.
 
 ## Acceptance criteria
 

@@ -14,7 +14,13 @@ const dialog = (page: Page, name: string | RegExp) =>
 
 async function addExpense(
   page: Page,
-  input: { category?: string; amount: string; method?: string; payee?: string },
+  input: {
+    category?: string;
+    amount: string;
+    method?: string;
+    payee?: string;
+    note?: string;
+  },
 ) {
   await page
     .getByRole('button', { name: /New expense/ })
@@ -26,6 +32,7 @@ async function addExpense(
     .click();
   await d.getByLabel('Amount').fill(input.amount);
   if (input.payee) await d.getByLabel('Payee (optional)').fill(input.payee);
+  if (input.note) await d.getByLabel('Note (optional)').fill(input.note);
   if (input.method) await d.getByRole('button', { name: input.method }).click();
   await d.getByRole('button', { name: 'Save' }).click();
   await expect(d).toHaveCount(0);
@@ -36,8 +43,15 @@ test.describe('Expenses (T-046)', () => {
     page,
   }) => {
     await openReadyShop(page, '/bikri/expenses');
-    await addExpense(page, { amount: '300', payee: 'Tea shop' });
+    await addExpense(page, {
+      amount: '300',
+      payee: 'Tea shop',
+      note: 'Morning chai',
+    });
     await addExpense(page, { amount: '500', method: 'Bank/wallet' });
+    await expect(
+      page.getByTestId('expense-row').filter({ hasText: 'Tea shop' }),
+    ).toContainText('Morning chai');
     await page.evaluate(() =>
       window.__bikriTest?.seedProducts([
         { name: 'Something', price: 10000, stock: 1 },

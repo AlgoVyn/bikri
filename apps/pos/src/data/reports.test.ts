@@ -323,7 +323,7 @@ describe('Today figures (07 §9, screens/04 AC 1)', () => {
 });
 
 describe('Home attention and recent bills (screens/04)', () => {
-  it('counts low stock only for products that track stock (AC 4)', async () => {
+  it('counts low and out-of-stock products that track stock (AC 4)', async () => {
     const db = await readyDb();
     await writeAction(db, async (w) => {
       await w.create('products', {
@@ -342,14 +342,14 @@ describe('Home attention and recent bills (screens/04)', () => {
         min_stock_milli: 0,
       });
     });
-    expect(await lowStockCount(db)).toBe(1);
+    expect(await lowStockCount(db)).toBe(2);
     const items = await attentionItems(db, {
       today: '2026-10-27',
       yesterday: '2026-10-26',
       deviceId: 'dev-1',
       isOwner: true,
     });
-    expect(items).toEqual([{ kind: 'low_stock', count: 1 }]);
+    expect(items).toEqual([{ kind: 'low_stock', count: 2 }]);
   });
 
   it('flags an unclosed yesterday, failed prints, due promises, over-limit customers and conflicts for owners', async () => {

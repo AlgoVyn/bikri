@@ -6,7 +6,7 @@ import { NOW, readyDb } from './testShop.ts';
 afterEach(dropTestDbs);
 
 describe('home attention data', () => {
-  it('bulk-reads stock levels and ignores untracked, deleted or unlimited products', async () => {
+  it('counts low and out-of-stock tracked products, ignoring untracked and deleted rows', async () => {
     const db = await readyDb('home-low');
     const row = { created_at: NOW, updated_at: NOW, deleted_at: null, rev: 1 };
     await db.products.bulkAdd([
@@ -40,7 +40,7 @@ describe('home attention data', () => {
         deleted_at: 1,
       },
       {
-        id: 'unlimited',
+        id: 'out',
         ...row,
         name_en: 'No alert',
         min_stock_milli: 0,
@@ -52,9 +52,9 @@ describe('home attention data', () => {
       { product_id: 'fine', on_hand_milli: 9000 },
       { product_id: 'untracked', on_hand_milli: 0 },
       { product_id: 'deleted', on_hand_milli: 0 },
-      { product_id: 'unlimited', on_hand_milli: 0 },
+      { product_id: 'out', on_hand_milli: 0 },
     ]);
-    expect(await lowStockCount(db)).toBe(1);
+    expect(await lowStockCount(db)).toBe(2);
   });
 
   it('reports low stock and over-limit customers from bulk reads', async () => {

@@ -210,7 +210,7 @@ function makeBundle(tax: number): ReportBundle {
       overCount: 0,
       overTotal: 0,
     },
-    expenses: { total: 5_000, rows: [] },
+    expenses: { total: 5_000, rows: [], entries: [] },
     taxEnabled: tax > 0,
   };
 }

@@ -47,7 +47,7 @@ export async function syncAttention(
   return items;
 }
 
-/** Products with track_stock = 1 at or below their low-stock alert (min 0 = off; screens/04 AC 4). */
+/** Tracked products that are low (at/below alert) or out of stock (screens/04 AC 4). */
 export async function lowStockCount(db: BikriDb): Promise<number> {
   const [master, levels] = await Promise.all([
     loadCatalogueMaster(db),
@@ -57,9 +57,8 @@ export async function lowStockCount(db: BikriDb): Promise<number> {
   for (const p of master.products) {
     if (p.deleted_at || p.track_stock !== 1) continue;
     const min = Number(p.min_stock_milli ?? 0);
-    if (min <= 0) continue;
     const level = levels.get(p.id) ?? 0;
-    if (level <= min) count += 1;
+    if (level <= 0 || (min > 0 && level <= min)) count += 1;
   }
   return count;
 }

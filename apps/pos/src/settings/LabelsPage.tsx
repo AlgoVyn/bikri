@@ -1,9 +1,9 @@
 import { normaliseNumericText } from '@bikri/core';
 import { barcodeLabelSvg, LABEL_SIZES } from '@bikri/printer';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { buttonPrimary, buttonQuiet } from '../components/classes.ts';
+import { buttonQuiet } from '../components/classes.ts';
 import { TagIcon } from '../components/icons.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
@@ -58,20 +58,24 @@ function LabelsContent() {
     [],
   );
   const [form, setForm] = useState<LabelSettings>(DEFAULT);
+  const formRef = useRef<LabelSettings>(DEFAULT);
+  const touched = useRef(false);
   const [startText, setStartText] = useState(String(DEFAULT.start));
   useEffect(() => {
-    if (stored) {
-      setForm(stored);
-      setStartText(String(stored.start));
-    }
+    if (!stored || touched.current) return;
+    formRef.current = stored;
+    setForm(stored);
+    setStartText(String(stored.start));
   }, [stored]);
-  const save = async () => {
-    try {
-      await setKv(getDb(), 'label', form);
-      toast.push(t('office.labels.saved'));
-    } catch {
-      toast.push(t('errors.generic'), 'error');
-    }
+  const change = (patch: Partial<LabelSettings>) => {
+    touched.current = true;
+    const next = { ...formRef.current, ...patch };
+    formRef.current = next;
+    setForm(next);
+    // Label settings are device preferences: save each selection immediately.
+    void setKv(getDb(), 'label', next).catch(() =>
+      toast.push(t('errors.generic'), 'error'),
+    );
   };
   const printTest = async () => {
     try {
@@ -105,8 +109,7 @@ function LabelsContent() {
             className={field}
             value={form.size}
             onChange={(event) =>
-              setForm({
-                ...form,
+              change({
                 size: event.target.value as LabelSettings['size'],
               })
             }
@@ -121,9 +124,7 @@ function LabelsContent() {
           <input
             type="checkbox"
             checked={form.showShop}
-            onChange={(event) =>
-              setForm({ ...form, showShop: event.target.checked })
-            }
+            onChange={(event) => change({ showShop: event.target.checked })}
           />
           {t('office.labels.show_shop')}
         </label>
@@ -131,9 +132,7 @@ function LabelsContent() {
           <input
             type="checkbox"
             checked={form.showPrice}
-            onChange={(event) =>
-              setForm({ ...form, showPrice: event.target.checked })
-            }
+            onChange={(event) => change({ showPrice: event.target.checked })}
           />
           {t('office.labels.show_price')}
         </label>
@@ -143,7 +142,7 @@ function LabelsContent() {
             className={field}
             value={form.dpi}
             onChange={(event) =>
-              setForm({ ...form, dpi: Number(event.target.value) as 203 | 300 })
+              change({ dpi: Number(event.target.value) as 203 | 300 })
             }
           >
             <option value={203}>203 dpi</option>
@@ -167,8 +166,7 @@ function LabelsContent() {
                 setStartText(text);
                 // Emptying the field must not jump to 0 while it is retyped.
                 if (text !== '')
-                  setForm({
-                    ...form,
+                  change({
                     start: Math.max(0, Math.min(23, Number(text))),
                   });
               }}
@@ -179,19 +177,12 @@ function LabelsContent() {
                 }
                 const start = Math.max(0, Math.min(23, Number(startText)));
                 setStartText(String(start));
-                if (start !== form.start) setForm({ ...form, start });
+                if (start !== form.start) change({ start });
               }}
             />
           </label>
         ) : null}
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={buttonPrimary}
-            onClick={() => void save()}
-          >
-            {t('office.labels.save')}
-          </button>
           <button
             type="button"
             className={buttonQuiet}

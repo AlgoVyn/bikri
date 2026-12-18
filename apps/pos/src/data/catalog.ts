@@ -422,7 +422,10 @@ export function filterAndSortProducts(
   if (opts.categoryId)
     rows = rows.filter((r) => r.product.category_id === opts.categoryId);
   const stock = opts.stock ?? 'all';
-  if (stock === 'low') rows = rows.filter((r) => r.stockState === 'low');
+  // "Low" includes items that are already out (on hand ≤ 0) so a shop sees
+  // everything that needs restocking in one filter.
+  if (stock === 'low')
+    rows = rows.filter((r) => r.stockState === 'low' || r.stockState === 'out');
   if (stock === 'out') rows = rows.filter((r) => r.stockState === 'out');
   if (stock === 'untracked')
     rows = rows.filter((r) => r.stockState === 'untracked');

@@ -765,7 +765,7 @@ describe('products (screens/08)', () => {
     ).toEqual(['Type-C cable 1 m black']);
     expect(
       (await listProducts(db, { stock: 'low' })).map((r) => r.product.name_en),
-    ).toEqual(['Earbuds']);
+    ).toEqual(['Earbuds', 'Type-C cable 1 m black']);
     expect(
       (await listProducts(db, { stock: 'untracked' })).map(
         (r) => r.product.name_en,

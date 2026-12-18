@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectNoSeriousAxe, openReadyShop } from './helpers.ts';
+import { expectNoSeriousAxe, idbAll, openReadyShop } from './helpers.ts';
 import { createShop } from './syncHelpers.ts';
 
 // T-031 (screens/19): the operator console against `wrangler dev`, where Access is not enforced
@@ -64,8 +64,15 @@ test('operator console follows the selected device theme', async ({ page }) => {
     .getByRole('button', { name: 'Dark' })
     .click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByText('Display settings saved.')).toBeVisible();
+  await expect
+    .poll(async () => {
+      const rows = await idbAll<{ key: string; value: { theme?: string } }>(
+        page,
+        'kv',
+      );
+      return rows.find((row) => row.key === 'ui.prefs')?.value.theme;
+    })
+    .toBe('dark');
   await page.goto('/bikri/admin');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });

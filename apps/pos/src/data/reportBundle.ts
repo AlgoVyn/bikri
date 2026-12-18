@@ -219,9 +219,21 @@ export type ExpenseReportRow = {
   shareBp: number;
 };
 
+export type ExpenseReportEntry = {
+  id: string;
+  date: string;
+  category: MasterRow | null;
+  payee: string;
+  note: string;
+  amount: number;
+  method: string;
+  reverses: boolean;
+};
+
 export type ExpenseReport = {
   total: number;
   rows: ExpenseReportRow[];
+  entries: ExpenseReportEntry[];
 };
 
 export type ReportBundle = {
@@ -369,7 +381,7 @@ function emptySections(): Pick<
       overCount: 0,
       overTotal: 0,
     },
-    expenses: { total: 0, rows: [] },
+    expenses: { total: 0, rows: [], entries: [] },
   };
 }
 
@@ -560,6 +572,7 @@ export async function reportBundle(
   const productAgg = new Map<string, ProductAgg>();
   const staffAgg = new Map<string, StaffReportRow>();
   const expenseTotals = new Map<string, number>();
+  const expenseEntries: ExpenseEntryRaw[] = [];
   let revenue = 0;
   let grossSold = 0;
   let refundCount = 0;
@@ -783,6 +796,17 @@ export async function reportBundle(
       day.expenses += amount;
       const category = String(expense.category_id);
       expenseTotals.set(category, (expenseTotals.get(category) ?? 0) + amount);
+      expenseEntries.push({
+        id: String(expense.id),
+        date: String(expense.business_date),
+        categoryId: category,
+        payee: String(expense.payee ?? ''),
+        note: String(expense.note ?? ''),
+        amount,
+        method: String(expense.method ?? 'cash'),
+        reverses: Boolean(expense.reverses_id),
+        createdAt: n(expense.created_at),
+      });
     }
   }
 
@@ -824,7 +848,7 @@ export async function reportBundle(
     udhaarReport(db, { now, today }),
     staffReport(db, { range, staff: staffAgg }),
     dayCloseReport(db, range),
-    expenseReportFor(db, expenseTotals),
+    expenseReportFor(db, expenseTotals, expenseEntries),
   ]);
   return {
     range,
@@ -1432,11 +1456,26 @@ async function dayCloseReport(
   };
 }
 
+type ExpenseEntryRaw = {
+  id: string;
+  date: string;
+  categoryId: string;
+  payee: string;
+  note: string;
+  amount: number;
+  method: string;
+  reverses: boolean;
+  createdAt: number;
+};
+
 async function expenseReportFor(
   db: BikriDb,
   totals: Map<string, number>,
+  entries: readonly ExpenseEntryRaw[],
 ): Promise<ExpenseReport> {
-  const categories = await byIds(db.expense_categories, [...totals.keys()]);
+  const categoryIds = new Set(totals.keys());
+  for (const entry of entries) categoryIds.add(entry.categoryId);
+  const categories = await byIds(db.expense_categories, [...categoryIds]);
   const total = [...totals.values()].reduce(
     (sumValue, value) => sumValue + value,
     0,
@@ -1451,5 +1490,22 @@ async function expenseReportFor(
         shareBp: total > 0 ? mulDivRound(amount, 10000, total) : 0,
       }))
       .sort((a, b) => b.amount - a.amount),
+    entries: [...entries]
+      .sort(
+        (a, b) =>
+          b.date.localeCompare(a.date) ||
+          b.createdAt - a.createdAt ||
+          b.id.localeCompare(a.id),
+      )
+      .map((entry) => ({
+        id: entry.id,
+        date: entry.date,
+        category: categories.get(entry.categoryId) ?? null,
+        payee: entry.payee,
+        note: entry.note,
+        amount: entry.amount,
+        method: entry.method,
+        reverses: entry.reverses,
+      })),
   };
 }

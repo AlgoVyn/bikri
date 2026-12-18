@@ -14,6 +14,7 @@ export function PhoneInput({
   showWhatsApp = true,
   required = false,
   onValidityChange,
+  onBlur,
 }: {
   id?: string;
   label: string;
@@ -28,6 +29,8 @@ export function PhoneInput({
   required?: boolean;
   /** Lets a form block Save while the typed number cannot be parsed (UI-M6). */
   onValidityChange?: (valid: boolean) => void;
+  /** Called after the field loses focus (e.g. to flush an auto-save). */
+  onBlur?: () => void;
 }) {
   const { t } = useTranslation();
   const autoId = useId();
@@ -74,6 +77,7 @@ export function PhoneInput({
           if (valid) {
             setDraft(null);
           }
+          onBlur?.();
         }}
         onChange={(event) => {
           const next = event.target.value;

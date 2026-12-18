@@ -140,7 +140,10 @@ function AboutContent() {
           </div>
         ) : null}
       </section>
-      <details className="rounded-card border border-divider bg-surface p-4">
+      <details
+        open
+        className="rounded-card border border-divider bg-surface p-4"
+      >
         <summary className="min-h-11 cursor-pointer">
           <h2 className="inline text-title font-semibold">
             {t('office.about.terms')}

@@ -25,7 +25,7 @@ Tabs:
 4. **Udhaar**: total owed, aging buckets (same as chase list), top debtors.
 5. **Staff** shows bills, gross sales, discounts given, refunds, cancellations and net sales by cashier. On phones each record starts with the cashier and net sales, followed by labelled values.
 6. **Day closes**: list of closes with expected, counted, difference and note; totals of shorts/overs. Without `dayclose.view_expected` the expected/counted/difference columns and the expected/counted/shorts/overs totals are hidden; the list keeps date, device, cashier and note.
-7. **Expenses**: by category.
+7. **Expenses**: total and by category, plus the itemised expense entries (date, category, payee, note, amount) so payee/note remain visible in the report.
 
 Table headers and cells share one start alignment (left in English/Roman Urdu, right in Urdu), matching the main lists (D-214); amounts stay tabular and never truncate. On phones the top row pairs the full-width Report section picker with Export, and the active range button directly below opens a bordered filter card for presets, custom dates and the device filter. When refunds exist in the range (including refund-only days), the secondary metrics row pairs **Gross sales** with the refund count and amount while keeping the four top KPI cards compact and uniform. Charts and PDF use the same sales terms. CSV retains the historical field names below. Summary cards stay two-up, long KPI amounts step down at narrow widths and for long figures rather than spilling into the next card, and chart labels stay readable (never below 10 px); charts are simple SVG components (no heavy chart library; < 30 KB gz). Large ranges compute in a Web Worker with a progress indicator.
 
