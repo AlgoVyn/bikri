@@ -18,7 +18,7 @@ On desktop (≥ 1024 px) Sell has no global top bar because the rail-only shell 
 
 **Start column (≈ 60%) — find products**
 1. Search box (autofocus; placeholder "Search or scan — name, barcode, SKU"; shortcut F2 (shown in the `?` shortcut sheet)). Results replace the grid as you type. It is 40 px tall on desktop (48 px on touch), matching the cart tab height; there is no category filter row.
-2. Product grid: elevated tiles 128×172 px min (196 px tall in Urdu; 64 px photo, or coloured initials if none), name (2 lines max), bold price, stock pill ("12 left", green when in stock, amber when ≤ `min_stock_milli`, red "Out" when ≤ 0, hidden if `track_stock = 0`), and a small badge with the quantity already in the active cart. Sorted by: selling frequency over 30 days on this device, then name. Virtualised.
+2. Product grid: compact elevated tiles 112×160 px min (140×180 px in Urdu; 40 px photo, or coloured initials if none), name (2 lines max), bold price, stock pill ("12 left", green when in stock, amber when ≤ `min_stock_milli`, red "Out" when ≤ 0, hidden if `track_stock = 0`), and a small badge with the quantity already in the active cart. Sorted by: selling frequency over 30 days on this device, then name. Virtualised.
 There is no standalone action row below the product grid; held bills sit in the cart panel.
 
 **End column (≈ 40%) — cart**

@@ -327,7 +327,7 @@ export function suppliersCsv(rows: readonly SupplierRow[]): string {
     .join('\r\n');
 }
 
-/** Supplier ledger oldest first with the running balance (screens/13). */
+/** Supplier ledger newest first with the running balance (screens/13). */
 export async function supplierStatement(
   src: TableSource,
   supplierId: string,

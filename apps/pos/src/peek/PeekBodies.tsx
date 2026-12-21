@@ -486,8 +486,8 @@ export function QuotationPeekBody({ data }: { data: QuotationPeekData }) {
 export function CustomerPeekBody({ data }: { data: CustomerPeekData }) {
   const { t, i18n } = useTranslation();
   const { customer, statement, timeZone } = data;
-  const recentRows = [...statement.rows].reverse();
-  const lastSale = statement.rows.findLast((row) => row.kind === 'sale');
+  const recentRows = statement.rows;
+  const lastSale = statement.rows.find((row) => row.kind === 'sale');
   const oldest = ageLabel(t, data.oldestUnpaidAt);
 
   return (

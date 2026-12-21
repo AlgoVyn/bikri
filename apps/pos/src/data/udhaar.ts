@@ -402,7 +402,7 @@ export function customersCsv(
     .join('\r\n');
 }
 
-/** Khata entries oldest first, with the running balance (screens/12 statement). */
+/** Khata entries newest first, with the running balance (screens/12 statement). */
 export async function customerStatement(
   src: TableSource,
   customerId: string,

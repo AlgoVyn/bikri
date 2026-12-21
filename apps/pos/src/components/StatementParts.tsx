@@ -3,14 +3,13 @@ import { buttonQuiet, tableHeadClass } from './classes.ts';
 import { DateField } from './DateField.tsx';
 import { MoneyText } from './MoneyText.tsx';
 
-/** From/to fields and the all-time/jump-latest actions shared by party statements. */
+/** From/to fields and the all-time reset shared by party statements. */
 export function StatementRangeBar({
   from,
   to,
   onFrom,
   onTo,
   labels,
-  onJumpLatest,
 }: {
   from: string;
   to: string;
@@ -20,9 +19,7 @@ export function StatementRangeBar({
     from: string;
     to: string;
     allTime: string;
-    jumpLatest?: string;
   };
-  onJumpLatest?: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-end gap-2">
@@ -50,11 +47,6 @@ export function StatementRangeBar({
           }}
         >
           {labels.allTime}
-        </button>
-      ) : null}
-      {onJumpLatest && labels.jumpLatest ? (
-        <button type="button" className={buttonQuiet} onClick={onJumpLatest}>
-          {labels.jumpLatest}
         </button>
       ) : null}
     </div>
@@ -118,25 +110,6 @@ export function StatementTable<Row>({
           </tr>
         </thead>
         <tbody>
-          {openingBalance !== 0 ? (
-            <tr className="border-b border-divider">
-              {columns.map((column, index) => {
-                if (index === 1)
-                  return (
-                    <td key={column.key} className="p-2">
-                      {openingLabel}
-                    </td>
-                  );
-                if (index === columns.length - 1)
-                  return (
-                    <td key={column.key} className="p-2 text-start">
-                      <MoneyText paisa={openingBalance} />
-                    </td>
-                  );
-                return <td key={column.key} className="p-2" />;
-              })}
-            </tr>
-          ) : null}
           {rows.length === 0 ? (
             <tr>
               <td
@@ -163,13 +136,32 @@ export function StatementTable<Row>({
               </tr>
             ))
           )}
+          {openingBalance !== 0 ? (
+            <tr className="border-b border-divider last:border-0">
+              {columns.map((column, index) => {
+                if (index === 1)
+                  return (
+                    <td key={column.key} className="p-2">
+                      {openingLabel}
+                    </td>
+                  );
+                if (index === columns.length - 1)
+                  return (
+                    <td key={column.key} className="p-2 text-start">
+                      <MoneyText paisa={openingBalance} />
+                    </td>
+                  );
+                return <td key={column.key} className="p-2" />;
+              })}
+            </tr>
+          ) : null}
         </tbody>
       </table>
     </section>
   );
 }
 
-/** Opening/empty rows plus the caller's cards for the phone ledger. */
+/** Descending ledger rows plus the carry-forward opening row for phones. */
 export function StatementMobileList<Row>({
   rows,
   openingBalance,
@@ -185,6 +177,13 @@ export function StatementMobileList<Row>({
 }) {
   return (
     <ul className="flex flex-col gap-2">
+      {rows.length === 0 ? (
+        <li className="rounded-card border border-divider bg-surface p-4 text-center text-text-muted">
+          {emptyLabel}
+        </li>
+      ) : (
+        rows.map(renderRow)
+      )}
       {openingBalance !== 0 ? (
         <li className="flex items-center justify-between gap-2 rounded-card border border-divider bg-surface p-3 text-small">
           <span>{openingLabel}</span>
@@ -193,13 +192,6 @@ export function StatementMobileList<Row>({
           </span>
         </li>
       ) : null}
-      {rows.length === 0 ? (
-        <li className="rounded-card border border-divider bg-surface p-4 text-center text-text-muted">
-          {emptyLabel}
-        </li>
-      ) : (
-        rows.map(renderRow)
-      )}
     </ul>
   );
 }

@@ -200,7 +200,7 @@ describe('suppliers and deliveries (T-045)', () => {
     expect(filtered.totalOwed).toBe(300000);
 
     // A payment dated 10 Oct is entered after a back-dated delivery; the ledger is
-    // chronological by business date, like the customer statement.
+    // newest first by business date, like the customer statement.
     await paySupplier(
       db,
       {
@@ -215,8 +215,9 @@ describe('suppliers and deliveries (T-045)', () => {
     const statement = await supplierStatement(db, alpha.id);
     expect(
       statement.rows.map((row) => String(row.entry.business_date)),
-    ).toEqual(['2026-10-01', '2026-10-10']);
-    expect(statement.rows.at(-1)?.balance).toBe(0);
+    ).toEqual(['2026-10-10', '2026-10-01']);
+    expect(statement.rows[0]?.balance).toBe(0);
+    expect(statement.rows[1]?.balance).toBe(100000);
   });
 
   it('keeps the latest delivery date on the party cache and rebuilds it from purchases', async () => {
@@ -579,8 +580,8 @@ describe('suppliers and deliveries (T-045)', () => {
       'name,phone,balance,last_delivery',
     );
     const statement = await supplierStatement(db, supplier.id);
-    expect(statement.rows.map((r) => r.kind)).toEqual(['opening', 'payment']);
-    expect(statement.rows[1]).toMatchObject({
+    expect(statement.rows.map((r) => r.kind)).toEqual(['payment', 'opening']);
+    expect(statement.rows[0]).toMatchObject({
       reference: 'TX1',
       paymentNote: 'Bank slip 42',
     });
@@ -988,16 +989,16 @@ describe('supplier branches', () => {
     });
     const statement = await supplierStatement(db, supplier.id);
     expect(statement.rows.map((r) => r.kind)).toEqual([
-      'purchase',
-      'return',
       'refund',
+      'return',
+      'purchase',
     ]);
+    expect(statement.rows[0]).toMatchObject({ kind: 'refund', got: 5000 });
     expect(statement.rows[1]).toMatchObject({
       reason: 'Faulty',
       lineCount: 1,
       paid: 10000,
     });
-    expect(statement.rows[2]).toMatchObject({ kind: 'refund', got: 5000 });
   });
 
   it('pages a long supplier statement and keeps every row for an export', async () => {
@@ -1025,7 +1026,8 @@ describe('supplier branches', () => {
     const page = await supplierStatement(db, supplierId, 100);
     expect(page.rows).toHaveLength(100);
     expect(page.hasMore).toBe(true);
-    expect(page.rows.at(-1)?.balance).toBe(250_000);
+    expect(page.rows[0]?.balance).toBe(250_000);
+    expect(page.rows.at(-1)?.balance).toBe(151_000);
     expect(page.openingBalance).toBe(150_000);
     const full = await supplierStatement(
       db,

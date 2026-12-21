@@ -111,7 +111,6 @@ export function CustomerStatement({
     setPartyRange(rangeKey, { from: current?.from ?? '', to: next });
   };
   const [visibleRows, setVisibleRows] = useState(STATEMENT_PAGE);
-  const tableRef = useRef<HTMLElement>(null);
   const [sendOpen, setSendOpen] = useState(false);
   const [sendKind, setSendKind] = useState<'reminder' | 'statement'>(
     'reminder',
@@ -672,17 +671,7 @@ export function CustomerStatement({
           from: t('office.udhaar.from'),
           to: t('office.udhaar.to'),
           allTime: t('office.udhaar.all_time'),
-          jumpLatest: wide ? t('office.udhaar.jump_latest') : undefined,
         }}
-        onJumpLatest={
-          wide
-            ? () =>
-                tableRef.current?.scrollIntoView({
-                  block: 'end',
-                  behavior: 'smooth',
-                })
-            : undefined
-        }
       />
 
       {!wide ? (
@@ -769,7 +758,6 @@ export function CustomerStatement({
 
       {wide ? (
         <StatementTable
-          ref={tableRef}
           rows={shownRows}
           columns={[
             {

@@ -98,8 +98,8 @@ export function statementPaging(
 }
 
 /**
- * Cuts an over-fetched newest-first page to the requested size and returns it
- * oldest-first with the running-balance order every statement uses.
+ * Cuts an over-fetched newest-first page to the requested size and keeps the
+ * descending date order (newest first) every statement history uses.
  */
 export function statementPage(
   page: readonly SyncedRow[],
@@ -107,40 +107,36 @@ export function statementPage(
   paged: boolean,
 ): { entries: SyncedRow[]; hasMore: boolean } {
   const hasMore = paged && page.length > limit;
-  const entries = (hasMore ? page.slice(0, limit) : [...page])
-    .reverse()
-    .sort(
-      (a, b) =>
-        String(a.business_date).localeCompare(String(b.business_date)) ||
-        n(a.created_at) - n(b.created_at) ||
-        String(a.id).localeCompare(String(b.id)),
-    );
+  const entries = (hasMore ? page.slice(0, limit) : [...page]).sort(
+    (a, b) =>
+      String(b.business_date).localeCompare(String(a.business_date)) ||
+      n(b.created_at) - n(a.created_at) ||
+      String(b.id).localeCompare(String(a.id)),
+  );
   return { entries, hasMore };
 }
 
 /**
- * Running balances for a statement page. A historical range passes its opening
- * balance and walks forward; an all-time page starts from today's balance and
- * walks backwards, so neither reads every earlier entry.
+ * Running balances for a descending statement page. A historical range passes
+ * its opening balance and walks forward from the oldest row; an all-time page
+ * starts from today's balance at the newest row and walks backwards, so
+ * neither reads every earlier entry.
  */
 export function statementBalances(
   entries: readonly SyncedRow[],
   balance: number,
   openingBalance?: number,
 ): { balances: number[]; openingBalance: number } {
-  if (openingBalance !== undefined) {
-    let running = openingBalance;
-    return {
-      balances: entries.map((entry) => {
-        running += n(entry.amount);
-        return running;
-      }),
-      openingBalance,
-    };
-  }
   const balances = new Array<number>(entries.length);
-  let running = balance;
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
+  let running = openingBalance ?? balance;
+  if (openingBalance !== undefined) {
+    for (let index = entries.length - 1; index >= 0; index -= 1) {
+      running += n(entries[index]?.amount);
+      balances[index] = running;
+    }
+    return { balances, openingBalance };
+  }
+  for (let index = 0; index < entries.length; index += 1) {
     balances[index] = running;
     running -= n(entries[index]?.amount);
   }

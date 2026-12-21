@@ -7,12 +7,12 @@ import { ProductThumb } from '../components/ProductThumb.tsx';
 import { isLatinName } from '../lib/productFormat.ts';
 import type { SellRow } from './useSell.ts';
 
-const TILE_MIN = 128;
+const TILE_MIN = 112;
 /** Urdu needs more width than Latin; below this the price and stock pill collide. */
-const TILE_MIN_UR = 160;
+const TILE_MIN_UR = 140;
 const GAP = 8;
-const TILE_H = 184;
-const TILE_H_UR = 196;
+const TILE_H = 160;
+const TILE_H_UR = 180;
 const OVERSCAN_ROWS = 3;
 
 /** Virtualised product tiles inside the Sell scroll area (screens/05). */
@@ -199,11 +199,11 @@ const Tile = memo(function Tile({
       data-testid="sell-tile"
       title={name}
       aria-current={active || undefined}
-      className={`relative flex size-full flex-col items-start gap-1 overflow-hidden rounded-card border bg-surface p-2 text-start shadow-card transition-[border-color,box-shadow] duration-150 hover:border-border-strong active:scale-[0.995] ${active ? 'border-primary ring-2 ring-primary' : 'border-border'}`}
+      className={`relative flex size-full flex-col items-start gap-1 overflow-hidden rounded-card border bg-surface p-1.5 text-start shadow-card transition-[border-color,box-shadow] duration-150 hover:border-border-strong active:scale-[0.995] ${active ? 'border-primary ring-2 ring-primary' : 'border-border'}`}
       onClick={() => onAdd(row)}
     >
       {cartQty > 0 ? (
-        <span className="absolute end-2 top-2 flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-1.5 text-small font-semibold text-primary-ink">
+        <span className="absolute end-1.5 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-caption font-semibold text-primary-ink">
           {formatQtyFromMilli(cartQty, unit)}
         </span>
       ) : null}
@@ -219,7 +219,7 @@ const Tile = memo(function Tile({
         {name}
       </span>
       {row.bundle ? (
-        <span className="w-full shrink-0 line-clamp-2 text-caption text-text-muted">
+        <span className="w-full shrink-0 truncate text-caption text-text-muted">
           {row.bundle.availability === null
             ? t('sell.bundle_made_to_order', {
                 count: row.bundle.items.length,
@@ -227,13 +227,13 @@ const Tile = memo(function Tile({
             : t('sell.bundle_items', { count: row.bundle.items.length })}
         </span>
       ) : null}
-      <span className="mt-auto flex min-h-[3.1rem] w-full shrink-0 flex-col items-start gap-y-0.5 text-small">
-        <span className="@container w-full whitespace-nowrap text-body font-semibold">
+      <span className="mt-auto flex w-full shrink-0 flex-col items-start gap-y-0.5 text-small">
+        <span className="@container w-full whitespace-nowrap text-small font-semibold">
           <MoneyText fit paisa={Number(p.price ?? 0)} />
         </span>
         {pill ? (
           <span
-            className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-small ${pill.cls}`}
+            className={`shrink-0 whitespace-nowrap rounded-full px-1.5 py-0.5 text-caption ${pill.cls}`}
           >
             {pill.text}
           </span>
