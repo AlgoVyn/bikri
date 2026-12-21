@@ -76,6 +76,7 @@ export {
 } from './templates/a4Labels.ts';
 export {
   POWERED_BY,
+  shopNameSize,
   type TemplateSettings,
 } from './templates/common.ts';
 export {

@@ -5,6 +5,7 @@ import {
   hasNonAscii,
   type RasterSource,
   scaleToFit,
+  shopNameSize,
   textColumns,
 } from '@bikri/printer';
 import { receiptPaper } from '../data/receipt.ts';
@@ -93,12 +94,14 @@ export function statementBlocks(
   const closingBalance = meta.rows[0]?.balance ?? meta.openingBalance;
   const blocks: Block[] = [];
   if (meta.showLogo !== false) blocks.push({ t: 'logo' });
-  if (meta.showShopName !== false && meta.shopName.trim().length > 0)
+  const shopName = meta.showShopName === false ? '' : meta.shopName.trim();
+  if (shopName.length > 0)
     blocks.push({
       t: 'text',
-      text: meta.shopName,
+      text: shopName,
       align: 'center',
       bold: true,
+      size: shopNameSize(shopName, charsPerLine),
     });
   blocks.push(
     { t: 'text', text: meta.labels.title, align: 'center' },
@@ -160,6 +163,7 @@ export function statementBlocks(
     left: meta.labels.total,
     right: money(closingBalance),
     bold: true,
+    size: 'double-height',
   });
   return finish(blocks);
 }

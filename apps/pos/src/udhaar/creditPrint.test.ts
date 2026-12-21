@@ -148,6 +148,7 @@ describe('customer statement print blocks', () => {
       left: 'Total',
       right: 'Rs 1,250',
       bold: true,
+      size: 'double-height',
     });
   });
 });
@@ -233,6 +234,7 @@ describe('customer statement print details', () => {
       text: 'Supreme Electronics',
       align: 'center',
       bold: true,
+      size: 'double',
     });
     const hidden = statementBlocks(
       statementMeta({ showLogo: false, showShopName: false }),
@@ -243,6 +245,24 @@ describe('customer statement print details', () => {
         (block) => block.t === 'text' && block.text === 'Supreme Electronics',
       ),
     ).toBe(false);
+  });
+
+  it('matches the sale receipt shop-name and total sizes on narrow paper', () => {
+    const blocks = statementBlocks(statementMeta(), 32);
+    expect(blocks).toContainEqual({
+      t: 'text',
+      text: 'Supreme Electronics',
+      align: 'center',
+      bold: true,
+      size: 'double-height',
+    });
+    expect(blocks).toContainEqual({
+      t: 'pair',
+      left: 'Total',
+      right: 'Rs 0',
+      bold: true,
+      size: 'double-height',
+    });
   });
 
   it('truncates a product name by code points, not UTF-16 units', () => {
