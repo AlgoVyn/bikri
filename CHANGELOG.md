@@ -2,6 +2,13 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.48] — 2026-12-21
+
+### Thermal statement heading and total match sale receipts
+- **Customer and supplier statements:** the thermal slip now prints the shop name with the same bold double/double-height sizing as the sale receipt, and the closing total as a bold double-height row.
+- **Shared sizing:** `shopNameSize` is exported from `@bikri/printer` so sale receipts and statements use one rule.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.47] — 2026-12-21
 
 ### Newest-first customer and supplier histories
