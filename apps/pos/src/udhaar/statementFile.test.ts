@@ -317,6 +317,53 @@ describe('statement item geometry', () => {
   });
 });
 
+describe('statement continuation pages', () => {
+  it('omits the first-page header on continuation pages and keeps rows readable', async () => {
+    const recorded: ReturnType<typeof fakeCanvas>[] = [];
+    vi.spyOn(document, 'createElement').mockImplementation(() => {
+      const made = fakeCanvas();
+      recorded.push(made);
+      return made.canvas;
+    });
+    const meta = statementMeta({
+      balance: 120_000,
+      rows: Array.from({ length: 120 }, (_, index) => ({
+        date: '13 Nov 2026',
+        description: `Entry ${index + 1}`,
+        debit: 1000,
+        credit: 0,
+        balance: (index + 1) * 1000,
+      })),
+    });
+    const pages = await renderStatementPages(meta);
+    expect(pages.length).toBeGreaterThan(1);
+    expect(recorded).toHaveLength(pages.length);
+    const pageTexts = (index: number) =>
+      recorded[index]?.texts.map((call) => call.text) ?? [];
+    expect(pageTexts(0)).toContain(meta.shopName);
+    expect(pageTexts(0)).toContain(meta.labels.title);
+    expect(pageTexts(0)).toContain(meta.labels.customer);
+    expect(pageTexts(0)).toContain(meta.labels.totalDebit);
+    for (let index = 1; index < recorded.length; index += 1) {
+      const texts = pageTexts(index);
+      expect(texts).not.toContain(meta.shopName);
+      expect(texts).not.toContain(meta.labels.title);
+      expect(texts).not.toContain(meta.labels.customer);
+      expect(texts).not.toContain(meta.labels.totalDebit);
+      expect(texts).toContain(meta.labels.date.toUpperCase());
+      const header = recorded[index]?.texts.find(
+        (call) => call.text === meta.labels.date.toUpperCase(),
+      );
+      expect(header?.y).toBe(110);
+      expect(texts.some((text) => /^Entry \d+$/u.test(text))).toBe(true);
+    }
+    const lastTexts = pageTexts(recorded.length - 1);
+    expect(lastTexts).toContain(meta.labels.closing);
+    expect(lastTexts).toContain(meta.labels.generatedBy);
+    expect(recorded.every((page) => page.canvas.height === 1754)).toBe(true);
+  });
+});
+
 describe('statement logo-only header', () => {
   it('reserves the taller header when the shop name is hidden behind a logo', () => {
     expect(

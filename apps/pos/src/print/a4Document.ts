@@ -72,6 +72,8 @@ export type A4Document = {
   /** Zero-based line number of the first row on this page. */
   lineStart?: number;
   lines: readonly A4Line[];
+  /** Page 2+: continue the table without repeating the document header. */
+  continuation?: boolean;
   totals: readonly A4Total[];
   totalLabel: string;
   total: string;
@@ -92,6 +94,8 @@ const TERMS_BLOCK = 104;
 const NOTE_BLOCK = 64;
 const BOX_NOTE_BLOCK = 60;
 const MIN_HEIGHT = 1754;
+/** Top margin for continuation pages: only the table header and rows. */
+const CONTINUED_TABLE_TOP = 80;
 const INK = CANVAS.ink;
 const MUTED = CANVAS.muted;
 const RULE = CANVAS.rule;
@@ -353,7 +357,9 @@ function computeLayout(
   const partyLines = doc.party?.lines?.length ?? 0;
   const partyHeight = 28 + partyLines * 24;
   const metaHeight = Math.max(detailsHeight, partyHeight);
-  const tableTop = 210 + headerShift + metaHeight + 34;
+  const tableTop = doc.continuation
+    ? CONTINUED_TABLE_TOP
+    : 210 + headerShift + metaHeight + 34;
   const header = 36;
   const rows = rowHeights(doc).reduce((sum, value) => sum + value, 0);
   const tableBottom = tableTop + header + rows;
@@ -431,164 +437,168 @@ async function renderA4DocumentWithLayout(
   // Urdu glyphs are taller than Latin caps; 13 px labels read as illegible.
   const labelPx = rtl ? 16 : 13;
 
-  // Header: shop at the start, document title at the end. No band; one navy rule.
-  const headerY = identity.logoY;
-  const logoX = rtl ? WIDTH - MARGIN - identity.logoWidth : MARGIN;
-  if (identity.hasLogo && doc.logo) {
-    drawBitmap(
-      ctx,
-      doc.logo,
-      logoX,
-      headerY,
-      identity.logoWidth,
-      identity.logoHeight,
-      renderState?.preparedLogo,
-    );
-  } else if (identity.hasMark) {
-    const markX = rtl ? WIDTH - MARGIN - 84 : MARGIN;
-    ctx.fillStyle = NAVY;
-    rounded(ctx, markX, headerY, 84, 84, 14);
-    ctx.fill();
-    text(
-      ctx,
-      doc.shop.name.trim().charAt(0).toUpperCase() || 'B',
-      markX + 42,
-      headerY + 53,
-      {
-        font: font(700, 38),
-        fill: CANVAS.paper,
-        align: 'center',
-      },
-    );
-  }
-  if (identity.hasName)
-    text(ctx, doc.shop.name, identity.shopX, identity.nameY, {
-      font: font(700, 34),
-      fill: NAVY,
-      align: startSide,
-      maxWidth: 480,
-      rtl,
-    });
-  text(ctx, doc.shop.address, identity.shopX, identity.addressY, {
-    font: font(400, 17),
-    fill: MUTED,
-    align: startSide,
-    maxWidth: identity.shopMax,
-    rtl,
-  });
-  const contact = [
-    doc.shop.phone.trim() ? `${labels.telPrefix} ${doc.shop.phone.trim()}` : '',
-    doc.shop.ntn.trim() ? `${labels.ntn}: ${doc.shop.ntn.trim()}` : '',
-    doc.shop.strn.trim() ? `${labels.strn}: ${doc.shop.strn.trim()}` : '',
-  ]
-    .filter(Boolean)
-    .join('  ·  ');
-  if (contact) {
-    text(ctx, contact, identity.shopX, identity.contactY, {
-      font: font(400, 16),
+  if (!doc.continuation) {
+    // Header: shop at the start, document title at the end. No band; one navy rule.
+    const headerY = identity.logoY;
+    const logoX = rtl ? WIDTH - MARGIN - identity.logoWidth : MARGIN;
+    if (identity.hasLogo && doc.logo) {
+      drawBitmap(
+        ctx,
+        doc.logo,
+        logoX,
+        headerY,
+        identity.logoWidth,
+        identity.logoHeight,
+        renderState?.preparedLogo,
+      );
+    } else if (identity.hasMark) {
+      const markX = rtl ? WIDTH - MARGIN - 84 : MARGIN;
+      ctx.fillStyle = NAVY;
+      rounded(ctx, markX, headerY, 84, 84, 14);
+      ctx.fill();
+      text(
+        ctx,
+        doc.shop.name.trim().charAt(0).toUpperCase() || 'B',
+        markX + 42,
+        headerY + 53,
+        {
+          font: font(700, 38),
+          fill: CANVAS.paper,
+          align: 'center',
+        },
+      );
+    }
+    if (identity.hasName)
+      text(ctx, doc.shop.name, identity.shopX, identity.nameY, {
+        font: font(700, 34),
+        fill: NAVY,
+        align: startSide,
+        maxWidth: 480,
+        rtl,
+      });
+    text(ctx, doc.shop.address, identity.shopX, identity.addressY, {
+      font: font(400, 17),
       fill: MUTED,
       align: startSide,
       maxWidth: identity.shopMax,
       rtl,
     });
-  }
-  const titleX = rtl ? MARGIN : WIDTH - MARGIN;
-  text(ctx, doc.title, titleX, headerY + 34, {
-    font: font(700, 40),
-    fill: NAVY,
-    align: endSide,
-    maxWidth: 450,
-    rtl,
-  });
-  text(ctx, doc.number, titleX, headerY + 62, {
-    font: "600 18px 'JetBrains Mono', monospace",
-    fill: INK,
-    align: endSide,
-    maxWidth: 450,
-    rtl: false,
-  });
-  text(ctx, doc.date, titleX, headerY + 86, {
-    font: font(400, 16),
-    fill: MUTED,
-    align: endSide,
-    rtl,
-  });
-  ctx.fillStyle = NAVY;
-  ctx.fillRect(MARGIN, identity.ruleY, CONTENT, 4);
-
-  // Billed-to block and invoice details box.
-  const metaTop = 218 + identity.shift;
-  const partyX = edge(MARGIN);
-  if (doc.party) {
-    text(ctx, doc.party.heading.toUpperCase(), partyX, metaTop, {
-      font: font(700, labelPx),
-      fill: MUTED,
-      align: startSide,
-      rtl,
-    });
-    text(ctx, doc.party.name, partyX, metaTop + 34, {
-      font: font(700, 26),
-      fill: INK,
-      align: startSide,
-      maxWidth: 500,
-      rtl,
-    });
-    (doc.party.lines ?? []).forEach((value, index) => {
-      text(ctx, value, partyX, metaTop + 62 + index * 24, {
-        font: font(400, 17),
+    const contact = [
+      doc.shop.phone.trim()
+        ? `${labels.telPrefix} ${doc.shop.phone.trim()}`
+        : '',
+      doc.shop.ntn.trim() ? `${labels.ntn}: ${doc.shop.ntn.trim()}` : '',
+      doc.shop.strn.trim() ? `${labels.strn}: ${doc.shop.strn.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join('  ·  ');
+    if (contact) {
+      text(ctx, contact, identity.shopX, identity.contactY, {
+        font: font(400, 16),
         fill: MUTED,
+        align: startSide,
+        maxWidth: identity.shopMax,
+        rtl,
+      });
+    }
+    const titleX = rtl ? MARGIN : WIDTH - MARGIN;
+    text(ctx, doc.title, titleX, headerY + 34, {
+      font: font(700, 40),
+      fill: NAVY,
+      align: endSide,
+      maxWidth: 450,
+      rtl,
+    });
+    text(ctx, doc.number, titleX, headerY + 62, {
+      font: "600 18px 'JetBrains Mono', monospace",
+      fill: INK,
+      align: endSide,
+      maxWidth: 450,
+      rtl: false,
+    });
+    text(ctx, doc.date, titleX, headerY + 86, {
+      font: font(400, 16),
+      fill: MUTED,
+      align: endSide,
+      rtl,
+    });
+    ctx.fillStyle = NAVY;
+    ctx.fillRect(MARGIN, identity.ruleY, CONTENT, 4);
+
+    // Billed-to block and invoice details box.
+    const metaTop = 218 + identity.shift;
+    const partyX = edge(MARGIN);
+    if (doc.party) {
+      text(ctx, doc.party.heading.toUpperCase(), partyX, metaTop, {
+        font: font(700, labelPx),
+        fill: MUTED,
+        align: startSide,
+        rtl,
+      });
+      text(ctx, doc.party.name, partyX, metaTop + 34, {
+        font: font(700, 26),
+        fill: INK,
         align: startSide,
         maxWidth: 500,
         rtl,
       });
+      (doc.party.lines ?? []).forEach((value, index) => {
+        text(ctx, value, partyX, metaTop + 62 + index * 24, {
+          font: font(400, 17),
+          fill: MUTED,
+          align: startSide,
+          maxWidth: 500,
+          rtl,
+        });
+      });
+    }
+    // The details box sits on the end side when a billed-to block fills the start
+    // half; with no party block it moves to the start side instead of leaving the
+    // start half of the meta band empty.
+    const boxX = doc.party
+      ? rtl
+        ? MARGIN
+        : WIDTH - MARGIN - 420
+      : rtl
+        ? WIDTH - MARGIN - 420
+        : MARGIN;
+    const boxY = metaTop - 6;
+    ctx.save();
+    ctx.strokeStyle = BOX;
+    ctx.lineWidth = 1;
+    rounded(ctx, boxX, boxY, 420, layout.detailsHeight, 8);
+    ctx.stroke();
+    ctx.restore();
+    text(
+      ctx,
+      (doc.detailsHeading ?? labels.invoiceDetails).toUpperCase(),
+      rtl ? boxX + 400 : boxX + 20,
+      boxY + 26,
+      {
+        font: font(700, labelPx),
+        fill: MUTED,
+        align: startSide,
+        rtl,
+      },
+    );
+    doc.details.forEach((row, index) => {
+      const y = boxY + 52 + index * 28;
+      text(ctx, row.label, rtl ? boxX + 400 : boxX + 20, y, {
+        font: font(400, 16),
+        fill: MUTED,
+        align: startSide,
+        maxWidth: 150,
+        rtl,
+      });
+      text(ctx, row.value, rtl ? boxX + 20 : boxX + 400, y, {
+        font: font(600, 16),
+        fill: INK,
+        align: endSide,
+        maxWidth: 220,
+        rtl,
+      });
     });
   }
-  // The details box sits on the end side when a billed-to block fills the start
-  // half; with no party block it moves to the start side instead of leaving the
-  // start half of the meta band empty.
-  const boxX = doc.party
-    ? rtl
-      ? MARGIN
-      : WIDTH - MARGIN - 420
-    : rtl
-      ? WIDTH - MARGIN - 420
-      : MARGIN;
-  const boxY = metaTop - 6;
-  ctx.save();
-  ctx.strokeStyle = BOX;
-  ctx.lineWidth = 1;
-  rounded(ctx, boxX, boxY, 420, layout.detailsHeight, 8);
-  ctx.stroke();
-  ctx.restore();
-  text(
-    ctx,
-    (doc.detailsHeading ?? labels.invoiceDetails).toUpperCase(),
-    rtl ? boxX + 400 : boxX + 20,
-    boxY + 26,
-    {
-      font: font(700, labelPx),
-      fill: MUTED,
-      align: startSide,
-      rtl,
-    },
-  );
-  doc.details.forEach((row, index) => {
-    const y = boxY + 52 + index * 28;
-    text(ctx, row.label, rtl ? boxX + 400 : boxX + 20, y, {
-      font: font(400, 16),
-      fill: MUTED,
-      align: startSide,
-      maxWidth: 150,
-      rtl,
-    });
-    text(ctx, row.value, rtl ? boxX + 20 : boxX + 400, y, {
-      font: font(600, 16),
-      fill: INK,
-      align: endSide,
-      maxWidth: 220,
-      rtl,
-    });
-  });
 
   // A cancellation notice has no item table; draw the explanatory box instead.
   if (doc.notice) {
@@ -1004,16 +1014,21 @@ export function pageLineGroups(doc: A4Document): A4Line[][] | null {
     (doc.terms ? TERMS_BLOCK : 0) +
     (doc.note ? NOTE_BLOCK : 0);
   // Intermediate pages have no totals/box/footer, so they can use the space
-  // the final page needs for settlement and document-level copy.
-  const pageCapacity = Math.max(
+  // the final page needs for settlement and document-level copy. Continuation
+  // pages omit the first-page header/meta and start directly at the table.
+  const firstCapacity = Math.max(
     1,
     A4_HEIGHT - 78 - (layout.tableTop + 36) - 28 - 26 - 30,
+  );
+  const continuationCapacity = Math.max(
+    1,
+    A4_HEIGHT - 78 - (CONTINUED_TABLE_TOP + 36) - 28 - 26 - 30,
   );
   const finalCapacity = Math.max(
     1,
     A4_HEIGHT -
       78 -
-      (layout.tableTop + 36) -
+      (CONTINUED_TABLE_TOP + 36) -
       28 -
       settleHeight -
       26 -
@@ -1029,7 +1044,8 @@ export function pageLineGroups(doc: A4Document): A4Line[][] | null {
   const groups: A4Line[][] = [];
   let index = 0;
   while (index < lines.length) {
-    if ((suffix[index] ?? 0) <= finalCapacity) {
+    const capacity = groups.length === 0 ? firstCapacity : continuationCapacity;
+    if (groups.length > 0 && (suffix[index] ?? 0) <= finalCapacity) {
       groups.push(lines.slice(index));
       break;
     }
@@ -1037,7 +1053,7 @@ export function pageLineGroups(doc: A4Document): A4Line[][] | null {
     let used = 0;
     while (end < lines.length) {
       const height = heights[end] ?? 42;
-      if (end > index && used + height > pageCapacity) break;
+      if (end > index && used + height > capacity) break;
       // Always leave at least one row for the final page with the totals.
       if (end === lines.length - 1) break;
       used += height;
@@ -1048,6 +1064,7 @@ export function pageLineGroups(doc: A4Document): A4Line[][] | null {
     groups.push(lines.slice(index, end));
     index = end;
   }
+  if (groups.length === 1) groups.push([]);
   // A single tall final row (the 20-component bundle worst case) cannot share
   // the settlement page. Keep it as an intermediate page and add a final page
   // for the totals/box/words, so every rendered canvas stays 297 mm tall.
@@ -1097,6 +1114,7 @@ function pageDocuments(doc: A4Document): A4Document[] {
       ...doc,
       lineStart,
       lines,
+      ...(index > 0 ? { continuation: true } : {}),
       ...(last
         ? {}
         : {

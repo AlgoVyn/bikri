@@ -1,8 +1,13 @@
+import { englishA4Labels } from '@bikri/printer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { completeSale } from '../data/sale.ts';
 import { dropTestDbs } from '../data/testDb.ts';
 import { addShop, NOW, sale, shopWithStock, t2Cart } from '../data/testShop.ts';
-import { renderA4Document } from './a4Document.ts';
+import {
+  type A4Document,
+  renderA4Document,
+  renderA4Pages,
+} from './a4Document.ts';
 import { saleA4Document } from './a4Documents.ts';
 
 vi.mock('../lib/canvasFont.ts', () => ({
@@ -219,5 +224,98 @@ describe('A4 Urdu layout', () => {
         c.text === (enDoc?.detailsHeading ?? 'INVOICE DETAILS').toUpperCase(),
     );
     expect(enDetails?.x).toBeLessThan(620);
+  });
+});
+
+describe('A4 continuation pages', () => {
+  it('continues the table without repeating the first-page header and meta', async () => {
+    const recorded: ReturnType<typeof fakeCanvas>[] = [];
+    vi.spyOn(document, 'createElement').mockImplementation(() => {
+      const made = fakeCanvas();
+      recorded.push(made);
+      return made.canvas;
+    });
+    const labels = englishA4Labels;
+    const doc: A4Document = {
+      lang: 'en',
+      labels,
+      shop: {
+        name: 'Bilal Mobile',
+        address: 'Main Bazaar',
+        phone: '03001234567',
+        receiptHeader: '',
+        receiptFooter: '',
+        showPaymentDetails: true,
+        showCashierOnReceipt: true,
+        taxLabel: 'Sales tax',
+        numberGrouping: 'intl',
+        ntn: '',
+        strn: '',
+        printWarranty: true,
+        showYouSaved: false,
+        timeZone: 'Asia/Karachi',
+        showLogo: false,
+        showShopName: true,
+      },
+      logo: null,
+      title: labels.invoiceTitle,
+      number: 'A-1',
+      date: '01 Jan 2026',
+      detailsHeading: labels.invoiceDetails,
+      party: {
+        heading: labels.billedTo,
+        name: 'Ali Raza',
+        lines: ['03001234567'],
+      },
+      details: [
+        { label: 'Bill', value: 'A-1' },
+        { label: 'Date', value: '01 Jan 2026' },
+      ],
+      showRate: true,
+      showDiscount: false,
+      showQty: true,
+      lines: Array.from({ length: 100 }, (_, index) => ({
+        name: `Line ${index + 1}`,
+        qty: '1',
+        rate: 'Rs 100',
+        amount: 'Rs 100',
+      })),
+      totals: [{ label: labels.subtotal, value: 'Rs 10,000' }],
+      totalLabel: labels.total,
+      total: 'Rs 10,000',
+      box: {
+        heading: labels.payment,
+        rows: [{ label: labels.cash, value: 'Rs 10,000' }],
+      },
+      words: 'Rupees ten thousand only',
+      terms: 'Terms apply',
+      poweredBy: 'Powered by AlgoVyn',
+    };
+    const pages = await renderA4Pages(doc);
+    expect(pages.length).toBeGreaterThan(1);
+    expect(recorded).toHaveLength(pages.length);
+    const textsFor = (index: number) =>
+      recorded[index]?.calls.map((call) => call.text) ?? [];
+    expect(textsFor(0)).toContain(doc.shop.name);
+    expect(textsFor(0)).toContain(doc.title);
+    expect(textsFor(0)).toContain(doc.party?.name);
+    expect(textsFor(0)).toContain((doc.detailsHeading ?? '').toUpperCase());
+    for (let index = 1; index < recorded.length; index += 1) {
+      const texts = textsFor(index);
+      expect(texts).not.toContain(doc.shop.name);
+      expect(texts).not.toContain(doc.title);
+      expect(texts).not.toContain(doc.party?.name);
+      expect(texts).not.toContain((doc.detailsHeading ?? '').toUpperCase());
+      expect(texts).toContain(labels.item.toUpperCase());
+      const itemHeader = recorded[index]?.calls.find(
+        (call) => call.text === labels.item.toUpperCase(),
+      );
+      expect(itemHeader?.y).toBe(104);
+      expect(texts.some((text) => /^Line \d+$/u.test(text))).toBe(true);
+    }
+    const lastTexts = textsFor(recorded.length - 1);
+    expect(lastTexts).toContain(labels.total);
+    expect(lastTexts).toContain(doc.total);
+    expect(recorded.every((page) => page.canvas.height === 1754)).toBe(true);
   });
 });
