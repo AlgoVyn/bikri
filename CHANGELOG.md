@@ -7,6 +7,7 @@ All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrati
 ### Newest-first customer and supplier histories
 - **Histories:** customer and supplier statements now list entries newest → oldest by business date, with older rows appended below via `Show older`. Running balances remain the balance after each entry, and the carry-forward opening balance row moves to the bottom of the ledger.
 - **Exports and peek:** customer peek, CSV, A4/PDF, share and thermal statements follow the same order; closing balances are read from the newest row. The redundant “Jump to latest” button is removed.
+- **Sell tiles:** product tiles are more compact (112×160 px; 140×180 px in Urdu; 40 px photo, tighter padding and price/stock sizing) so phones show 3 columns and desktops fit more products per screen.
 - No database migration or schema change; schema version stays 11.
 
 ## [1.2.46] — 2026-12-18

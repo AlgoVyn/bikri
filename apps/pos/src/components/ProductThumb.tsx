@@ -41,7 +41,7 @@ const SIZES = {
   sm: { box: 'size-8 rounded-control', text: '', px: 32 },
   row: { box: 'size-10 rounded-control', text: '', px: 40 },
   header: { box: 'size-10 rounded-control', text: '', px: 40 },
-  tile: { box: 'size-12 rounded-control', text: 'text-body', px: 48 },
+  tile: { box: 'size-10 rounded-control', text: 'text-small', px: 40 },
   md: { box: 'size-16 rounded-card', text: 'text-h2', px: 64 },
   lg: { box: 'size-20 rounded-card', text: 'text-h1', px: 80 },
   xl: { box: 'size-24 rounded-card', text: 'text-h1', px: 96 },
