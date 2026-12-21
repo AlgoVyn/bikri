@@ -1,5 +1,5 @@
 import { businessDate, hashPin, newId } from '@bikri/core';
-import { deleteTenantDb } from '@bikri/db';
+import { deleteTenantDb, type SyncedRow } from '@bikri/db';
 import {
   ledgerContext,
   saveNewProduct,
@@ -9,7 +9,7 @@ import { closeDb, getDb } from '../data/db.ts';
 import { ensureLocalTenant } from '../data/localTenant.ts';
 import { finishSetup } from '../data/setup.ts';
 import { createSupplier } from '../data/suppliers.ts';
-import { writeAction } from '../data/write.ts';
+import { writeAction, writeScope } from '../data/write.ts';
 import { tileBg } from '../lib/tiles.ts';
 import { type Photo, processPhoto } from '../products/photo.ts';
 import { clearSoldCache, invalidateWarmCatalogue } from '../state/catalogue.ts';
@@ -314,6 +314,150 @@ export async function seedDemoShop(): Promise<void> {
     opening: 8500000,
   });
   await seedTodaySales();
+}
+
+/**
+ * Dev-only: append enough customer/supplier ledger entries to make both statements
+ * span multiple A4 pages. Safe to run on an existing demo shop and preserves its
+ * printer/settings. Redirects the caller to the customers list.
+ */
+export async function seedLongStatementHistory(): Promise<void> {
+  const db = getDb();
+  const owner = (await db.staff.toArray()).find((row) => row.role === 'owner');
+  const staffId = owner?.id ?? '';
+  const ctx = await ledgerContext(db, staffId);
+  const customer =
+    (await db.customers.toArray()).find((row) => row.name === 'Bilal Ahmed') ??
+    (await db.customers.get(
+      await seedCustomer({
+        name: 'Bilal Ahmed',
+        phone: '+923001112233',
+        address: '12-A Gulberg III, Lahore',
+        limit: 5000000,
+      }),
+    ));
+  const supplier =
+    (await db.suppliers.toArray()).find(
+      (row) => row.name === 'Hall Road Mobiles',
+    ) ??
+    (await db.suppliers.get(
+      await seedSupplier({
+        name: 'Hall Road Mobiles',
+        phone: '+924235761234',
+        address: 'Shop 42, Hall Road, Lahore',
+      }),
+    ));
+  if (!customer || !supplier) return;
+  const now = Date.now();
+  const date = businessDate(now);
+  const boundsOf = (type: 'customer' | 'supplier', id: string) =>
+    [
+      [type, id, 0],
+      [type, id, Number.MAX_SAFE_INTEGER],
+    ] as const;
+  const partyState = async (type: 'customer' | 'supplier', id: string) => {
+    const bounds = boundsOf(type, id);
+    const [count, opening] = await Promise.all([
+      db.ledger_entries
+        .where('[party_type+party_id+created_at]')
+        .between(bounds[0], bounds[1])
+        .count(),
+      db.ledger_entries
+        .where('[party_type+party_id+created_at]')
+        .between(bounds[0], bounds[1])
+        .filter((row) => row.source_type === 'opening')
+        .first(),
+    ]);
+    return { count, hasOpening: opening !== undefined };
+  };
+  const [customerState, supplierState] = await Promise.all([
+    partyState('customer', customer.id),
+    partyState('supplier', supplier.id),
+  ]);
+  const seedCustomerHistory = customerState.count < 60;
+  const seedSupplierHistory = supplierState.count < 60;
+  if (!seedCustomerHistory && !seedSupplierHistory) return;
+  await writeAction(
+    db,
+    async (w) => {
+      const rows: SyncedRow[] = [];
+      const base = {
+        branch_id: ctx.branch_id,
+        device_id: ctx.device_id,
+        staff_id: staffId,
+        source_id: null,
+      };
+      if (seedCustomerHistory && !customerState.hasOpening) {
+        rows.push({
+          ...base,
+          id: newId(now),
+          party_type: 'customer',
+          party_id: customer.id,
+          amount: 1_250_000,
+          source_type: 'opening',
+          business_date: date,
+          created_at: now,
+          note: '',
+        });
+      }
+      if (seedSupplierHistory && !supplierState.hasOpening) {
+        rows.push({
+          ...base,
+          id: newId(now),
+          party_type: 'supplier',
+          party_id: supplier.id,
+          amount: 8_500_000,
+          source_type: 'opening',
+          business_date: date,
+          created_at: now,
+          note: '',
+        });
+      }
+      for (let i = 0; i < 64; i += 1) {
+        const sale = i % 2 === 0;
+        if (seedCustomerHistory) {
+          const at = now + 1 + i * 2;
+          rows.push({
+            ...base,
+            id: newId(at),
+            party_type: 'customer',
+            party_id: customer.id,
+            amount: sale
+              ? 50_000 + (i % 5) * 10_000
+              : -(30_000 + (i % 3) * 5_000),
+            source_type: 'adjustment',
+            business_date: date,
+            created_at: at,
+            note: sale
+              ? `Credit sale · INV-D-${1200 + i}`
+              : 'Payment received · Cash',
+          });
+        }
+        if (seedSupplierHistory) {
+          const at = now + 2 + i * 2;
+          rows.push({
+            ...base,
+            id: newId(at),
+            party_type: 'supplier',
+            party_id: supplier.id,
+            amount: sale
+              ? 350_000 + (i % 4) * 50_000
+              : -(250_000 + (i % 3) * 25_000),
+            source_type: 'adjustment',
+            business_date: date,
+            created_at: at,
+            note: sale ? `Delivery · SUP-D-${2200 + i}` : 'Paid · Cash',
+          });
+        }
+      }
+      await w.insertMany('ledger_entries', rows);
+    },
+    {
+      now: Date.now(),
+      actor: staffId,
+      tables: writeScope('ledger_entries', 'party_balances'),
+    },
+  );
 }
 
 const DEMO_PHOTO_COLORS = ['t1', 't3', 't5', 't7'] as const;

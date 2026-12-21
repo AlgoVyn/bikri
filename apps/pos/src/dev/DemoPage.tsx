@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { PageLoading } from '../components/PageLoading.tsx';
-import { seedDemoShop } from './seed.ts';
+import { seedDemoShop, seedLongStatementHistory } from './seed.ts';
 
 /**
  * Dev-only body of `/dev/demo`: reset the local dev shop to a demo catalogue, then
- * reload into Sell. Loaded lazily so production never ships the seed code.
+ * reload into Sell. With `?history=1`, append long customer/supplier histories to the
+ * existing demo shop instead and open the customers list. Loaded lazily so
+ * production never ships the seed code.
  */
 export default function DemoPage() {
   const started = useRef(false);
@@ -15,6 +17,14 @@ export default function DemoPage() {
     started.current = true;
     void (async () => {
       try {
+        const history = new URLSearchParams(window.location.search).has(
+          'history',
+        );
+        if (history) {
+          await seedLongStatementHistory();
+          window.location.replace(`${import.meta.env.BASE_URL}udhaar`);
+          return;
+        }
         await seedDemoShop();
         window.location.replace(`${import.meta.env.BASE_URL}sell`);
       } catch (err) {

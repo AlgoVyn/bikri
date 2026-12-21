@@ -87,6 +87,8 @@ const ITEM_TOP = 16;
 const CONTINUATION_TOP = 22;
 /** Breathing room between a bill's item block and the next ledger entry. */
 const ITEM_GAP = 24;
+/** Top margin for continuation pages: only the ledger table continues. */
+const CONTINUED_TABLE_TOP = 80;
 /** A4 at 150 dpi; longer statements grow this one page instead of clipping. */
 const MIN_HEIGHT = 1754;
 const CARD_GAP = 16;
@@ -203,6 +205,8 @@ type DrawOptions = {
   rows?: readonly StatementFileRow[];
   showOpening?: boolean;
   final?: boolean;
+  /** Page 2+: continue the ledger without repeating the first-page header. */
+  continued?: boolean;
   fontsReady?: boolean;
   preparedLogo?: HTMLCanvasElement | null;
   totals?: StatementTotals;
@@ -221,7 +225,7 @@ async function draw(
   const { totalDebit, totalCredit, closingBalance, header } =
     options.totals ?? computeStatementTotals(meta);
   const headerShift = header.shift;
-  const tableY = 470 + headerShift;
+  const tableY = options.continued ? CONTINUED_TABLE_TOP : 470 + headerShift;
   const contentBottom =
     tableY +
     48 +
@@ -267,146 +271,161 @@ async function draw(
   ctx.fillStyle = CANVAS.paper;
   ctx.fillRect(0, 0, WIDTH, height);
 
-  // White header: shop mark, name and contact at the start; statement title at the end.
-  const logoOnly = header.logoOnly;
-  const hasMark = meta.showLogo !== false;
-  const hasLogo = meta.logo != null && hasMark;
-  const logoWidth = logoOnly ? header.logoWidth : 92;
-  const logoHeight = logoOnly ? header.logoHeight : 92;
-  const cardX = boxLeft(MARGIN, logoWidth);
-  const cardY = logoOnly ? header.logoY : 64;
-  if (hasLogo && meta.logo) {
-    drawBitmap(
-      ctx,
-      meta.logo,
-      cardX,
-      cardY,
-      logoWidth,
-      logoHeight,
-      options.preparedLogo,
-    );
-  } else if (hasMark) {
-    const markX = boxLeft(MARGIN, 84);
-    ctx.fillStyle = NAVY;
-    rounded(ctx, markX, cardY, 84, 84, 14);
-    ctx.fill();
-    ctx.fillStyle = CANVAS.paper;
-    ctx.font = canvasFont(meta.lang, 700, 38);
-    ctx.textAlign = 'center';
-    fill(
-      (meta.shopName.trim()[0] ?? 'B').toUpperCase(),
-      markX + 42,
-      cardY + 53,
-    );
+  if (!options.continued) {
+    // White header: shop mark, name and contact at the start; statement title at the end.
+    const logoOnly = header.logoOnly;
+    const hasMark = meta.showLogo !== false;
+    const hasLogo = meta.logo != null && hasMark;
+    const logoWidth = logoOnly ? header.logoWidth : 92;
+    const logoHeight = logoOnly ? header.logoHeight : 92;
+    const cardX = boxLeft(MARGIN, logoWidth);
+    const cardY = logoOnly ? header.logoY : 64;
+    if (hasLogo && meta.logo) {
+      drawBitmap(
+        ctx,
+        meta.logo,
+        cardX,
+        cardY,
+        logoWidth,
+        logoHeight,
+        options.preparedLogo,
+      );
+    } else if (hasMark) {
+      const markX = boxLeft(MARGIN, 84);
+      ctx.fillStyle = NAVY;
+      rounded(ctx, markX, cardY, 84, 84, 14);
+      ctx.fill();
+      ctx.fillStyle = CANVAS.paper;
+      ctx.font = canvasFont(meta.lang, 700, 38);
+      ctx.textAlign = 'center';
+      fill(
+        (meta.shopName.trim()[0] ?? 'B').toUpperCase(),
+        markX + 42,
+        cardY + 53,
+      );
+      ctx.textAlign = startSide;
+    }
+    const hasName = meta.showShopName !== false;
+    const shopTextX =
+      hasMark && !logoOnly
+        ? rtl
+          ? WIDTH - MARGIN - 116
+          : MARGIN + 116
+        : edge(MARGIN);
+    const addressY = logoOnly
+      ? header.addressY
+      : hasMark || hasName
+        ? 132
+        : 102;
+    const contactY = logoOnly
+      ? header.contactY
+      : hasMark || hasName
+        ? 160
+        : 132;
+    const clearsTitle = logoOnly && addressY >= 152;
+    const shopMax = clearsTitle
+      ? WIDTH - MARGIN * 2
+      : rtl
+        ? shopTextX - MARGIN - 420
+        : WIDTH - MARGIN - shopTextX - 420;
     ctx.textAlign = startSide;
-  }
-  const hasName = meta.showShopName !== false;
-  const shopTextX =
-    hasMark && !logoOnly
-      ? rtl
-        ? WIDTH - MARGIN - 116
-        : MARGIN + 116
-      : edge(MARGIN);
-  const addressY = logoOnly ? header.addressY : hasMark || hasName ? 132 : 102;
-  const contactY = logoOnly ? header.contactY : hasMark || hasName ? 160 : 132;
-  const clearsTitle = logoOnly && addressY >= 152;
-  const shopMax = clearsTitle
-    ? WIDTH - MARGIN * 2
-    : rtl
-      ? shopTextX - MARGIN - 420
-      : WIDTH - MARGIN - shopTextX - 420;
-  ctx.textAlign = startSide;
-  ctx.fillStyle = NAVY;
-  ctx.font = canvasFont(meta.lang, 700, 34);
-  if (hasName) fill(meta.shopName, shopTextX, 102, shopMax);
-  ctx.fillStyle = CANVAS.muted;
-  ctx.font = canvasFont(meta.lang, 400, 17);
-  if (meta.shopAddress.trim())
-    fill(meta.shopAddress.trim(), shopTextX, addressY, shopMax);
-  if (meta.shopPhone.trim())
-    fill(
-      `${meta.labels.phone}: ${meta.shopPhone.trim()}`,
-      shopTextX,
-      contactY,
-      shopMax,
-    );
-  ctx.textAlign = endSide;
-  ctx.fillStyle = NAVY;
-  ctx.font = canvasFont(meta.lang, 700, 40);
-  fill(meta.labels.title, rtl ? MARGIN : WIDTH - MARGIN, 102, 400);
-  ctx.fillStyle = CANVAS.muted;
-  ctx.font = canvasFont(meta.lang, 400, 16);
-  fill(meta.labels.asOf, rtl ? MARGIN : WIDTH - MARGIN, 132);
-  ctx.textAlign = startSide;
-  ctx.fillStyle = NAVY;
-  ctx.fillRect(MARGIN, logoOnly ? header.ruleY : 190, WIDTH - MARGIN * 2, 4);
-
-  // Customer + period strip: a thin outlined strip, not a filled card.
-  ctx.save();
-  ctx.strokeStyle = CANVAS.rule;
-  ctx.lineWidth = 1;
-  rounded(ctx, MARGIN, 204 + headerShift, WIDTH - MARGIN * 2, 104, 10);
-  ctx.stroke();
-  ctx.restore();
-  const customerX = rtl ? WIDTH - MARGIN - 24 : MARGIN + 24;
-  const periodX = rtl ? MARGIN + 24 : WIDTH - MARGIN - 24;
-  ctx.textAlign = startSide;
-  ctx.fillStyle = CANVAS.muted;
-  ctx.font = canvasFont(meta.lang, 400, 15);
-  fill(meta.labels.customer, customerX, 234 + headerShift);
-  ctx.fillStyle = CANVAS.ink;
-  ctx.font = canvasFont(meta.lang, 700, 24);
-  fill(
-    [meta.customerName, meta.contactName].filter(Boolean).join(' · '),
-    customerX,
-    268 + headerShift,
-    560,
-  );
-  if (meta.phone.trim()) {
+    ctx.fillStyle = NAVY;
+    ctx.font = canvasFont(meta.lang, 700, 34);
+    if (hasName) fill(meta.shopName, shopTextX, 102, shopMax);
     ctx.fillStyle = CANVAS.muted;
     ctx.font = canvasFont(meta.lang, 400, 17);
-    fill(
-      `${meta.labels.phone}: ${meta.phone.trim()}`,
-      customerX,
-      292 + headerShift,
-    );
-  }
-  ctx.textAlign = endSide;
-  ctx.fillStyle = CANVAS.muted;
-  ctx.font = canvasFont(meta.lang, 400, 15);
-  fill(meta.labels.period, periodX, 234 + headerShift);
-  ctx.fillStyle = CANVAS.ink;
-  ctx.font = canvasFont(meta.lang, 700, 19);
-  fill(meta.labels.periodValue, periodX, 268 + headerShift);
-  ctx.textAlign = startSide;
+    if (meta.shopAddress.trim())
+      fill(meta.shopAddress.trim(), shopTextX, addressY, shopMax);
+    if (meta.shopPhone.trim())
+      fill(
+        `${meta.labels.phone}: ${meta.shopPhone.trim()}`,
+        shopTextX,
+        contactY,
+        shopMax,
+      );
+    ctx.textAlign = endSide;
+    ctx.fillStyle = NAVY;
+    ctx.font = canvasFont(meta.lang, 700, 40);
+    fill(meta.labels.title, rtl ? MARGIN : WIDTH - MARGIN, 102, 400);
+    ctx.fillStyle = CANVAS.muted;
+    ctx.font = canvasFont(meta.lang, 400, 16);
+    fill(meta.labels.asOf, rtl ? MARGIN : WIDTH - MARGIN, 132);
+    ctx.textAlign = startSide;
+    ctx.fillStyle = NAVY;
+    ctx.fillRect(MARGIN, logoOnly ? header.ruleY : 190, WIDTH - MARGIN * 2, 4);
 
-  // Summary cards.
-  const cardWidth = (WIDTH - MARGIN * 2 - CARD_GAP * 3) / 4;
-  const cards = [
-    { label: meta.labels.opening, value: meta.openingBalance },
-    { label: meta.labels.totalDebit, value: totalDebit },
-    { label: meta.labels.totalCredit, value: totalCredit },
-    { label: meta.labels.closing, value: closingBalance },
-  ];
-  cards.forEach((card, index) => {
-    const x = rtl
-      ? WIDTH - MARGIN - cardWidth - index * (cardWidth + CARD_GAP)
-      : MARGIN + index * (cardWidth + CARD_GAP);
-    const textX = rtl ? x + cardWidth - 16 : x + 16;
+    // Customer + period strip: a thin outlined strip, not a filled card.
     ctx.save();
     ctx.strokeStyle = CANVAS.rule;
     ctx.lineWidth = 1;
-    rounded(ctx, x, 336 + headerShift, cardWidth, 92, 10);
+    rounded(ctx, MARGIN, 204 + headerShift, WIDTH - MARGIN * 2, 104, 10);
     ctx.stroke();
     ctx.restore();
+    const customerX = rtl ? WIDTH - MARGIN - 24 : MARGIN + 24;
+    const periodX = rtl ? MARGIN + 24 : WIDTH - MARGIN - 24;
     ctx.textAlign = startSide;
     ctx.fillStyle = CANVAS.muted;
     ctx.font = canvasFont(meta.lang, 400, 15);
-    fill(card.label, textX, 366 + headerShift, cardWidth - 32);
-    ctx.fillStyle = index === 3 ? NAVY : CANVAS.ink;
-    ctx.font = canvasFont(meta.lang, 700, 23);
-    fill(formatShopMoney(card.value), textX, 402 + headerShift, cardWidth - 32);
-  });
+    fill(meta.labels.customer, customerX, 234 + headerShift);
+    ctx.fillStyle = CANVAS.ink;
+    ctx.font = canvasFont(meta.lang, 700, 24);
+    fill(
+      [meta.customerName, meta.contactName].filter(Boolean).join(' · '),
+      customerX,
+      268 + headerShift,
+      560,
+    );
+    if (meta.phone.trim()) {
+      ctx.fillStyle = CANVAS.muted;
+      ctx.font = canvasFont(meta.lang, 400, 17);
+      fill(
+        `${meta.labels.phone}: ${meta.phone.trim()}`,
+        customerX,
+        292 + headerShift,
+      );
+    }
+    ctx.textAlign = endSide;
+    ctx.fillStyle = CANVAS.muted;
+    ctx.font = canvasFont(meta.lang, 400, 15);
+    fill(meta.labels.period, periodX, 234 + headerShift);
+    ctx.fillStyle = CANVAS.ink;
+    ctx.font = canvasFont(meta.lang, 700, 19);
+    fill(meta.labels.periodValue, periodX, 268 + headerShift);
+    ctx.textAlign = startSide;
+
+    // Summary cards.
+    const cardWidth = (WIDTH - MARGIN * 2 - CARD_GAP * 3) / 4;
+    const cards = [
+      { label: meta.labels.opening, value: meta.openingBalance },
+      { label: meta.labels.totalDebit, value: totalDebit },
+      { label: meta.labels.totalCredit, value: totalCredit },
+      { label: meta.labels.closing, value: closingBalance },
+    ];
+    cards.forEach((card, index) => {
+      const x = rtl
+        ? WIDTH - MARGIN - cardWidth - index * (cardWidth + CARD_GAP)
+        : MARGIN + index * (cardWidth + CARD_GAP);
+      const textX = rtl ? x + cardWidth - 16 : x + 16;
+      ctx.save();
+      ctx.strokeStyle = CANVAS.rule;
+      ctx.lineWidth = 1;
+      rounded(ctx, x, 336 + headerShift, cardWidth, 92, 10);
+      ctx.stroke();
+      ctx.restore();
+      ctx.textAlign = startSide;
+      ctx.fillStyle = CANVAS.muted;
+      ctx.font = canvasFont(meta.lang, 400, 15);
+      fill(card.label, textX, 366 + headerShift, cardWidth - 32);
+      ctx.fillStyle = index === 3 ? NAVY : CANVAS.ink;
+      ctx.font = canvasFont(meta.lang, 700, 23);
+      fill(
+        formatShopMoney(card.value),
+        textX,
+        402 + headerShift,
+        cardWidth - 32,
+      );
+    });
+  }
 
   // Ledger table.
   const cols = {
@@ -601,19 +620,24 @@ function statementPageGroups(
 ): StatementFileRow[][] | null {
   if (statementHeight(meta, meta.rows, true) <= A4_HEIGHT) return null;
   // The opening row only exists on the last page, but reserving it everywhere keeps
-  // any page from overflowing by one row.
-  const tableY = 470 + statementHeaderShift(meta);
-  const capacity =
-    A4_HEIGHT -
-    tableY -
-    48 -
-    30 -
-    150 -
-    30 -
-    (meta.openingBalance !== 0 ? ROW : 0);
+  // any page from overflowing by one row. Continuation pages omit the first-page
+  // header/meta, so they can hold more rows than page 1.
+  const capacityFor = (tableY: number): number =>
+    Math.max(
+      1,
+      A4_HEIGHT -
+        tableY -
+        48 -
+        30 -
+        150 -
+        30 -
+        (meta.openingBalance !== 0 ? ROW : 0),
+    );
+  const firstCapacity = capacityFor(470 + statementHeaderShift(meta));
+  const continuationCapacity = capacityFor(CONTINUED_TABLE_TOP);
   const moreItems = Math.max(
     1,
-    Math.floor((capacity - CONTINUATION_TOP - ITEM_GAP) / ITEM_ROW),
+    Math.floor((continuationCapacity - CONTINUATION_TOP - ITEM_GAP) / ITEM_ROW),
   );
   // A single delivery can have more item lines than fit on one sheet. Split
   // only its item block: the ledger amount stays on the first chunk and later
@@ -625,7 +649,7 @@ function statementPageGroups(
     const firstItems = Math.max(
       1,
       Math.floor(
-        (capacity - ROW - referenceExtra - ITEM_TOP - ITEM_GAP) / ITEM_ROW,
+        (firstCapacity - ROW - referenceExtra - ITEM_TOP - ITEM_GAP) / ITEM_ROW,
       ),
     );
     if (items.length <= firstItems) {
@@ -658,6 +682,7 @@ function statementPageGroups(
   let group: StatementFileRow[] = [];
   let used = 0;
   for (const row of rows) {
+    const capacity = groups.length === 0 ? firstCapacity : continuationCapacity;
     const rowHeight = statementRowHeight(row);
     if (group.length > 0 && used + rowHeight > capacity) {
       groups.push(group);
@@ -721,6 +746,7 @@ async function streamStatementPages<T>(
         rows: groups ? (groups[index] ?? []) : meta.rows,
         showOpening: index === pageCount - 1,
         final: index === pageCount - 1,
+        continued: index > 0,
         fontsReady: true,
         preparedLogo,
         totals,
@@ -764,6 +790,7 @@ export async function renderStatementPages(
         rows: groups ? (groups[index] ?? []) : meta.rows,
         showOpening: index === pageCount - 1,
         final: index === pageCount - 1,
+        continued: index > 0,
         fontsReady: true,
         preparedLogo,
         totals,

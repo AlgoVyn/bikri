@@ -2,6 +2,14 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.49] — 2026-12-21
+
+### A4 continuation pages omit repeated first-page headers
+- **A4 documents and statements:** page 1 keeps the full shop header, document title/number/date, party/details block and (for statements) customer strip and summary cards. Pages 2+ start directly with the table column header and continue the rows/ledger, without repeating the letterhead or summary blocks. Final-page totals, payment box, words, terms and footer remain on the last page.
+- **Pagination capacity:** first-page and continuation-page capacities are calculated from their respective top offsets so every sheet still fits 297 mm; page numbers and row numbering continue across pages.
+- **Dev seed:** `/dev/demo?history=1` appends 64 customer and supplier transactions through the normal write/outbox path for multi-page A4 testing, without mutating existing ledger rows.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.48] — 2026-12-21
 
 ### Thermal statement heading and total match sale receipts
