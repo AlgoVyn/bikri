@@ -111,7 +111,7 @@ describe('udhaar data', () => {
     ).rejects.toMatchObject({ code: 'date' });
   });
 
-  it('AC 1: a Rs 3,000 udhaar sale and a Rs 2,110 payment show 3,000 then 890', async () => {
+  it('AC 1: a Rs 3,000 udhaar sale and a Rs 2,110 payment show 890 then 3,000 newest first', async () => {
     const { db, ctx } = await setup();
     const ali = await customer(db);
     await udhaarSale(db, ctx, ali.id, 300000);
@@ -131,10 +131,10 @@ describe('udhaar data', () => {
     );
     const statement = await customerStatement(db, ali.id);
     expect(statement.rows.map((r) => [r.debit, r.credit, r.balance])).toEqual([
-      [300000, 0, 300000],
       [0, 211000, 89000],
+      [300000, 0, 300000],
     ]);
-    expect(statement.rows[1]).toMatchObject({
+    expect(statement.rows[0]).toMatchObject({
       reference: 'TX-123',
       paymentNote: 'Paid at counter',
     });
@@ -142,6 +142,19 @@ describe('udhaar data', () => {
     expect((await customerList(db, { today: TODAY })).rows[0]).toMatchObject({
       balance: 89000,
     });
+  });
+
+  it('sorts a customer history newest first by business date', async () => {
+    const { db, ctx } = await setup('statement-order');
+    const ali = await customer(db);
+    const oldDate = businessDate(NOW - 86_400_000, TZ);
+    await udhaarSale(db, ctx, ali.id, 100000, NOW - 86_400_000, 'Old item');
+    await udhaarSale(db, ctx, ali.id, 200000, NOW, 'New item');
+    const statement = await customerStatement(db, ali.id);
+    expect(
+      statement.rows.map((row) => String(row.entry.business_date)),
+    ).toEqual([TODAY, oldDate]);
+    expect(statement.rows.map((row) => row.balance)).toEqual([300000, 100000]);
   });
 
   it('loads sale item lines for a detailed statement export', async () => {
@@ -401,7 +414,8 @@ describe('udhaar data', () => {
     const page = await customerStatement(db, customerId, undefined, 100);
     expect(page.rows).toHaveLength(100);
     expect(page.hasMore).toBe(true);
-    expect(page.rows.at(-1)?.balance).toBe(250_000);
+    expect(page.rows[0]?.balance).toBe(250_000);
+    expect(page.rows.at(-1)?.balance).toBe(151_000);
     expect(page.openingBalance).toBe(150_000);
     const full = await customerStatement(
       db,
@@ -1006,11 +1020,11 @@ describe('udhaar branch coverage', () => {
     });
     const ui = await customerStatement(db, ali.id);
     expect(ui.rows.map((row) => row.kind)).toEqual([
+      'adjustment',
+      'void',
       'sale',
       'refund',
       'sale',
-      'void',
-      'adjustment',
     ]);
     expect(ui.rows.map((row) => row.voided)).toEqual([
       false,
@@ -1019,7 +1033,7 @@ describe('udhaar branch coverage', () => {
       false,
       false,
     ]);
-    expect(ui.rows[1]?.invoiceNo).toBe('A-A-1');
+    expect(ui.rows[3]?.invoiceNo).toBe('A-A-1');
 
     const exported = await customerStatement(
       db,
@@ -1030,9 +1044,9 @@ describe('udhaar branch coverage', () => {
       false,
     );
     expect(exported.rows.map((row) => row.kind)).toEqual([
-      'sale',
-      'refund',
       'adjustment',
+      'refund',
+      'sale',
     ]);
     expect(exported.rows.some((row) => row.kind === 'void')).toBe(false);
     expect(exported.rows.some((row) => row.voided)).toBe(false);
@@ -1076,9 +1090,9 @@ describe('udhaar branch coverage', () => {
       undefined,
       Number.POSITIVE_INFINITY,
     );
-    expect(ui.rows.map((row) => row.kind)).toEqual(['sale', 'sale', 'void']);
-    expect(ui.rows.map((row) => row.voided)).toEqual([true, false, false]);
-    expect(ui.rows.map((row) => row.balance)).toEqual([300000, 400000, 100000]);
+    expect(ui.rows.map((row) => row.kind)).toEqual(['void', 'sale', 'sale']);
+    expect(ui.rows.map((row) => row.voided)).toEqual([false, false, true]);
+    expect(ui.rows.map((row) => row.balance)).toEqual([100000, 400000, 300000]);
     expect(ui.balance).toBe(100000);
 
     const exported = await customerStatement(
@@ -1096,7 +1110,7 @@ describe('udhaar branch coverage', () => {
     // The export page filters before the limit so `hasMore` counts only rows
     // that will actually be written.
     const uiPage = await customerStatement(db, ali.id, undefined, 2);
-    expect(uiPage.rows.map((row) => row.kind)).toEqual(['sale', 'void']);
+    expect(uiPage.rows.map((row) => row.kind)).toEqual(['void', 'sale']);
     expect(uiPage.hasMore).toBe(true);
     const exportPage = await customerStatement(
       db,
@@ -1133,8 +1147,8 @@ describe('udhaar branch coverage', () => {
       from: TODAY,
       to: TODAY,
     });
-    expect(todayUi.rows.map((row) => row.kind)).toEqual(['sale', 'void']);
-    expect(todayUi.rows.map((row) => row.balance)).toEqual([400000, 100000]);
+    expect(todayUi.rows.map((row) => row.kind)).toEqual(['void', 'sale']);
+    expect(todayUi.rows.map((row) => row.balance)).toEqual([100000, 400000]);
     expect(todayUi.openingBalance).toBe(300000);
     const todayExport = await customerStatement(
       db,

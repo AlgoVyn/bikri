@@ -90,7 +90,7 @@ export function statementBlocks(
   meta: StatementFileMeta,
   charsPerLine = 48,
 ): Block[] {
-  const closingBalance = meta.rows.at(-1)?.balance ?? meta.openingBalance;
+  const closingBalance = meta.rows[0]?.balance ?? meta.openingBalance;
   const blocks: Block[] = [];
   if (meta.showLogo !== false) blocks.push({ t: 'logo' });
   if (meta.showShopName !== false && meta.shopName.trim().length > 0)
@@ -119,14 +119,6 @@ export function statementBlocks(
     { t: 'text', text: meta.labels.asOf, align: 'center', size: 'small' },
     { t: 'rule', char: '-' },
   );
-  if (meta.openingBalance !== 0) {
-    blocks.push({
-      t: 'pair',
-      left: meta.labels.opening,
-      right: signed(meta.openingBalance),
-      size: 'small',
-    });
-  }
   for (const row of meta.rows) {
     const delta = row.debit - row.credit;
     blocks.push({
@@ -153,6 +145,14 @@ export function statementBlocks(
         size: 'small',
       });
     }
+  }
+  if (meta.openingBalance !== 0) {
+    blocks.push({
+      t: 'pair',
+      left: meta.labels.opening,
+      right: signed(meta.openingBalance),
+      size: 'small',
+    });
   }
   blocks.push({ t: 'rule', char: '=' });
   blocks.push({

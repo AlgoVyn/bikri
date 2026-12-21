@@ -148,18 +148,18 @@ describe('statement row geometry', () => {
       lang: 'en',
       rows: [
         {
-          date: '26-10-2026',
-          description: 'Sale one',
-          debit: 500,
-          credit: 0,
-          balance: 500,
-        },
-        {
           date: '27-10-2026',
           description: 'Sale two',
           debit: 500,
           credit: 0,
           balance: 1000,
+        },
+        {
+          date: '26-10-2026',
+          description: 'Sale one',
+          debit: 500,
+          credit: 0,
+          balance: 500,
         },
       ],
       labels: {

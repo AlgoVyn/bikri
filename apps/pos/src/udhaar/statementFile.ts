@@ -194,7 +194,7 @@ function computeStatementTotals(meta: StatementFileMeta): StatementTotals {
     totalDebit += row.debit;
     totalCredit += row.credit;
   }
-  const closingBalance = meta.rows.at(-1)?.balance ?? meta.openingBalance;
+  const closingBalance = meta.rows[0]?.balance ?? meta.openingBalance;
   const header = logoOnlyHeader(meta.logo, meta.showLogo, meta.showShopName);
   return { totalDebit, totalCredit, closingBalance, header };
 }
@@ -528,10 +528,10 @@ async function draw(
     ctx.lineTo(WIDTH - MARGIN, rowTop);
     ctx.stroke();
   };
-  if (extras) drawRow(null, 0);
   rows.forEach((values, index) => {
-    drawRow(values, index + extras);
+    drawRow(values, index);
   });
+  if (extras) drawRow(null, rows.length);
 
   if (options.final !== false) {
     // Closing balance band and footer.
@@ -600,8 +600,8 @@ function statementPageGroups(
   meta: StatementFileMeta,
 ): StatementFileRow[][] | null {
   if (statementHeight(meta, meta.rows, true) <= A4_HEIGHT) return null;
-  // The opening row only exists on page 1, but reserving it everywhere keeps
-  // the first page from overflowing by one row.
+  // The opening row only exists on the last page, but reserving it everywhere keeps
+  // any page from overflowing by one row.
   const tableY = 470 + statementHeaderShift(meta);
   const capacity =
     A4_HEIGHT -
@@ -719,7 +719,7 @@ async function streamStatementPages<T>(
     for (let index = 0; index < pageCount; index += 1) {
       const page = await draw(meta, {
         rows: groups ? (groups[index] ?? []) : meta.rows,
-        showOpening: index === 0,
+        showOpening: index === pageCount - 1,
         final: index === pageCount - 1,
         fontsReady: true,
         preparedLogo,
@@ -762,7 +762,7 @@ export async function renderStatementPages(
     for (let index = 0; index < pageCount; index += 1) {
       const page = await draw(meta, {
         rows: groups ? (groups[index] ?? []) : meta.rows,
-        showOpening: index === 0,
+        showOpening: index === pageCount - 1,
         final: index === pageCount - 1,
         fontsReady: true,
         preparedLogo,
