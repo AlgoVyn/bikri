@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import type { SupplierStatementEntry } from '../data/suppliers.ts';
+import { shortDeliveryRef } from '../lib/deliveryFormat.ts';
 
 export function supplierBalanceLabel(
   t: TFunction,
@@ -51,7 +52,7 @@ export function supplierEntryDescriptionShort(
 ): string {
   if (row.kind === 'purchase')
     return t('office.suppliers.entry_delivery_short', {
-      invoice: row.invoiceNo || '—',
+      invoice: shortDeliveryRef(row.invoiceNo ?? ''),
     });
   if (row.kind === 'return')
     return t('office.suppliers.entry_return_short', { count: row.lineCount });

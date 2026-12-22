@@ -1,6 +1,6 @@
 import type { SyncedRow } from '@bikri/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { jobReceipt } from '../print/receiptFiles.ts';
+import { jobReceipt, supplierReturnReceipt } from '../print/receiptFiles.ts';
 import { ledgerContext } from './catalog.ts';
 import { expectedCash } from './reports.ts';
 import {
@@ -90,11 +90,12 @@ async function purchaseLine(
   id: string,
   productId: string,
   landed: number,
+  invoiceNo = 'SUP-1',
 ) {
   await db.purchases.add({
     id: 'pur-1',
     supplier_id: 'sup-1',
-    supplier_invoice_no: 'SUP-1',
+    supplier_invoice_no: invoiceNo,
     other_charges: 0,
     total: 240000,
     paid_now: 0,
@@ -195,6 +196,47 @@ describe('return to supplier (screens/13 ACs 6–8, 07 §10)', () => {
       { now: NOW + 1000, today: TODAY },
     );
     expect(again).toEqual(returned);
+  });
+
+  it('keeps the full linked delivery reference in data and shortens it on the thermal slip', async () => {
+    const { db, ctx } = await setup('returns-short-ref');
+    const { on_hand_milli: _ignored, ...p } = product(
+      'charger',
+      'Charger',
+      112000,
+      5000,
+    );
+    await db.products.add(p as never);
+    await db.stock_levels.put({ product_id: 'charger', on_hand_milli: 5000 });
+    await purchaseLine(db, 'pl-1', 'charger', 120000, 'BKR-20261221-K7M2Q9');
+    await openingBalance(db, 6000000);
+    await createSupplierReturn(
+      db,
+      {
+        returnId: 'ret-short',
+        supplierId: 'sup-1',
+        purchaseId: 'pur-1',
+        lines: [
+          {
+            productId: 'charger',
+            purchaseLineId: 'pl-1',
+            qtyMilli: 2000,
+          },
+        ],
+        reason: 'Faulty',
+        refundReceived: 0,
+        refundMethod: null,
+      },
+      ctx,
+      { now: NOW, today: TODAY },
+    );
+    const receipt = await supplierReturnReceipt(db, 'ret-short');
+    expect(receipt?.input.purchaseInvoice).toBe('BKR-20261221-K7M2Q9');
+    expect(receipt?.blocks).toContainEqual({
+      t: 'pair',
+      left: 'Delivery',
+      right: '#K7M2Q9',
+    });
   });
 
   it('rejects invalid lines, credits and refunds with the documented codes', async () => {

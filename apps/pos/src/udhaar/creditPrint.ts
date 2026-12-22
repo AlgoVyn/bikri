@@ -1,6 +1,7 @@
 import type { BikriDb } from '@bikri/db';
 import {
   type Block,
+  formatPair,
   formatReceiptMoney,
   hasNonAscii,
   type RasterSource,
@@ -74,6 +75,35 @@ function statementReferenceLine(
     : text;
 }
 
+/**
+ * One ledger row: date + short description on the left, signed amount on the right.
+ * If the normal font does not fit the configured paper width (e.g. a delivery row
+ * on 58 mm), fall back to Font B's wider line before clipping the description.
+ */
+function statementEntryPair(
+  date: string,
+  description: string,
+  right: string,
+  charsPerLine: number,
+): Block {
+  const left = `${date} - ${description}`;
+  const fits = (size: 'normal' | 'small') =>
+    formatPair(left, right, textColumns(size, charsPerLine)).length === 1;
+  if (fits('normal')) return { t: 'pair', left, right };
+  if (fits('small')) return { t: 'pair', left, right, size: 'small' };
+  const capacity = textColumns('small', charsPerLine);
+  const room = Math.max(1, capacity - right.length - 1);
+  const chars = Array.from(left);
+  const clipped =
+    chars.length > room
+      ? `${chars
+          .slice(0, Math.max(0, room - 3))
+          .join('')
+          .trimEnd()}...`
+      : left;
+  return { t: 'pair', left: clipped, right, size: 'small' };
+}
+
 function finish(blocks: Block[]): Block[] {
   blocks.push({ t: 'feed', lines: 3 });
   blocks.push({ t: 'cut' });
@@ -124,11 +154,14 @@ export function statementBlocks(
   );
   for (const row of meta.rows) {
     const delta = row.debit - row.credit;
-    blocks.push({
-      t: 'pair',
-      left: `${row.dateShort ?? row.date} - ${row.descriptionShort ?? row.description}`,
-      right: signed(delta),
-    });
+    blocks.push(
+      statementEntryPair(
+        row.dateShort ?? row.date,
+        row.descriptionShort ?? row.description,
+        signed(delta),
+        charsPerLine,
+      ),
+    );
     const reference = String(row.reference ?? '').trim();
     if (reference) {
       blocks.push({

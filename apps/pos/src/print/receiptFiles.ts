@@ -31,6 +31,7 @@ import {
 } from '../data/receipt.ts';
 import { loadRefundReceipt } from '../data/refundReceipt.ts';
 import { loadSupplierReturnReceipt } from '../data/supplierReturnReceipt.ts';
+import { shortDeliveryRef } from '../lib/deliveryFormat.ts';
 import { canvasBlob, renderReceiptCanvas } from './receiptImage.ts';
 
 export { downloadBlob } from './receiptImage.ts';
@@ -184,12 +185,20 @@ export async function supplierReturnReceipt(
   const input = await loadSupplierReturnReceipt(db, returnId);
   if (!input) return null;
   const { printer, paper, logo } = await layoutOf(db);
-  const blocks = buildSupplierReturn(input, {
-    paperMm: paper.paperMm,
-    charsPerLine: paper.charsPerLine,
-    dots: paper.dots,
-    printLogo: printer?.print_logo !== false,
-  });
+  const blocks = buildSupplierReturn(
+    {
+      ...input,
+      purchaseInvoice: input.purchaseInvoice
+        ? shortDeliveryRef(input.purchaseInvoice)
+        : null,
+    },
+    {
+      paperMm: paper.paperMm,
+      charsPerLine: paper.charsPerLine,
+      dots: paper.dots,
+      printLogo: printer?.print_logo !== false,
+    },
+  );
   return { input, blocks, paper, logo, printer };
 }
 

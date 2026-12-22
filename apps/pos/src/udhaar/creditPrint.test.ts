@@ -1,3 +1,4 @@
+import { renderReceiptText } from '@bikri/printer';
 import { describe, expect, it } from 'vitest';
 import { shortDateText } from '../lib/udhaarFormat.ts';
 import { statementBlocks } from './creditPrint.ts';
@@ -263,6 +264,69 @@ describe('customer statement print details', () => {
       bold: true,
       size: 'double-height',
     });
+  });
+
+  it('keeps a concise supplier delivery row on one line at 80 mm', () => {
+    const blocks = statementBlocks(
+      statementMeta({
+        rows: [
+          {
+            date: '21 Dec 2026',
+            dateShort: '21/12/26',
+            description: 'Delivery #BKR-20261221-K7M2Q9, 2 items',
+            descriptionShort: 'Delivery #K7M2Q9',
+            debit: 240000,
+            credit: 0,
+            balance: 240000,
+          },
+        ],
+      }),
+    );
+    const text = renderReceiptText(blocks, {
+      charsPerLine: 48,
+      itemLayout: 'columns',
+    });
+    expect(text).toContain('21/12/26 - Delivery #K7M2Q9');
+    expect(
+      text.split('\n').filter((line) => line.includes('Delivery #K7M2Q9')),
+    ).toHaveLength(1);
+  });
+
+  it('keeps the concise supplier delivery row on one line at 58 mm', () => {
+    const blocks = statementBlocks(
+      statementMeta({
+        rows: [
+          {
+            date: '21 Dec 2026',
+            dateShort: '21/12/26',
+            description: 'Delivery #BKR-20261221-K7M2Q9, 2 items',
+            descriptionShort: 'Delivery #K7M2Q9',
+            debit: 240000,
+            credit: 0,
+            balance: 240000,
+          },
+        ],
+      }),
+      32,
+    );
+    expect(blocks).toContainEqual({
+      t: 'pair',
+      left: '21/12/26 - Delivery #K7M2Q9',
+      right: '+Rs 2,400',
+      size: 'small',
+    });
+    const text = renderReceiptText(blocks, {
+      charsPerLine: 32,
+      itemLayout: 'stacked',
+    });
+    expect(
+      text
+        .split('\n')
+        .filter(
+          (line) =>
+            line.includes('Delivery #K7M2Q9') && line.includes('+Rs 2,400'),
+        ),
+    ).toHaveLength(1);
   });
 
   it('truncates a product name by code points, not UTF-16 units', () => {

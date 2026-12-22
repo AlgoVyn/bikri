@@ -2,6 +2,14 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.50] — 2026-12-22
+
+### Concise thermal delivery references and two-pane customer workspace scrollbars
+- **Supplier statements:** thermal statements shorten long delivery references — generated `BKR-YYYYMMDD-XXXXXX` numbers print as `#XXXXXX` and other long ids keep their distinguishing tail. Rows that still exceed the configured width (including 58 mm) use Font B before clipping so the delivery row stays on one line.
+- **Supplier return slip:** the thermal return slip applies the same concise delivery reference; the screen, A4 documents and exports keep the full stored supplier invoice number.
+- **Master–detail scrollbars:** the customer list and khata pane scrollers establish their own containing block, so off-screen screen-reader labels no longer extend the document and add a third page scrollbar. Only the list and detail panes scroll.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.49] — 2026-12-21
 
 ### A4 continuation pages omit repeated first-page headers
