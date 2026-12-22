@@ -50,16 +50,10 @@ export function supplierEntryDescriptionShort(
   t: TFunction,
   row: SupplierStatementEntry,
 ): string {
-  if (row.kind === 'purchase') {
-    const raw = (row.invoiceNo ?? '').trim();
-    const compact = shortDeliveryRef(raw);
-    // Generated/long references are compacted to fit narrow thermal rows; short
-    // supplier-entered invoice numbers keep the useful Delivery label.
-    if (raw && compact !== raw) return compact;
+  if (row.kind === 'purchase')
     return t('office.suppliers.entry_delivery_short', {
-      invoice: raw || '—',
+      invoice: shortDeliveryRef(row.invoiceNo ?? ''),
     });
-  }
   if (row.kind === 'return')
     return t('office.suppliers.entry_return_short', { count: row.lineCount });
   return supplierEntryDescription(t, row);
