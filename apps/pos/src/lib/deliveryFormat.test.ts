@@ -3,7 +3,7 @@ import { shortDeliveryRef } from './deliveryFormat.ts';
 
 describe('shortDeliveryRef', () => {
   it('keeps only the suffix of a generated delivery reference', () => {
-    expect(shortDeliveryRef('BKR-20261221-ABC123')).toBe('#ABC123');
+    expect(shortDeliveryRef('BKR-20261221-K7M2Q9')).toBe('#K7M2Q9');
   });
 
   it('keeps a short supplier invoice number unchanged', () => {

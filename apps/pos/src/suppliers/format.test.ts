@@ -34,14 +34,14 @@ const purchaseRow = (invoiceNo: string | null): SupplierStatementEntry =>
 describe('supplier entry descriptions', () => {
   it('keeps the full delivery reference on screen and in A4 exports', () => {
     expect(
-      supplierEntryDescription(t, purchaseRow('BKR-20261221-ABC123')),
-    ).toBe('Delivery #BKR-20261221-ABC123, 2 items');
+      supplierEntryDescription(t, purchaseRow('BKR-20261221-K7M2Q9')),
+    ).toBe('Delivery #BKR-20261221-K7M2Q9, 2 items');
   });
 
   it('shows a concise delivery reference in the thermal statement', () => {
     expect(
-      supplierEntryDescriptionShort(t, purchaseRow('BKR-20261221-ABC123')),
-    ).toBe('Delivery #ABC123');
+      supplierEntryDescriptionShort(t, purchaseRow('BKR-20261221-K7M2Q9')),
+    ).toBe('Delivery #K7M2Q9');
     expect(supplierEntryDescriptionShort(t, purchaseRow('SUP-552'))).toBe(
       'Delivery SUP-552',
     );

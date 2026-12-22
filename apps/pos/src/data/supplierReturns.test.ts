@@ -208,7 +208,7 @@ describe('return to supplier (screens/13 ACs 6–8, 07 §10)', () => {
     );
     await db.products.add(p as never);
     await db.stock_levels.put({ product_id: 'charger', on_hand_milli: 5000 });
-    await purchaseLine(db, 'pl-1', 'charger', 120000, 'BKR-20261221-ABC123');
+    await purchaseLine(db, 'pl-1', 'charger', 120000, 'BKR-20261221-K7M2Q9');
     await openingBalance(db, 6000000);
     await createSupplierReturn(
       db,
@@ -231,11 +231,11 @@ describe('return to supplier (screens/13 ACs 6–8, 07 §10)', () => {
       { now: NOW, today: TODAY },
     );
     const receipt = await supplierReturnReceipt(db, 'ret-short');
-    expect(receipt?.input.purchaseInvoice).toBe('BKR-20261221-ABC123');
+    expect(receipt?.input.purchaseInvoice).toBe('BKR-20261221-K7M2Q9');
     expect(receipt?.blocks).toContainEqual({
       t: 'pair',
       left: 'Delivery',
-      right: '#ABC123',
+      right: '#K7M2Q9',
     });
   });
 

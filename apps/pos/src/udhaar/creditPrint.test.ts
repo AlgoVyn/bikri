@@ -273,8 +273,8 @@ describe('customer statement print details', () => {
           {
             date: '21 Dec 2026',
             dateShort: '21/12/26',
-            description: 'Delivery #BKR-20261221-ABC123, 2 items',
-            descriptionShort: 'Delivery #ABC123',
+            description: 'Delivery #BKR-20261221-K7M2Q9, 2 items',
+            descriptionShort: 'Delivery #K7M2Q9',
             debit: 240000,
             credit: 0,
             balance: 240000,
@@ -286,9 +286,9 @@ describe('customer statement print details', () => {
       charsPerLine: 48,
       itemLayout: 'columns',
     });
-    expect(text).toContain('21/12/26 - Delivery #ABC123');
+    expect(text).toContain('21/12/26 - Delivery #K7M2Q9');
     expect(
-      text.split('\n').filter((line) => line.includes('Delivery #ABC123')),
+      text.split('\n').filter((line) => line.includes('Delivery #K7M2Q9')),
     ).toHaveLength(1);
   });
 
@@ -299,8 +299,8 @@ describe('customer statement print details', () => {
           {
             date: '21 Dec 2026',
             dateShort: '21/12/26',
-            description: 'Delivery #BKR-20261221-ABC123, 2 items',
-            descriptionShort: 'Delivery #ABC123',
+            description: 'Delivery #BKR-20261221-K7M2Q9, 2 items',
+            descriptionShort: 'Delivery #K7M2Q9',
             debit: 240000,
             credit: 0,
             balance: 240000,
@@ -311,7 +311,7 @@ describe('customer statement print details', () => {
     );
     expect(blocks).toContainEqual({
       t: 'pair',
-      left: '21/12/26 - Delivery #ABC123',
+      left: '21/12/26 - Delivery #K7M2Q9',
       right: '+Rs 2,400',
       size: 'small',
     });
@@ -324,7 +324,7 @@ describe('customer statement print details', () => {
         .split('\n')
         .filter(
           (line) =>
-            line.includes('Delivery #ABC123') && line.includes('+Rs 2,400'),
+            line.includes('Delivery #K7M2Q9') && line.includes('+Rs 2,400'),
         ),
     ).toHaveLength(1);
   });
