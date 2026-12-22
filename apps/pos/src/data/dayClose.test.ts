@@ -139,6 +139,117 @@ describe('day close (T-047)', () => {
     });
   });
 
+  it('reports a multi-day open period with per-day sales and cash activity', async () => {
+    const { db } = await setup('multi-day');
+    const start = NOW - 2 * 86_400_000;
+    const startDate = businessDate(start, TZ);
+    const middleDate = businessDate(NOW - 86_400_000, TZ);
+    await db.day_closes.add({
+      id: 'previous',
+      device_id: 'dev-1',
+      business_date: startDate,
+      period_start: 0,
+      period_end: start,
+      counted_cash: 100000,
+      created_at: start,
+    } as never);
+    await db.sales.bulkAdd([
+      {
+        id: 'sale-day-1',
+        status: 'paid',
+        total: 150000,
+        udhaar_amount: 0,
+        device_id: 'dev-1',
+        business_date: startDate,
+        created_at: start + 1000,
+      } as never,
+      {
+        id: 'sale-day-2',
+        status: 'paid',
+        total: 250000,
+        udhaar_amount: 0,
+        device_id: 'dev-1',
+        business_date: middleDate,
+        created_at: NOW - 86_400_000,
+      } as never,
+      {
+        id: 'sale-void',
+        status: 'void',
+        total: 999999,
+        udhaar_amount: 0,
+        device_id: 'dev-1',
+        business_date: middleDate,
+        created_at: NOW - 86_400_000 + 1,
+      } as never,
+    ]);
+    await db.payments.bulkAdd([
+      payment('cash-day-1', {
+        amount: 100000,
+        created_at: start + 1000,
+        business_date: startDate,
+      }),
+      payment('cash-day-2', {
+        amount: 200000,
+        created_at: NOW - 86_400_000,
+        business_date: middleDate,
+      }),
+      payment('card-day-2', {
+        method: 'card',
+        amount: 50000,
+        created_at: NOW - 86_400_000 + 1,
+        business_date: middleDate,
+      }),
+    ]);
+    const data = await dayCloseData(db, 'dev-1', NOW);
+    expect(data).toMatchObject({
+      openingCash: 100000,
+      // The prior close covered startDate; the unclosed business dates are
+      // yesterday (middleDate) and today.
+      periodStartDate: middleDate,
+      periodEndDate: TODAY,
+      dayCount: 2,
+      days: [
+        { date: startDate, bills: 1, sales: 150000, cashSales: 100000 },
+        { date: middleDate, bills: 1, sales: 250000, cashSales: 200000 },
+      ],
+    });
+  });
+
+  it('counts a normal next-day close as one day and a same-day re-close as one day', async () => {
+    const { db } = await setup('daily-close');
+    const yesterday = NOW - 86_400_000;
+    await db.day_closes.add({
+      id: 'yesterday-close',
+      device_id: 'dev-1',
+      business_date: businessDate(yesterday, TZ),
+      period_start: 0,
+      period_end: yesterday,
+      counted_cash: 0,
+      created_at: yesterday,
+    } as never);
+    const nextDay = await dayCloseData(db, 'dev-1', NOW);
+    expect(nextDay).toMatchObject({
+      periodStartDate: TODAY,
+      periodEndDate: TODAY,
+      dayCount: 1,
+    });
+    await db.day_closes.add({
+      id: 'today-close',
+      device_id: 'dev-1',
+      business_date: TODAY,
+      period_start: yesterday,
+      period_end: NOW - 60_000,
+      counted_cash: 0,
+      created_at: NOW - 60_000,
+    } as never);
+    const sameDay = await dayCloseData(db, 'dev-1', NOW);
+    expect(sameDay).toMatchObject({
+      periodStartDate: TODAY,
+      periodEndDate: TODAY,
+      dayCount: 1,
+    });
+  });
+
   it('keeps a close recorded while the clock was ahead after a backwards correction', async () => {
     const { db } = await setup('clock-skew');
     const future = NOW + 86_400_000;

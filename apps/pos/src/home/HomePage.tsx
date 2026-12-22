@@ -39,7 +39,7 @@ import { expectedCash, summary } from '../data/reports.ts';
 import { useBusinessDates } from '../data/useBusinessDates.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { onLocalWrite } from '../data/write.ts';
-import { formatTimestamp } from '../lib/date';
+import { formatBusinessDate, formatTimestamp } from '../lib/date';
 import { NAV } from '../shell/nav.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -100,6 +100,7 @@ const ATTENTION_TABLES = new Set([
   'held_bills',
   'sales',
   'day_closes',
+  'devices',
 ]);
 
 /** Kinds recomputed by a changed store, so a partial refresh keeps the other rows. */
@@ -114,6 +115,7 @@ const ATTENTION_KINDS: Record<string, AttentionItem['kind'][]> = {
   held_bills: ['held_expiring'],
   sales: ['day_not_closed'],
   day_closes: ['day_not_closed'],
+  devices: ['day_not_closed'],
 };
 
 const ATTENTION_ORDER: AttentionItem['kind'][] = [
@@ -334,6 +336,7 @@ export function HomePage() {
             yesterday,
             deviceId: device?.id ?? '',
             isOwner: role === 'owner',
+            timeZone,
           },
           changed,
         );
@@ -375,7 +378,7 @@ export function HomePage() {
       window.clearInterval(every);
       if (timer) clearTimeout(timer);
     };
-  }, [today, yesterday, role, lastPull]);
+  }, [today, yesterday, role, lastPull, timeZone]);
 
   const dateText = formatTimestamp(now, i18n.language, timeZone, 'weekdayLong');
   const timeText = (at: number) =>
@@ -1149,8 +1152,17 @@ function attentionText(
   item: AttentionItem,
 ): string {
   switch (item.kind) {
-    case 'day_not_closed':
-      return t('home.attn_day_not_closed', { date: item.date });
+    case 'day_not_closed': {
+      const dates = item.dates
+        .map((date) => formatBusinessDate(date, lang, timeZone, 'dateShort'))
+        .join(', ');
+      return item.dates.length === 1
+        ? t('home.attn_day_not_closed', { date: dates })
+        : t('home.attn_day_not_closed_many', {
+            count: item.dates.length,
+            dates,
+          });
+    }
     case 'sync_stale':
       return item.severe
         ? t('home.attn_sync_stale_severe', {

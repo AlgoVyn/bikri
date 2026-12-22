@@ -2,6 +2,27 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.55] — 2026-12-22
+
+### Day-close day count counts unclosed business dates
+- **Day close:** covered dates now start the business date after the previous close, so a normal next-day close or same-day re-close counts as one day and no longer shows the multi-day warning or confirmation. Past dates missed after the previous close still count toward `dayCount`, and a first close still starts at enrolment/earliest activity.
+- No database migration or schema change; schema version stays 11.
+
+## [1.2.54] — 2026-12-22
+
+### Failed print jobs can be cancelled from Recent prints
+- **Printer → Recent prints:** failed jobs now show `Cancel print` beside `Retry`; cancelling removes the failed queue entry and clears the failed-print indicator, Home attention and retry entry. The bill or document remains printable from its own screen.
+- **Queue rule:** `cancelPrintJob` accepts `queued` and `failed` jobs; printing and done jobs are unchanged, and `Cancel waiting (N)` still cancels only queued jobs.
+- No database migration or schema change; schema version stays 11.
+
+## [1.2.53] — 2026-12-22
+
+### Multi-day open periods are explicit on Day close and Home
+- **Day close:** an open period spanning more than one business date now shows an **Open period** warning card with its covered dates and day count, plus an informational per-day table of bills, gross sales and cash sale payments (hidden before the count for users without `dayclose.view_expected`, matching the Check section). Closing asks "Close N days together?" and explains that one counted amount and one Z-report cover all days, with no separate close records for earlier days.
+- **Home:** the day-close attention item now groups every earlier business date with non-void sales since this device's last close, instead of only checking yesterday, and formats the dates in the active language and shop time zone.
+- Closing still writes one `day_closes` row for the whole open period and never auto-creates rows for earlier days.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.52] — 2026-12-22
 
 ### Supplier thermal delivery rows keep the Delivery label

@@ -370,6 +370,29 @@ test.describe('Printer (T-020)', () => {
     await expect(page.getByText('Print cancelled.')).toBeVisible();
   });
 
+  test('failed print jobs can be cancelled from the queue', async ({
+    page,
+  }) => {
+    await start(page);
+    await idbPut(page, 'print_jobs', {
+      id: 'job-failed',
+      kind: 'sale',
+      status: 'failed',
+      error: 'PAPER_OUT',
+      created_at: Date.now(),
+    });
+    await page.reload();
+    const job = page
+      .getByTestId('print-job')
+      .filter({ hasText: 'printer is out of paper' });
+    await expect(job).toHaveCount(1);
+    await expect(job.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await job.getByRole('button', { name: 'Cancel print' }).click();
+    await expect(job).toHaveCount(0);
+    await expect(page.getByText('Print cancelled.')).toBeVisible();
+    expect(await idbAll(page, 'print_jobs')).toHaveLength(0);
+  });
+
   test('F9 opens the drawer and is audited; a cashier is refused', async ({
     page,
   }) => {

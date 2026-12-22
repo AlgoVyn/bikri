@@ -1,12 +1,85 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
-import { idbAll, openReadyShop, setLanguage } from './helpers.ts';
+import {
+  expectNoHorizontalScroll,
+  idbAll,
+  idbPut,
+  openReadyShop,
+  setLanguage,
+} from './helpers.ts';
 
 // T-047: day close and Z-report (screens/15 ACs 1–7).
 
 async function counted(page: Page, amount: string) {
   await page.getByRole('button', { name: 'Total', exact: true }).click();
   await page.getByLabel('Total counted').fill(amount);
+}
+
+/** Seed a prior close two days ago plus sales/cash on that day and yesterday. */
+async function seedMultiDay(page: Page): Promise<void> {
+  const device = (
+    await idbAll<{ key: string; value: { id: string } }>(page, 'kv')
+  ).find((row) => row.key === 'device')?.value;
+  if (!device) throw new Error('missing device');
+  const DAY = 86_400_000;
+  const now = Date.now();
+  const start = now - 2 * DAY;
+  const dateOf = (at: number) =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi' }).format(
+      new Date(at),
+    );
+  const day1 = dateOf(start);
+  const day2 = dateOf(now - DAY);
+  await idbPut(page, 'day_closes', {
+    id: 'prior-close',
+    device_id: device.id,
+    business_date: day1,
+    period_start: 0,
+    period_end: start,
+    opening_cash: 0,
+    counted_cash: 0,
+    expected_cash: 0,
+    difference: 0,
+    created_at: start,
+  });
+  await idbPut(page, 'sales', {
+    id: 'open-sale-1',
+    status: 'paid',
+    total: 100000,
+    udhaar_amount: 0,
+    device_id: device.id,
+    business_date: day1,
+    created_at: start + 1000,
+  });
+  await idbPut(page, 'sales', {
+    id: 'open-sale-2',
+    status: 'paid',
+    total: 200000,
+    udhaar_amount: 0,
+    device_id: device.id,
+    business_date: day2,
+    created_at: now - DAY,
+  });
+  await idbPut(page, 'payments', {
+    id: 'open-cash-1',
+    direction: 'in',
+    method: 'cash',
+    purpose: 'sale',
+    amount: 100000,
+    device_id: device.id,
+    business_date: day1,
+    created_at: start + 1000,
+  });
+  await idbPut(page, 'payments', {
+    id: 'open-cash-2',
+    direction: 'in',
+    method: 'cash',
+    purpose: 'sale',
+    amount: 200000,
+    device_id: device.id,
+    business_date: day2,
+    created_at: now - DAY,
+  });
 }
 
 test.describe('Day close (T-047)', () => {
@@ -126,12 +199,127 @@ test.describe('Day close (T-047)', () => {
     expect(audit.some((a) => a.action === 'day_close_difference')).toBe(true);
   });
 
+  test('a multi-day open period is explicit on the close screen, homepage and confirmation', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/day-close');
+    await seedMultiDay(page);
+
+    await page.reload();
+    await expect(page.getByTestId('day-close-multi-day')).toBeVisible();
+    await expect(page.getByTestId('day-close-covers')).toContainText('2 days');
+    const breakdown = page.getByTestId('day-close-day-breakdown');
+    await expect(breakdown.locator('tbody tr')).toHaveCount(2);
+    await expect(breakdown).toContainText('Rs 1,000');
+    await expect(breakdown).toContainText('Rs 2,000');
+    await expectNoHorizontalScroll(page);
+
+    // The attention list lives on the full Home layout (not the empty-catalogue onboarding).
+    await page.evaluate(() =>
+      window.__bikriTest?.seedProducts([
+        { name: 'Sample product', price: 10000, stock: 5 },
+      ]),
+    );
+    await page.goto('/bikri/');
+    const reminder = page.getByTestId('attn-day_not_closed');
+    await expect(reminder).toContainText(
+      '2 open days not closed on this device',
+    );
+    await expectNoHorizontalScroll(page);
+    await reminder.click();
+    await expect(page).toHaveURL(/\/bikri\/day-close$/);
+
+    await counted(page, '3000');
+    await page.getByRole('button', { name: 'Close day' }).click();
+    const confirm = page.getByRole('dialog', {
+      name: 'Close 2 days together?',
+    });
+    await expect(confirm).toBeVisible();
+    await expect(confirm).toContainText('2 days');
+    await confirm
+      .getByRole('button', { name: 'Close 2 days together' })
+      .click();
+    await expect(page.getByTestId('day-closed')).toBeVisible();
+    const closes = await idbAll<{
+      id: string;
+      expected_cash: number;
+      counted_cash: number;
+      difference: number;
+    }>(page, 'day_closes');
+    expect(closes.find((row) => row.id !== 'prior-close')).toMatchObject({
+      expected_cash: 300000,
+      counted_cash: 300000,
+      difference: 0,
+    });
+  });
+
   test('Urdu day close labels', async ({ page }) => {
     await openReadyShop(page, '/bikri/day-close');
+    await seedMultiDay(page);
+    await page.reload();
+    await expect(page.getByTestId('day-close-multi-day')).toBeVisible();
     await setLanguage(page, 'ur');
     await expect(
       page.getByRole('heading', { name: 'دن کا حساب' }),
     ).toBeVisible();
     await expect(page.getByText('نقد گنیں')).toBeVisible();
+    await expect(page.getByTestId('day-close-multi-day')).toBeVisible();
+    await expect(page.getByTestId('day-close-covers')).toContainText('2 دن');
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('a normal next-day close is one day and closes without a multi-day confirmation', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/day-close');
+    const device = (
+      await idbAll<{ key: string; value: { id: string } }>(page, 'kv')
+    ).find((row) => row.key === 'device')?.value;
+    if (!device) throw new Error('missing device');
+    const DAY = 86_400_000;
+    const now = Date.now();
+    const dateOf = (at: number) =>
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi' }).format(
+        new Date(at),
+      );
+    const yesterday = now - DAY;
+    await idbPut(page, 'day_closes', {
+      id: 'yesterday-close',
+      device_id: device.id,
+      business_date: dateOf(yesterday),
+      period_start: 0,
+      period_end: yesterday,
+      opening_cash: 0,
+      counted_cash: 0,
+      expected_cash: 0,
+      difference: 0,
+      created_at: yesterday,
+    });
+    await idbPut(page, 'sales', {
+      id: 'today-sale',
+      status: 'paid',
+      total: 100000,
+      udhaar_amount: 0,
+      device_id: device.id,
+      business_date: dateOf(now),
+      created_at: now,
+    });
+    await idbPut(page, 'payments', {
+      id: 'today-cash',
+      direction: 'in',
+      method: 'cash',
+      purpose: 'sale',
+      amount: 100000,
+      device_id: device.id,
+      business_date: dateOf(now),
+      created_at: now,
+    });
+
+    await page.reload();
+    await expect(page.getByTestId('day-close-multi-day')).toHaveCount(0);
+    await counted(page, '1000');
+    await page.getByRole('button', { name: 'Close day' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('day-closed')).toBeVisible();
   });
 });

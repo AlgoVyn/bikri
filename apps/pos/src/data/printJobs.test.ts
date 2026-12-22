@@ -62,16 +62,24 @@ describe('waiting print jobs', () => {
     );
   });
 
-  it('cancels one queued job and leaves printing/done/failed jobs alone', async () => {
+  it('cancels a queued or failed job and leaves printing/done jobs alone', async () => {
     const db = await setup();
     expect(await cancelPrintJob(db, 'q1')).toBe(true);
     expect(await db.print_jobs.get('q1')).toBeUndefined();
     expect((await db.print_jobs.get('q2'))?.status).toBe('queued');
     expect((await db.print_jobs.get('p1'))?.status).toBe('printing');
     expect((await db.print_jobs.get('d1'))?.status).toBe('done');
-    expect((await db.print_jobs.get('f1'))?.status).toBe('failed');
+    expect(await cancelPrintJob(db, 'f1')).toBe(true);
+    expect(await db.print_jobs.get('f1')).toBeUndefined();
     expect(await cancelPrintJob(db, 'p1')).toBe(false);
     expect(await cancelPrintJob(db, 'missing')).toBe(false);
+  });
+
+  it('cancelling a failed job clears the unresolved print failure', async () => {
+    const db = await setup();
+    expect(await unresolvedFailedCount(db)).toBe(1);
+    expect(await cancelPrintJob(db, 'f1')).toBe(true);
+    expect(await unresolvedFailedCount(db)).toBe(0);
   });
 
   it('cancels every waiting job and reports the count', async () => {

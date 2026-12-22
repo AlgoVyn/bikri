@@ -65,6 +65,7 @@
     "attention": "توجہ طلب",
     "attn_conflicts": "{{count}} سنک تنازعات دیکھیں",
     "attn_day_not_closed": "{{date}} کا حساب اس ڈیوائس پر بند نہیں ہوا",
+    "attn_day_not_closed_many": "{{count}} کھلے دن اس ڈیوائس پر بند نہیں ہوئے: {{dates}}",
     "attn_failed_prints": "{{count}} رسیدیں پرنٹ نہیں ہوئیں",
     "attn_held_expiring": "{{count}} رکے ہوئے بل ایک دن میں ختم ہو جائیں گے",
     "attn_held_expiring_one": "1 رکا ہوا بل ایک دن میں ختم ہو جائے گا",

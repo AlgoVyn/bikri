@@ -716,7 +716,17 @@
       "column_note": "Note",
       "column_coin": "Sikka",
       "column_count": "Count",
-      "column_amount": "Raqam"
+      "column_amount": "Raqam",
+      "open_period_title": "Khula arsa",
+      "covers": "{{from}} – {{to}} ({{count}} din) shamil hain",
+      "covers_hint": "Aik hi daraz ginti aur Z-report in tamam karobari dinon ko cover karegi. Pichhle dinon ke alag day-close record nahi banenge.",
+      "daily_breakdown": "Rozana sargarmi (maloomat)",
+      "daily_breakdown_hint": "Is till par farokht wale din",
+      "date": "Tareekh",
+      "sales": "Farokht",
+      "multi_day_title": "{{count}} din aik sath band karein?",
+      "multi_day_body": "Yeh khula arsa {{from}} – {{to}} ({{count}} din) par mushtamil hai. Gini hui aik raqam aur aik Z-report sab ko band karegi; pichhle dinon ke alag day-close record nahi banenge.",
+      "multi_day_confirm": "{{count}} din aik sath band karein"
     },
     "reports": {
       "age_days": "Umar (din)",

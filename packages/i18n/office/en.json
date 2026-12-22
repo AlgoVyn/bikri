@@ -716,7 +716,17 @@
       "column_note": "Note",
       "column_coin": "Coin",
       "column_count": "Count",
-      "column_amount": "Amount"
+      "column_amount": "Amount",
+      "open_period_title": "Open period",
+      "covers": "Covers {{from}} – {{to}} ({{count}} days)",
+      "covers_hint": "One drawer count and Z-report will cover all these business days. Earlier days will not get separate day-close records.",
+      "daily_breakdown": "Per-day activity (information)",
+      "daily_breakdown_hint": "Days with sales activity on this till",
+      "date": "Date",
+      "sales": "Sales",
+      "multi_day_title": "Close {{count}} days together?",
+      "multi_day_body": "This open period covers {{from}} – {{to}} ({{count}} days). One counted amount and one Z-report will close all of them; earlier days will not get separate day-close records.",
+      "multi_day_confirm": "Close {{count}} days together"
     },
     "reports": {
       "age_days": "Age (days)",

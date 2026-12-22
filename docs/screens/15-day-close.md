@@ -16,7 +16,9 @@
 
 ## Layout
 
-Header: device name, period "From Mon 26 Oct, 9:02 AM to now", cashier. Steps:
+Header: device name, period "From Mon 26 Oct, 9:02 AM to now", cashier. When the open period covers more than one unclosed business date (the business dates after the previous close, or since enrolment for a first close), a warning card above the count states **Open period** — "Covers 18 Dec 2026 – 20 Dec 2026 (3 days)" — and explains that one drawer count and Z-report cover all these business days; earlier days do not get separate day-close records. A normal next-day close counts as one day and shows no multi-day warning. Users who can see the expected amount also see an informational per-day table (date, bills, gross sales, cash sale payments) for the days with activity on this till; for blind-count users the table stays hidden until they enter the count and press Next, matching the Check section.
+
+Steps:
 
 1. **Count cash**: until a count is entered, show “Not counted yet” and disable Close day. An empty drawer can be confirmed explicitly or entered as zero in Total mode. The denomination grid for PKR notes and coins — 5000, 1000, 500, 100, 75 (commemorative, hidden by default), 50, 20, 10, coins 5, 2, 1 — each a count input with row total; or a single "Total counted" `MoneyInput` (toggle). Counted total shown large.
 2. **Check** (after `Next`, or live for users with view_expected):
@@ -50,7 +52,8 @@ One `day_closes` row with every component (CHECK constraint enforces the formula
 
 - Unsynced ops from this device: allowed; banner "3 changes not synced yet — figures are from this device".
 - Already closed in the last 10 minutes: confirm "Close again?".
-- Day not closed yesterday: Home attention item; the period simply continues (covers both days).
+- Open period covers more than one unclosed business date: warning card with covered dates and day count, per-day activity table (hidden before the count for blind-count users) and a "Close N days together?" confirmation explaining that one counted amount and one Z-report cover all days and earlier days get no separate close records. Closing still writes one `day_closes` row for the whole period and never fabricates rows for earlier days. A normal next-day close and a same-day re-close each count as one day.
+- Earlier open business days with sales: Home shows one attention item grouping every previous business date with non-void sales since this device's last close (e.g. "2 open days not closed on this device: 18 Dec, 19 Dec", or "Day 18 Dec was not closed on this device" for one day). Clicking opens `/day-close`; the period simply continues.
 
 ## Acceptance criteria
 
@@ -61,3 +64,5 @@ One `day_closes` row with every component (CHECK constraint enforces the formula
 5. Change returned to customers is never counted (cash sales use applied amounts).
 6. Two devices close independently; each only includes its own records.
 7. Z-report prints at 58 mm and 80 mm per [06](../06-printing.md).
+8. An open period covering more than one unclosed business date shows its covered dates, day count and per-day activity (hidden before the count for blind-count users), warns that one count/Z-report covers all days, and requires confirmation before closing; a normal next-day close or same-day re-close counts as one day with no multi-day warning; closing stores one `day_closes` row with no fabricated rows for earlier days.
+9. Home groups every earlier business date with non-void sales activity since the last close into one day-close attention item and clears it after the period is closed.

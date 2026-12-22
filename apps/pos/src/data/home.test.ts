@@ -1,3 +1,4 @@
+import type { SyncedRow } from '@bikri/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { attentionItems, lowStockCount } from './home.ts';
 import { dropTestDbs } from './testDb.ts';
@@ -118,6 +119,56 @@ describe('home attention data', () => {
       days: 8,
       severe: false,
     });
+  });
+
+  it('reports all past open days with sales and clears them after a close', async () => {
+    const db = await readyDb('home-open-days');
+    const day = 86_400_000;
+    await db.sales.bulkAdd([
+      {
+        id: 'open-1',
+        status: 'paid',
+        device_id: 'dev-1',
+        business_date: '2026-10-25',
+        created_at: NOW - 2 * day,
+      } as SyncedRow,
+      {
+        id: 'open-2',
+        status: 'paid',
+        device_id: 'dev-1',
+        business_date: '2026-10-26',
+        created_at: NOW - day,
+      } as SyncedRow,
+      {
+        id: 'open-void',
+        status: 'void',
+        device_id: 'dev-1',
+        business_date: '2026-10-24',
+        created_at: NOW - 3 * day,
+      } as SyncedRow,
+    ]);
+    const opts = {
+      today: '2026-10-27',
+      yesterday: '2026-10-26',
+      deviceId: 'dev-1',
+      isOwner: false,
+      now: NOW,
+      timeZone: 'Asia/Karachi',
+    };
+    const items = await attentionItems(db, opts);
+    expect(items).toContainEqual({
+      kind: 'day_not_closed',
+      dates: ['2026-10-25', '2026-10-26'],
+    });
+    await db.day_closes.add({
+      id: 'close-all',
+      device_id: 'dev-1',
+      business_date: '2026-10-27',
+      period_end: NOW,
+      created_at: NOW,
+    } as never);
+    const after = await attentionItems(db, opts);
+    expect(after.some((item) => item.kind === 'day_not_closed')).toBe(false);
   });
 
   it('only recomputes attention sections whose tables changed', async () => {

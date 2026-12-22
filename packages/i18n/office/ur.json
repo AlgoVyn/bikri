@@ -716,7 +716,17 @@
       "column_note": "نوٹ",
       "column_coin": "سکہ",
       "column_count": "گنتی",
-      "column_amount": "رقم"
+      "column_amount": "رقم",
+      "open_period_title": "کھلا عرصہ",
+      "covers": "⁦{{from}} – {{to}}⁩ ({{count}} دن) شامل ہیں",
+      "covers_hint": "ایک ہی دراز گنتی اور Z-رپورٹ ان تمام کاروباری دنوں کو محیط ہوگی۔ پچھلے دنوں کے الگ day-close ریکارڈ نہیں بنیں گے۔",
+      "daily_breakdown": "روزانہ سرگرمی (معلومات)",
+      "daily_breakdown_hint": "اس ٹل پر فروخت والے دن",
+      "date": "تاریخ",
+      "sales": "فروخت",
+      "multi_day_title": "{{count}} دن ایک ساتھ بند کریں؟",
+      "multi_day_body": "یہ کھلا عرصہ ⁦{{from}} – {{to}}⁩ ({{count}} دن) پر محیط ہے۔ گنی ہوئی ایک رقم اور ایک Z-رپورٹ سب کو بند کرے گی؛ پچھلے دنوں کے الگ day-close ریکارڈ نہیں بنیں گے۔",
+      "multi_day_confirm": "{{count}} دن ایک ساتھ بند کریں"
     },
     "reports": {
       "age_days": "عمر (دن)",
