@@ -33,7 +33,7 @@ import { deviceInfo } from '../data/localTenant.ts';
 import { type PrinterKv, printerKind } from '../data/receipt.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { ReadOnlyError } from '../data/write.ts';
-import { formatTimestamp } from '../lib/date.ts';
+import { formatBusinessDate, formatTimestamp } from '../lib/date.ts';
 import { downloadBlob, downloadText } from '../lib/download.ts';
 import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
 import { useThermalPrintAction } from '../print/ThermalPrintDialog.tsx';
@@ -67,6 +67,7 @@ export function DayClosePage() {
     ReturnType<typeof closeDay>
   > | null>(null);
   const [confirmAgain, setConfirmAgain] = useState(false);
+  const [confirmMultiDay, setConfirmMultiDay] = useState(false);
   const [pending, setPending] = useState(false);
   const periodStartRef = useRef<number | null>(null);
   const exportBusyRef = useRef(false);
@@ -165,6 +166,8 @@ export function DayClosePage() {
     periodStartRef.current = null;
     dayCloseIdRef.current = null;
     closingRef.current = false;
+    setConfirmAgain(false);
+    setConfirmMultiDay(false);
   };
   const varianceNeedsNote =
     hasCount && !blind && Math.abs(result.difference) >= 10_000;
@@ -181,8 +184,23 @@ export function DayClosePage() {
         : 'text-warning';
   const period = (at: number) =>
     formatTimestamp(at, i18n.language, data.tz, 'weekdayTime');
+  const periodFrom = formatBusinessDate(
+    data.periodStartDate,
+    i18n.language,
+    data.tz,
+    'date',
+  );
+  const periodTo = formatBusinessDate(
+    data.periodEndDate,
+    i18n.language,
+    data.tz,
+    'date',
+  );
+  const multiDay = data.dayCount > 1;
 
-  const close = async (force = false) => {
+  const close = async (
+    confirm: { recent?: boolean; multiDay?: boolean } = {},
+  ) => {
     // A synchronous lock: two clicks can land before React re-renders `pending`.
     if (
       closingRef.current ||
@@ -193,8 +211,12 @@ export function DayClosePage() {
       readOnly
     )
       return;
-    if (data.recentClose && !force) {
+    if (data.recentClose && confirm.recent !== true) {
       setConfirmAgain(true);
+      return;
+    }
+    if (multiDay && confirm.multiDay !== true) {
+      setConfirmMultiDay(true);
       return;
     }
     closingRef.current = true;
@@ -387,6 +409,104 @@ export function DayClosePage() {
             : period(data.periodStart)
         } – ${period(data.periodEnd)}`}
       />
+
+      {multiDay ? (
+        <section
+          aria-labelledby="day-close-open-period-heading"
+          data-testid="day-close-multi-day"
+          className="flex flex-col gap-2 rounded-card border border-warning bg-warning-subtle p-3 text-warning-subtle-ink"
+        >
+          <div>
+            <h2
+              id="day-close-open-period-heading"
+              className="text-title font-semibold"
+            >
+              {t('office.dayclose.open_period_title')}
+            </h2>
+            <p
+              data-testid="day-close-covers"
+              className="mt-1 text-small font-medium"
+            >
+              {t('office.dayclose.covers', {
+                from: periodFrom,
+                to: periodTo,
+                count: data.dayCount,
+              })}
+            </p>
+            <p className="mt-1 text-small">
+              {t('office.dayclose.covers_hint')}
+            </p>
+          </div>
+          {data.days.length > 0 && !blind ? (
+            <div className="flex flex-col gap-1">
+              <p className="text-small font-medium">
+                {t('office.dayclose.daily_breakdown')}
+              </p>
+              <p className="text-small">
+                {t('office.dayclose.daily_breakdown_hint')}
+              </p>
+              <div className="overflow-x-auto">
+                <table
+                  data-testid="day-close-day-breakdown"
+                  className="w-full text-small"
+                >
+                  <thead>
+                    <tr className="border-b border-warning/30">
+                      <th
+                        scope="col"
+                        className="py-1 pe-2 text-start font-medium"
+                      >
+                        {t('office.dayclose.date')}
+                      </th>
+                      <th
+                        scope="col"
+                        className="py-1 pe-2 text-end font-medium"
+                      >
+                        {t('office.dayclose.bills')}
+                      </th>
+                      <th
+                        scope="col"
+                        className="py-1 pe-2 text-end font-medium"
+                      >
+                        {t('office.dayclose.sales')}
+                      </th>
+                      <th scope="col" className="py-1 text-end font-medium">
+                        {t('office.dayclose.cash_sales')}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.days.map((day) => (
+                      <tr
+                        key={day.date}
+                        className="border-b border-warning/20 last:border-0"
+                      >
+                        <td className="py-1 pe-2 whitespace-nowrap">
+                          {formatBusinessDate(
+                            day.date,
+                            i18n.language,
+                            data.tz,
+                            'dateShort',
+                          )}
+                        </td>
+                        <td className="py-1 pe-2 text-end tabular-nums">
+                          {day.bills}
+                        </td>
+                        <td className="py-1 pe-2 text-end tabular-nums">
+                          <MoneyText paisa={day.sales} />
+                        </td>
+                        <td className="py-1 text-end tabular-nums">
+                          <MoneyText paisa={day.cashSales} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       <section className="flex flex-col gap-2 rounded-card border border-divider bg-surface p-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -695,8 +815,27 @@ export function DayClosePage() {
         title={t('office.dayclose.close_again_title')}
         body={t('office.dayclose.close_again_body')}
         confirmLabel={t('office.dayclose.close_again')}
-        onConfirm={() => void close(true)}
+        onConfirm={() => void close({ recent: true })}
       />
+      {multiDay ? (
+        <ConfirmDialog
+          open={confirmMultiDay}
+          onOpenChange={setConfirmMultiDay}
+          title={t('office.dayclose.multi_day_title', {
+            count: data.dayCount,
+          })}
+          body={t('office.dayclose.multi_day_body', {
+            from: periodFrom,
+            to: periodTo,
+            count: data.dayCount,
+          })}
+          confirmLabel={t('office.dayclose.multi_day_confirm', {
+            count: data.dayCount,
+          })}
+          // Opening this dialog means any recent-close confirmation already passed.
+          onConfirm={() => void close({ recent: true, multiDay: true })}
+        />
+      ) : null}
     </div>
   );
 }

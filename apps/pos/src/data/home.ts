@@ -1,3 +1,4 @@
+import { businessDate } from '@bikri/core';
 import type { BikriDb, PartyType, SyncedRow } from '@bikri/db';
 import { loadCatalogueMaster, loadStockLevels } from '../state/catalogue.ts';
 import { heldExpiringCount } from './cart.ts';
@@ -10,7 +11,7 @@ export type AttentionItem =
   | { kind: 'failed_prints'; count: number }
   | { kind: 'conflicts'; count: number }
   | { kind: 'held_expiring'; count: number }
-  | { kind: 'day_not_closed'; date: string }
+  | { kind: 'day_not_closed'; dates: string[] }
   | { kind: 'sync_stale'; days: number; severe: boolean }
   | { kind: 'sync_pending_old'; since: number }
   | { kind: 'clock_wrong' };
@@ -72,6 +73,7 @@ export async function attentionItems(
     deviceId: string;
     isOwner: boolean;
     now?: number;
+    timeZone?: string;
   },
   /** Tables changed by the write that triggered the refresh; undefined = all. */
   changed?: ReadonlySet<string>,
@@ -124,22 +126,52 @@ export async function attentionItems(
     const held = await heldExpiringCount(db, opts.now);
     if (held > 0) items.push({ kind: 'held_expiring', count: held });
   }
-  if (wants('sales', 'day_closes')) {
-    const [soldYesterday, closedYesterday] = await Promise.all([
-      db.sales
-        .where('[device_id+business_date]')
-        .equals([opts.deviceId, opts.yesterday])
-        .first()
-        .then((row) => row !== undefined),
-      db.day_closes
-        .where('business_date')
-        .equals(opts.yesterday)
-        .filter((close) => close.device_id === opts.deviceId)
-        .first()
-        .then((row) => row !== undefined),
-    ]);
-    if (soldYesterday && !closedYesterday)
-      items.push({ kind: 'day_not_closed', date: opts.yesterday });
+  if (wants('sales', 'day_closes', 'devices')) {
+    const lastClose = await db.day_closes
+      .where('[device_id+period_end]')
+      .between([opts.deviceId, 0], [opts.deviceId, Number.MAX_SAFE_INTEGER])
+      .last();
+    let fromDate = '0000-01-01';
+    if (lastClose) {
+      fromDate =
+        typeof lastClose.business_date === 'string' &&
+        lastClose.business_date !== ''
+          ? lastClose.business_date
+          : businessDate(
+              Number(lastClose.period_end),
+              opts.timeZone ?? 'Asia/Karachi',
+            );
+    } else {
+      const device = await db.devices.get(opts.deviceId);
+      if (device && Number(device.created_at) > 0) {
+        fromDate = businessDate(
+          Number(device.created_at),
+          opts.timeZone ?? 'Asia/Karachi',
+        );
+      }
+    }
+    const openSales =
+      fromDate <= opts.yesterday
+        ? await db.sales
+            .where('[device_id+business_date]')
+            .between(
+              [opts.deviceId, fromDate],
+              [opts.deviceId, opts.yesterday],
+              true,
+              true,
+            )
+            .filter(
+              (sale) =>
+                sale.status !== 'void' &&
+                (!lastClose ||
+                  Number(sale.created_at) > Number(lastClose.period_end)),
+            )
+            .toArray()
+        : [];
+    const dates = [
+      ...new Set(openSales.map((sale) => String(sale.business_date))),
+    ].sort();
+    if (dates.length > 0) items.push({ kind: 'day_not_closed', dates });
   }
   return items.slice(0, 5);
 }

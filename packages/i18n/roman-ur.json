@@ -65,6 +65,7 @@
     "attention": "Tawajjo talab",
     "attn_conflicts": "{{count}} sync tanaze dekhein",
     "attn_day_not_closed": "{{date}} ka hisaab is device par band nahin hua",
+    "attn_day_not_closed_many": "{{count}} khule din is device par band nahin hue: {{dates}}",
     "attn_failed_prints": "{{count}} raseedein print nahin huin",
     "attn_held_expiring": "{{count}} ruke hue bill aik din mein khatam ho jayenge",
     "attn_held_expiring_one": "1 ruka hua bill aik din mein khatam ho jayega",

@@ -2,6 +2,14 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.53] — 2026-12-22
+
+### Multi-day open periods are explicit on Day close and Home
+- **Day close:** an open period spanning more than one business date now shows an **Open period** warning card with its covered dates and day count, plus an informational per-day table of bills, gross sales and cash sale payments (hidden before the count for users without `dayclose.view_expected`, matching the Check section). Closing asks "Close N days together?" and explains that one counted amount and one Z-report cover all days, with no separate close records for earlier days.
+- **Home:** the day-close attention item now groups every earlier business date with non-void sales since this device's last close, instead of only checking yesterday, and formats the dates in the active language and shop time zone.
+- Closing still writes one `day_closes` row for the whole open period and never auto-creates rows for earlier days.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.52] — 2026-12-22
 
 ### Supplier thermal delivery rows keep the Delivery label

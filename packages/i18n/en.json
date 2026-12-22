@@ -65,6 +65,7 @@
     "attention": "Needs attention",
     "attn_conflicts": "{{count}} sync conflicts to review",
     "attn_day_not_closed": "Day {{date}} was not closed on this device",
+    "attn_day_not_closed_many": "{{count}} open days not closed on this device: {{dates}}",
     "attn_failed_prints": "{{count}} receipts failed to print",
     "attn_held_expiring": "{{count}} held bills expire within a day",
     "attn_held_expiring_one": "1 held bill expires within a day",

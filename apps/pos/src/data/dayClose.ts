@@ -25,11 +25,25 @@ export type DayCloseComponents = Omit<DayCloseInput, 'counted_cash'> & {
   refunds: number;
 };
 
+export type DayCloseDay = {
+  date: string;
+  bills: number;
+  /** Gross sales billed on this device on this business date. */
+  sales: number;
+  cashSales: number;
+};
+
 export type DayCloseData = {
   components: DayCloseComponents;
   deviceId: string;
   periodStart: number;
   periodEnd: number;
+  periodStartDate: string;
+  periodEndDate: string;
+  /** Inclusive number of business dates covered by the open period. */
+  dayCount: number;
+  /** Informational per-day totals for the open period, oldest first. */
+  days: DayCloseDay[];
   openingCash: number;
   firstClose: boolean;
   /** The latest close regardless of age, for the stale-form guard. */
@@ -58,24 +72,32 @@ export type DayCloseInfo = {
   refunds: number;
 };
 
-/** Informational totals for a closed period (card, bank, udhaar, bills, refunds). */
-export async function dayCloseInfo(
+type PeriodSales = { sales: SyncedRow[]; refunds: SyncedRow[] };
+
+async function loadPeriodSales(
   src: TableSource,
   deviceId: string,
   start: number,
   end: number,
-  /** Payments already read for the same device/period; avoids a second range query. */
-  paid?: readonly SyncedRow[],
-): Promise<DayCloseInfo> {
-  const payments = paid ?? (await sumPayments(src, deviceId, start, end));
-  const sales = await (src.table('sales') as Table<SyncedRow>)
-    .where('[device_id+created_at]')
-    .between([deviceId, start], [deviceId, end], false, true)
-    .toArray();
-  const refunds = await (src.table('refunds') as Table<SyncedRow>)
-    .where('[device_id+created_at]')
-    .between([deviceId, start], [deviceId, end], false, true)
-    .toArray();
+): Promise<PeriodSales> {
+  const [sales, refunds] = await Promise.all([
+    (src.table('sales') as Table<SyncedRow>)
+      .where('[device_id+created_at]')
+      .between([deviceId, start], [deviceId, end], false, true)
+      .toArray(),
+    (src.table('refunds') as Table<SyncedRow>)
+      .where('[device_id+created_at]')
+      .between([deviceId, start], [deviceId, end], false, true)
+      .toArray(),
+  ]);
+  return { sales, refunds };
+}
+
+function infoFromPeriod(
+  sales: readonly SyncedRow[],
+  refunds: readonly SyncedRow[],
+  payments: readonly SyncedRow[],
+): DayCloseInfo {
   const saleSum = (method: string) => {
     const inflow = payments
       .filter(
@@ -108,6 +130,64 @@ export async function dayCloseInfo(
   };
 }
 
+/** Informational totals for a closed period (card, bank, udhaar, bills, refunds). */
+export async function dayCloseInfo(
+  src: TableSource,
+  deviceId: string,
+  start: number,
+  end: number,
+  /** Payments already read for the same device/period; avoids a second range query. */
+  paid?: readonly SyncedRow[],
+): Promise<DayCloseInfo> {
+  const payments = paid ?? (await sumPayments(src, deviceId, start, end));
+  const { sales, refunds } = await loadPeriodSales(src, deviceId, start, end);
+  return infoFromPeriod(sales, refunds, payments);
+}
+
+const DAY_MS = 86_400_000;
+
+function inclusiveDayCount(from: string, to: string): number {
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
+    return 1;
+  }
+  return Math.floor((end - start) / DAY_MS) + 1;
+}
+
+function periodDayBreakdown(
+  sales: readonly SyncedRow[],
+  payments: readonly SyncedRow[],
+  timeZone: string,
+): DayCloseDay[] {
+  const byDate = new Map<string, DayCloseDay>();
+  const dayFor = (createdAt: unknown): DayCloseDay => {
+    const date = businessDate(Number(createdAt ?? 0), timeZone);
+    let day = byDate.get(date);
+    if (!day) {
+      day = { date, bills: 0, sales: 0, cashSales: 0 };
+      byDate.set(date, day);
+    }
+    return day;
+  };
+  for (const sale of sales) {
+    if (sale.status === 'void') continue;
+    const day = dayFor(sale.created_at);
+    day.bills += 1;
+    day.sales += n(sale.total);
+  }
+  for (const payment of payments) {
+    if (
+      payment.direction !== 'in' ||
+      payment.purpose !== 'sale' ||
+      payment.method !== 'cash'
+    )
+      continue;
+    dayFor(payment.created_at).cashSales += n(payment.amount);
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
 /** Drawer figures for one device (07 §8, screens/15). */
 export async function dayCloseData(
   src: TableSource,
@@ -115,19 +195,21 @@ export async function dayCloseData(
   now = Date.now(),
   openingOverride?: number,
 ): Promise<DayCloseData> {
-  const [lastRow, deviceRow] = await Promise.all([
+  const [lastRow, deviceRow, shop] = await Promise.all([
     (src.table('day_closes') as Table<SyncedRow>)
       .where('[device_id+period_end]')
       .between([deviceId, 0], [deviceId, Number.MAX_SAFE_INTEGER])
       .last(),
     (src.table('devices') as Table<SyncedRow>).get(deviceId),
+    (src.table('shop') as Table<SyncedRow>).get('shop'),
   ]);
+  const timeZone = shopTimeZoneValue(shop);
   const last = lastRow ?? null;
   const periodStart = last ? n(last.period_end) : n(deviceRow?.created_at);
   // A close recorded while the clock was ahead may be later than `now` after a
   // correction. Keep the period valid instead of hiding that close and double-counting.
   const periodEnd = Math.max(now, periodStart + 1);
-  const [payments, rawMoves, rawExpenses] = await Promise.all([
+  const [payments, rawMoves, rawExpenses, periodSales] = await Promise.all([
     sumPayments(src, deviceId, periodStart, periodEnd),
     (src.table('cash_moves') as Table<SyncedRow>)
       .where('[device_id+created_at]')
@@ -137,14 +219,9 @@ export async function dayCloseData(
       .where('[device_id+created_at]')
       .between([deviceId, periodStart], [deviceId, periodEnd], false, true)
       .toArray(),
+    loadPeriodSales(src, deviceId, periodStart, periodEnd),
   ]);
-  const info = await dayCloseInfo(
-    src,
-    deviceId,
-    periodStart,
-    periodEnd,
-    payments,
-  );
+  const info = infoFromPeriod(periodSales.sales, periodSales.refunds, payments);
   const cash = payments.filter((p) => p.method === 'cash');
   const pick = (direction: string, purposes: string[], rows = cash) =>
     rows
@@ -183,11 +260,40 @@ export async function dayCloseData(
     refunds: info.refunds,
   };
   const expected = computeDayClose({ ...components, counted_cash: 0 });
+  const periodEndDate = businessDate(periodEnd, timeZone);
+  // A first close on a dev/test till may have no `devices.created_at`; fall back
+  // to its earliest recorded activity instead of showing a span since 1970.
+  let earliestActivity: number | null = null;
+  if (periodStart <= 0) {
+    for (const rows of [
+      payments,
+      rawMoves,
+      rawExpenses,
+      periodSales.sales,
+      periodSales.refunds,
+    ]) {
+      for (const row of rows) {
+        const at = n(row.created_at);
+        if (at > 0 && (earliestActivity === null || at < earliestActivity)) {
+          earliestActivity = at;
+        }
+      }
+    }
+  }
+  const periodStartDate = businessDate(
+    periodStart > 0 ? periodStart : (earliestActivity ?? periodEnd),
+    timeZone,
+  );
+  const dayCount = inclusiveDayCount(periodStartDate, periodEndDate);
   return {
     components,
     deviceId,
     periodStart,
     periodEnd,
+    periodStartDate,
+    periodEndDate,
+    dayCount,
+    days: periodDayBreakdown(periodSales.sales, payments, timeZone),
     openingCash: components.opening_cash,
     firstClose: !last,
     lastClose: last,
