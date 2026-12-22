@@ -28,6 +28,7 @@ import { useToast } from '../components/Toast.tsx';
 import { emptyCart } from '../data/cart.ts';
 import { customerContactName } from '../data/customers.ts';
 import { getDb } from '../data/db.ts';
+import { shopLogoBitmap } from '../data/logoBitmap.ts';
 import { type PrinterKv, printerKind } from '../data/receipt.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import {
@@ -336,15 +337,13 @@ export function CustomerStatement({
       false,
     );
   const fullMeta = async () => {
-    const [full, logoRow] = await Promise.all([
+    const [full, logo] = await Promise.all([
       fullStatement(),
-      effectiveShowLogo
-        ? getDb().kv.get('logo_bitmap')
-        : Promise.resolve(undefined),
+      effectiveShowLogo ? shopLogoBitmap(getDb()) : Promise.resolve(null),
     ]);
     return {
       ...statementMetaHeader(),
-      logo: (logoRow?.value ?? null) as RasterSource | null,
+      logo,
       rows: mapRows(full),
       openingBalance: full.openingBalance,
     };

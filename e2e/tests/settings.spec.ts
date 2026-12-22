@@ -291,8 +291,13 @@ test.describe('Settings (T-050)', () => {
         return shop?.logo_key ?? null;
       })
       .toMatch(/^shop\/logo-[0-9a-f]{64}\.png$/u);
-    const saved = await idbAll<{ key: string }>(page, 'kv');
-    expect(saved.some((row) => row.key === 'logo_bitmap')).toBe(true);
+    const saved = await idbAll<{ key: string; value: { format?: string } }>(
+      page,
+      'kv',
+    );
+    const logoRow = saved.find((row) => row.key === 'logo_bitmap');
+    expect(logoRow).toBeDefined();
+    expect(logoRow?.value.format).toBe('rgba');
 
     await page.goto('/bikri/settings/activity');
     await page.goto('/bikri/settings/shop');

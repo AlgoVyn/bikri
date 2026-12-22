@@ -59,5 +59,38 @@ export function supplierEntryDescriptionShort(
   return supplierEntryDescription(t, row);
 }
 
+export type SupplierStatementExportRow = {
+  date: string;
+  dateShort: string;
+  description: string;
+  descriptionShort: string;
+  got: number;
+  paid: number;
+  balance: number;
+  items?: SupplierStatementEntry['items'];
+  reference: string;
+};
+
+/**
+ * Statement/export rows for the A4 and thermal statement builders. Keep both the full
+ * and compact fields: the A4 renderer reads `date`/`description`; the thermal slip
+ * reads `dateShort`/`descriptionShort`.
+ */
+export function supplierStatementExportRows(
+  rows: readonly SupplierStatementExportRow[],
+) {
+  return rows.map((row) => ({
+    date: row.date,
+    dateShort: row.dateShort,
+    description: row.description,
+    descriptionShort: row.descriptionShort,
+    reference: row.reference,
+    debit: row.got,
+    credit: row.paid,
+    balance: row.balance,
+    items: row.items,
+  }));
+}
+
 export { formatBusinessDate as dateText } from '../lib/date.ts';
 export { shortDateText } from '../lib/udhaarFormat.ts';

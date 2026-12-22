@@ -4,7 +4,9 @@ import {
   logoGsV0,
   packMono,
   prepareLogo,
+  prepareLogoColor,
   scaleToFit,
+  scaleToFitColor,
 } from './raster.ts';
 import type { RasterSource } from './types.ts';
 
@@ -208,6 +210,42 @@ describe('logo preparation (06 §6)', () => {
     expect(scaled.format).toBe('gray');
     expect([scaled.width, scaled.height]).toEqual([2, 2]);
     expect([...scaled.data]).toEqual([0, 0, 0, 0]);
+  });
+
+  it('preserves RGBA colour when scaling and centering logos for previews/A4', () => {
+    const source: RasterSource = {
+      width: 2,
+      height: 1,
+      data: Uint8ClampedArray.from([255, 0, 0, 255, 0, 0, 255, 255]),
+      format: 'rgba',
+    };
+    expect(scaleToFitColor(source, 10, 10)).toBe(source);
+    const logo = prepareLogoColor(source, 8);
+    expect(logo).toMatchObject({ width: 8, height: 1, format: 'rgba' });
+    const white = [255, 255, 255, 255];
+    expect([...logo.data]).toEqual([
+      ...white,
+      ...white,
+      ...white,
+      255,
+      0,
+      0,
+      255,
+      0,
+      0,
+      255,
+      255,
+      ...white,
+      ...white,
+      ...white,
+    ]);
+    expect(
+      scaleToFitColor(
+        gray(4, 2, () => 0),
+        2,
+        2,
+      ).format,
+    ).toBe('gray');
   });
 
   it('rejects a NaN target and a truncated same-size gray buffer', () => {

@@ -495,7 +495,7 @@
       "entry_opening": "Purana hisab",
       "entry_paid": "Ada · {{method}}",
       "entry_refund": "Raqam wapas mili · {{method}}",
-      "entry_delivery_short": "Delivery {{invoice}}",
+      "entry_delivery_short": "{{invoice}}",
       "entry_return_short": "Return {{count}}",
       "entry_return": "{{count}} items wapas · {{reason}}",
       "entry_return_one": "{{count}} item wapas · {{reason}}",

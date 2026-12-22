@@ -12,7 +12,7 @@ import {
   type RasterRenderer,
   type RasterSource,
   renderReceiptHtml,
-  scaleToFit,
+  scaleToFitColor,
 } from '@bikri/printer';
 import { deviceInfo } from '../data/localTenant.ts';
 import { shopLogoBitmap } from '../data/logoBitmap.ts';
@@ -134,7 +134,7 @@ export async function printBlocks(
   // every transport (raw ESC/POS, agent PNG, system HTML) gets the same size.
   const logo =
     storedLogo && options.logoWidthPct !== undefined
-      ? scaleToFit(
+      ? scaleToFitColor(
           storedLogo,
           Math.max(
             1,
@@ -187,7 +187,7 @@ export async function printBlocks(
     // gets the same height cap (and the same 60% default width) as ESC/POS.
     const systemLogo =
       logo && printer.print_logo !== false
-        ? scaleToFit(
+        ? scaleToFitColor(
             logo,
             Math.max(
               1,

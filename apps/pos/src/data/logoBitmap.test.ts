@@ -13,6 +13,12 @@ afterEach(dropTestDbs);
 const bitmap = {
   width: 2,
   height: 1,
+  data: new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 255]),
+  format: 'rgba' as const,
+};
+const legacyGray = {
+  width: 2,
+  height: 1,
   data: new Uint8Array([0, 255]),
   format: 'gray' as const,
 };
@@ -38,7 +44,7 @@ describe('shop logo bitmap repair', () => {
     expect((await db.kv.get(LOGO_BITMAP_KEY))?.value).toMatchObject({
       width: 2,
       height: 1,
-      format: 'gray',
+      format: 'rgba',
     });
     expect((await db.kv.get(LOGO_BITMAP_SOURCE_KEY))?.value).toBe(logoKey);
     // A second call is a cheap no-op and makes no file read.
@@ -65,9 +71,71 @@ describe('shop logo bitmap repair', () => {
     expect((await db.kv.get(LOGO_BITMAP_SOURCE_KEY))?.value).toBe(logoKey);
   });
 
+  it('upgrades a legacy grey bitmap to colour from the cached PNG or queued upload', async () => {
+    const db = await shop('logo-grey');
+    await db.kv.bulkPut([
+      { key: LOGO_BITMAP_KEY, value: legacyGray },
+      { key: LOGO_BITMAP_SOURCE_KEY, value: logoKey },
+    ]);
+    const readBlob = vi.fn(
+      async () => new Blob(['png'], { type: 'image/png' }),
+    );
+    expect(
+      await ensureShopLogoBitmap(db, {
+        readBlob,
+        convert: async () => bitmap,
+      }),
+    ).toBe(true);
+    expect(readBlob).toHaveBeenCalledTimes(1);
+    expect((await db.kv.get(LOGO_BITMAP_KEY))?.value).toMatchObject({
+      format: 'rgba',
+    });
+    const upgraded = (await db.kv.get(LOGO_BITMAP_KEY))?.value as
+      | { data: ArrayLike<number> }
+      | undefined;
+    expect(upgraded).toBeDefined();
+    expect(Array.from(upgraded?.data ?? [])).toEqual([...bitmap.data]);
+    // Once RGBA, the same source key is a no-op.
+    expect(
+      await ensureShopLogoBitmap(db, {
+        readBlob,
+        convert: async () => bitmap,
+      }),
+    ).toBe(false);
+    expect(readBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads a queued logo blob when the cache has no PNG', async () => {
+    const db = await shop('logo-queued');
+    await db.kv.bulkPut([
+      { key: LOGO_BITMAP_KEY, value: legacyGray },
+      { key: LOGO_BITMAP_SOURCE_KEY, value: logoKey },
+    ]);
+    await db.file_queue.add({
+      kind: 'logo',
+      target_id: 'shop',
+      blob: new Blob(['png'], { type: 'image/png' }),
+      sha256: 'abc',
+      status: 'pending',
+    });
+    let converted = false;
+    expect(
+      await ensureShopLogoBitmap(db, {
+        convert: async () => {
+          converted = true;
+          return bitmap;
+        },
+      }),
+    ).toBe(true);
+    expect(converted).toBe(true);
+    expect((await db.kv.get(LOGO_BITMAP_KEY))?.value).toMatchObject({
+      format: 'rgba',
+    });
+  });
+
   it('keeps the existing bitmap when download or conversion fails', async () => {
     const db = await shop('logo-fail');
-    await db.kv.put({ key: LOGO_BITMAP_KEY, value: bitmap });
+    await db.kv.put({ key: LOGO_BITMAP_KEY, value: legacyGray });
     await db.kv.put({
       key: LOGO_BITMAP_SOURCE_KEY,
       value: 'shop/logo-old.png',
@@ -100,7 +168,7 @@ describe('shop logo bitmap repair', () => {
   it('removes the bitmap when the shop no longer has a logo_key', async () => {
     const db = await shop('logo-removed', { logo_key: null });
     await db.kv.bulkPut([
-      { key: LOGO_BITMAP_KEY, value: bitmap },
+      { key: LOGO_BITMAP_KEY, value: legacyGray },
       { key: LOGO_BITMAP_SOURCE_KEY, value: logoKey },
     ]);
     expect(await ensureShopLogoBitmap(db)).toBe(true);
@@ -128,7 +196,10 @@ describe('shop logo bitmap repair', () => {
   it('returns the stored bitmap and repairs an absent one without touching the network', async () => {
     const db = await shop('logo-read');
     await db.kv.put({ key: LOGO_BITMAP_KEY, value: bitmap });
-    expect(await shopLogoBitmap(db)).toMatchObject({ width: 2 });
+    expect(await shopLogoBitmap(db)).toMatchObject({
+      width: 2,
+      format: 'rgba',
+    });
     await db.kv.delete(LOGO_BITMAP_KEY);
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     expect(await shopLogoBitmap(db)).toBeNull();

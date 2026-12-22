@@ -40,12 +40,13 @@ function Gate() {
   useAutoLock(enrolled && !revoked);
   // T-033/T-036: sync runs whenever this browser holds a device token for the open shop.
   useEffect(() => {
-    if (!db || !enrolled || revoked || initialSyncPending) return;
+    if (!db || revoked || initialSyncPending) return;
+    // Repair a missing or legacy-grey local logo bitmap from the synced logo_key and
+    // cached/queued PNG even before the first sync cycle finishes (and in the dev shop).
+    void ensureShopLogoBitmap(db).catch(() => undefined);
+    if (!enrolled) return;
     let engine: SyncEngine | null = null;
     let cancelled = false;
-    // Repair a missing local logo bitmap from the synced logo_key/cached PNG even
-    // before the first sync cycle finishes (or offline from the file cache).
-    void ensureShopLogoBitmap(db).catch(() => undefined);
     void import('../sync/engine.ts')
       .then((m) => m.SyncEngine.start(db))
       .then((e) => {
