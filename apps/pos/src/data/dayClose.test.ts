@@ -203,13 +203,50 @@ describe('day close (T-047)', () => {
     const data = await dayCloseData(db, 'dev-1', NOW);
     expect(data).toMatchObject({
       openingCash: 100000,
-      periodStartDate: startDate,
+      // The prior close covered startDate; the unclosed business dates are
+      // yesterday (middleDate) and today.
+      periodStartDate: middleDate,
       periodEndDate: TODAY,
-      dayCount: 3,
+      dayCount: 2,
       days: [
         { date: startDate, bills: 1, sales: 150000, cashSales: 100000 },
         { date: middleDate, bills: 1, sales: 250000, cashSales: 200000 },
       ],
+    });
+  });
+
+  it('counts a normal next-day close as one day and a same-day re-close as one day', async () => {
+    const { db } = await setup('daily-close');
+    const yesterday = NOW - 86_400_000;
+    await db.day_closes.add({
+      id: 'yesterday-close',
+      device_id: 'dev-1',
+      business_date: businessDate(yesterday, TZ),
+      period_start: 0,
+      period_end: yesterday,
+      counted_cash: 0,
+      created_at: yesterday,
+    } as never);
+    const nextDay = await dayCloseData(db, 'dev-1', NOW);
+    expect(nextDay).toMatchObject({
+      periodStartDate: TODAY,
+      periodEndDate: TODAY,
+      dayCount: 1,
+    });
+    await db.day_closes.add({
+      id: 'today-close',
+      device_id: 'dev-1',
+      business_date: TODAY,
+      period_start: yesterday,
+      period_end: NOW - 60_000,
+      counted_cash: 0,
+      created_at: NOW - 60_000,
+    } as never);
+    const sameDay = await dayCloseData(db, 'dev-1', NOW);
+    expect(sameDay).toMatchObject({
+      periodStartDate: TODAY,
+      periodEndDate: TODAY,
+      dayCount: 1,
     });
   });
 

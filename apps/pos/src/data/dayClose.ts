@@ -1,4 +1,9 @@
-import { businessDate, computeDayClose, type DayCloseInput } from '@bikri/core';
+import {
+  addDays,
+  businessDate,
+  computeDayClose,
+  type DayCloseInput,
+} from '@bikri/core';
 import type { BikriDb, SyncedRow } from '@bikri/db';
 import type { DayCloseReceipt } from '@bikri/printer';
 import type { Table } from 'dexie';
@@ -261,30 +266,46 @@ export async function dayCloseData(
   };
   const expected = computeDayClose({ ...components, counted_cash: 0 });
   const periodEndDate = businessDate(periodEnd, timeZone);
-  // A first close on a dev/test till may have no `devices.created_at`; fall back
-  // to its earliest recorded activity instead of showing a span since 1970.
-  let earliestActivity: number | null = null;
-  if (periodStart <= 0) {
-    for (const rows of [
-      payments,
-      rawMoves,
-      rawExpenses,
-      periodSales.sales,
-      periodSales.refunds,
-    ]) {
-      for (const row of rows) {
-        const at = n(row.created_at);
-        if (at > 0 && (earliestActivity === null || at < earliestActivity)) {
-          earliestActivity = at;
+  let periodStartDate: string;
+  let dayCount: number;
+  if (last) {
+    // The previous close covered its own business date; count only the unclosed
+    // business dates after it. A normal next-day close is one day, not the two
+    // calendar dates its timestamp span touches.
+    const firstOpenDate = addDays(businessDate(periodStart, timeZone), 1);
+    if (firstOpenDate <= periodEndDate) {
+      periodStartDate = firstOpenDate;
+      dayCount = inclusiveDayCount(firstOpenDate, periodEndDate);
+    } else {
+      periodStartDate = periodEndDate;
+      dayCount = 1;
+    }
+  } else {
+    // A first close on a dev/test till may have no `devices.created_at`; fall back
+    // to its earliest recorded activity instead of showing a span since 1970.
+    let earliestActivity: number | null = null;
+    if (periodStart <= 0) {
+      for (const rows of [
+        payments,
+        rawMoves,
+        rawExpenses,
+        periodSales.sales,
+        periodSales.refunds,
+      ]) {
+        for (const row of rows) {
+          const at = n(row.created_at);
+          if (at > 0 && (earliestActivity === null || at < earliestActivity)) {
+            earliestActivity = at;
+          }
         }
       }
     }
+    periodStartDate = businessDate(
+      periodStart > 0 ? periodStart : (earliestActivity ?? periodEnd),
+      timeZone,
+    );
+    dayCount = inclusiveDayCount(periodStartDate, periodEndDate);
   }
-  const periodStartDate = businessDate(
-    periodStart > 0 ? periodStart : (earliestActivity ?? periodEnd),
-    timeZone,
-  );
-  const dayCount = inclusiveDayCount(periodStartDate, periodEndDate);
   return {
     components,
     deviceId,

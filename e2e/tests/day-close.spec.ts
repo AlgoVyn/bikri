@@ -207,7 +207,7 @@ test.describe('Day close (T-047)', () => {
 
     await page.reload();
     await expect(page.getByTestId('day-close-multi-day')).toBeVisible();
-    await expect(page.getByTestId('day-close-covers')).toContainText('3 days');
+    await expect(page.getByTestId('day-close-covers')).toContainText('2 days');
     const breakdown = page.getByTestId('day-close-day-breakdown');
     await expect(breakdown.locator('tbody tr')).toHaveCount(2);
     await expect(breakdown).toContainText('Rs 1,000');
@@ -232,12 +232,12 @@ test.describe('Day close (T-047)', () => {
     await counted(page, '3000');
     await page.getByRole('button', { name: 'Close day' }).click();
     const confirm = page.getByRole('dialog', {
-      name: 'Close 3 days together?',
+      name: 'Close 2 days together?',
     });
     await expect(confirm).toBeVisible();
-    await expect(confirm).toContainText('3 days');
+    await expect(confirm).toContainText('2 days');
     await confirm
-      .getByRole('button', { name: 'Close 3 days together' })
+      .getByRole('button', { name: 'Close 2 days together' })
       .click();
     await expect(page.getByTestId('day-closed')).toBeVisible();
     const closes = await idbAll<{
@@ -264,7 +264,62 @@ test.describe('Day close (T-047)', () => {
     ).toBeVisible();
     await expect(page.getByText('نقد گنیں')).toBeVisible();
     await expect(page.getByTestId('day-close-multi-day')).toBeVisible();
-    await expect(page.getByTestId('day-close-covers')).toContainText('3 دن');
+    await expect(page.getByTestId('day-close-covers')).toContainText('2 دن');
     await expectNoHorizontalScroll(page);
+  });
+
+  test('a normal next-day close is one day and closes without a multi-day confirmation', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/day-close');
+    const device = (
+      await idbAll<{ key: string; value: { id: string } }>(page, 'kv')
+    ).find((row) => row.key === 'device')?.value;
+    if (!device) throw new Error('missing device');
+    const DAY = 86_400_000;
+    const now = Date.now();
+    const dateOf = (at: number) =>
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi' }).format(
+        new Date(at),
+      );
+    const yesterday = now - DAY;
+    await idbPut(page, 'day_closes', {
+      id: 'yesterday-close',
+      device_id: device.id,
+      business_date: dateOf(yesterday),
+      period_start: 0,
+      period_end: yesterday,
+      opening_cash: 0,
+      counted_cash: 0,
+      expected_cash: 0,
+      difference: 0,
+      created_at: yesterday,
+    });
+    await idbPut(page, 'sales', {
+      id: 'today-sale',
+      status: 'paid',
+      total: 100000,
+      udhaar_amount: 0,
+      device_id: device.id,
+      business_date: dateOf(now),
+      created_at: now,
+    });
+    await idbPut(page, 'payments', {
+      id: 'today-cash',
+      direction: 'in',
+      method: 'cash',
+      purpose: 'sale',
+      amount: 100000,
+      device_id: device.id,
+      business_date: dateOf(now),
+      created_at: now,
+    });
+
+    await page.reload();
+    await expect(page.getByTestId('day-close-multi-day')).toHaveCount(0);
+    await counted(page, '1000');
+    await page.getByRole('button', { name: 'Close day' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('day-closed')).toBeVisible();
   });
 });

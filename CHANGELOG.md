@@ -2,6 +2,12 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.55] — 2026-12-22
+
+### Day-close day count counts unclosed business dates
+- **Day close:** covered dates now start the business date after the previous close, so a normal next-day close or same-day re-close counts as one day and no longer shows the multi-day warning or confirmation. Past dates missed after the previous close still count toward `dayCount`, and a first close still starts at enrolment/earliest activity.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.54] — 2026-12-22
 
 ### Failed print jobs can be cancelled from Recent prints
