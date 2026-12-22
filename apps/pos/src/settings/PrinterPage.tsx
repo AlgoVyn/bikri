@@ -223,6 +223,13 @@ function PrinterPageContent() {
     update(switchedPrinter(printer ?? {}, next, agentHealth));
   };
   const lastFailed = latestUnresolvedFailed(jobs.map((entry) => entry.job));
+  const cancelJob = (id: string) => {
+    void cancelPrintJob(getDb(), id)
+      .then((cancelled) => {
+        if (cancelled) toast.push(t('printer.cancelled'), 'info');
+      })
+      .catch(() => toast.push(t('errors.generic'), 'error'));
+  };
   const where =
     printer?.transport === 'usb'
       ? (printer.usb?.name ?? 'USB')
@@ -638,20 +645,11 @@ function PrinterPageContent() {
                       {t('done.retry')}
                     </button>
                   ) : null}
-                  {job.status === 'queued' ? (
+                  {job.status === 'queued' || job.status === 'failed' ? (
                     <button
                       type="button"
                       className={buttonQuiet}
-                      onClick={() => {
-                        void cancelPrintJob(getDb(), job.id)
-                          .then((cancelled) => {
-                            if (cancelled)
-                              toast.push(t('printer.cancelled'), 'info');
-                          })
-                          .catch(() =>
-                            toast.push(t('errors.generic'), 'error'),
-                          );
-                      }}
+                      onClick={() => cancelJob(job.id)}
                     >
                       {t('printer.cancel')}
                     </button>

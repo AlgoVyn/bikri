@@ -342,7 +342,7 @@ REQ-B15: the sale is committed to IndexedDB **before** any print attempt. Only t
 2. Print service picks jobs FIFO; status `printing`; timeout 8 s per job (a serial job's write timeout scales to the payload at the configured baud rate plus 1 s).
 3. Success → `done`. Failure → `failed` with error code (`NO_PRINTER`, `PERMISSION`, `DISCONNECTED`, `TIMEOUT`, `PAPER_OUT` if status known).
 4. UI on failure: a non-blocking toast "Receipt didn't print — <reason>" with **Retry** and **Print later**; the success sheet stays usable for the next sale.
-5. Settings → Printer → Recent prints lists the last 50 jobs with Retry for failed jobs and Cancel for jobs still **Waiting**. A job left in `printing` by a closed tab is marked `INTERRUPTED` on the next start and can be retried. Cancelling deletes only that local queued job; a job that has started printing cannot be cancelled. The section also offers Cancel waiting (N) for all queued jobs.
+5. Settings → Printer → Recent prints lists the last 50 jobs with Retry and Cancel print for failed jobs, and Cancel print for jobs still **Waiting**. A job left in `printing` by a closed tab is marked `INTERRUPTED` on the next start and can be retried or cancelled. Cancelling deletes only that local job (waiting or failed); a job that has started printing cannot be cancelled. Cancelling a failed job clears its failed-print indicator, Home attention and retry entry until the document is printed again; the document remains printable from its screen. The section also offers Cancel waiting (N) for all queued jobs.
 6. Reprint from Sales → bill detail at any time; reprints print `REPRINT` under the title.
 
 ## 10. Tests

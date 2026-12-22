@@ -56,7 +56,7 @@ Opens the Sell screen in a new cart tab prefilled with the original lines, custo
 2. Cancelling a cash bill adds a cash `payments` out row (purpose void) that appears in day close "Refunds & cancelled bills".
 3. Reissue creates a new invoice number; the original shows VOID + link; reports count only the new one.
 4. Export CSV of 7 days has one row per bill with columns `invoice_no,date,time,customer,items,subtotal,discounts,tax,total,cash,card,bank_wallet,udhaar,refunded,status,cashier,device`; the `status` values are `completed`, `part_refunded`, `refunded` and `cancelled`.
-5. A bill with a failed print shows the red icon until a reprint succeeds.
+5. A bill with a failed print shows the red icon until a reprint succeeds or the failed job is cancelled in Settings → Printer → Recent prints; the bill itself stays printable.
 6. Owner records a missed cash sale for yesterday: it appears under yesterday with a **Late** badge, the cashier filter finds it, the bill detail shows the reason, and the day close of the original till is unchanged.
 7. A cashier/manager cannot see `Record past sale`; a future date is refused and an old date is accepted; cancelling the dialog or the cart writes nothing.
 8. The receipt of a backdated bill prints the sale date and `RECORDED LATE`, not the entry date.

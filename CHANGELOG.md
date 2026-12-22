@@ -2,6 +2,13 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.54] — 2026-12-22
+
+### Failed print jobs can be cancelled from Recent prints
+- **Printer → Recent prints:** failed jobs now show `Cancel print` beside `Retry`; cancelling removes the failed queue entry and clears the failed-print indicator, Home attention and retry entry. The bill or document remains printable from its own screen.
+- **Queue rule:** `cancelPrintJob` accepts `queued` and `failed` jobs; printing and done jobs are unchanged, and `Cancel waiting (N)` still cancels only queued jobs.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.53] — 2026-12-22
 
 ### Multi-day open periods are explicit on Day close and Home

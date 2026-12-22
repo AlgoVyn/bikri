@@ -49,14 +49,14 @@ export async function retryPrintJob(
   });
 }
 
-/** Drops one waiting job; reports whether it was still cancellable. */
+/** Drops one waiting or failed job; reports whether it was still cancellable. */
 export async function cancelPrintJob(
   db: BikriDb,
   id: string,
 ): Promise<boolean> {
   return db.transaction('rw', db.print_jobs, async () => {
     const job = await db.print_jobs.get(id);
-    if (job?.status !== 'queued') return false;
+    if (job?.status !== 'queued' && job?.status !== 'failed') return false;
     await db.print_jobs.delete(id);
     return true;
   });
