@@ -147,7 +147,7 @@ export function MasterDetail({
             data-list-scroll
             className={
               fixed
-                ? 'bikri-scrollbar min-h-0 flex-1 overflow-y-auto'
+                ? 'bikri-scrollbar relative min-h-0 flex-1 overflow-y-auto'
                 : 'min-w-0'
             }
           >
@@ -163,7 +163,7 @@ export function MasterDetail({
           <div
             className={
               fixed
-                ? 'bikri-scrollbar min-h-0 flex-1 overflow-y-auto'
+                ? 'bikri-scrollbar relative min-h-0 flex-1 overflow-y-auto'
                 : 'min-w-0'
             }
           >

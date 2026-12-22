@@ -258,6 +258,97 @@ test.describe('desktop master–detail', () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test('udhaar: long customer list and khata keep only the two pane scrollbars', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/udhaar');
+    const targetId = await page.evaluate(async () => {
+      const id = await window.__bikriTest?.seedCustomer({
+        name: 'Long History Customer',
+        phone: '03001234567',
+        balance: 500000,
+      });
+      for (let i = 0; i < 29; i += 1) {
+        await window.__bikriTest?.seedCustomer({
+          name: `Customer ${String(i).padStart(2, '0')}`,
+          phone: '03001234567',
+          balance: 100000,
+        });
+      }
+      return id ?? '';
+    });
+    expect(targetId).not.toBe('');
+    await page.evaluate(async (customerId) => {
+      const open = indexedDB.open(
+        `bikri-${localStorage.getItem('bikri.active_tenant') ?? 'dev'}`,
+      );
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+      });
+      const now = Date.now();
+      const tx = db.transaction('ledger_entries', 'readwrite');
+      const store = tx.objectStore('ledger_entries');
+      for (let i = 0; i < 80; i += 1) {
+        const at = now - (100 - i) * 86_400_000;
+        store.add({
+          id: `E2ELEDGER${String(i).padStart(17, '0')}`,
+          party_type: 'customer',
+          party_id: customerId,
+          amount: i % 2 === 0 ? 50000 : -20000,
+          source_type: 'adjustment',
+          source_id: null,
+          note: i % 2 === 0 ? `Credit sale · INV-D-${i}` : 'Payment · Cash',
+          branch_id: 'br-1',
+          device_id: 'dev-1',
+          staff_id: 'st-1',
+          business_date: new Date(at).toISOString().slice(0, 10),
+          created_at: at,
+        });
+      }
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+    }, targetId);
+    await page.reload();
+    await expect(page.getByTestId('udhaar-list-header')).toBeVisible();
+    await page.getByRole('link', { name: /Long History Customer/ }).click();
+    const detail = page.getByTestId('udhaar-detail');
+    await expect(detail).toBeVisible();
+    await expect
+      .poll(() => detail.locator('tbody tr').count())
+      .toBeGreaterThan(80);
+    const layout = await page.evaluate(() => {
+      const scrollers = [...document.querySelectorAll('*')].filter((el) => {
+        const style = getComputedStyle(el);
+        const oy = style.overflowY;
+        return (
+          (oy === 'auto' || oy === 'scroll') &&
+          style.scrollbarWidth !== 'none' &&
+          el.scrollHeight > el.clientHeight + 1
+        );
+      });
+      window.scrollTo(0, 500);
+      return {
+        docHeight: document.documentElement.scrollHeight,
+        viewportHeight: window.innerHeight,
+        scrollY: window.scrollY,
+        scrollers: scrollers.length,
+        masterScroller: Boolean(
+          document.querySelector(
+            '[data-testid="udhaar-master"] [data-list-scroll]',
+          ),
+        ),
+      };
+    });
+    expect(layout.masterScroller).toBe(true);
+    expect(layout.scrollers).toBe(2);
+    expect(layout.docHeight).toBeLessThanOrEqual(layout.viewportHeight + 1);
+    expect(layout.scrollY).toBe(0);
+  });
+
   test('suppliers: a ledger opens beside the list', async ({ page }) => {
     await openReadyShop(page, '/bikri/suppliers');
     await page.evaluate(async () => {
