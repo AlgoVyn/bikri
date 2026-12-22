@@ -59,6 +59,33 @@ describe('receipt picture (screens/07 AC 2)', () => {
     expect(rows.every((r) => r.height > 0)).toBe(true);
   });
 
+  it('keeps an RGBA shop logo in colour on the shared receipt image', () => {
+    const rows = receiptRows([{ t: 'logo' }], {
+      dots: 8,
+      charsPerLine: 8,
+      itemLayout: 'columns',
+      logo: {
+        width: 2,
+        height: 1,
+        format: 'rgba',
+        data: Uint8ClampedArray.from([255, 0, 0, 255, 0, 0, 255, 255]),
+      },
+    });
+    const row = rows[0];
+    if (row?.kind !== 'raster') throw new Error('no logo row');
+    expect(row.source.format).toBe('rgba');
+    expect(Array.from(row.source.data)).toContain(255);
+    expect(
+      Array.from(row.source.data).some(
+        (value, index, data) =>
+          index % 4 === 0 &&
+          value === 255 &&
+          data[index + 1] === 0 &&
+          data[index + 2] === 0,
+      ),
+    ).toBe(true);
+  });
+
   it('keeps centred Urdu centred and blends transparent logo pixels over white', () => {
     const centred = receiptRows(
       [{ t: 'text', text: 'رسید', align: 'center' }],

@@ -8,6 +8,7 @@ import type { BikriDb, FileQueueEntry, MasterRow, SyncedRow } from '@bikri/db';
 import { csvCell } from '../lib/csv.ts';
 import { parseJsonObject } from '../lib/jsonObject.ts';
 import { isBusinessDate } from './dates.ts';
+import { putFile } from './fileCache.ts';
 import { deviceInfo } from './localTenant.ts';
 import { LOGO_BITMAP_KEY, LOGO_BITMAP_SOURCE_KEY } from './logoBitmap.ts';
 import { type LogoData, SHOP_GOVT_ID_MAX } from './setup.ts';
@@ -791,4 +792,7 @@ export async function updateShopLogo(
     },
     { now, actor, tables: writeScope('shop', 'file_queue', 'audit_log') },
   );
+  if (logo && logoKey) {
+    await putFile(db.tenantId, logoKey, logo.png).catch(() => undefined);
+  }
 }

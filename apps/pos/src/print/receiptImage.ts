@@ -10,7 +10,7 @@ import {
   type ItemLayout,
   layOut,
   lineNeedsRtl,
-  prepareLogo,
+  prepareLogoColor,
   type RasterSource,
 } from '@bikri/printer';
 import { safeFilename } from '../lib/filename.ts';
@@ -75,7 +75,7 @@ export function receiptRows(blocks: Block[], options: ImageOptions): Row[] {
       }
       case 'logo':
         if (options.logo) {
-          const source = prepareLogo(options.logo, options.dots);
+          const source = prepareLogoColor(options.logo, options.dots);
           rows.push({ kind: 'raster', source, height: source.height + 8 });
         }
         break;

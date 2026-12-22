@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  centerOnWidth,
   encodeGsV0,
   logoGsV0,
   packMono,
   prepareLogo,
+  prepareLogoColor,
   scaleToFit,
+  scaleToFitColor,
 } from './raster.ts';
 import type { RasterSource } from './types.ts';
 
@@ -208,6 +211,64 @@ describe('logo preparation (06 §6)', () => {
     expect(scaled.format).toBe('gray');
     expect([scaled.width, scaled.height]).toEqual([2, 2]);
     expect([...scaled.data]).toEqual([0, 0, 0, 0]);
+  });
+
+  it('preserves RGBA colour when scaling and centering logos for previews/A4', () => {
+    const source: RasterSource = {
+      width: 2,
+      height: 1,
+      data: Uint8ClampedArray.from([255, 0, 0, 255, 0, 0, 255, 255]),
+      format: 'rgba',
+    };
+    expect(scaleToFitColor(source, 10, 10)).toBe(source);
+    const logo = prepareLogoColor(source, 8);
+    expect(logo).toMatchObject({ width: 8, height: 1, format: 'rgba' });
+    const white = [255, 255, 255, 255];
+    expect([...logo.data]).toEqual([
+      ...white,
+      ...white,
+      ...white,
+      255,
+      0,
+      0,
+      255,
+      0,
+      0,
+      255,
+      255,
+      ...white,
+      ...white,
+      ...white,
+    ]);
+    expect(
+      scaleToFitColor(
+        gray(4, 2, () => 0),
+        2,
+        2,
+      ).format,
+    ).toBe('gray');
+  });
+
+  it('downscales RGBA by averaging channels and validates colour targets', () => {
+    const data = new Uint8Array(4 * 2 * 4);
+    for (let y = 0; y < 2; y += 1) {
+      for (let x = 0; x < 4; x += 1) {
+        const offset = (y * 4 + x) * 4;
+        if (x < 2) data.set([255, 0, 0, 255], offset);
+        else data.set([0, 0, 255, 255], offset);
+      }
+    }
+    const source: RasterSource = { width: 4, height: 2, data, format: 'rgba' };
+    const scaled = scaleToFitColor(source, 2, 1);
+    expect(scaled).toMatchObject({ width: 2, height: 1, format: 'rgba' });
+    expect([...scaled.data]).toEqual([255, 0, 0, 255, 0, 0, 255, 255]);
+    expect(centerOnWidth(source, 4)).toBe(source);
+    expect(() => scaleToFitColor(source, Number.NaN, 10)).toThrow();
+    expect(() => scaleToFitColor(source, 2, 0)).toThrow();
+    expect(() =>
+      scaleToFitColor({ ...source, data: data.subarray(0, 4) }, 2, 2),
+    ).toThrow(/RGBA buffer length/);
+    expect(() => prepareLogoColor(source, 4)).toThrow(/dots/);
   });
 
   it('rejects a NaN target and a truncated same-size gray buffer', () => {

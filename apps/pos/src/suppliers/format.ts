@@ -50,13 +50,52 @@ export function supplierEntryDescriptionShort(
   t: TFunction,
   row: SupplierStatementEntry,
 ): string {
-  if (row.kind === 'purchase')
+  if (row.kind === 'purchase') {
+    const raw = (row.invoiceNo ?? '').trim();
+    const compact = shortDeliveryRef(raw);
+    // Generated/long references are compacted to fit narrow thermal rows; short
+    // supplier-entered invoice numbers keep the useful Delivery label.
+    if (raw && compact !== raw) return compact;
     return t('office.suppliers.entry_delivery_short', {
-      invoice: shortDeliveryRef(row.invoiceNo ?? ''),
+      invoice: raw || '—',
     });
+  }
   if (row.kind === 'return')
     return t('office.suppliers.entry_return_short', { count: row.lineCount });
   return supplierEntryDescription(t, row);
+}
+
+export type SupplierStatementExportRow = {
+  date: string;
+  dateShort: string;
+  description: string;
+  descriptionShort: string;
+  got: number;
+  paid: number;
+  balance: number;
+  items?: SupplierStatementEntry['items'];
+  reference: string;
+};
+
+/**
+ * Statement/export rows for the A4 and thermal statement builders. Keep both the full
+ * and compact fields: the A4 renderer reads `date`/`description`; the thermal slip
+ * reads `dateShort`/`descriptionShort`.
+ */
+export function supplierStatementExportRows(
+  rows: readonly SupplierStatementExportRow[],
+) {
+  return rows.map((row) => ({
+    date: row.date,
+    dateShort: row.dateShort,
+    description: row.description,
+    descriptionShort: row.descriptionShort,
+    reference: row.reference,
+    debit: row.got,
+    credit: row.paid,
+    balance: row.balance,
+    items: row.items,
+  }));
 }
 
 export { formatBusinessDate as dateText } from '../lib/date.ts';

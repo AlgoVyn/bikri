@@ -2,6 +2,13 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.51] — 2026-12-22
+
+### Supplier thermal references actually compact; colour shop logos
+- **Supplier thermal statements:** export rows now pass `dateShort`/`descriptionShort` to the thermal builder. Generated/long delivery references are compacted to the reference alone (`#XXXXXX` or the distinguishing tail) at the normal row font; short supplier-entered invoice numbers keep the `Delivery` label.
+- **Shop logo colour:** `kv.logo_bitmap` stores a colour RGBA bitmap; A4 documents/statements, shared receipt images/PDFs, system-print HTML and previews render it in colour, while thermal ESC/POS still dithers to 1-bit at print time. Legacy grey bitmaps upgrade automatically from the cached, queued or R2 PNG.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.50] — 2026-12-22
 
 ### Concise thermal delivery references and two-pane customer workspace scrollbars

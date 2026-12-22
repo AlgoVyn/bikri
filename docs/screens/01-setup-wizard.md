@@ -51,7 +51,7 @@ Hint text: "You'll use this PIN to unlock the till and to manage devices on this
 ### Step 3 — Receipt and tax
 | Field | Type | Default | Rules |
 |---|---|---|---|
-| Logo | image picker (PNG/JPG/SVG, ≤ 2 MB); a crop dialog selects the visible area (drag inside to move, a corner or edge handle to resize, outside to draw) | none | the selected area is resized to ≤ 576 px wide, stored to R2 via `file_queue`; preview shows the 1-bit dithered thermal look |
+| Logo | image picker (PNG/JPG/SVG, ≤ 2 MB); a crop dialog selects the visible area (drag inside to move, a corner or edge handle to resize, outside to draw) | none | the selected area is resized to ≤ 576 px wide, stored to R2 via `file_queue`; preview shows the colour logo at the receipt position |
 | Receipt header | textarea | empty (the receipt already prints the shop name and address above it, D-102) | ≤ 120 chars, up to 3 lines |
 | Receipt footer | textarea | "Shukriya! Phir tashreef laiye." | ≤ 160 chars, up to 3 lines |
 | Sales tax % | `MoneyInput`-like percent, 0–25, 2 decimals | 0 (tax off) | stored as bp; hint "Applied after discounts. 0 hides the tax line." |
@@ -84,7 +84,7 @@ Two cards: **Add one product** (inline form = product form from [08](08-products
 3. Phone `0300-1234567` is saved as `+923001234567`.
 4. PIN `1234` is rejected; mismatched confirm is rejected.
 5. Tax 17 is stored as `tax_rate_bp = 1700`; preview shows a "Sales tax 17%" line.
-6. Uploading a 3000 px logo stores an image ≤ 576 px wide; preview shows it dithered.
+6. Uploading a 3000 px logo stores an image ≤ 576 px wide; preview shows it in colour at the receipt position.
 7. Skipping step 4 lands on Home with zero products and the "Add your first product" empty state.
 8. After Finish, `/setup` redirects to `/`; a second browser enrolled later into the same shop never sees the wizard.
 9. Two shops set up on two browsers each get their own shop row, owner and logo; neither shop's Home, receipts or settings show the other's name, logo or data (E2E journey 21).

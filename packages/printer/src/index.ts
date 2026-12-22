@@ -66,7 +66,9 @@ export {
   type PackedBitmap,
   packMono,
   prepareLogo,
+  prepareLogoColor,
   scaleToFit,
+  scaleToFitColor,
 } from './raster.ts';
 export {
   type A4Labels,

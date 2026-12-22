@@ -26,6 +26,7 @@ import {
 import { SubpageHeader } from '../components/SubpageHeader.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
+import { shopLogoBitmap } from '../data/logoBitmap.ts';
 import { type PrinterKv, printerKind, waNumber } from '../data/receipt.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import {
@@ -56,6 +57,7 @@ import {
   supplierBalanceTone,
   supplierEntryDescription,
   supplierEntryDescriptionShort,
+  supplierStatementExportRows,
 } from './format.ts';
 import { PaySupplierDialog } from './PaySupplierDialog.tsx';
 import { SupplierDialog } from './SupplierDialog.tsx';
@@ -322,15 +324,7 @@ export function SupplierStatement({
     },
   });
   const mapExportRows = (list: ReturnType<typeof mapRows>) =>
-    list.map((row) => ({
-      date: row.date,
-      description: row.description,
-      reference: row.reference,
-      debit: row.got,
-      credit: row.paid,
-      balance: row.balance,
-      items: row.items,
-    }));
+    supplierStatementExportRows(list);
   const fullStatement = () =>
     supplierStatement(
       getDb(),
@@ -340,15 +334,13 @@ export function SupplierStatement({
       canSeeCosts,
     );
   const fullMeta = async () => {
-    const [full, logoRow] = await Promise.all([
+    const [full, logo] = await Promise.all([
       fullStatement(),
-      effectiveShowLogo
-        ? getDb().kv.get('logo_bitmap')
-        : Promise.resolve(undefined),
+      effectiveShowLogo ? shopLogoBitmap(getDb()) : Promise.resolve(null),
     ]);
     return {
       ...statementMetaHeader(),
-      logo: (logoRow?.value ?? null) as RasterSource | null,
+      logo,
       rows: mapExportRows(mapRows(full)),
       openingBalance: full.openingBalance,
     };

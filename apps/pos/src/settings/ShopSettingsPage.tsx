@@ -20,6 +20,7 @@ import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { getKv } from '../data/kv.ts';
 import { defaultBranch } from '../data/localTenant.ts';
+import { shopLogoBitmap } from '../data/logoBitmap.ts';
 import { type PrinterKv, receiptPaper } from '../data/receipt.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 import {
@@ -35,9 +36,9 @@ import {
 import { type LogoData, SHOP_GOVT_ID_MAX } from '../data/setup.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import {
-  ditheredPreview,
   isValidLogoFile,
   LogoError,
+  logoPreviewUrl,
   processLogo,
 } from '../lib/logo.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
@@ -120,8 +121,8 @@ function ShopForm() {
         return {
           shop: await db.shop.get('shop'),
           branch: await defaultBranch(db),
-          // `kv.logo_bitmap` stores the printer bitmap, not the upload's PNG/hash.
-          logo: await getKv<LogoData['bitmap'] | null>(db, 'logo_bitmap', null),
+          // `kv.logo_bitmap` stores the colour/legacy bitmap; lazily upgrade from cache.
+          logo: await shopLogoBitmap(db),
           printer: await getKv<PrinterKv | null>(db, 'printer', null),
         };
       }, undefined),
@@ -211,7 +212,7 @@ function ShopForm() {
       return;
     }
     try {
-      const previewUrl = ditheredPreview(logoBitmap);
+      const previewUrl = logoPreviewUrl(logoBitmap);
       cachedLogoPreview.current = { bitmap: logoBitmap, previewUrl };
       setLogoUrl(previewUrl);
     } catch {

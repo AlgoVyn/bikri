@@ -4,6 +4,7 @@ import type { SupplierStatementEntry } from '../data/suppliers.ts';
 import {
   supplierEntryDescription,
   supplierEntryDescriptionShort,
+  supplierStatementExportRows,
 } from './format.ts';
 
 const t = ((key: string, values?: Record<string, unknown>) => {
@@ -41,12 +42,40 @@ describe('supplier entry descriptions', () => {
   it('shows a concise delivery reference in the thermal statement', () => {
     expect(
       supplierEntryDescriptionShort(t, purchaseRow('BKR-20261221-K7M2Q9')),
-    ).toBe('Delivery #K7M2Q9');
+    ).toBe('#K7M2Q9');
     expect(supplierEntryDescriptionShort(t, purchaseRow('SUP-552'))).toBe(
       'Delivery SUP-552',
     );
     expect(supplierEntryDescriptionShort(t, purchaseRow(''))).toBe(
       'Delivery —',
     );
+  });
+
+  it('passes compact thermal fields through to statement meta rows', () => {
+    const mapped = supplierStatementExportRows([
+      {
+        date: '21 Dec 2026',
+        dateShort: '21/12/26',
+        description: 'Delivery #BKR-20261221-K7M2Q9, 2 items',
+        descriptionShort: '#K7M2Q9',
+        got: 240000,
+        paid: 0,
+        balance: 240000,
+        reference: '',
+      },
+    ]);
+    expect(mapped).toEqual([
+      {
+        date: '21 Dec 2026',
+        dateShort: '21/12/26',
+        description: 'Delivery #BKR-20261221-K7M2Q9, 2 items',
+        descriptionShort: '#K7M2Q9',
+        reference: '',
+        debit: 240000,
+        credit: 0,
+        balance: 240000,
+        items: undefined,
+      },
+    ]);
   });
 });

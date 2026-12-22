@@ -359,6 +359,72 @@ export function scaleToFit(
   return { width: targetWidth, height: targetHeight, data, format: 'gray' };
 }
 
+/**
+ * Downscale to fit while preserving colour. Gray inputs keep the exact gray path;
+ * RGBA inputs (shop logos for previews/A4) stay RGBA so colours survive. Never
+ * upscales. Thermal ESC/POS packing still converts to luma/dither separately.
+ */
+export function scaleToFitColor(
+  source: RasterSource,
+  maxWidth: number,
+  maxHeight: number,
+): RasterSource {
+  if (source.format === 'gray') return scaleToFit(source, maxWidth, maxHeight);
+  if (
+    !Number.isFinite(maxWidth) ||
+    !Number.isFinite(maxHeight) ||
+    maxWidth < 1 ||
+    maxHeight < 1
+  ) {
+    throw new Error('scale target must be positive');
+  }
+  assertSize(source.width, source.height);
+  const count = source.width * source.height;
+  if (source.data.length !== count * 4) {
+    throw new Error('RGBA buffer length does not match width*height*4');
+  }
+  const scale = Math.min(1, maxWidth / source.width, maxHeight / source.height);
+  const targetWidth = Math.max(1, Math.round(source.width * scale));
+  const targetHeight = Math.max(1, Math.round(source.height * scale));
+  if (targetWidth === source.width && targetHeight === source.height) {
+    return source;
+  }
+  const data = new Uint8Array(targetWidth * targetHeight * 4);
+  for (let y = 0; y < targetHeight; y += 1) {
+    const y0 = (y * source.height) / targetHeight;
+    const y1 = ((y + 1) * source.height) / targetHeight;
+    const yStart = Math.floor(y0);
+    const yEnd = Math.min(source.height, Math.max(yStart + 1, Math.ceil(y1)));
+    for (let x = 0; x < targetWidth; x += 1) {
+      const x0 = (x * source.width) / targetWidth;
+      const x1 = ((x + 1) * source.width) / targetWidth;
+      const xStart = Math.floor(x0);
+      const xEnd = Math.min(source.width, Math.max(xStart + 1, Math.ceil(x1)));
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      let total = 0;
+      for (let sy = yStart; sy < yEnd; sy += 1) {
+        for (let sx = xStart; sx < xEnd; sx += 1) {
+          const offset = (sy * source.width + sx) * 4;
+          r += source.data[offset] ?? 255;
+          g += source.data[offset + 1] ?? 255;
+          b += source.data[offset + 2] ?? 255;
+          a += source.data[offset + 3] ?? 255;
+          total += 1;
+        }
+      }
+      const out = (y * targetWidth + x) * 4;
+      data[out] = clampByte(r / total);
+      data[out + 1] = clampByte(g / total);
+      data[out + 2] = clampByte(b / total);
+      data[out + 3] = clampByte(a / total);
+    }
+  }
+  return { width: targetWidth, height: targetHeight, data, format: 'rgba' };
+}
+
 /** Place `source` on a white canvas `dots` wide. Extra space is split to the left. */
 export function centerOnWidth(
   source: RasterSource,
@@ -367,21 +433,34 @@ export function centerOnWidth(
   if (!Number.isInteger(dots) || dots < 1) {
     throw new Error('dots must be a positive integer');
   }
-  const gray = scaleToFit(source, source.width, source.height);
-  if (gray.width > dots) {
+  const scaled =
+    source.format === 'rgba'
+      ? scaleToFitColor(source, source.width, source.height)
+      : scaleToFit(source, source.width, source.height);
+  if (scaled.width > dots) {
     throw new Error('image is wider than the paper');
   }
-  if (gray.width === dots) {
-    return gray;
+  if (scaled.width === dots) {
+    return scaled;
   }
-  const data = new Uint8Array(dots * gray.height);
+  const x0 = Math.floor((dots - scaled.width) / 2);
+  if (scaled.format === 'rgba') {
+    const data = new Uint8Array(dots * scaled.height * 4);
+    data.fill(255);
+    const rowBytes = scaled.width * 4;
+    for (let y = 0; y < scaled.height; y += 1) {
+      const row = scaled.data.subarray(y * rowBytes, (y + 1) * rowBytes);
+      data.set(row, (y * dots + x0) * 4);
+    }
+    return { width: dots, height: scaled.height, data, format: 'rgba' };
+  }
+  const data = new Uint8Array(dots * scaled.height);
   data.fill(255);
-  const x0 = Math.floor((dots - gray.width) / 2);
-  for (let y = 0; y < gray.height; y += 1) {
-    const row = gray.data.subarray(y * gray.width, (y + 1) * gray.width);
+  for (let y = 0; y < scaled.height; y += 1) {
+    const row = scaled.data.subarray(y * scaled.width, (y + 1) * scaled.width);
     data.set(row, y * dots + x0);
   }
-  return { width: dots, height: gray.height, data, format: 'gray' };
+  return { width: dots, height: scaled.height, data, format: 'gray' };
 }
 
 /**
@@ -394,6 +473,22 @@ export function prepareLogo(source: RasterSource, dots: number): RasterSource {
   }
   const maxWidth = Math.max(1, Math.min(dots, Math.floor(dots * 0.6)));
   const scaled = scaleToFit(source, maxWidth, 120);
+  return centerOnWidth(scaled, dots);
+}
+
+/**
+ * Same geometry as `prepareLogo`, but keeps RGBA colour for screen previews,
+ * shared images and A4 documents. The thermal ESC/POS packer dithers it later.
+ */
+export function prepareLogoColor(
+  source: RasterSource,
+  dots: number,
+): RasterSource {
+  if (!Number.isInteger(dots) || dots < 8) {
+    throw new Error('dots must be an integer >= 8');
+  }
+  const maxWidth = Math.max(1, Math.min(dots, Math.floor(dots * 0.6)));
+  const scaled = scaleToFitColor(source, maxWidth, 120);
   return centerOnWidth(scaled, dots);
 }
 

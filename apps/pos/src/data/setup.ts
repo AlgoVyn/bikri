@@ -4,6 +4,8 @@ import {
   EXPENSE_CATEGORY_TEMPLATES,
   type MasterRow,
 } from '@bikri/db';
+import type { RasterSource } from '@bikri/printer';
+import { putFile } from './fileCache.ts';
 import { getKv, setKv } from './kv.ts';
 import { defaultBranch, deviceInfo } from './localTenant.ts';
 import { LOGO_BITMAP_KEY, LOGO_BITMAP_SOURCE_KEY } from './logoBitmap.ts';
@@ -32,8 +34,8 @@ export type LogoData = {
   /** PNG of the resized logo (≤ 576 px wide). */
   png: Blob;
   sha256: string;
-  /** Gray bitmap for the printer (`kv.logo_bitmap`). */
-  bitmap: { width: number; height: number; data: Uint8Array; format: 'gray' };
+  /** Color RGBA bitmap for previews/A4/thermal (`kv.logo_bitmap`). */
+  bitmap: RasterSource;
 };
 
 export type SetupInput = {
@@ -216,5 +218,8 @@ export async function finishSetup(
       ),
     },
   );
+  if (logo && logoKey) {
+    await putFile(db.tenantId, logoKey, logo.png).catch(() => undefined);
+  }
   return result;
 }

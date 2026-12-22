@@ -2,7 +2,7 @@ import type { BikriDb } from '@bikri/db';
 import type { RasterSource } from '@bikri/printer';
 import type { LogoData } from './setup.ts';
 
-/** Local printer bitmap for the shop logo and the `shop.logo_key` it came from. */
+/** Local colour logo bitmap for previews/A4/thermal and the `shop.logo_key` it came from. */
 export const LOGO_BITMAP_KEY = 'logo_bitmap';
 export const LOGO_BITMAP_SOURCE_KEY = 'logo_bitmap_key';
 
@@ -11,7 +11,7 @@ type LogoBitmap = LogoData['bitmap'];
 export type EnsureLogoBitmapDeps = {
   /** Local cache or remote download of the shop's PNG for `key`. */
   readBlob?: (db: BikriDb, key: string) => Promise<Blob | null>;
-  /** Convert the stored PNG into the greyscale printer bitmap. */
+  /** Convert the stored PNG into the color RGBA bitmap. */
   convert?: (blob: Blob) => Promise<LogoBitmap>;
   /** Default true. Print/preview paths disable this so a missing logo never stalls on HTTP. */
   allowNetwork?: boolean;
@@ -25,6 +25,18 @@ async function readLogoBlob(
   const { getFile } = await import('./fileCache.ts');
   const cached = await getFile(db.tenantId, key);
   if (cached !== null) return cached;
+  // A locally chosen logo waits in `file_queue` until uploaded/failed; keep its
+  // colour PNG available for the one-time grey→colour bitmap upgrade even offline.
+  const sha =
+    key.startsWith('shop/logo-') && key.endsWith('.png')
+      ? key.slice('shop/logo-'.length, -'.png'.length)
+      : null;
+  if (sha !== null) {
+    const match = await db.file_queue
+      .filter((entry) => entry.kind === 'logo' && entry.sha256 === sha)
+      .first();
+    if (match) return match.blob;
+  }
   if (!allowNetwork) return null;
   if (typeof navigator !== 'undefined' && navigator.onLine === false)
     return null;
@@ -69,7 +81,15 @@ export async function ensureShopLogoBitmap(
   }
   const sourceKey =
     typeof sourceRow?.value === 'string' ? sourceRow.value : null;
-  if (bitmapRow !== undefined && sourceKey === logoKey) return false;
+  const stored = bitmapRow?.value as RasterSource | undefined;
+  const hasColor =
+    stored?.format === 'rgba' &&
+    Number.isInteger(stored.width) &&
+    Number.isInteger(stored.height) &&
+    stored.width > 0 &&
+    stored.height > 0 &&
+    stored.data.length === stored.width * stored.height * 4;
+  if (hasColor && sourceKey === logoKey) return false;
 
   let blob: Blob | null;
   try {
@@ -109,9 +129,21 @@ export async function ensureShopLogoBitmap(
 export async function shopLogoBitmap(
   db: BikriDb,
 ): Promise<RasterSource | null> {
-  const stored = (await db.kv.get(LOGO_BITMAP_KEY))?.value;
-  if (stored) return stored as RasterSource;
+  const stored = (await db.kv.get(LOGO_BITMAP_KEY))?.value as
+    | RasterSource
+    | undefined;
+  if (stored?.format === 'rgba') return stored;
+  if (stored) {
+    const shop = await db.shop.get('shop');
+    if (typeof shop?.logo_key !== 'string' || shop.logo_key === '') {
+      return stored;
+    }
+  }
+  // Legacy grey bitmaps still print, but color-capable outputs need the RGBA
+  // converted from the PNG. Stay cache/queue-only here so printing never stalls.
   await ensureShopLogoBitmap(db, { allowNetwork: false });
-  const repaired = (await db.kv.get(LOGO_BITMAP_KEY))?.value;
-  return (repaired as RasterSource | undefined) ?? null;
+  const repaired = (await db.kv.get(LOGO_BITMAP_KEY))?.value as
+    | RasterSource
+    | undefined;
+  return repaired ?? stored ?? null;
 }
