@@ -274,7 +274,7 @@ describe('customer statement print details', () => {
             date: '21 Dec 2026',
             dateShort: '21/12/26',
             description: 'Delivery #BKR-20261221-K7M2Q9, 2 items',
-            descriptionShort: '#K7M2Q9',
+            descriptionShort: 'Delivery #K7M2Q9',
             debit: 240000,
             credit: 0,
             balance: 240000,
@@ -286,13 +286,13 @@ describe('customer statement print details', () => {
       charsPerLine: 48,
       itemLayout: 'columns',
     });
-    expect(text).toContain('21/12/26 - #K7M2Q9');
+    expect(text).toContain('21/12/26 - Delivery #K7M2Q9');
     expect(
-      text.split('\n').filter((line) => line.includes('#K7M2Q9')),
+      text.split('\n').filter((line) => line.includes('Delivery #K7M2Q9')),
     ).toHaveLength(1);
   });
 
-  it('keeps the concise supplier delivery row on one line at 58 mm without shrinking fonts', () => {
+  it('keeps the normal row font for a supplier delivery row at 58 mm', () => {
     const blocks = statementBlocks(
       statementMeta({
         rows: [
@@ -300,7 +300,7 @@ describe('customer statement print details', () => {
             date: '21 Dec 2026',
             dateShort: '21/12/26',
             description: 'Delivery #BKR-20261221-K7M2Q9, 2 items',
-            descriptionShort: '#K7M2Q9',
+            descriptionShort: 'Delivery #K7M2Q9',
             debit: 240000,
             credit: 0,
             balance: 240000,
@@ -311,20 +311,9 @@ describe('customer statement print details', () => {
     );
     expect(blocks).toContainEqual({
       t: 'pair',
-      left: '21/12/26 - #K7M2Q9',
+      left: '21/12/26 - Delivery #K7M2Q9',
       right: '+Rs 2,400',
     });
-    const text = renderReceiptText(blocks, {
-      charsPerLine: 32,
-      itemLayout: 'stacked',
-    });
-    expect(
-      text
-        .split('\n')
-        .filter(
-          (line) => line.includes('#K7M2Q9') && line.includes('+Rs 2,400'),
-        ),
-    ).toHaveLength(1);
   });
 
   it('truncates a product name by code points, not UTF-16 units', () => {

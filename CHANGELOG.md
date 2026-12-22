@@ -2,6 +2,12 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.52] — 2026-12-22
+
+### Supplier thermal delivery rows keep the Delivery label
+- **Supplier statements:** compact thermal delivery references now keep the localized `Delivery` label (`Delivery #XXXXXX` or the distinguishing tail) at the normal row font; short supplier invoice numbers keep the same label.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.51] — 2026-12-22
 
 ### Supplier thermal references actually compact; colour shop logos
