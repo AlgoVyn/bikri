@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  centerOnWidth,
   encodeGsV0,
   logoGsV0,
   packMono,
@@ -246,6 +247,28 @@ describe('logo preparation (06 §6)', () => {
         2,
       ).format,
     ).toBe('gray');
+  });
+
+  it('downscales RGBA by averaging channels and validates colour targets', () => {
+    const data = new Uint8Array(4 * 2 * 4);
+    for (let y = 0; y < 2; y += 1) {
+      for (let x = 0; x < 4; x += 1) {
+        const offset = (y * 4 + x) * 4;
+        if (x < 2) data.set([255, 0, 0, 255], offset);
+        else data.set([0, 0, 255, 255], offset);
+      }
+    }
+    const source: RasterSource = { width: 4, height: 2, data, format: 'rgba' };
+    const scaled = scaleToFitColor(source, 2, 1);
+    expect(scaled).toMatchObject({ width: 2, height: 1, format: 'rgba' });
+    expect([...scaled.data]).toEqual([255, 0, 0, 255, 0, 0, 255, 255]);
+    expect(centerOnWidth(source, 4)).toBe(source);
+    expect(() => scaleToFitColor(source, Number.NaN, 10)).toThrow();
+    expect(() => scaleToFitColor(source, 2, 0)).toThrow();
+    expect(() =>
+      scaleToFitColor({ ...source, data: data.subarray(0, 4) }, 2, 2),
+    ).toThrow(/RGBA buffer length/);
+    expect(() => prepareLogoColor(source, 4)).toThrow(/dots/);
   });
 
   it('rejects a NaN target and a truncated same-size gray buffer', () => {
