@@ -495,7 +495,7 @@
       "entry_opening": "Opening balance",
       "entry_paid": "Paid · {{method}}",
       "entry_refund": "Refund received · {{method}}",
-      "entry_delivery_short": "{{invoice}}",
+      "entry_delivery_short": "Delivery {{invoice}}",
       "entry_return_short": "Return {{count}}",
       "entry_return": "Returned {{count}} items · {{reason}}",
       "entry_return_one": "Returned {{count}} item · {{reason}}",

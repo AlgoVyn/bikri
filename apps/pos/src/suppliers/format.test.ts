@@ -11,7 +11,7 @@ const t = ((key: string, values?: Record<string, unknown>) => {
   if (key === 'office.suppliers.entry_delivery')
     return `Delivery #${String(values?.invoice)}, ${String(values?.count)} items`;
   if (key === 'office.suppliers.entry_delivery_short')
-    return String(values?.invoice);
+    return `Delivery ${String(values?.invoice)}`;
   return key;
 }) as unknown as TFunction;
 
@@ -44,9 +44,11 @@ describe('supplier entry descriptions', () => {
       supplierEntryDescriptionShort(t, purchaseRow('BKR-20261221-K7M2Q9')),
     ).toBe('#K7M2Q9');
     expect(supplierEntryDescriptionShort(t, purchaseRow('SUP-552'))).toBe(
-      'SUP-552',
+      'Delivery SUP-552',
     );
-    expect(supplierEntryDescriptionShort(t, purchaseRow(''))).toBe('—');
+    expect(supplierEntryDescriptionShort(t, purchaseRow(''))).toBe(
+      'Delivery —',
+    );
   });
 
   it('passes compact thermal fields through to statement meta rows', () => {

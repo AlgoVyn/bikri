@@ -32,10 +32,9 @@ async function readLogoBlob(
       ? key.slice('shop/logo-'.length, -'.png'.length)
       : null;
   if (sha !== null) {
-    const queued = await db.file_queue.toArray();
-    const match = queued.find(
-      (entry) => entry.kind === 'logo' && entry.sha256 === sha,
-    );
+    const match = await db.file_queue
+      .filter((entry) => entry.kind === 'logo' && entry.sha256 === sha)
+      .first();
     if (match) return match.blob;
   }
   if (!allowNetwork) return null;

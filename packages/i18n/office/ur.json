@@ -495,7 +495,7 @@
       "entry_opening": "پرانا حساب",
       "entry_paid": "ادا · {{method}}",
       "entry_refund": "رقم واپس ملی · {{method}}",
-      "entry_delivery_short": "{{invoice}}",
+      "entry_delivery_short": "ڈیلیوری {{invoice}}",
       "entry_return_short": "واپسی {{count}}",
       "entry_return": "{{count}} اشیاء واپس · {{reason}}",
       "entry_return_one": "{{count}} شے واپس · {{reason}}",
