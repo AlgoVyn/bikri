@@ -390,10 +390,8 @@ test.describe('Settings (T-050)', () => {
       const preview = page.getByTestId('receipt-preview');
       await expect(preview).toContainText('Starter Pack');
       await expect(preview).toContainText('Samsung A15 4/128');
-      await expect(preview).toContainText('Charger');
       await page.getByLabel(label).uncheck();
       await expect(preview).not.toContainText('Samsung A15 4/128');
-      await expect(preview).not.toContainText('Charger');
       await expect(preview).toContainText('Starter Pack');
       await expect
         .poll(async () => {

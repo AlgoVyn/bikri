@@ -83,24 +83,22 @@ export function previewBlocks(
     },
   );
   if (shop.show_bundle_items !== false) {
-    for (const name of ['Samsung A15 4/128', 'Charger']) {
-      if (itemLayout === 'stacked') {
-        blocks.push({
-          t: 'item',
-          name: `  ${name} x 1`,
-          qty: '',
-          amount: '',
-          breakdown: '',
-        });
-      } else {
-        blocks.push({
-          t: 'item',
-          name: `  ${name}`,
-          qty: '1',
-          amount: '',
-          breakdown: ' 1',
-        });
-      }
+    if (itemLayout === 'stacked') {
+      blocks.push({
+        t: 'item',
+        name: '  Samsung A15 4/128 x 1',
+        qty: '',
+        amount: '',
+        breakdown: '',
+      });
+    } else {
+      blocks.push({
+        t: 'item',
+        name: '  Samsung A15 4/128',
+        qty: '1',
+        amount: '',
+        breakdown: ' 1',
+      });
     }
   }
   blocks.push(
@@ -109,8 +107,8 @@ export function previewBlocks(
       t: 'pair',
       left:
         itemLayout === 'stacked'
-          ? labels.subtotalCount.replace('{n}', '2')
-          : labels.subtotalItems.replace('{n}', '2'),
+          ? labels.subtotalCount.replace('{n}', '1')
+          : labels.subtotalItem.replace('{n}', '1'),
       right: formatReceiptMoney(SAMPLE_PRICE),
     },
   );
