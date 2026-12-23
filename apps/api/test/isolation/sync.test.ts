@@ -80,6 +80,53 @@ describe('sync isolation', () => {
     expect(snap.get('sales')?.some((r) => aIds.has(String(r.id)))).toBe(false);
   });
 
+  it('I40: shop.show_bundle_items stays tenant-scoped on push and pull', async () => {
+    const a = await seedShop('Bundle flag A');
+    const b = await seedShop('Bundle flag B');
+    const rev =
+      (
+        await env.DB.prepare('SELECT rev FROM shop WHERE tenant_id = ?1')
+          .bind(a.tenantId)
+          .first<{ rev: number }>()
+      )?.rev ?? 1;
+    const res = await pushOk(a.admin, [
+      op(
+        'shop',
+        'upsert',
+        {
+          id: 'shop',
+          show_bundle_items: 0,
+          updated_by: IDS.owner,
+        },
+        { base_rev: rev, changed_fields: ['show_bundle_items'] },
+      ),
+    ]);
+    expect(res.results[0]).toMatchObject({ result: 'applied' });
+    const flags = await env.DB.prepare(
+      'SELECT tenant_id, show_bundle_items FROM shop WHERE tenant_id IN (?1, ?2) ORDER BY tenant_id',
+    )
+      .bind(a.tenantId, b.tenantId)
+      .all<{ tenant_id: string; show_bundle_items: number }>();
+    expect(
+      flags.results.map((row) => [row.tenant_id, row.show_bundle_items]),
+    ).toEqual([
+      [a.tenantId, 0],
+      [b.tenantId, 1],
+    ]);
+    const aChanges = await pullAll(a.till);
+    expect(
+      aChanges.find((change) => change.tbl === 'shop')?.row.show_bundle_items,
+    ).toBe(0);
+    const bChanges = await pullAll(b.till);
+    expect(bChanges.some((change) => change.tbl === 'shop')).toBe(false);
+    const bSnap = await env.DB.prepare(
+      'SELECT show_bundle_items FROM shop WHERE tenant_id = ?1',
+    )
+      .bind(b.tenantId)
+      .first<{ show_bundle_items: number }>();
+    expect(bSnap?.show_bundle_items).toBe(1);
+  });
+
   it('I2: B upserts a product id that exists in A → only B changes; A byte-identical', async () => {
     const a = await seedShop('Up A');
     const b = await seedShop('Up B');

@@ -173,6 +173,42 @@ describe('quotation receipt (screens/21 AC 5)', () => {
       expect(row.length).toBeLessThanOrEqual(32);
   });
 
+  it('shows only the priced bundle header when the shop hides bundle items', () => {
+    const lines = [
+      {
+        ...line,
+        name: 'Galaxy A15',
+        bundleGroup: 'g1',
+        bundleName: 'Starter Pack',
+        bundleQty: 1,
+        bundlePrice: 4550000,
+      },
+      {
+        ...line,
+        name: 'Earbuds',
+        unitPrice: 350000,
+        discount: 0,
+        net: 350000,
+        bundleGroup: 'g1',
+        bundleName: 'Starter Pack',
+        bundleQty: 1,
+        bundlePrice: 4550000,
+      },
+    ];
+    const text = renderReceiptText(
+      buildQuotationReceipt({
+        shop: { ...shop, showBundleItems: false },
+        quote: { ...quote, itemsQtyMilli: 2000, note: '' },
+        lines,
+      }),
+      { charsPerLine: 48, itemLayout: 'columns' },
+    );
+    expect(text).toMatch(/^Starter Pack +1 +Rs 45,500$/m);
+    expect(text).not.toContain('Galaxy A15');
+    expect(text).not.toContain('Earbuds');
+    expect(text).toContain('QUOTATION');
+  });
+
   it('prints one bundle header with component quantities and no component prices', () => {
     const text = renderReceiptText(
       buildQuotationReceipt({

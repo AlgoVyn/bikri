@@ -922,6 +922,8 @@ export type QuoteShareOptions = {
   language?: string;
   timeZone?: string;
   showShopName?: boolean;
+  /** Shop setting `show_bundle_items`; false keeps only the priced bundle header. */
+  showBundleItems?: boolean;
   labels?: QuoteShareLabels;
 };
 
@@ -977,10 +979,12 @@ export function quoteShareText(
         Number(first.bundle_qty ?? 0) * 1000,
       )}  ${format(total)}`,
     );
-    for (const component of groupLines)
-      blocks.push(
-        `  ${String(component.name_snapshot)} × ${qty(Number(component.qty_milli))}`,
-      );
+    if (options.showBundleItems !== false) {
+      for (const component of groupLines)
+        blocks.push(
+          `  ${String(component.name_snapshot)} × ${qty(Number(component.qty_milli))}`,
+        );
+    }
   }
   const subtotal = Number(quote.subtotal ?? quote.total ?? 0);
   const billDiscount = Number(quote.bill_discount ?? 0);

@@ -831,6 +831,12 @@ describe('quotes (D-305)', () => {
     expect(share).toContain('Starter Pack');
     expect(share).toContain('Galaxy A15');
     expect(share).toContain('Total');
+    const hiddenShare = quoteShareText(quote, lines, 'Bilal Mobile', 'intl', {
+      showBundleItems: false,
+    });
+    expect(hiddenShare).toContain('Starter Pack');
+    expect(hiddenShare).not.toContain('Galaxy A15');
+    expect(hiddenShare).not.toContain('Earbuds');
 
     // An expired conversion at today's prices follows the current bundle shelf price.
     await fx.db.products.update(bundle.id, { price: 750000, updated_at: NOW });

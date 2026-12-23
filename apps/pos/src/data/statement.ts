@@ -47,18 +47,24 @@ function fillTemplate(
   );
 }
 
-/** Rendered statement item lines; a bundle header is followed by unpriced components. */
+/**
+ * Rendered statement item lines; a bundle header is followed by unpriced components
+ * unless the shop hides bundle items on customer documents.
+ */
 export function statementItemLines(
   item: StatementItem,
   labels: StatementItemLabels,
+  showBundleItems = true,
 ): string[] {
   if (item.bundleComponents && item.bundleComponents.length > 0) {
+    const header = fillTemplate(labels.bundle, {
+      name: item.name,
+      qty: qtyCsv(item.qtyMilli),
+      amount: formatShopMoney(item.amount),
+    });
+    if (!showBundleItems) return [header];
     return [
-      fillTemplate(labels.bundle, {
-        name: item.name,
-        qty: qtyCsv(item.qtyMilli),
-        amount: formatShopMoney(item.amount),
-      }),
+      header,
       ...item.bundleComponents.map(
         (component) =>
           `  ${fillTemplate(labels.component, {
@@ -82,8 +88,9 @@ export function statementItemLines(
 export function statementItemLabel(
   item: StatementItem,
   labels: StatementItemLabels,
+  showBundleItems = true,
 ): string {
-  return statementItemLines(item, labels).join('\n');
+  return statementItemLines(item, labels, showBundleItems).join('\n');
 }
 
 export type StatementCsvRow = {
@@ -214,6 +221,7 @@ export function statementCsvRows(
   debitHeader: string,
   creditHeader: string,
   itemLabels: StatementItemLabels,
+  showBundleItems = true,
 ): string {
   const header = [
     'date',
@@ -233,7 +241,7 @@ export function statementCsvRows(
       rupeesCsv(row.balance),
     ];
     const items = (row.items ?? []).flatMap((item) =>
-      statementItemLines(item, itemLabels).map((text) => [
+      statementItemLines(item, itemLabels, showBundleItems).map((text) => [
         '',
         `  ${text}`,
         '',

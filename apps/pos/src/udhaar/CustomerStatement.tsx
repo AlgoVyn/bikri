@@ -195,6 +195,7 @@ export function CustomerStatement({
       shopPhone: String(shop?.phone ?? ''),
       showLogo: Number(shop?.show_logo_on_receipt ?? 1) !== 0,
       showShopName: Number(shop?.show_shop_name_on_receipt ?? 1) !== 0,
+      showBundleItems: Number(shop?.show_bundle_items ?? 1) !== 0,
     };
   }, [customerId, from, to, visibleRows]);
 
@@ -251,6 +252,7 @@ export function CustomerStatement({
     shopPhone,
     showLogo,
     showShopName,
+    showBundleItems,
   } = data;
   const phone = String(customer.phone ?? '');
   const address = String(customer.address ?? '');
@@ -299,6 +301,7 @@ export function CustomerStatement({
     logo: null as RasterSource | null,
     showLogo: effectiveShowLogo,
     showShopName,
+    showBundleItems,
     customerName: name,
     contactName: contact,
     phone,
@@ -364,7 +367,7 @@ export function CustomerStatement({
     toast,
     loadFull: fullStatement,
     mapRows,
-    csv: (fullRows) => statementCsv(fullRows, itemLabels),
+    csv: (fullRows) => statementCsv(fullRows, itemLabels, showBundleItems),
     buildMeta: (fullRows, openingBalance) => ({
       ...statementMetaHeader(),
       rows: fullRows,

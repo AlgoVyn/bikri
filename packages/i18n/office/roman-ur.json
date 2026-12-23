@@ -970,7 +970,8 @@
       "title": "Dukan profile aur receipt",
       "logo": "Dukaan ka logo",
       "subtitle": "Dukaan, device aur data",
-      "show_logo": "Receipt par logo"
+      "show_logo": "Receipt par logo",
+      "show_bundle_items": "Customer documents par bundle ki items dikhayein"
     },
     "staff": {
       "active": "Active",

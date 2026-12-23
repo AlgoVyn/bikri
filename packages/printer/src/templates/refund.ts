@@ -97,13 +97,15 @@ export function buildRefundReceipt(
         breakdown: ` ${line.bundle.quantity}`,
         bold: true,
       });
-      for (const component of line.bundle.components) {
-        pushBundleComponent(
-          blocks,
-          component.name,
-          formatItemCount(component.qtyMilli),
-          paper.itemLayout,
-        );
+      if (shop.showBundleItems !== false) {
+        for (const component of line.bundle.components) {
+          pushBundleComponent(
+            blocks,
+            component.name,
+            formatItemCount(component.qtyMilli),
+            paper.itemLayout,
+          );
+        }
       }
       continue;
     }

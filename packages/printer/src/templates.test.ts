@@ -154,6 +154,56 @@ describe('bundle receipts (06 §4, v1.1)', () => {
     expect(t).not.toMatch(/^ +2\s*$/m);
   });
 
+  it('hides bundle components on both widths when the shop turns them off', () => {
+    const input = variant((i) => {
+      i.shop.showBundleItems = false;
+      i.lines = [
+        {
+          name: 'Galaxy A15',
+          qtyMilli: 2000,
+          unitPrice: 2_000_000,
+          discount: 0,
+          net: 4_000_000,
+          warrantyUntil: '2027-10-27',
+          bundleGroup: 'g1',
+          bundleName: 'Starter Pack',
+          bundleQty: 2,
+          bundlePrice: 4_000_000,
+        },
+        {
+          name: 'Charger',
+          qtyMilli: 2000,
+          unitPrice: 500_000,
+          discount: 0,
+          net: 1_000_000,
+          warrantyUntil: null,
+          bundleGroup: 'g1',
+          bundleName: 'Starter Pack',
+          bundleQty: 2,
+          bundlePrice: 4_000_000,
+        },
+      ];
+      i.sale.subtotal = 5_000_000;
+      i.sale.total = 5_000_000;
+      i.sale.itemsQtyMilli = 4000;
+      i.payments = [{ method: 'cash', amount: 5_000_000 }];
+    });
+    const wide = text80(buildSaleReceipt(input));
+    expect(wide).toMatch(/^Starter Pack +2 +Rs 80,000$/m);
+    expect(wide).not.toContain('Galaxy A15');
+    expect(wide).not.toContain('Charger');
+    expect(wide).not.toContain('Warranty');
+    expect(wide).toContain('TOTAL');
+    const narrow = renderReceiptText(buildSaleReceipt(input, { paperMm: 58 }), {
+      charsPerLine: 32,
+      itemLayout: 'stacked',
+    });
+    expect(narrow).toContain('Starter Pack');
+    expect(narrow).not.toContain('Galaxy A15');
+    expect(narrow).not.toContain('Charger');
+    expect(narrow).toContain('Rs 50,000');
+  });
+
   it('groups components that a non-bundle line separates', () => {
     const input = variant((i) => {
       i.lines = [
@@ -314,6 +364,46 @@ describe('bundle receipts (06 §4, v1.1)', () => {
     expect(t).toContain('Galaxy A15');
     expect(t).toContain('Charger');
     expect(t).toMatch(/^Starter Pack +2 +Rs 40,000$/m);
+  });
+
+  it('hides refund bundle components when the shop turns them off', () => {
+    const base = saleBasicInput();
+    const t = text80(
+      buildRefundReceipt({
+        shop: { ...base.shop, showBundleItems: false },
+        staffName: null,
+        customerName: null,
+        originalInvoiceNo: 'A-A-1',
+        originalCreatedAt: base.sale.createdAt,
+        refundCreatedAt: base.sale.createdAt,
+        lines: [
+          {
+            name: 'Starter Pack',
+            qtyMilli: 2000,
+            amount: 4_000_000,
+            bundle: {
+              name: 'Starter Pack',
+              quantity: 2,
+              components: [
+                { name: 'Galaxy A15', qtyMilli: 2000 },
+                { name: 'Charger', qtyMilli: 2000 },
+              ],
+            },
+          },
+        ],
+        exactAmount: 4_000_000,
+        rounding: 0,
+        amount: 4_000_000,
+        method: 'cash',
+        udhaarPart: 0,
+        khataBalancePaisa: null,
+        reason: 'Faulty',
+      }),
+    );
+    expect(t).toMatch(/^Starter Pack +2 +Rs 40,000$/m);
+    expect(t).not.toContain('Galaxy A15');
+    expect(t).not.toContain('Charger');
+    expect(t).toContain('REFUND RECEIPT');
   });
 
   it('prints a labelled component quantity on a 58 mm refund', () => {

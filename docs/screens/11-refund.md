@@ -33,7 +33,7 @@ A bundle is returned in **whole bundle units only**. The refund dialog keeps its
 - If the component stock is not being put back (faulty items), the whole group's restock checkbox is off; all component lines share it.
 - `Whole bill` refunds every line/group as today. The Worker rejects any refund that touches only part of a `bundle_group`, uses a different `k` on one component, or refunds a non-multiple of the per-bundle quantity ([04 §5](../04-api.md#5-server-side-checks-beyond-the-request-envelope)).
 - After a whole-bundle refund, the bill detail keeps the group header and shows each component's refunded/on-bill quantity; the group is fully refunded when every component line is fully refunded.
-- The refund receipt prints one bundle-name header with the returned quantity and the group refund amount, with the component names/quantities underneath, not component prices or the word `Bundle` ([06 §4.3](../06-printing.md#43-other-documents)).
+- The refund receipt prints one bundle-name header with the returned quantity and the group refund amount, with the component names/quantities underneath unless the shop turns off **Show bundle contents on customer documents**, not component prices or the word `Bundle` ([06 §4.3](../06-printing.md#43-other-documents)).
 
 ## Writes
 

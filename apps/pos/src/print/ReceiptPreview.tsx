@@ -25,12 +25,20 @@ export type PreviewShop = {
   receipt_language?: string;
   show_shop_name_on_receipt?: boolean;
   show_logo_on_receipt?: boolean;
+  show_bundle_items?: boolean;
 };
 
 const SAMPLE_PRICE = 4_200_000;
 
-/** Sample 80 mm receipt for the wizard and Settings → Receipt (screens/01 step 3). */
-export function previewBlocks(shop: PreviewShop, uiLanguage = 'en'): Block[] {
+/**
+ * Sample receipt for the wizard and Settings → Receipt (screens/01 step 3). The
+ * bundle sample shows the effect of `show_bundle_items` on customer documents.
+ */
+export function previewBlocks(
+  shop: PreviewShop,
+  uiLanguage = 'en',
+  itemLayout: 'columns' | 'stacked' = 'columns',
+): Block[] {
   const receiptLanguage = resolveReceiptLanguage(
     shop.receipt_language,
     uiLanguage,
@@ -67,14 +75,42 @@ export function previewBlocks(shop: PreviewShop, uiLanguage = 'en'): Block[] {
     { t: 'rule', char: '-' },
     {
       t: 'item',
-      name: 'Samsung A15 4/128',
+      name: 'Starter Pack',
       qty: '1',
       amount: formatReceiptMoney(SAMPLE_PRICE),
+      breakdown: ' 1',
+      bold: true,
     },
+  );
+  if (shop.show_bundle_items !== false) {
+    for (const name of ['Samsung A15 4/128', 'Charger']) {
+      if (itemLayout === 'stacked') {
+        blocks.push({
+          t: 'item',
+          name: `  ${name} x 1`,
+          qty: '',
+          amount: '',
+          breakdown: '',
+        });
+      } else {
+        blocks.push({
+          t: 'item',
+          name: `  ${name}`,
+          qty: '1',
+          amount: '',
+          breakdown: ' 1',
+        });
+      }
+    }
+  }
+  blocks.push(
     { t: 'rule', char: '-' },
     {
       t: 'pair',
-      left: labels.subtotalItem.replace('{n}', '1'),
+      left:
+        itemLayout === 'stacked'
+          ? labels.subtotalCount.replace('{n}', '2')
+          : labels.subtotalItems.replace('{n}', '2'),
       right: formatReceiptMoney(SAMPLE_PRICE),
     },
   );
@@ -130,10 +166,14 @@ export function ReceiptPreview({
   const { t, i18n } = useTranslation();
   const chars = charsPerLine ?? (paperMm === 58 ? 32 : 48);
   const showLogo = shop.show_logo_on_receipt !== false;
-  const lines = receiptTextLines(previewBlocks(shop, i18n.language), {
-    charsPerLine: chars,
-    itemLayout: itemLayoutFor(chars, paperMm),
-  });
+  const itemLayout = itemLayoutFor(chars, paperMm);
+  const lines = receiptTextLines(
+    previewBlocks(shop, i18n.language, itemLayout),
+    {
+      charsPerLine: chars,
+      itemLayout,
+    },
+  );
   return (
     <figure
       className="mx-auto w-fit max-w-full rounded-card border border-divider bg-white p-3 text-black"

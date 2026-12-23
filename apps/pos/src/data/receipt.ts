@@ -287,6 +287,7 @@ export async function receiptShop(
       name: text(row?.name),
       showShopName: Number(row?.show_shop_name_on_receipt ?? 1) !== 0,
       showLogo: Number(row?.show_logo_on_receipt ?? 1) !== 0,
+      showBundleItems: Number(row?.show_bundle_items ?? 1) !== 0,
       address: text(row?.address),
       phone: text(row?.phone),
       receiptHeader: text(row?.receipt_header),
@@ -392,10 +393,12 @@ export function receiptShareText(input: SaleReceiptInput): string {
       );
       // Component prices are an internal allocation (D-229); the message shows names and
       // quantities only, like the receipt picture.
-      for (const component of group)
-        items.push(
-          `  ${component.name} × ${formatItemCount(component.qtyMilli)}`,
-        );
+      if (shop.showBundleItems !== false) {
+        for (const component of group)
+          items.push(
+            `  ${component.name} × ${formatItemCount(component.qtyMilli)}`,
+          );
+      }
       continue;
     }
     items.push(

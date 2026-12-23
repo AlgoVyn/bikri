@@ -377,6 +377,54 @@ test.describe('Settings (T-050)', () => {
     ).toHaveCount(0);
   });
 
+  for (const [locale, label] of [
+    ['en', 'Show bundle contents on customer documents'],
+    ['ur', 'گاہک کی دستاویزات پر بنڈل کی اشیاء دکھائیں'],
+  ] as const) {
+    test(`bundle contents switch saves per shop and updates the preview (${locale})`, async ({
+      page,
+    }) => {
+      await openReadyShop(page, '/bikri/');
+      if (locale === 'ur') await setLanguage(page, locale);
+      await page.goto('/bikri/settings/shop');
+      const preview = page.getByTestId('receipt-preview');
+      await expect(preview).toContainText('Starter Pack');
+      await expect(preview).toContainText('Samsung A15 4/128');
+      await expect(preview).toContainText('Charger');
+      await page.getByLabel(label).uncheck();
+      await expect(preview).not.toContainText('Samsung A15 4/128');
+      await expect(preview).not.toContainText('Charger');
+      await expect(preview).toContainText('Starter Pack');
+      await expect
+        .poll(async () => {
+          const [shop] = await idbAll<{ show_bundle_items: number }>(
+            page,
+            'shop',
+          );
+          return shop?.show_bundle_items;
+        })
+        .toBe(0);
+      await page.goto('/bikri/settings/shop');
+      await expect(page.getByLabel(label)).not.toBeChecked();
+      await expect(page.getByTestId('receipt-preview')).not.toContainText(
+        'Samsung A15 4/128',
+      );
+      await page.getByLabel(label).check();
+      await expect(page.getByTestId('receipt-preview')).toContainText(
+        'Samsung A15 4/128',
+      );
+      await expect
+        .poll(async () => {
+          const [shop] = await idbAll<{ show_bundle_items: number }>(
+            page,
+            'shop',
+          );
+          return shop?.show_bundle_items;
+        })
+        .toBe(1);
+    });
+  }
+
   test('AC 3: the last owner cannot be deactivated, and a cashier can be added', async ({
     page,
   }) => {

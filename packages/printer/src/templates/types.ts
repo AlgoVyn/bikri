@@ -7,6 +7,8 @@ export type ReceiptShop = {
   showShopName?: boolean;
   /** Default on; off when the shop hides the logo on printed receipts. */
   showLogo?: boolean;
+  /** Default on; off when bundle documents print only the priced bundle header. */
+  showBundleItems?: boolean;
   address: string;
   phone: string;
   receiptHeader: string;

@@ -3482,6 +3482,29 @@ CREATE INDEX owner_export_restarts_created
   ON owner_export_restarts (created_at);
 ```
 
+### 2.54 Show or hide bundle items on customer documents (migration `0054_show_bundle_items.sql`)
+
+Adds `shop.show_bundle_items` (default `1`). When `0`, customer-facing outputs (thermal
+and A4 sale/quotation/refund documents, shared receipt/quote text and files, and customer
+statements in CSV, thermal and A4/PDF/Share formats) print one priced bundle header
+without the indented component names/quantities or component warranty lines; saved
+sale/quotation lines, the till UI, reports, audits and backups keep the full component
+breakdown. The switch is a synced shop
+field, so `SCHEMA_VERSION` and `CLIENT_SCHEMA_VERSION` become **12**; `MIN_CLIENT_SCHEMA`
+stays 1 because old tills simply omit the new field. Dexie stores the column without a
+schema bump because it is not indexed.
+
+```sql
+-- Shops can hide the individual items inside a bundle on all customer-facing
+-- documents and shares while keeping the priced bundle header (screens/17, D-391).
+-- Default 1 preserves the existing detailed bundle breakdown.
+ALTER TABLE shop ADD COLUMN show_bundle_items INTEGER NOT NULL DEFAULT 1
+  CHECK (show_bundle_items IN (0,1));
+
+-- New wire field: the till and Worker must agree on schema 12.
+UPDATE meta SET value = '12' WHERE key = 'schema_version';
+```
+
 ## 3. Dexie schema (till)
 
 `packages/db/src/dexie.ts`. Same table and column names as D1, **without `tenant_id`**: each tenant has its own Dexie database named **`bikri-<tenant_id>`**, so a till's local data can only ever be one shop's (D-073). `localStorage['bikri.active_tenant']` (non-secret) names the database to open; before enrolment there is none. Index strings list only indexed fields; Dexie stores every column.

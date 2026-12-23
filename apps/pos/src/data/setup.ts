@@ -153,6 +153,7 @@ export async function finishSetup(
         show_cashier_on_receipt: 1,
         show_shop_name_on_receipt: 1,
         show_logo_on_receipt: 1,
+        show_bundle_items: 1,
         show_you_saved: 0,
         print_warranty: 1,
         logo_key: logoKey,

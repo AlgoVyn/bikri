@@ -122,10 +122,13 @@ function saleLines(
           line.bundlePrice != null ? money(line.bundlePrice, shop) : undefined,
         amount: money(total, shop),
         bold: true,
-        components: group.map((component) => ({
-          name: component.name,
-          qty: formatItemCount(component.qtyMilli),
-        })),
+        components:
+          shop.showBundleItems === false
+            ? undefined
+            : group.map((component) => ({
+                name: component.name,
+                qty: formatItemCount(component.qtyMilli),
+              })),
       });
       continue;
     }
@@ -484,10 +487,13 @@ export async function refundA4Document(
         : formatItemCount(line.qtyMilli),
       amount: money(line.amount, input.shop),
       bold: Boolean(line.bundle),
-      components: line.bundle?.components.map((component) => ({
-        name: component.name,
-        qty: formatItemCount(component.qtyMilli),
-      })),
+      components:
+        input.shop.showBundleItems === false
+          ? undefined
+          : line.bundle?.components.map((component) => ({
+              name: component.name,
+              qty: formatItemCount(component.qtyMilli),
+            })),
     })),
     totals: [
       { label: labels.exact, value: money(input.exactAmount, input.shop) },

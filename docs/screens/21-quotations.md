@@ -117,7 +117,7 @@ When the cart was opened from `New quote`, `Edit` or `Duplicate`, Sell shows a q
 
 ## Print, send and export
 
-- **Print** uses a new quotation template in `packages/printer`: `QUOTATION` title, quote no, date, valid until, customer, staff, item lines (the same bundle header/component block as a sale), totals, terms, and `This is a quotation, not a tax invoice` plus `Prices valid until <date>`. There are no payment, change, udhaar or `Cash` rows.
+- **Print** uses a new quotation template in `packages/printer`: `QUOTATION` title, quote no, date, valid until, customer, staff, item lines (the same bundle header/component block as a sale, or only the priced header when the shop turns off **Show bundle contents on customer documents**), totals, terms, and `This is a quotation, not a tax invoice` plus `Prices valid until <date>`. There are no payment, change, udhaar or `Cash` rows.
 - 58 mm and 80 mm, ESC/POS, raster/Urdu and the browser-print fallback follow [06](../06-printing.md). The slip ends with the standard `Powered by AlgoVyn` line because it is a customer-facing document.
 - `Share` builds the Option B A4 quotation PDF and shares/downloads it; with a customer phone it opens an empty `https://wa.me/<number>` chat and saves the PDF to attach (no duplicate text message). There is no public quote link or online acceptance page in v1.2.
 - `Export CSV` exports the current filtered list with the header in [screens/README](README.md#csv-headers-req-b02-t-049); the detail has no CSV action. The full shop export/backup includes `quotations` and `quotation_lines` like every other synced table.
@@ -185,11 +185,11 @@ No new permission key is added in v1.2. If a shop wants to prevent cashiers from
 2. Saving a quote writes no `stock_movements`, `payments`, `ledger_entries`, `party_balances` or day-close rows; stock and every report are unchanged. The audit log records `quote_create`/`quote_change`.
 3. A quote number is `QTN-<device_code>-<seq>` and is independent of the invoice sequence. Two devices never collide; a restore/re-enrolment never reuses a quote number.
 4. The detail shows `Quotation only — this is not a tax invoice`; no payment, refund, change, udhaar or stock sections.
-5. `Print` at 58 mm and 80 mm shows `QUOTATION`, the quote number, valid until, customer, item lines and totals, with the bundle block printed exactly like a sale (one bundle header, component quantities, no component prices); no payment rows.
+5. `Print` at 58 mm and 80 mm shows `QUOTATION`, the quote number, valid until, customer, item lines and totals, with the bundle block printed exactly like a sale (one bundle header, component quantities unless hidden by the shop setting, no component prices); no payment rows.
 6. `Convert to sale` opens a prefilled cart with a `From quotation QTN-A-1042` banner; completing a cash sale creates a normal sale and marks the quote converted in the same transaction; the bill detail links back to the quote, and the quote links to the invoice.
 7. Converting twice/closing the tab: abandoning the cart leaves the quote open; a double-click on `Done` never creates two sales.
 8. An expired quote shows `Expired`; `Convert` asks for re-pricing, `Convert at today's prices` works, and `Use quoted prices` requires `catalog.edit`/override and writes the audit row.
-9. A quote with a bundle stores the component snapshot; printing shows one bundle header and the component names/quantities; converting reuses the held-bill bundle revalidation and never creates a synthetic bundle sale line.
+9. A quote with a bundle stores the component snapshot; printing shows one bundle header and the component names/quantities (or only the priced header when hidden by the shop setting), while quote detail stays detailed; converting reuses the held-bill bundle revalidation and never creates a synthetic bundle sale line.
 10. Any user with `sale.create` can create, edit, convert and cancel a quote; a user without it cannot. Read-only hides all writes; print/share/export still work.
 11. Offline: create, edit, reload, print and convert all work; after reconnect the quote and its conversion sync; a second till receives the quote and can convert it.
 12. Two tills edit the same quote offline: the field merge is recorded; a converted/cancelled quote cannot be edited; two offline conversions do not lose either sale.

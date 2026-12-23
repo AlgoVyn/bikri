@@ -344,7 +344,7 @@ describe('incremental migration backfills (OPS-M1)', () => {
     ).not.toThrow();
   });
 
-  it('applies every migration, drops the legacy receipt and records schema 11', () => {
+  it('applies every migration, drops the legacy receipt and records schema 12', () => {
     applyThrough('0040');
     // A pre-0041 legacy receipt must be present while the drop migration runs.
     insert('applied_ops', {
@@ -360,7 +360,7 @@ describe('incremental migration backfills (OPS-M1)', () => {
       one<{ value: string }>(
         "SELECT value FROM meta WHERE key = 'schema_version'",
       ).value,
-    ).toBe('11');
+    ).toBe('12');
     expect(
       one<{ last_quote_seq: number }>(
         "SELECT last_quote_seq FROM devices WHERE id = 'dev1'",

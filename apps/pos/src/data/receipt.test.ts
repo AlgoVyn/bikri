@@ -166,6 +166,32 @@ describe('sale receipt from local rows (screens/07)', () => {
     expect(
       shareLines.filter((line) => line.startsWith('  ') && line.includes('Rs')),
     ).toEqual([]);
+
+    // Turning the shop switch off hides components on the thermal and shared text,
+    // while the saved component lines stay intact for later reprints.
+    await fx.db.shop.update('shop', { show_bundle_items: 0 });
+    const hidden = await loadSaleReceipt(fx.db, input.saleId);
+    expect(hidden?.shop.showBundleItems).toBe(false);
+    const hiddenText = text(hidden as NonNullable<typeof hidden>);
+    expect(hiddenText).toContain('Starter Pack');
+    expect(hiddenText).toContain('Rs 79,000');
+    expect(hiddenText).not.toContain('Galaxy A15');
+    expect(hiddenText).not.toContain('Earbuds');
+    const hiddenShare = receiptShareText(hidden as NonNullable<typeof hidden>);
+    expect(hiddenShare).toContain('Starter Pack × 2  Rs 79,000');
+    expect(hiddenShare).not.toContain('Galaxy A15');
+    expect(hiddenShare).not.toContain('Earbuds');
+    expect(
+      await fx.db.sale_lines.where('sale_id').equals(input.saleId).count(),
+    ).toBe(2);
+    await fx.db.shop.update('shop', { show_bundle_items: 1 });
+    const restored = text(
+      (await loadSaleReceipt(fx.db, input.saleId)) as NonNullable<
+        Awaited<ReturnType<typeof loadSaleReceipt>>
+      >,
+    );
+    expect(restored).toContain('Galaxy A15');
+    expect(restored).toContain('Earbuds');
   });
 
   it('falls back when a saved bundle snapshot has no name or price', async () => {

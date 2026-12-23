@@ -2,6 +2,13 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.60] — 2026-12-24
+
+### Show bundle contents on customer documents setting
+- **Shop setting:** Settings → Shop profile & receipt gains **Show bundle contents on customer documents** (`shop.show_bundle_items`, default on). Turning it off prints only the priced bundle header on customer-facing sale/quotation/refund thermal and A4 documents, shared receipt/quote files and text, and customer statements (CSV, thermal, A4/PDF/Share), and hides warranty lines for bundle component products.
+- **Detailed data unchanged:** Internal screens, bill/quotation details, reports, stock history, audit and full/operator exports and backups keep the component breakdown; saved sale/quotation rows are untouched, so turning the setting back on restores components on reprints and statements. The live receipt preview includes a sample bundle.
+- Additive migration `0054_show_bundle_items.sql` adds `shop.show_bundle_items`; schema version becomes 12 (`CLIENT_SCHEMA_VERSION` 12; `MIN_CLIENT_SCHEMA` stays 1). Dexie changes no indexes.
+
 ## [1.2.59] — 2026-12-23
 
 ### Whole-app review remediation (23 Dec)

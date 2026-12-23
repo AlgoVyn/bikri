@@ -9,8 +9,8 @@ interface __BaseEnv_Env {
 	REGISTER_LIMIT: RateLimit;
 	ENROL_LIMIT: RateLimit;
 	ASSETS: Fetcher;
-	APP_VERSION: "1.2.59";
-	SCHEMA_VERSION: "11";
+	APP_VERSION: "1.2.60";
+	SCHEMA_VERSION: "12";
 	MIN_CLIENT_SCHEMA: "1";
 	MAINTENANCE: "0";
 	ACCESS_TEAM_DOMAIN: "odd-rain-0287.cloudflareaccess.com";
