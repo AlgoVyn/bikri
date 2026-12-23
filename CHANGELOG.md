@@ -2,6 +2,24 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.58] — 2026-12-23
+
+### Quote-mode Cancel edit keeps 44 px touch target on hybrid devices
+- **Sell quote mode:** the compact 36 px fine-pointer control now keeps the `any-pointer-coarse:min-h-11` fallback important (`min-h-11!`) on both cart and phone quote-mode banners, so hybrid touchscreen laptops/tablets with a mouse retain a 44 px `Cancel edit` touch target.
+- No database migration or schema change; schema version stays 11.
+
+## [1.2.57] — 2026-12-23
+
+### Compact quote-mode banner
+- **Sell quote mode:** after removing the validity line, the cart and phone quote-mode banners now use a single centered row with no extra vertical padding; `Cancel edit` keeps a 44 px touch target and a 36 px target on fine-pointer desktop widths.
+- No database migration or schema change; schema version stays 11.
+
+## [1.2.56] — 2026-12-23
+
+### Quote-mode banner no longer shows the validity date
+- **Sell quote mode:** the cart banner and phone quote-mode banner now show only the quote title (`New quotation`, `Editing quotation QTN-…` or `From quotation QTN-…`) and `Cancel edit`; the `Valid until …` line is removed. The date stays editable in the Save quotation dialog and remains on saved quote details and conversion banners.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.55] — 2026-12-22
 
 ### Day-close day count counts unclosed business dates
