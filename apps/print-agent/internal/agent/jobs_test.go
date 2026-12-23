@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"sync"
@@ -818,5 +819,72 @@ func TestManagerSubmitsMultiPageDriverJob(t *testing.T) {
 	rawMismatch.Encoding = "escpos"
 	if err := validateRequest(rawMismatch); err == nil {
 		t.Fatal("expected validateRequest to reject pages in raw mode")
+	}
+}
+
+func TestManagerRetainsCompletedIdAfterEviction(t *testing.T) {
+	fake := &fakeBackend{spoolID: ""}
+	manager := NewManager(fake)
+	clock := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	manager.now = func() time.Time { return clock }
+	for i := 0; i < maxJobs+2; i++ {
+		clock = clock.Add(5 * time.Second)
+		req := validRequest()
+		req.JobID = fmt.Sprintf("evict-%03d", i)
+		if _, err := submitJob(manager, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fake.printCalls != maxJobs+2 {
+		t.Fatalf("print calls = %d, want %d", fake.printCalls, maxJobs+2)
+	}
+	old := validRequest()
+	old.JobID = "evict-000"
+	status, err := submitJob(manager, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != "done" {
+		t.Fatalf("retained completed status = %s, want done", status.Status)
+	}
+	if fake.printCalls != maxJobs+2 {
+		t.Fatalf("evicted done job printed again: calls = %d", fake.printCalls)
+	}
+	got, ok := manager.Get(context.Background(), "evict-000")
+	if !ok || got.Status != "done" {
+		t.Fatalf("completed id lookup = %+v, ok = %v", got, ok)
+	}
+}
+
+func TestManagerExpiresCompletedIdAfterWindow(t *testing.T) {
+	fake := &fakeBackend{spoolID: ""}
+	manager := NewManager(fake)
+	clock := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	manager.now = func() time.Time { return clock }
+	if _, err := submitJob(manager, validRequest()); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(25 * time.Hour)
+	if _, err := submitJob(manager, validRequest()); err != nil {
+		t.Fatal(err)
+	}
+	if fake.printCalls != 2 {
+		t.Fatalf("expired completed id print calls = %d, want 2", fake.printCalls)
+	}
+}
+
+func TestManagerRetriesFailedOrCanceledWithSameID(t *testing.T) {
+	fake := &fakeBackend{spoolID: "", printErr: errors.New("offline")}
+	manager := NewManager(fake)
+	if _, err := submitJob(manager, validRequest()); err != nil {
+		t.Fatal(err)
+	}
+	fake.printErr = nil
+	status, err := submitJob(manager, validRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != "done" || fake.printCalls != 2 {
+		t.Fatalf("failed retry status=%s calls=%d", status.Status, fake.printCalls)
 	}
 }

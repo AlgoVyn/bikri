@@ -449,7 +449,10 @@
       "total": "Total",
       "total_owed": "Total wasool karna hai",
       "voided_bill": "Mansookh",
-      "subtitle": "Udhaar, baqaya aur yaad dehaniyan"
+      "subtitle": "Udhaar, baqaya aur yaad dehaniyan",
+      "statement_item_line": "{{name}} × {{qty}} · {{unitPrice}} har ek — {{amount}}",
+      "statement_bundle_line": "{{name}} × {{qty}} — {{amount}}",
+      "statement_bundle_component": "{{name}} × {{qty}}"
     },
     "suppliers": {
       "print_statement": "Print",
@@ -726,7 +729,11 @@
       "sales": "Farokht",
       "multi_day_title": "{{count}} din aik sath band karein?",
       "multi_day_body": "Yeh khula arsa {{from}} – {{to}} ({{count}} din) par mushtamil hai. Gini hui aik raqam aur aik Z-report sab ko band karegi; pichhle dinon ke alag day-close record nahi banenge.",
-      "multi_day_confirm": "{{count}} din aik sath band karein"
+      "multi_day_confirm": "{{count}} din aik sath band karein",
+      "post_close_title": "Bandish ke baad ki farokht",
+      "post_close": "{{dates}} ki bandish ke baad ki farokht — is bandish mein shamil",
+      "post_close_hint": "Yeh farokht aakhri bandish ke baad darj hui aur isi arse ki hain.",
+      "activity_range": "Shamil sargarmi: {{from}} – {{to}}"
     },
     "reports": {
       "age_days": "Umar (din)",
@@ -861,7 +868,8 @@
       "voids": "Mansookh",
       "subtitle": "Farokht, munafa aur stock",
       "not_enough_days": "Trend ke liye abhi kaafi din nahi.",
-      "note": "Note"
+      "note": "Note",
+      "refund_excess": "Darj wapsiyan farokht shuda miqdar se {{qty}} zyada hain — sync tanaze dekhein."
     },
     "backup": {
       "building": "Export ban raha hai…",
@@ -1037,6 +1045,7 @@
       "action_override": "Manager approval",
       "action_owner_email_change": "Malik email change",
       "action_owner_export": "Malik export",
+      "action_owner_export_restart": "Malik export restart",
       "action_owner_signin": "Malik sign-in",
       "action_backup_restore": "Backup restore",
       "action_discount_over_limit": "Discount had se zyada",
@@ -1277,7 +1286,8 @@
     "file_remove_title": "Yeh upload hatayein?",
     "file_remove_body": "Tasveer ya logo upload nahin hoga. Ise wapas nahin kiya ja sakta.",
     "file_kind_product_image": "Product ki photo",
-    "file_kind_logo": "Dukan ka logo"
+    "file_kind_logo": "Dukan ka logo",
+    "discard_changed": "Mastard karne se pehle nakaam amal badal gaya (kisi aur tab ne dobara koshish, sync ya bahaali ki). Fehrist dekh kar dobara koshish karein."
   },
   "owner": {
     "title": "Tasdeeq karein ke yeh aap hain",

@@ -63,7 +63,7 @@ import {
 import { loadBundleRecipe } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
 import { deviceInfo } from '../data/localTenant.ts';
-import { saveQuote } from '../data/quotes.ts';
+import { QuoteError, saveQuote } from '../data/quotes.ts';
 import { belowCataloguePrices } from '../data/sale.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { beep } from '../lib/beep.ts';
@@ -857,10 +857,15 @@ export function SellPage() {
         to: '/quotations/$id',
         params: { id: String(result.quote.id) },
       });
-    } catch {
+    } catch (err) {
       if (!hadQuote)
         await mutate((c) => ({ ...c, quote: null })).catch(() => undefined);
-      toast.push(t('errors.generic'), 'error');
+      toast.push(
+        err instanceof QuoteError && err.code === 'stale'
+          ? t('sell.quote_changed')
+          : t('errors.generic'),
+        'error',
+      );
     } finally {
       quoteGuard.unlock();
       setQuoteSaving(false);

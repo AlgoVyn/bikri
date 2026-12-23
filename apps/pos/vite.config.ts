@@ -281,6 +281,12 @@ export default defineConfig({
                     'priceCheck.ts',
                     'retention.ts',
                     'reportRange.ts',
+                    // Keep settings/sync off the office-data chunk: these lightweight
+                    // local helpers are needed by Settings and sync only.
+                    'logoBitmap.ts',
+                    'saleRecovery.ts',
+                    'reportCacheKeys.ts',
+                    'reportWarm.ts',
                   ]);
                   return coreData.has(base)
                     ? 'app-data-core'

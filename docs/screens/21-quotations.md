@@ -98,7 +98,7 @@ When the cart was opened from `New quote`, `Edit` or `Duplicate`, Sell shows a q
 - The cart is the normal Sell cart: search, scanning, quantities, prices, line/bill discounts, notes, bundles and hotkeys behave exactly as in a sale.
 - `Save quote` is the primary action in quote mode. The `Sell` button is hidden in this mode so a cashier cannot accidentally create a sale while they think they are saving a quote. To sell the same cart, save it first, then use `Convert to sale`; or cancel quote mode and use the normal Sell cart.
 - Cancel edit returns to the quote detail (existing quote) or clears the quote-mode cart (new quote) after confirming when there are lines.
-- The quote uses the current cart prices and taxes. Editing an open quote is allowed even after it was printed; the detail shows the last updated time, and `Print` prints the current version.
+- The quote uses the current cart prices and taxes. Editing an open quote is allowed even after it was printed; the detail shows the last updated time, and `Print` prints the current version. Opening an edit captures the quote's header/line baseline: if another tab or till saves a newer version before this draft is saved, the stale save is refused with `This quotation changed since you opened it. Your draft is kept — reopen the quotation to review the latest version.` and the draft stays in the cart.
 - Changing a product price, tax setting or bundle recipe later does not change a saved quote. Conversion revalidates against today's catalogue and shows the difference.
 
 ## Convert to sale
@@ -112,7 +112,7 @@ When the cart was opened from `New quote`, `Edit` or `Duplicate`, Sell shows a q
 - Payment is the normal Pay flow. On `Done`, the sale and the quote status update are written in the same Dexie transaction: the quote becomes `converted`, `converted_sale_id` points at the sale, `converted_at` is set, and the sale detail shows a green `Quotation QTN-A-1042` bar opening a read-only quotation peek (a reverse lookup on `quotations.converted_sale_id`).
 - Abandoning the cart writes nothing and leaves the quote open.
 - Converting does not reserve stock. Normal stock warnings and negative-stock rules apply; a quote can be converted after stock changed.
-- If two tills convert the same quote offline, both sales are real and both are accepted. The quote points to the latest conversion; the first is still visible in audit and on its own bill. Never reject a sale because a quotation status changed.
+- If two tills convert the same quote offline, both sales are real and both are accepted. The quote points to the latest conversion; the first is still visible in audit and on its own bill. Never reject a sale because a quotation status changed. On one till, a second preloaded conversion cart paying after the first conversion is visible locally is refused before creating a payment (`This quotation was already converted on this till. Open the existing bill or duplicate the quotation for a new sale.`); a retry of the original sale id remains idempotent.
 - Converted and cancelled quotes cannot be edited or converted again; use `Duplicate` for a new offer.
 
 ## Print, send and export

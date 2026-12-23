@@ -12,6 +12,7 @@ import {
   addDays,
   isTimeZone,
   mulDivRound,
+  recordedRefundAllocation,
   refundedCost,
   refundedRevenue,
   refundedTax,
@@ -26,7 +27,7 @@ import {
 } from './reportCacheKeys.ts';
 import { lineRevenue } from './reports.ts';
 
-export const REPORT_CACHE_VERSION = 2;
+export const REPORT_CACHE_VERSION = 3;
 
 export type ReportDayMix = {
   cash: number;
@@ -46,6 +47,7 @@ export type ReportDayTotals = {
   revenue: number;
   refunded: number;
   refundCount: number;
+  refundExcessMilli: number;
   expenses: number;
   mix: ReportDayMix;
   /** All rows on this business date bucketed by local recording hour (multi-day ranges). */
@@ -85,6 +87,7 @@ function emptyTotals(): ReportDayTotals {
     revenue: 0,
     refunded: 0,
     refundCount: 0,
+    refundExcessMilli: 0,
     expenses: 0,
     mix: emptyMix(),
     hourlySold: Array.from({ length: 24 }, () => 0),
@@ -288,25 +291,29 @@ async function computeReportRun(
             ? totalsFor(refund.business_date, String(refund.device_id))
             : undefined;
           if (refund && totals) {
-            const returnedRevenue = refundedRevenue(
-              lineRevenueValue,
-              soldQty,
-              previous,
-              qty,
-            );
-            const returnedCost = refundedCost(
-              n(line.unit_cost_snapshot),
-              previous,
-              qty,
-            );
-            totals.grossProfit -= returnedRevenue - returnedCost;
-            totals.tax -= refundedTax(
-              n(line.tax_alloc),
-              soldQty,
-              previous,
-              qty,
-            );
-            totals.revenue -= returnedRevenue;
+            const allocation = recordedRefundAllocation(soldQty, previous, qty);
+            totals.refundExcessMilli += allocation.excessMilli;
+            if (allocation.allocatedMilli > 0) {
+              const returnedRevenue = refundedRevenue(
+                lineRevenueValue,
+                soldQty,
+                allocation.startMilli,
+                allocation.allocatedMilli,
+              );
+              const returnedCost = refundedCost(
+                n(line.unit_cost_snapshot),
+                allocation.startMilli,
+                allocation.allocatedMilli,
+              );
+              totals.grossProfit -= returnedRevenue - returnedCost;
+              totals.tax -= refundedTax(
+                n(line.tax_alloc),
+                soldQty,
+                allocation.startMilli,
+                allocation.allocatedMilli,
+              );
+              totals.revenue -= returnedRevenue;
+            }
           }
         }
         previous += qty;

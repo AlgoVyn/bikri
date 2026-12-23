@@ -58,7 +58,7 @@ import {
 } from './applyOpsShared.ts';
 import { auditStatements } from './audit.ts';
 import { effectiveBundleItem } from './checks/bundles.ts';
-import { refundRestockExcess } from './checks/stock.ts';
+import { restockExcess } from './checks/stock.ts';
 import type { OpResult, PushOp } from './opSchema.ts';
 import {
   approvedSaleRecovery,
@@ -295,7 +295,7 @@ function planOp(
     const insertValues = cols.map((c) => sqlValue(row[c]));
     const correctionStmts: D1PreparedStatement[] = [];
     if (tbl === 'stock_movements') {
-      const excess = refundRestockExcess(row);
+      const excess = restockExcess(row);
       if (excess > 0) {
         // Over-refund race: keep the real money refund and the client's movement, but
         // offset the part above the quantity sold with an append-only adjustment before
@@ -306,13 +306,15 @@ function planOp(
           Number(row.created_at ?? now),
           now,
         );
+        const correctionRefType =
+          String(row.reason_code) === 'void_return' ? 'void' : 'refund';
         correctionStmts.push(
           db.insert('stock_movements', {
             id: correctionId,
             product_id: String(row.product_id),
             qty_delta_milli: -excess,
             reason_code: 'entry_fix',
-            ref_type: 'refund',
+            ref_type: correctionRefType,
             ref_id: String(row.ref_id ?? ''),
             unit_cost: null,
             note: '',
@@ -321,6 +323,7 @@ function planOp(
             staff_id: String(row.staff_id),
             business_date: String(row.business_date),
             created_at: now,
+            corrects_id: id,
           }),
           changeLog(
             db,

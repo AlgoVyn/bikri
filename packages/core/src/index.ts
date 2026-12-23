@@ -70,6 +70,7 @@ export type {
 } from './money/refunds.ts';
 export {
   computeRefundLine,
+  recordedRefundAllocation,
   refundedCost,
   refundedRevenue,
   refundedTax,
@@ -80,6 +81,7 @@ export {
 export { lineRevenue } from './money/reports.ts';
 export type { StockValueInput } from './money/stock.ts';
 export {
+  isServerRestockCorrection,
   movementChangesAvgCost,
   onHandMilli,
   stockValuePaisa,

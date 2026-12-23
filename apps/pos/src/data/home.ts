@@ -1,4 +1,4 @@
-import { businessDate } from '@bikri/core';
+import { addDays, businessDate } from '@bikri/core';
 import type { BikriDb, PartyType, SyncedRow } from '@bikri/db';
 import { loadCatalogueMaster, loadStockLevels } from '../state/catalogue.ts';
 import { heldExpiringCount } from './cart.ts';
@@ -12,6 +12,7 @@ export type AttentionItem =
   | { kind: 'conflicts'; count: number }
   | { kind: 'held_expiring'; count: number }
   | { kind: 'day_not_closed'; dates: string[] }
+  | { kind: 'post_close_sales'; dates: string[] }
   | { kind: 'sync_stale'; days: number; severe: boolean }
   | { kind: 'sync_pending_old'; since: number }
   | { kind: 'clock_wrong' };
@@ -127,27 +128,26 @@ export async function attentionItems(
     if (held > 0) items.push({ kind: 'held_expiring', count: held });
   }
   if (wants('sales', 'day_closes', 'devices')) {
+    const timeZone = opts.timeZone ?? 'Asia/Karachi';
     const lastClose = await db.day_closes
       .where('[device_id+period_end]')
       .between([opts.deviceId, 0], [opts.deviceId, Number.MAX_SAFE_INTEGER])
       .last();
-    let fromDate = '0000-01-01';
-    if (lastClose) {
-      fromDate =
-        typeof lastClose.business_date === 'string' &&
+    const lastCloseDate = lastClose
+      ? typeof lastClose.business_date === 'string' &&
         lastClose.business_date !== ''
-          ? lastClose.business_date
-          : businessDate(
-              Number(lastClose.period_end),
-              opts.timeZone ?? 'Asia/Karachi',
-            );
+        ? lastClose.business_date
+        : businessDate(Number(lastClose.period_end), timeZone)
+      : null;
+    let fromDate = '0000-01-01';
+    if (lastCloseDate !== null) {
+      // The day of the last close is closed; sales recorded after it on that same
+      // business date are post-close activity for the next period, not an unclosed day.
+      fromDate = addDays(lastCloseDate, 1);
     } else {
       const device = await db.devices.get(opts.deviceId);
       if (device && Number(device.created_at) > 0) {
-        fromDate = businessDate(
-          Number(device.created_at),
-          opts.timeZone ?? 'Asia/Karachi',
-        );
+        fromDate = businessDate(Number(device.created_at), timeZone);
       }
     }
     const openSales =
@@ -172,6 +172,35 @@ export async function attentionItems(
       ...new Set(openSales.map((sale) => String(sale.business_date))),
     ].sort();
     if (dates.length > 0) items.push({ kind: 'day_not_closed', dates });
+    if (lastClose && lastCloseDate !== null) {
+      // Recording-date grouping matches the Day close breakdown: activity recorded
+      // after the close on an already-closed business date is shown under the same
+      // explicit post-close label on both screens.
+      const postClose = (
+        await db.sales
+          .where('[device_id+created_at]')
+          .between(
+            [opts.deviceId, Number(lastClose.period_end)],
+            [opts.deviceId, Number(lastClose.period_end) + 2 * DAY],
+            false,
+            true,
+          )
+          .toArray()
+      ).filter(
+        (sale) =>
+          sale.status !== 'void' &&
+          businessDate(Number(sale.created_at), timeZone) <= lastCloseDate,
+      );
+      const postDates = [
+        ...new Set(
+          postClose.map((sale) =>
+            businessDate(Number(sale.created_at), timeZone),
+          ),
+        ),
+      ].sort();
+      if (postDates.length > 0)
+        items.push({ kind: 'post_close_sales', dates: postDates });
+    }
   }
   return items.slice(0, 5);
 }

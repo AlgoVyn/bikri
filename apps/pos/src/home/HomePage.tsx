@@ -40,6 +40,7 @@ import { useBusinessDates } from '../data/useBusinessDates.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { onLocalWrite } from '../data/write.ts';
 import { formatBusinessDate, formatTimestamp } from '../lib/date';
+import { qtyText } from '../lib/reportFormat.ts';
 import { NAV } from '../shell/nav.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -113,9 +114,9 @@ const ATTENTION_KINDS: Record<string, AttentionItem['kind'][]> = {
   print_jobs: ['failed_prints'],
   sync_conflicts: ['conflicts'],
   held_bills: ['held_expiring'],
-  sales: ['day_not_closed'],
-  day_closes: ['day_not_closed'],
-  devices: ['day_not_closed'],
+  sales: ['day_not_closed', 'post_close_sales'],
+  day_closes: ['day_not_closed', 'post_close_sales'],
+  devices: ['day_not_closed', 'post_close_sales'],
 };
 
 const ATTENTION_ORDER: AttentionItem['kind'][] = [
@@ -129,6 +130,7 @@ const ATTENTION_ORDER: AttentionItem['kind'][] = [
   'conflicts',
   'held_expiring',
   'day_not_closed',
+  'post_close_sales',
 ];
 
 function mergeAttention(
@@ -168,6 +170,7 @@ const ATTENTION_LINK: Record<string, string> = {
   sync_pending_old: '/settings/sync',
   clock_wrong: '/settings/sync',
   day_not_closed: '/day-close',
+  post_close_sales: '/day-close',
   held_expiring: '/sell',
 };
 
@@ -189,7 +192,8 @@ export function HomePage() {
     if (kind === 'low_stock') return !readOnly;
     if (kind === 'promises_due' || kind === 'over_limit')
       return can('payment.receive');
-    if (kind === 'day_not_closed') return can('dayclose.create') && !readOnly;
+    if (kind === 'day_not_closed' || kind === 'post_close_sales')
+      return can('dayclose.create') && !readOnly;
     if (kind === 'held_expiring') return can('sale.create') && !readOnly;
     return true;
   };
@@ -987,6 +991,17 @@ function RegisterCard({
               </div>
             </div>
           </div>
+          {data.today.refundExcessMilli > 0 ? (
+            <p
+              role="status"
+              data-testid="today-refund-excess"
+              className="mt-2 text-small text-warning"
+            >
+              {t('home.refund_excess', {
+                qty: qtyText(data.today.refundExcessMilli),
+              })}
+            </p>
+          ) : null}
         </div>
         <button
           type="button"
@@ -1162,6 +1177,12 @@ function attentionText(
             count: item.dates.length,
             dates,
           });
+    }
+    case 'post_close_sales': {
+      const dates = item.dates
+        .map((date) => formatBusinessDate(date, lang, timeZone, 'dateShort'))
+        .join(', ');
+      return t('home.attn_post_close_sales', { dates });
     }
     case 'sync_stale':
       return item.severe

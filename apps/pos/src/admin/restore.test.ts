@@ -7,6 +7,7 @@ import {
   importableRow,
   initialRestoreState,
   missingRestoreTables,
+  orderRestoreRows,
   parseExportFile,
   RESTORE_CHUNK,
   type RestoreState,
@@ -14,6 +15,7 @@ import {
   reduceRestore,
   restoreAction,
   type TableSlice,
+  validateRestoreReferences,
   writeRestoreState,
 } from './restore.ts';
 import { zipStore } from './zip.ts';
@@ -510,5 +512,376 @@ describe('restore pre-purge bounds', () => {
     await expect(parseExportFile(archive(0))).resolves.toMatchObject({
       exported_at: 0,
     });
+  });
+});
+
+describe('pre-purge reference validation (R17)', () => {
+  const textEncoder = new TextEncoder();
+  function archive(category: Record<string, unknown>[]): Blob {
+    const bytes = zipStore([
+      {
+        name: 'manifest.json',
+        data: textEncoder.encode(
+          JSON.stringify({
+            format: 'bikri-export',
+            version: 2,
+            tenant: { id: 't1', display_name: 'Shop' },
+            exported_at: 1000,
+            tables: {
+              shop: 1,
+              categories: category.length,
+              products: 1,
+            },
+          }),
+        ),
+      },
+      {
+        name: 'json/shop.json',
+        data: textEncoder.encode(JSON.stringify([{ id: 'shop' }])),
+      },
+      {
+        name: 'json/categories.json',
+        data: textEncoder.encode(JSON.stringify(category)),
+      },
+      {
+        name: 'json/products.json',
+        data: textEncoder.encode(
+          JSON.stringify([
+            {
+              id: 'p1',
+              name_en: 'Orphan',
+              sku: 'ORPHAN-1',
+              price: 1000,
+              category_id: 'missing-category',
+              created_at: 1,
+              updated_at: 1,
+            },
+          ]),
+        ),
+      },
+    ]);
+    return blobOf(bytes);
+  }
+
+  it('rejects a product whose non-null category is missing from the archive', async () => {
+    const parsed = await parseExportFile(archive([]));
+    await expect(validateRestoreReferences(parsed)).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+    const valid = await parseExportFile(
+      archive([{ id: 'missing-category', name_en: 'Category' }]),
+    );
+    await expect(validateRestoreReferences(valid)).resolves.toBeUndefined();
+    const rows = validateRestoreReferences;
+    expect(rows).toBeDefined();
+  });
+
+  it('releases loaded table rows after validating references', async () => {
+    const parsed = await parseExportFile(
+      archive([{ id: 'missing-category', name_en: 'Category' }]),
+    );
+    const released: string[] = [];
+    for (const table of parsed.tables) {
+      const release = table.release;
+      table.release = () => {
+        released.push(table.tbl);
+        release?.();
+      };
+    }
+    await expect(validateRestoreReferences(parsed)).resolves.toBeUndefined();
+    expect(released.sort()).toEqual(['categories', 'products', 'shop']);
+  });
+
+  it('plans sale movements before returns and corrections before positive returns', async () => {
+    const movement = (
+      id: string,
+      reason_code: string,
+      ref_type: string,
+      ref_id: string,
+      qty: number,
+    ) => ({
+      id,
+      product_id: 'p1',
+      qty_delta_milli: qty,
+      reason_code,
+      ref_type,
+      ref_id,
+      unit_cost: null,
+      note: '',
+      branch_id: 'b1',
+      device_id: 'd1',
+      staff_id: 'st1',
+      business_date: '2026-10-27',
+      created_at: 1,
+    });
+    const stockArchive = (movements: Record<string, unknown>[]) =>
+      blobOf(
+        zipStore([
+          {
+            name: 'manifest.json',
+            data: textEncoder.encode(
+              JSON.stringify({
+                format: 'bikri-export',
+                version: 2,
+                tenant: { id: 't1', display_name: 'Shop' },
+                exported_at: 1000,
+                tables: {
+                  shop: 1,
+                  branches: 1,
+                  staff: 1,
+                  products: 1,
+                  sales: 1,
+                  refunds: 1,
+                  sale_voids: 1,
+                  stock_movements: movements.length,
+                },
+              }),
+            ),
+          },
+          {
+            name: 'json/shop.json',
+            data: textEncoder.encode(JSON.stringify([{ id: 'shop' }])),
+          },
+          {
+            name: 'json/branches.json',
+            data: textEncoder.encode(JSON.stringify([{ id: 'b1' }])),
+          },
+          {
+            name: 'json/staff.json',
+            data: textEncoder.encode(
+              JSON.stringify([{ id: 'st1', role: 'owner', active: 1 }]),
+            ),
+          },
+          {
+            name: 'json/products.json',
+            data: textEncoder.encode(JSON.stringify([{ id: 'p1' }])),
+          },
+          {
+            name: 'json/sales.json',
+            data: textEncoder.encode(JSON.stringify([{ id: 's1' }])),
+          },
+          {
+            name: 'json/refunds.json',
+            data: textEncoder.encode(
+              JSON.stringify([{ id: 'r1', sale_id: 's1' }]),
+            ),
+          },
+          {
+            name: 'json/sale_voids.json',
+            data: textEncoder.encode(
+              JSON.stringify([{ id: 'v1', sale_id: 's1' }]),
+            ),
+          },
+          {
+            name: 'json/stock_movements.json',
+            data: textEncoder.encode(JSON.stringify(movements)),
+          },
+        ]),
+      );
+    const rows = [
+      movement('z-void', 'void_return', 'void', 'v1', 1000),
+      movement('y-refund', 'refund_return', 'refund', 'r1', 1000),
+      movement('w-fix', 'entry_fix', 'refund', 'r1', -1000),
+      movement('z-sale', 'sale', 'sale', 's1', -1000),
+    ];
+    const parsed = await parseExportFile(stockArchive(rows));
+    const loaded = await parsed.tables
+      .find((table) => table.tbl === 'stock_movements')
+      ?.loadRows?.();
+    expect(loaded?.map((row) => row.id)).toEqual([
+      'z-sale',
+      'w-fix',
+      'y-refund',
+      'z-void',
+    ]);
+    await expect(validateRestoreReferences(parsed)).resolves.toBeUndefined();
+
+    const invalid = await parseExportFile(
+      stockArchive(rows.filter((row) => row.id !== 'w-fix')),
+    );
+    await expect(validateRestoreReferences(invalid)).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+
+    const many = [
+      ...Array.from({ length: RESTORE_CHUNK - 2 }, (_, index) =>
+        movement(
+          `other-${String(index).padStart(4, '0')}`,
+          'opening',
+          'opening',
+          '',
+          1,
+        ),
+      ),
+      movement('z-void', 'void_return', 'void', 'v1', 1000),
+      movement('z-sale', 'sale', 'sale', 's1', -1000),
+      movement('w-fix', 'entry_fix', 'refund', 'r1', -1000),
+    ];
+    const ordered = orderRestoreRows('stock_movements', many);
+    const firstChunk = ordered.slice(0, RESTORE_CHUNK);
+    expect(firstChunk.some((row) => row.reason_code === 'void_return')).toBe(
+      false,
+    );
+    expect(firstChunk[0]?.reason_code).toBe('sale');
+    expect(firstChunk[1]?.reason_code).toBe('entry_fix');
+    expect(ordered[RESTORE_CHUNK]?.reason_code).toBe('void_return');
+  });
+
+  it('orders self-referential sales and expenses parents before children and rejects cycles', async () => {
+    const sales = [
+      { id: '01A-replacement', replaces_sale_id: '01C-parent' },
+      { id: '01C-parent', replaces_sale_id: '01B-original' },
+      { id: '01B-original', replaces_sale_id: null },
+      { id: '01D-independent', replaces_sale_id: null },
+    ];
+    const ordered = orderRestoreRows('sales', sales);
+    const index = (id: string) => ordered.findIndex((row) => row.id === id);
+    expect(index('01B-original')).toBeLessThan(index('01C-parent'));
+    expect(index('01C-parent')).toBeLessThan(index('01A-replacement'));
+    expect(ordered.map((row) => row.id)).toHaveLength(sales.length);
+
+    const expenses = [
+      { id: '01A-reversal', reverses_id: '01C-original' },
+      { id: '01C-original', reverses_id: null },
+    ];
+    const orderedExpenses = orderRestoreRows('expenses', expenses);
+    expect(orderedExpenses.map((row) => row.id)).toEqual([
+      '01C-original',
+      '01A-reversal',
+    ]);
+
+    const archiveOf = (tables: Record<string, Record<string, unknown>[]>) =>
+      blobOf(
+        zipStore([
+          {
+            name: 'manifest.json',
+            data: textEncoder.encode(
+              JSON.stringify({
+                format: 'bikri-export',
+                version: 2,
+                tenant: { id: 't1', display_name: 'Shop' },
+                exported_at: 1000,
+                tables: Object.fromEntries(
+                  Object.entries(tables).map(([tbl, rows]) => [
+                    tbl,
+                    rows.length,
+                  ]),
+                ),
+              }),
+            ),
+          },
+          ...Object.entries(tables).map(([tbl, rows]) => ({
+            name: `json/${tbl}.json`,
+            data: textEncoder.encode(JSON.stringify(rows)),
+          })),
+        ]),
+      );
+    const valid = await parseExportFile(archiveOf({ sales }));
+    await expect(validateRestoreReferences(valid)).resolves.toBeUndefined();
+    const cyclic = await parseExportFile(
+      archiveOf({
+        sales: [
+          { id: '01A', replaces_sale_id: '01B' },
+          { id: '01B', replaces_sale_id: '01A' },
+        ],
+      }),
+    );
+    await expect(validateRestoreReferences(cyclic)).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+    const cyclicExpenses = await parseExportFile(
+      archiveOf({
+        expenses: [
+          { id: '01A', reverses_id: '01B' },
+          { id: '01B', reverses_id: '01A' },
+        ],
+      }),
+    );
+    await expect(
+      validateRestoreReferences(cyclicExpenses),
+    ).rejects.toBeInstanceOf(ExportZipError);
+    const broken = await parseExportFile(
+      archiveOf({
+        expenses: [{ id: '01A', reverses_id: 'missing-parent' }],
+      }),
+    );
+    await expect(validateRestoreReferences(broken)).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+  });
+
+  it('validates a legacy v1 unprefixed archive and publishes rows in restore plan order', async () => {
+    const tables: Record<string, Record<string, unknown>[]> = {
+      shop: [{ id: 'shop' }],
+      products: [{ id: 'p1' }],
+      sales: [
+        { id: '01B-child', replaces_sale_id: '01C-parent' },
+        { id: '01C-parent', replaces_sale_id: null },
+      ],
+      refunds: [{ id: 'r1', sale_id: '01C-parent' }],
+      expenses: [
+        { id: '01A-reversal', reverses_id: '01C-original' },
+        { id: '01C-original', reverses_id: null },
+      ],
+      stock_movements: [
+        {
+          id: '01A-return',
+          product_id: 'p1',
+          qty_delta_milli: 1000,
+          reason_code: 'refund_return',
+          ref_type: 'refund',
+          ref_id: 'r1',
+        },
+        {
+          id: '01Z-sale',
+          product_id: 'p1',
+          qty_delta_milli: -1000,
+          reason_code: 'sale',
+          ref_type: 'sale',
+          ref_id: '01C-parent',
+        },
+      ],
+    };
+    const legacy = blobOf(
+      zipStore([
+        {
+          name: 'manifest.json',
+          data: text.encode(
+            JSON.stringify({
+              format: 'bikri-export',
+              version: 1,
+              tenant: { id: 't1', slug: 'shop', display_name: 'Shop' },
+              snapshot_seq: 9,
+              exported_at: 1000,
+              tables: Object.entries(tables).map(([tbl, rows]) => ({
+                tbl,
+                rows: rows.length,
+              })),
+            }),
+          ),
+        },
+        ...Object.entries(tables).map(([tbl, rows]) => ({
+          name: `${tbl}.json`,
+          data: text.encode(JSON.stringify(rows)),
+        })),
+      ]),
+    );
+    const parsed = await parseExportFile(legacy);
+    await expect(validateRestoreReferences(parsed)).resolves.toBeUndefined();
+    const rowsOf = async (tbl: string) =>
+      (await parsed.tables.find((table) => table.tbl === tbl)?.loadRows?.()) ??
+      [];
+    expect((await rowsOf('sales')).map((row) => row.id)).toEqual([
+      '01C-parent',
+      '01B-child',
+    ]);
+    expect((await rowsOf('expenses')).map((row) => row.id)).toEqual([
+      '01C-original',
+      '01A-reversal',
+    ]);
+    expect((await rowsOf('stock_movements')).map((row) => row.id)).toEqual([
+      '01Z-sale',
+      '01A-return',
+    ]);
   });
 });

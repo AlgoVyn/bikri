@@ -2,6 +2,19 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.59] — 2026-12-23
+
+### Whole-app review remediation (23 Dec)
+- **Refund/void stock cap:** one shared restock limit across refund returns and void returns, bounded by actual negative sale movements; corrections link to the offset movement (`stock_movements.corrects_id`, migration `0052`) and restore recovery excludes server-generated corrections while keeping manual fixes.
+- **Over-refund reporting:** Home, Reports, report cache, full reports and product detail project recorded refunds against the remaining sold quantity, keep excess quantity separate and never throw on conflicting accepted returns.
+- **Till integrity:** stale bundle/recipe carts, concurrent hard-limit credit sales, same-device duplicate quote conversions, stale quote edits and branch field autosaves are rechecked under the write lock and refused or merged safely; Discard verifies the reviewed failed transaction before deleting; concurrent deliveries recompute cost from live product state under the transaction.
+- **Printing and statements:** thermal statements print the chosen period and effective closing date, bundle statement items print one priced pack with unpriced components in localized text for CSV/A4/thermal, and A4 retry job ids derive from the absolute page range.
+- **Restore and export:** restores validate all composite foreign keys before maintenance/purge may start; local, owner and operator exports detect concurrent master edits/change_log changes and restart with a consistent cutoff; the print agent retains completed job ids for the 24 h retry window separately from its 100-job diagnostics cap.
+- **Day close and Home:** post-close sales on a closed business date are labelled consistently on both screens instead of being reported as an unclosed day; missed closes and included activity dates are distinguished.
+- Additive migration `0052_restock_shared_cap.sql` adds `stock_movements.corrects_id`, partial indexes for void-return and negative correction movements, and a shared refund/void restock trigger that resolves the incoming document's sale once across both document kinds; schema version stays 11.
+- Additive operational migration `0053_owner_export_restarts.sql` persists consume-once owner-export restart tokens, their exact stored responses and a session-wide three-restart cap; snapshots and exports exclude it.
+- Follow-up review hardening: restore orders `sales.replaces_sale_id` and `expenses.reverses_id` parents before children, rejects reference cycles and uncorrected over-restocks before maintenance, and imports stock movements in a deterministic safe order with bounded memory; discard compares the dialog's reviewed op ids/statuses and opening rechecks the clicked failed op; local exports compare a same-transaction data revision, validate candidate references/required document children, retry with an advanced cutoff when clock-skew slicing would drop a referenced row, and fail cleanly on inconsistent data; branch autosave retains invalid/deferred fields and saves valid fields independently; old quote drafts without an edit baseline are refused as stale; owner export start cutoff covers the latest change-log row, restarts require advanced data, inherit the original deadline, are session-capped/idempotent with atomic audit, and are documented/tested for isolation; statement item templates are required on production entry points.
+
 ## [1.2.58] — 2026-12-23
 
 ### Quote-mode Cancel edit keeps 44 px touch target on hybrid devices

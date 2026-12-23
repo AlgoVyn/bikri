@@ -13,6 +13,7 @@ import {
   partyBalancesOf,
   partyLedgerBounds,
   type StatementItem,
+  type StatementItemLabels,
   statementBalances,
   statementCsvRows,
   statementLedger,
@@ -516,6 +517,7 @@ export function supplierStatementCsv(
     balance: number;
     items?: readonly StatementItem[];
   }[],
+  itemLabels: StatementItemLabels,
 ): string {
   return statementCsvRows(
     rows.map((row) => ({
@@ -525,5 +527,6 @@ export function supplierStatementCsv(
     })),
     'got',
     'paid',
+    itemLabels,
   );
 }

@@ -207,6 +207,42 @@ export function refundedTax(
   return cumulativeShare(taxAlloc, soldMilli, prevRefundedMilli, refundMilli);
 }
 
+export type RecordedRefundAllocation = {
+  /** Cumulative refunded quantity before this line, capped to the sold quantity. */
+  startMilli: number;
+  /** Quantity this line may still allocate to revenue/tax/cost. */
+  allocatedMilli: number;
+  /** Recorded quantity above what the sale line still allows (reconcile separately). */
+  excessMilli: number;
+};
+
+/**
+ * Tolerant projection of an already-recorded refund line (23 Dec review R02). New refunds
+ * still use the strict `computeRefundLine`/`refunded*` helpers; readers projecting synced
+ * rows accepted as an over-refund conflict allocate only the remaining quantity and keep
+ * the excess separately so they never throw on real saved rows.
+ */
+export function recordedRefundAllocation(
+  soldMilli: number,
+  prevRefundedMilli: number,
+  refundMilli: number,
+): RecordedRefundAllocation {
+  assertSafeInteger(soldMilli, 'soldMilli');
+  assertSafeInteger(prevRefundedMilli, 'prevRefundedMilli');
+  assertSafeInteger(refundMilli, 'refundMilli');
+  if (soldMilli < 0 || prevRefundedMilli < 0 || refundMilli < 0) {
+    throw new RangeError('refund quantities must be non-negative');
+  }
+  const start = Math.min(prevRefundedMilli, soldMilli);
+  const remaining = Math.max(0, soldMilli - start);
+  const allocated = Math.min(refundMilli, remaining);
+  return {
+    startMilli: start,
+    allocatedMilli: allocated,
+    excessMilli: refundMilli - allocated,
+  };
+}
+
 function readMethod(method: RefundMethod | null | undefined): RefundMethod {
   if (method === undefined || method === null || method === 'cash') {
     return 'cash';

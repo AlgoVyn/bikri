@@ -1,5 +1,6 @@
 /** Pull, snapshot and restore recovery (03 §4.2–4.3). */
 import {
+  isServerRestockCorrection,
   type LedgerTable,
   MASTER_TABLES,
   MAX_OPS_PER_TX,
@@ -11,6 +12,7 @@ import {
 import type { BikriDb, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
 import { rebuildCaches } from '../data/caches.ts';
+import { bumpDataRevision } from '../data/exportRevision.ts';
 import { getKv, setKv, setRuntimeKv } from '../data/kv.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { clearFirstBusinessDayCache } from '../data/reportRange.ts';
@@ -251,7 +253,7 @@ async function dropLosingSaleVoid(
         .where('tx_id')
         .anyOf([...txIds])
         .toArray();
-  await db.transaction('rw', db.tables, async () => {
+  await db.transaction('rw', db.tables, async (tx) => {
     for (const entry of losers) {
       await db.table(entry.tbl).delete(entry.row_id);
       await db.pull_shadow.delete([entry.tbl, entry.row_id]);
@@ -264,6 +266,7 @@ async function dropLosingSaleVoid(
     // away; delete the stored row either way so the unique index is free.
     await db.sale_voids.delete(String(local.id));
     await db.pull_shadow.delete(['sale_voids', String(local.id)]);
+    await bumpDataRevision(tx);
   });
   return true;
 }
@@ -706,7 +709,7 @@ export async function reconcileRecoveredMasterFields(
  * other pending local edits: their payloads are the local state that was cleared.
  */
 export async function replayOutboxLocally(db: BikriDb): Promise<void> {
-  await db.transaction('rw', db.tables, async () => {
+  await db.transaction('rw', db.tables, async (tx) => {
     // Failed ops are not part of the restored state: their local rows were rejected
     // and should stay hidden until the user retries or discards them.
     const entries = (await db.outbox.orderBy('seq').toArray()).filter(
@@ -753,6 +756,7 @@ export async function replayOutboxLocally(db: BikriDb): Promise<void> {
         rev: current?.rev ?? 0,
       });
     }
+    if (entries.length > 0) await bumpDataRevision(tx);
   });
   await rebuildCaches(db);
   scheduleReportCacheWarm(db);
@@ -997,7 +1001,7 @@ async function restoreRecoveryUnlocked(
     } satisfies SnapshotState);
   }
   try {
-    await db.transaction('rw', db.tables, async () => {
+    await db.transaction('rw', db.tables, async (tx) => {
       // Another tab may have completed a recovery while this one waited for the pull
       // lock (or on a browser without Web Locks). Do not clear its fresh snapshot.
       const storedEpoch = (await db.kv.get('restore_epoch'))?.value ?? null;
@@ -1054,6 +1058,14 @@ async function restoreRecoveryUnlocked(
               // The Worker alone can author this receipt. Replaying it as a
               // client audit would reject the sale it is grouped with.
               (tbl === 'audit_log' && row.action === 'sale_recovered') ||
+              // A generated over-restock correction is recomputed by the Worker when the
+              // refund/void it offsets is replayed; replaying the stale correction would
+              // double-apply the offset. Manual entry_fix adjustments use
+              // ref_type='adjustment' and stay recoverable.
+              (tbl === 'stock_movements' &&
+                isServerRestockCorrection(
+                  row as unknown as Record<string, unknown>,
+                )) ||
               queued.has(`${tbl}:${row.id}`) ||
               failedKeys.has(`${tbl}:${row.id}`)
             )
@@ -1524,6 +1536,7 @@ async function restoreRecoveryUnlocked(
         await db.pull_shadow.bulkPut(preservedShadows);
       await db.kv.put({ key: 'pull_cursor', value: 0 });
       await db.kv.put({ key: 'restore_epoch', value: restoreEpoch });
+      await bumpDataRevision(tx);
     });
   } catch (error) {
     // Keep the snapshot checkpoint while recovery is pending so the next pull resumes it.

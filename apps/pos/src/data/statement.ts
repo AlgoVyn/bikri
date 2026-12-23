@@ -6,6 +6,12 @@ import type { TableSource } from './caches.ts';
 
 const n = (value: unknown): number => Number(value ?? 0);
 
+/** One component row of a whole-bundle item (unpriced on customer statements). */
+export type StatementItemComponent = {
+  name: string;
+  qtyMilli: number;
+};
+
 /** One sale/purchase line included in a detailed statement export. */
 export type StatementItem = {
   name: string;
@@ -14,11 +20,70 @@ export type StatementItem = {
   unitPrice: number;
   /** Line net in paisa, before the bill-level discount/tax allocation. */
   amount: number;
+  /** Present for a whole-bundle header: component names/quantities, no prices. */
+  bundleComponents?: readonly StatementItemComponent[];
 };
 
+/** Localized item-line templates (all three languages come from i18n keys). */
+export type StatementItemLabels = {
+  line: string;
+  bundle: string;
+  component: string;
+};
+
+/** Shared English templates for tests and explicit fallbacks; UI passes translated ones. */
+export const DEFAULT_STATEMENT_ITEM_LABELS: StatementItemLabels = {
+  line: '{{name}} × {{qty}} · {{unitPrice}} each — {{amount}}',
+  bundle: '{{name}} × {{qty}} — {{amount}}',
+  component: '{{name}} × {{qty}}',
+};
+
+function fillTemplate(
+  template: string,
+  values: Record<string, string>,
+): string {
+  return template.replace(/\{\{(\w+)\}\}/gu, (match, name: string) =>
+    Object.hasOwn(values, name) ? (values[name] as string) : match,
+  );
+}
+
+/** Rendered statement item lines; a bundle header is followed by unpriced components. */
+export function statementItemLines(
+  item: StatementItem,
+  labels: StatementItemLabels,
+): string[] {
+  if (item.bundleComponents && item.bundleComponents.length > 0) {
+    return [
+      fillTemplate(labels.bundle, {
+        name: item.name,
+        qty: qtyCsv(item.qtyMilli),
+        amount: formatShopMoney(item.amount),
+      }),
+      ...item.bundleComponents.map(
+        (component) =>
+          `  ${fillTemplate(labels.component, {
+            name: component.name,
+            qty: qtyCsv(component.qtyMilli),
+          })}`,
+      ),
+    ];
+  }
+  return [
+    fillTemplate(labels.line, {
+      name: item.name,
+      qty: qtyCsv(item.qtyMilli),
+      unitPrice: formatShopMoney(item.unitPrice),
+      amount: formatShopMoney(item.amount),
+    }),
+  ];
+}
+
 /** One bill-detail line used by CSV, PDF/PNG and thermal printing. */
-export function statementItemLabel(item: StatementItem): string {
-  return `${item.name} × ${qtyCsv(item.qtyMilli)} · ${formatShopMoney(item.unitPrice)} each — ${formatShopMoney(item.amount)}`;
+export function statementItemLabel(
+  item: StatementItem,
+  labels: StatementItemLabels,
+): string {
+  return statementItemLines(item, labels).join('\n');
 }
 
 export type StatementCsvRow = {
@@ -148,6 +213,7 @@ export function statementCsvRows(
   rows: readonly StatementCsvRow[],
   debitHeader: string,
   creditHeader: string,
+  itemLabels: StatementItemLabels,
 ): string {
   const header = [
     'date',
@@ -166,14 +232,16 @@ export function statementCsvRows(
       rupeesCsv(row.credit),
       rupeesCsv(row.balance),
     ];
-    const items = (row.items ?? []).map((item) => [
-      '',
-      `  ${statementItemLabel(item)}`,
-      '',
-      '',
-      '',
-      '',
-    ]);
+    const items = (row.items ?? []).flatMap((item) =>
+      statementItemLines(item, itemLabels).map((text) => [
+        '',
+        `  ${text}`,
+        '',
+        '',
+        '',
+        '',
+      ]),
+    );
     return [main, ...items];
   });
   return [header.join(',')]

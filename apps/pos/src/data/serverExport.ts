@@ -120,17 +120,21 @@ export type ServerExportProgress = {
   done: number;
 };
 
+type ExportAttempt = { session: Session | null };
+
 /** Pages the server export and builds the same zip as the device export (T-053). */
 async function buildOnce(
   db: BikriDb,
   staffId: string,
   options: { onProgress?: (progress: ServerExportProgress) => void },
+  seedSession: Session | null,
+  attempt: ExportAttempt,
 ): Promise<{
   blob: Blob;
   filename: string;
   manifest: ShopExportManifest;
 }> {
-  let session = readSession();
+  let session = seedSession ?? readSession();
   const fresh =
     session !== null &&
     session.tenant_id === db.tenantId &&
@@ -155,6 +159,7 @@ async function buildOnce(
     };
     writeSession(session);
   }
+  attempt.session = session;
   const rank = new Map<string, number>(
     SYNC_EXPORT_ORDER.map((tbl, index) => [tbl, index]),
   );
@@ -259,6 +264,36 @@ async function buildOnce(
 }
 
 /** Pages the server export and builds the same zip as the device export (T-053). */
+export function serverExportChanged(error: unknown): boolean {
+  return error instanceof SyncHttpError && error.code === 'EXPORT_CHANGED';
+}
+
+/** Restart an in-progress owner export with a fresh server cutoff after concurrent edits. */
+async function restartServerExport(
+  db: BikriDb,
+  staffId: string,
+  previous: Session | null,
+): Promise<Session | null> {
+  const current = previous ?? readSession();
+  if (!current) return null;
+  const start = await shopRequest<ServerExportStart>(
+    db,
+    staffId,
+    '/export/restart',
+    { method: 'POST', json: { export_id: current.export_id } },
+  );
+  const session: Session = {
+    export_id: start.export_id,
+    snapshot_seq: start.snapshot_seq,
+    exported_at: start.exported_at ?? Date.now(),
+    tables: start.tables,
+    started_at: Date.now(),
+    tenant_id: db.tenantId,
+  };
+  writeSession(session);
+  return session;
+}
+
 export async function buildServerExport(
   db: BikriDb,
   staffId: string,
@@ -268,13 +303,38 @@ export async function buildServerExport(
   filename: string;
   manifest: ShopExportManifest;
 }> {
-  try {
-    return await buildOnce(db, staffId, options);
-  } catch (error) {
-    // A resumed token can have expired between sessions; start once more, then surface
-    // the server's rate-limit message if the shop already exported today.
-    if (!expired(error)) throw error;
-    clearServerExportSession();
-    return buildOnce(db, staffId, options);
+  let lastError: unknown = null;
+  let currentSession: Session | null = null;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const state: ExportAttempt = { session: null };
+    try {
+      return await buildOnce(db, staffId, options, currentSession, state);
+    } catch (error) {
+      // A resumed token can have expired between sessions; start once more, then surface
+      // the server's rate-limit message if the shop already exported today.
+      if (expired(error)) {
+        clearServerExportSession();
+        currentSession = null;
+        lastError = error;
+        continue;
+      }
+      if (serverExportChanged(error)) {
+        lastError = error;
+        const nextSession = await restartServerExport(
+          db,
+          staffId,
+          state.session ?? currentSession,
+        );
+        if (nextSession) {
+          // Carry the fresh session in memory as well as sessionStorage: private
+          // browsing/quota can reject storage writes, but the next attempt still needs
+          // the restarted export_id instead of claiming today's slot again.
+          currentSession = nextSession;
+          continue;
+        }
+      }
+      throw error;
+    }
   }
+  throw lastError ?? new ServerExportStuck();
 }

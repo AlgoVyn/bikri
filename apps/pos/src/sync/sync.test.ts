@@ -1101,7 +1101,7 @@ describe('push (03 §3, §4.1)', () => {
 
   it('discards an empty set and a local create without a server shadow', async () => {
     const db = await enrolled('discard-edge');
-    await expect(discardFailed(db, [999])).resolves.toBeUndefined();
+    await expect(discardFailed(db, [999])).resolves.toEqual([]);
     await writeAction(
       db,
       (w) => w.create('categories', { id: 'c-new', name_en: 'New' }),
@@ -3600,5 +3600,52 @@ describe('status, me and engine (03 §6–7)', () => {
     expect(await db.outbox.where('status').equals('pending').count()).toBe(0);
     expect(server.log.some((entry) => entry.path === '/sync/push')).toBe(true);
     engine.stop();
+  });
+});
+
+describe('restore recovery generated corrections (R03)', () => {
+  it('excludes server-authored restock corrections but keeps manual adjustments', async () => {
+    const db = await enrolled('restore-r03-fix');
+    await setKv(db, 'restore_epoch', '1');
+    await db.stock_movements.bulkAdd([
+      {
+        id: 'fix-generated',
+        product_id: 'prod-1',
+        qty_delta_milli: -1000,
+        reason_code: 'entry_fix',
+        ref_type: 'refund',
+        ref_id: 'ref-1',
+        corrects_id: 'move-1',
+        unit_cost: null,
+        note: '',
+        branch_id: 'br-1',
+        device_id: 'dev-1',
+        staff_id: 'st-1',
+        business_date: '2026-10-27',
+        created_at: NOW + 1000,
+      },
+      {
+        id: 'fix-manual',
+        product_id: 'prod-1',
+        qty_delta_milli: -500,
+        reason_code: 'entry_fix',
+        ref_type: 'adjustment',
+        ref_id: null,
+        unit_cost: null,
+        note: 'manual fix',
+        branch_id: 'br-1',
+        device_id: 'dev-1',
+        staff_id: 'st-1',
+        business_date: '2026-10-27',
+        created_at: NOW + 1000,
+      },
+    ] as never);
+    server.restoreEpoch = '99';
+    server.restorePointAt = NOW + 1;
+    server.tables = { stock_movements: [] };
+    await pullAll(db);
+    const queued = await db.outbox.toArray();
+    expect(queued.filter((e) => e.row_id === 'fix-generated')).toHaveLength(0);
+    expect(queued.filter((e) => e.row_id === 'fix-manual')).toHaveLength(1);
   });
 });

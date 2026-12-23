@@ -8,7 +8,12 @@ import {
   type ShopExportManifest,
 } from '../lib/exportFormat.ts';
 import { ZipStoreWriter } from '../lib/zipStore.ts';
-import { type ExportStart, exportPage, exportStart } from './api.ts';
+import {
+  AdminApiError,
+  type ExportStart,
+  exportPage,
+  exportStart,
+} from './api.ts';
 import { EXPORT_PAGE, exportFilename } from './format.ts';
 
 export type ExportProgress = { tbl: string; done: number; total: number };
@@ -31,13 +36,21 @@ async function eachPage(
   tenantId: string,
   tbl: string,
   before: number,
+  snapshotSeq: number,
   onPage: (rows: Record<string, unknown>[], done: number) => void,
 ): Promise<number> {
   let after = '';
   let done = 0;
   let complete = false;
   for (let guard = 0; guard < 100_000; guard += 1) {
-    const page = await exportPage(tenantId, tbl, after, EXPORT_PAGE, before);
+    const page = await exportPage(
+      tenantId,
+      tbl,
+      after,
+      EXPORT_PAGE,
+      before,
+      snapshotSeq,
+    );
     done += page.rows.length;
     onPage(page.rows, done);
     if (!page.has_more) {
@@ -56,6 +69,31 @@ async function eachPage(
 
 /** Pages the operator export and builds the browser zip (screens/19). */
 export async function buildTenantExport(
+  tenantId: string,
+  onProgress: (progress: ExportProgress) => void,
+): Promise<BuiltExport> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await buildTenantExportOnce(tenantId, onProgress);
+    } catch (error) {
+      if (error instanceof AdminApiError && error.code === 'EXPORT_CHANGED') {
+        lastError = error;
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new AdminApiError(
+        'EXPORT_CHANGED',
+        409,
+        'The shop changed during export',
+      );
+}
+
+async function buildTenantExportOnce(
   tenantId: string,
   onProgress: (progress: ExportProgress) => void,
 ): Promise<BuiltExport> {
@@ -79,29 +117,36 @@ export async function buildTenantExport(
     let columns: string[] | null = null;
     let csvStarted = false;
     let count = 0;
-    await eachPage(tenantId, table.tbl, exportedAt, (rows, done) => {
-      json.push(rows);
-      if (table.tbl === 'shop') {
-        const stored = rows.find(
-          (row) => typeof row.timezone === 'string' && isTimeZone(row.timezone),
-        );
-        if (stored !== undefined) timeZone = String(stored.timezone);
-      }
-      if (rows.length > 0) {
-        columns ??= observedCsvColumns(table.tbl, rows);
-        if (!csvStarted) {
-          csv.push(exportCsvHeader(columns));
-          csvStarted = true;
+    await eachPage(
+      tenantId,
+      table.tbl,
+      exportedAt,
+      start.snapshot_seq,
+      (rows, done) => {
+        json.push(rows);
+        if (table.tbl === 'shop') {
+          const stored = rows.find(
+            (row) =>
+              typeof row.timezone === 'string' && isTimeZone(row.timezone),
+          );
+          if (stored !== undefined) timeZone = String(stored.timezone);
         }
-        csv.push(exportCsvRows(rows, columns, timeZone));
-        count += rows.length;
-      }
-      onProgress({
-        tbl: table.tbl,
-        done,
-        total: Math.max(table.rows, done),
-      });
-    });
+        if (rows.length > 0) {
+          columns ??= observedCsvColumns(table.tbl, rows);
+          if (!csvStarted) {
+            csv.push(exportCsvHeader(columns));
+            csvStarted = true;
+          }
+          csv.push(exportCsvRows(rows, columns, timeZone));
+          count += rows.length;
+        }
+        onProgress({
+          tbl: table.tbl,
+          done,
+          total: Math.max(table.rows, done),
+        });
+      },
+    );
     if (csv.empty) csv.push('\uFEFF');
     json.addTo(writer, `json/${table.tbl}.json`);
     csv.addTo(writer, `csv/${table.tbl}.csv`);

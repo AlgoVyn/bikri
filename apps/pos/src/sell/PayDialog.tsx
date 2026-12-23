@@ -339,9 +339,18 @@ function PayStep({
                   err.message.includes('customer deleted')
                 ? t('pay.customer_deleted')
                 : err instanceof SaleInvalidError &&
-                    err.message.includes('too many ops')
-                  ? t('pay.too_many_ops')
-                  : t('pay.save_failed'),
+                    err.message.includes('hard limit')
+                  ? t('pay.hard_limit_changed')
+                  : err instanceof SaleInvalidError &&
+                      err.message.includes('product changed')
+                    ? t('pay.product_changed')
+                    : err instanceof SaleInvalidError &&
+                        err.message.includes('quote converted')
+                      ? t('pay.quote_converted')
+                      : err instanceof SaleInvalidError &&
+                          err.message.includes('too many ops')
+                        ? t('pay.too_many_ops')
+                        : t('pay.save_failed'),
         'error',
       );
     } finally {

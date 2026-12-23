@@ -472,6 +472,10 @@ export async function completeSale(
       false);
   if (audited) writes.add('audit_log');
   const reads: DexieTableName[] = ['products'];
+  if (customerId) reads.push('customers');
+  if (s.udhaar > 0) reads.push('party_balances');
+  if (cart.lines.some((line) => line.bundle_id && line.bundle_group))
+    reads.push('bundle_items');
   if (reissue) {
     // `computeVoid` and `writeVoidRows` read the sale's documents and write the reversal.
     for (const table of [
@@ -537,6 +541,113 @@ export async function completeSale(
         Number(last.at ?? 0) >= Number(cart.updated_at)
       )
         throw new SaleInvalidError('cart already paid in another tab');
+      // Re-check credit under the write lock: two carts opened on one till can both
+      // pass the Pay screen's pre-check on the old balance. The transaction sees the
+      // committed balance from the first save and requires a fresh approval for the
+      // second instead of letting the hard limit be exceeded silently.
+      if (s.udhaar > 0 && customerId) {
+        const liveCustomer = await w
+          .table<MasterRow, string>('customers')
+          .get(customerId);
+        if (!liveCustomer || liveCustomer.deleted_at)
+          throw new SaleInvalidError('customer deleted');
+        const liveBalance = Number(
+          (
+            await w
+              .table<{ balance?: number }, [string, string]>('party_balances')
+              .get(['customer', customerId])
+          )?.balance ?? 0,
+        );
+        const credit = creditLimitCheck(
+          liveBalance,
+          s.udhaar,
+          liveCustomer.credit_limit === null ||
+            liveCustomer.credit_limit === undefined
+            ? null
+            : Number(liveCustomer.credit_limit),
+          Number(liveCustomer.hard_limit ?? 0) === 1,
+        );
+        if (
+          credit.hard_blocked &&
+          !overrideMatches(cart, 'udhaar.hard_limit', { udhaar: s.udhaar })
+        )
+          throw new SaleInvalidError('hard limit');
+      }
+      const txProductIds = [
+        ...new Set(
+          cart.lines
+            .flatMap((line) => [line.product_id, line.bundle_id ?? null])
+            .filter((id): id is string => typeof id === 'string'),
+        ),
+      ];
+      const currentProducts = new Map(
+        (await w.table<MasterRow, string>('products').bulkGet(txProductIds))
+          .filter((row): row is MasterRow => row !== undefined)
+          .map((row) => [row.id, row]),
+      );
+      // A stale cart must not sell a product whose live kind/recipe changed (for
+      // example a simple product converted to a bundle) as a single line, or keep a
+      // bundle whose recipe changed. Stop before writing and keep the cart for review.
+      for (const line of cart.lines) {
+        if (!line.product_id || line.bundle_group) continue;
+        const current = currentProducts.get(line.product_id);
+        if (current && String(current.kind ?? 'simple') === 'bundle')
+          throw new SaleInvalidError('product changed');
+      }
+      const checkedBundleGroups = new Set<string>();
+      for (const line of cart.lines) {
+        const group = line.bundle_group;
+        if (!group || checkedBundleGroups.has(group)) continue;
+        checkedBundleGroups.add(group);
+        const bundleId = line.bundle_id;
+        if (!bundleId) throw new SaleInvalidError('product changed');
+        const bundle = currentProducts.get(bundleId);
+        if (
+          !bundle ||
+          bundle.deleted_at ||
+          String(bundle.kind ?? 'simple') !== 'bundle'
+        )
+          throw new SaleInvalidError('product changed');
+        const groupLines = cart.lines.filter(
+          (row) => row.bundle_group === group,
+        );
+        const liveRecipe = (
+          await w
+            .table<
+              {
+                component_product_id: string;
+                qty_milli: number;
+                deleted_at?: number | null;
+              },
+              string
+            >('bundle_items')
+            .where('bundle_id')
+            .equals(bundleId)
+            .toArray()
+        ).filter(
+          (item) => item.deleted_at === null || item.deleted_at === undefined,
+        );
+        const expected = new Map(
+          liveRecipe.map((item) => [
+            String(item.component_product_id),
+            Number(item.qty_milli ?? 0),
+          ]),
+        );
+        const actual = new Map(
+          groupLines.map((row) => [
+            String(row.product_id ?? ''),
+            Number(row.bundle_component_qty_milli ?? 0),
+          ]),
+        );
+        if (
+          expected.size === 0 ||
+          expected.size !== actual.size ||
+          [...expected].some(
+            ([productId, qty]) => actual.get(productId) !== qty,
+          )
+        )
+          throw new SaleInvalidError('product changed');
+      }
       created = true;
       // Void & reissue (screens/10): the old bill's reversal is part of this same action.
       const reissuePlan = reissue
@@ -610,21 +721,6 @@ export async function completeSale(
       const ordered = pricedCart.lines
         .map((line, i) => ({ line, r: totals.lines[i] }))
         .reverse();
-      // One fresh read of every product in the bill, inside the transaction: the
-      // previous loop did one `products.get` per line while 17 stores were locked
-      // (D-231).
-      const productIds = [
-        ...new Set(
-          ordered
-            .map(({ line }) => line.product_id)
-            .filter((id): id is string => id !== null),
-        ),
-      ];
-      const currentProducts = new Map(
-        (await w.table<MasterRow, string>('products').bulkGet(productIds))
-          .filter((row): row is MasterRow => row !== undefined)
-          .map((row) => [row.id, row]),
-      );
       // Costs may have changed between the pre-transaction pricing read and this
       // transaction (a delivery pulled on another till). Abort before writing a bill
       // whose bundle split or below_cost stamp was computed from the old cost.
@@ -846,6 +942,8 @@ export async function completeSale(
         if (!quote) throw new SaleInvalidError('quote');
         if (String(quote.status) === 'cancelled')
           throw new SaleInvalidError('quote cancelled');
+        if (String(quote.status) === 'converted')
+          throw new SaleInvalidError('quote converted');
         await w.update(
           'quotations',
           input.quoteId,

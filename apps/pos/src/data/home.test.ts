@@ -227,3 +227,66 @@ describe('home attention data', () => {
     expect(await attentionItems(db, opts, new Set(['outbox']))).toEqual([]);
   });
 });
+
+describe('post-close day attention (R12)', () => {
+  it('separates missed close dates from post-close activity on a closed date', async () => {
+    const db = await readyDb('home-post-close');
+    await db.day_closes.add({
+      id: 'close-27',
+      device_id: 'dev-1',
+      branch_id: 'br-1',
+      business_date: '2026-10-27',
+      period_start: 0,
+      period_end: NOW,
+      counted_cash: 0,
+      created_at: NOW,
+    } as never);
+    await db.sales.add({
+      id: 'sale-after-close',
+      status: 'paid',
+      total: 4200000,
+      udhaar_amount: 0,
+      device_id: 'dev-1',
+      business_date: '2026-10-27',
+      created_at: NOW + 5000,
+    } as never);
+    const items = await attentionItems(db, {
+      today: '2026-10-28',
+      yesterday: '2026-10-27',
+      deviceId: 'dev-1',
+      isOwner: true,
+      now: NOW + 86_400_000,
+      timeZone: 'Asia/Karachi',
+    });
+    expect(items).toContainEqual({
+      kind: 'post_close_sales',
+      dates: ['2026-10-27'],
+    });
+    expect(items.some((item) => item.kind === 'day_not_closed')).toBe(false);
+    await db.sales.add({
+      id: 'sale-next-day',
+      status: 'paid',
+      total: 1000,
+      udhaar_amount: 0,
+      device_id: 'dev-1',
+      business_date: '2026-10-28',
+      created_at: NOW + 86_400_000 + 1000,
+    } as never);
+    const later = await attentionItems(db, {
+      today: '2026-10-29',
+      yesterday: '2026-10-28',
+      deviceId: 'dev-1',
+      isOwner: true,
+      now: NOW + 2 * 86_400_000,
+      timeZone: 'Asia/Karachi',
+    });
+    expect(later).toContainEqual({
+      kind: 'day_not_closed',
+      dates: ['2026-10-28'],
+    });
+    expect(later).toContainEqual({
+      kind: 'post_close_sales',
+      dates: ['2026-10-27'],
+    });
+  });
+});

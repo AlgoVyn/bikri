@@ -126,7 +126,9 @@
     "desc_suppliers": "Purchases & dues",
     "desc_expenses": "Money out",
     "desc_reports": "Profit & trends",
-    "desc_settings": "Printers & app"
+    "desc_settings": "Printers & app",
+    "attn_post_close_sales": "Post-close sales on {{dates}} — include them in the next close",
+    "refund_excess": "Recorded refunds exceed sold quantities by {{qty}} — review sync conflicts."
   },
   "nav": {
     "expenses": "Expenses",
@@ -193,7 +195,10 @@
     "cost_changed": "Costs changed while you were paying. Check the cart and try again.",
     "backdate_summary": "Past sale for {{date}}, made by {{staff}}",
     "too_many_ops": "This reissue is too large to sync safely. Cancel the old bill and make the new sale separately.",
-    "customer_deleted": "That customer was deleted on another till. Choose another customer or remove them from the cart."
+    "customer_deleted": "That customer was deleted on another till. Choose another customer or remove them from the cart.",
+    "hard_limit_changed": "The customer's credit is over the hard limit. Request a manager override and try again.",
+    "product_changed": "A product changed while you were selling it (its bundle or recipe changed). Review the cart and reload the product before taking payment.",
+    "quote_converted": "This quotation was already converted on this till. Open the existing bill or duplicate the quotation for a new sale."
   },
   "payment": {
     "bank_wallet": "Bank/wallet",
@@ -375,7 +380,8 @@
     "quote_now_price": "Now {{amount}}",
     "quote_cancel_title": "Leave quotation mode?",
     "quote_cancel_body": "The items in this cart will be removed. The quotation is not saved.",
-    "quote_cancel_confirm": "Leave quote mode"
+    "quote_cancel_confirm": "Leave quote mode",
+    "quote_changed": "This quotation changed since you opened it. Your draft is kept — reopen the quotation to review the latest version."
   },
   "shell": {
     "account": "Account",

@@ -67,15 +67,126 @@ const SOURCE_TABLES: Record<string, string> = {
 };
 
 /**
- * Excess restock quantity for client-sent `refund_return` movements that would push the
- * cumulative restock of a sale/product above the quantity sold (over-refund race). The
- * server accepts the real money event and offsets the excess with an append-only
- * adjustment movement instead of rejecting the whole refund transaction (API-H3).
+ * Excess restock quantity for client-sent `refund_return`/`void_return` movements that
+ * would push the shared restock of a sale/product above the quantity sold. The server
+ * accepts the real money event and offsets the excess with an append-only adjustment
+ * movement before the positive row, so D1, the triggers and every till converge.
  */
-const refundRestockExcessByRow = new WeakMap<object, number>();
+const restockExcessByRow = new WeakMap<object, number>();
 
-export function refundRestockExcess(row: object): number {
-  return refundRestockExcessByRow.get(row) ?? 0;
+export function restockExcess(row: object): number {
+  return restockExcessByRow.get(row) ?? 0;
+}
+
+/** Actual tracked quantity removed by the sale movements of one sale/product. */
+export function saleSoldQty(
+  look: Lookups,
+  group: PushOp[],
+  saleId: string,
+  productId: string,
+): number {
+  let sold = look.saleMoved.get(saleId)?.get(productId) ?? 0;
+  for (const op of group) {
+    if (
+      op.tbl !== 'stock_movements' ||
+      op.kind !== 'insert' ||
+      !op.row ||
+      op.row.product_id !== productId ||
+      op.row.reason_code !== 'sale' ||
+      op.row.ref_id !== saleId
+    )
+      continue;
+    const qty = Number(op.row.qty_delta_milli ?? 0);
+    if (Number.isSafeInteger(qty) && qty < 0) sold += -qty;
+  }
+  return sold;
+}
+
+function restockSaleId(
+  group: PushOp[],
+  row: Record<string, unknown>,
+): string | null {
+  const reason = String(row.reason_code ?? '');
+  const refType = String(row.ref_type ?? '');
+  const refId = String(row.ref_id ?? '');
+  if (
+    reason === 'refund_return' ||
+    (reason === 'entry_fix' && refType === 'refund')
+  ) {
+    const refund = rowInGroup(group, 'refunds', refId);
+    return typeof refund?.sale_id === 'string' ? refund.sale_id : null;
+  }
+  if (
+    reason === 'void_return' ||
+    (reason === 'entry_fix' && refType === 'void')
+  ) {
+    const voidRow = rowInGroup(group, 'sale_voids', refId);
+    return typeof voidRow?.sale_id === 'string' ? voidRow.sale_id : null;
+  }
+  return null;
+}
+
+/** Signed restock qty from movements in this transaction group for one sale/product. */
+export function groupRestockUsed(
+  group: PushOp[],
+  saleId: string,
+  productId: string,
+  options: {
+    /** Only count movement ops before this row in push order. */
+    beforeRow?: Record<string, unknown>;
+    /** Ignore movements belonging to this document (already counted separately). */
+    exclude?: { refType: string; refId: string };
+  } = {},
+): number {
+  let total = 0;
+  for (const op of group) {
+    if (op.row === options.beforeRow) break;
+    if (
+      op.tbl !== 'stock_movements' ||
+      op.kind !== 'insert' ||
+      !op.row ||
+      op.row.product_id !== productId
+    )
+      continue;
+    const reason = String(op.row.reason_code ?? '');
+    if (
+      reason !== 'refund_return' &&
+      reason !== 'void_return' &&
+      reason !== 'entry_fix'
+    )
+      continue;
+    const qty = Number(op.row.qty_delta_milli ?? 0);
+    if (!Number.isSafeInteger(qty) || qty === 0) continue;
+    if (reason === 'entry_fix' && qty > 0) continue;
+    const refType = String(op.row.ref_type ?? '');
+    const refId = String(op.row.ref_id ?? '');
+    if (
+      options.exclude &&
+      refType === options.exclude.refType &&
+      refId === options.exclude.refId
+    )
+      continue;
+    if (restockSaleId(group, op.row) !== saleId) continue;
+    total += qty;
+  }
+  return total;
+}
+
+/** Stored + earlier-group restock capacity already consumed for one sale/product. */
+export function restockUsedBefore(
+  look: Lookups,
+  group: PushOp[],
+  saleId: string,
+  productId: string,
+  options: {
+    beforeRow?: Record<string, unknown>;
+    exclude?: { refType: string; refId: string };
+  } = {},
+): number {
+  return (
+    (look.restockUsed.get(saleId)?.get(productId) ?? 0) +
+    groupRestockUsed(group, saleId, productId, options)
+  );
 }
 
 /** Stock adjustments/counts need stock.adjust; source movements need their document. */
@@ -92,6 +203,14 @@ export function checkStockMovement(
   if (
     (POSITIVE_STOCK_REASONS.has(reason) && qty < 0) ||
     (NEGATIVE_STOCK_REASONS.has(reason) && qty > 0)
+  )
+    throw new Reject('CONSTRAINT_FAILED');
+  // Restock movements and lookups join on ref_type; reject a source movement whose
+  // reference kind does not match its reason instead of storing a row the cap
+  // lookups and compensating corrections cannot associate with its document.
+  if (
+    (reason === 'refund_return' && row.ref_type !== 'refund') ||
+    (reason === 'void_return' && row.ref_type !== 'void')
   )
     throw new Reject('CONSTRAINT_FAILED');
   if (
@@ -232,63 +351,15 @@ export function checkStockMovement(
     const refund = rowInGroup(group, 'refunds', ref);
     const saleId = typeof refund?.sale_id === 'string' ? refund.sale_id : '';
     if (saleId !== '') {
-      let sold = 0;
-      const seenLines = new Set<string>();
-      for (const line of linkedInGroup(
-        group,
-        'sale_lines',
-        'sale_id',
-        saleId,
-      )) {
-        if (line.product_id !== productId) continue;
-        const id = String(line.id ?? '');
-        if (id !== '') seenLines.add(id);
-        sold += Number(line.qty_milli ?? 0);
-      }
-      for (const line of look.saleLinesBySale.get(saleId) ?? []) {
-        if (line.product_id !== productId) continue;
-        if (seenLines.has(String(line.id))) continue;
-        sold += Number(line.qty_milli ?? 0);
-      }
+      const sold = saleSoldQty(look, group, saleId, productId);
       if (!(sold > 0)) throw new Reject('CONSTRAINT_FAILED');
-      const alreadyRestocked =
-        look.refundRestocked.get(saleId)?.get(productId) ?? 0;
-      const allowedTotal = Math.max(0, sold - alreadyRestocked);
-      // Allocate the remaining capacity across same-push movements in push order so
-      // multiple lines of one product never each claim the full remaining quantity.
-      const index = group.findIndex(
-        (candidate) =>
-          candidate.tbl === 'stock_movements' &&
-          candidate.kind === 'insert' &&
-          candidate.row === row,
-      );
-      let priorRequested = 0;
-      for (const candidate of index > 0 ? group.slice(0, index) : []) {
-        if (
-          candidate.tbl !== 'stock_movements' ||
-          candidate.kind !== 'insert' ||
-          !candidate.row ||
-          candidate.row.product_id !== productId ||
-          candidate.row.reason_code !== 'refund_return'
-        )
-          continue;
-        const priorQty = Number(candidate.row.qty_delta_milli ?? 0);
-        if (!Number.isSafeInteger(priorQty) || priorQty <= 0) continue;
-        const priorRefund = rowInGroup(
-          group,
-          'refunds',
-          String(candidate.row.ref_id ?? ''),
-        );
-        if (priorRefund?.sale_id !== saleId) continue;
-        priorRequested += priorQty;
-      }
-      const allowedBefore = Math.min(priorRequested, allowedTotal);
-      const allowedHere = Math.max(
-        0,
-        Math.min(qty, allowedTotal - allowedBefore),
-      );
+      // One shared restock limit across refund_return and void_return movements.
+      const usedBefore = restockUsedBefore(look, group, saleId, productId, {
+        beforeRow: row,
+      });
+      const allowedHere = Math.max(0, Math.min(qty, sold - usedBefore));
       const excess = qty - allowedHere;
-      if (excess > 0) refundRestockExcessByRow.set(row, excess);
+      if (excess > 0) restockExcessByRow.set(row, excess);
     }
   }
   if (reason === 'void_return' && typeof row.ref_id === 'string') {
@@ -296,29 +367,19 @@ export function checkStockMovement(
     const productId = String(row.product_id);
     const voidRow = rowInGroup(group, 'sale_voids', ref);
     const saleId = typeof voidRow?.sale_id === 'string' ? voidRow.sale_id : '';
-    const soldLines = look.saleLinesBySale.get(saleId) ?? [];
-    const groupSaleLines = linkedInGroup(
-      group,
-      'sale_lines',
-      'sale_id',
-      saleId,
-    );
-    let sold = 0;
-    const seenLineIds = new Set<string>();
-    for (const line of groupSaleLines) {
-      const id = String(line.id ?? '');
-      if (id !== '') seenLineIds.add(id);
-      if (line.product_id === productId) sold += Number(line.qty_milli ?? 0);
-    }
-    for (const line of soldLines) {
-      const id = String(line.id ?? '');
-      if (id !== '' && seenLineIds.has(id)) continue;
-      if (line.product_id === productId) sold += Number(line.qty_milli ?? 0);
-    }
+    const sold = saleSoldQty(look, group, saleId, productId);
     const moved = movementsFor(ref, productId).reduce(
       (sum, movement) => sum + Number(movement.qty_delta_milli ?? 0),
       0,
     );
     assertWithinSource(sold, moved, 'in');
+    if (saleId !== '') {
+      const usedBefore = restockUsedBefore(look, group, saleId, productId, {
+        beforeRow: row,
+      });
+      const allowedHere = Math.max(0, Math.min(qty, sold - usedBefore));
+      const excess = qty - allowedHere;
+      if (excess > 0) restockExcessByRow.set(row, excess);
+    }
   }
 }

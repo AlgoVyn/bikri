@@ -30,7 +30,11 @@ import { formatTimestamp } from '../lib/date.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { syncNow } from '../sync/engine.ts';
-import { discardFailed, retryFailed } from '../sync/push.ts';
+import {
+  DiscardChangedError,
+  discardFailed,
+  retryFailed,
+} from '../sync/push.ts';
 import { OwnerSigninRequired, shopRequest } from '../sync/shopApi.ts';
 import { useSyncState } from '../sync/state.ts';
 import { SettingsPageLayout } from './Layout.tsx';
@@ -142,14 +146,38 @@ function SyncPageContent() {
       ? recoveryGroups(data.failed, data.device.id)
       : [];
 
-  const discard = async (entries: OutboxEntry[]) => {
-    const seqs = entries
-      .map((e) => e.seq)
-      .filter((s): s is number => s !== undefined);
+  const openDiscard = async (entry: OutboxEntry) => {
     try {
-      await discardFailed(db, seqs);
+      // The dialog reviews the whole transaction membership, not just the clicked row.
+      const rows = await db.outbox.where('tx_id').equals(entry.tx_id).toArray();
+      const current = rows.find((row) => row.op_id === entry.op_id);
+      if (current === undefined || current.status !== 'failed') {
+        setError(t('syncpage.discard_changed'));
+        return;
+      }
+      setDiscardTarget(rows);
     } catch {
       setError(t('errors.generic'));
+    }
+  };
+
+  const discard = async (entries: OutboxEntry[]) => {
+    let removed: OutboxEntry[];
+    try {
+      // Pass the reviewed entries themselves: discardFailed compares their op ids,
+      // statuses and membership under the write lock, so a Retry-then-fail while the
+      // dialog is open cannot make it delete a new document.
+      removed = await discardFailed(db, entries);
+    } catch (err) {
+      setError(
+        err instanceof DiscardChangedError
+          ? t('syncpage.discard_changed')
+          : t('errors.generic'),
+      );
+      return;
+    }
+    if (removed.length === 0) {
+      setError(t('syncpage.discard_changed'));
       return;
     }
     // A read-only/support till cannot push, so a synced audit row would sit in the
@@ -161,9 +189,9 @@ function SyncPageContent() {
           auditLog(w, {
             action: 'sync_ops_discarded',
             entity: 'outbox',
-            entity_id: entries[0]?.op_id ?? data.device?.id ?? 'outbox',
+            entity_id: removed[0]?.op_id ?? data.device?.id ?? 'outbox',
             before_json: JSON.stringify(
-              entries.map((e) => ({
+              removed.map((e) => ({
                 op_id: e.op_id,
                 tbl: e.tbl,
                 row_id: e.row_id,
@@ -353,7 +381,7 @@ function SyncPageContent() {
                       <button
                         type="button"
                         className={buttonDangerQuiet}
-                        onClick={() => setDiscardTarget([e])}
+                        onClick={() => void openDiscard(e)}
                       >
                         {t('syncpage.discard')}
                       </button>
@@ -545,7 +573,7 @@ function SyncPageContent() {
         }}
         title={t('syncpage.discard_title')}
         body={t('syncpage.discard_body', {
-          what: discardLabel(discardTarget?.[0]),
+          what: discardLabel(discardTarget ?? []),
         })}
         confirmLabel={t('syncpage.discard_confirm')}
         onConfirm={() => {
@@ -558,7 +586,13 @@ function SyncPageContent() {
 }
 
 /** The invoice (for ledger rows) or the table/kind for a failed outbox row. */
-function discardLabel(entry: OutboxEntry | undefined): string {
+function discardLabel(entries: OutboxEntry[] | OutboxEntry): string {
+  const list = Array.isArray(entries) ? entries : [entries];
+  const entry =
+    list.find((row) => {
+      const invoice = row.row?.invoice_no;
+      return typeof invoice === 'string' && invoice !== '';
+    }) ?? list[0];
   if (!entry) return '';
   const invoice = entry.row?.invoice_no;
   if (typeof invoice === 'string' && invoice !== '') return invoice;

@@ -2,6 +2,7 @@ import {
   computeDayClose,
   lineRevenue as coreLineRevenue,
   mulDivRound,
+  recordedRefundAllocation,
   refundedCost,
   refundedRevenue,
 } from '@bikri/core';
@@ -16,6 +17,8 @@ export type Summary = {
   grossSold: number;
   refunded: number;
   refundCount: number;
+  /** Recorded refund quantity above the sold quantity (milli-units), shown separately. */
+  refundExcessMilli: number;
   bills: number;
   creditBills: number;
   grossProfit: number;
@@ -65,6 +68,7 @@ export async function summary(
     grossSold: 0,
     refunded: 0,
     refundCount: 0,
+    refundExcessMilli: 0,
     bills: sales.length,
     creditBills: 0,
     grossProfit: 0,
@@ -156,13 +160,22 @@ export async function summary(
         originalSales.get(String(line.sale_id));
       const prev = previousByRefundLine.get(String(rl.id)) ?? 0;
       const q = n(rl.qty_milli);
-      out.grossProfit -=
-        refundedRevenue(
-          lineRevenue(line, sale?.tax_inclusive === 1),
-          n(line.qty_milli),
-          prev,
-          q,
-        ) - refundedCost(n(line.unit_cost_snapshot), prev, q);
+      const allocation = recordedRefundAllocation(n(line.qty_milli), prev, q);
+      out.refundExcessMilli += allocation.excessMilli;
+      if (allocation.allocatedMilli > 0) {
+        out.grossProfit -=
+          refundedRevenue(
+            lineRevenue(line, sale?.tax_inclusive === 1),
+            n(line.qty_milli),
+            allocation.startMilli,
+            allocation.allocatedMilli,
+          ) -
+          refundedCost(
+            n(line.unit_cost_snapshot),
+            allocation.startMilli,
+            allocation.allocatedMilli,
+          );
+      }
     }
   }
   const received = await db.payments

@@ -90,12 +90,23 @@ function cleanShopPatch(input: Partial<ShopSettings>): {
   return { patch, error };
 }
 
+function branchFieldError(
+  key: keyof BranchSettings,
+  value: string,
+): SettingsError['code'] | null {
+  if (key === 'name' && value.trim() === '') return 'name';
+  if (key === 'bill_prefix' && !BILL_PREFIX_PATTERN.test(value.trim()))
+    return 'prefix';
+  return null;
+}
+
 function branchSettingsError(
   snapshot: BranchSettings,
 ): SettingsError['code'] | null {
-  if (snapshot.name.trim() === '') return 'name';
-  if (!BILL_PREFIX_PATTERN.test(snapshot.bill_prefix.trim())) return 'prefix';
-  return null;
+  return (
+    branchFieldError('name', snapshot.name) ??
+    branchFieldError('bill_prefix', snapshot.bill_prefix)
+  );
 }
 
 /** Shop profile, receipt/tax and the single v1 branch (screens/17). */
@@ -153,10 +164,12 @@ function ShopForm() {
   readOnlyRef.current = readOnly;
   const staffIdRef = useRef(staff?.id ?? null);
   staffIdRef.current = staff?.id ?? null;
+  const mountedRef = useRef(true);
   const shopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingShop = useRef<Partial<ShopSettings>>({});
   const branchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const branchDirty = useRef(false);
+  /** Per-field dirty patch retained until acknowledged; untouched fields take live values. */
+  const pendingBranch = useRef<Partial<BranchSettings>>({});
   const cachedLogoPreview = useRef<{
     bitmap: LogoData['bitmap'];
     previewUrl: string;
@@ -169,19 +182,29 @@ function ShopForm() {
     formRef.current = settings;
     setForm(settings);
     setTaxText(String(settings.tax_rate_bp / 100));
-    if (data.branch) {
-      const nextBranch = {
-        name: String(data.branch.name ?? ''),
-        bill_prefix: String(data.branch.bill_prefix ?? ''),
-        address: String(data.branch.address ?? ''),
-        phone: String(data.branch.phone ?? ''),
-      };
-      branchIdRef.current = String(data.branch.id);
-      branchRef.current = nextBranch;
-      setBranch(nextBranch);
-    }
     if (data.logo) setLogoBitmap(data.logo);
   }, [data]);
+
+  // Merge pulled/background branch changes into untouched fields while keeping any
+  // field the user is currently editing (R11).
+  useEffect(() => {
+    if (!data?.branch) return;
+    branchIdRef.current = String(data.branch.id);
+    const live: BranchSettings = {
+      name: String(data.branch.name ?? ''),
+      bill_prefix: String(data.branch.bill_prefix ?? ''),
+      address: String(data.branch.address ?? ''),
+      phone: String(data.branch.phone ?? ''),
+    };
+    const next = { ...branchRef.current };
+    for (const key of ['name', 'bill_prefix', 'address', 'phone'] as const) {
+      if (pendingBranch.current[key] === undefined) next[key] = live[key];
+    }
+    if (JSON.stringify(next) !== JSON.stringify(branchRef.current)) {
+      branchRef.current = next;
+      setBranch(next);
+    }
+  }, [data?.branch]);
 
   /** The synced logo key an in-flight logo save is waiting to see in `data`. */
   const pendingLogoKey = useRef<string | null | undefined>(undefined);
@@ -311,25 +334,40 @@ function ShopForm() {
       if (Object.keys(pending).length > 0) void persistShop(pending, false);
     }, SAVE_DELAY_MS);
   };
-  const persistBranch = async (
-    snapshot: BranchSettings,
-    showErrors: boolean,
-  ) => {
+  const persistBranch = async (patch: Partial<BranchSettings>) => {
     const branchId = branchIdRef.current;
     if (readOnlyRef.current || branchId === null) return;
-    const error = branchSettingsError(snapshot);
-    if (error !== null) {
-      if (showErrors) toast.push(t(`office.settings.error_${error}`), 'error');
-      return;
-    }
+    const saved = { ...patch };
+    if (Object.keys(saved).length === 0) return;
     try {
-      await updateBranchSettings(
+      const updated = await updateBranchSettings(
         getDb(),
         branchId,
-        snapshot,
+        saved,
         staffIdRef.current,
       );
+      // Clear only the values the completed save acknowledged. A newer local
+      // value or a still-invalid field stays pending and protected from live pulls.
+      const next = { ...branchRef.current };
+      let changed = false;
+      for (const key of Object.keys(saved) as (keyof BranchSettings)[]) {
+        const value = saved[key];
+        if (value === undefined) continue;
+        if (pendingBranch.current[key] !== value) continue;
+        delete pendingBranch.current[key];
+        const live = String(updated[key] ?? value);
+        if (next[key] !== live) {
+          next[key] = live;
+          changed = true;
+        }
+      }
+      if (changed) {
+        branchRef.current = next;
+        if (mountedRef.current) setBranch(next);
+      }
     } catch (err) {
+      // Keep the pending fields untouched so a later edit or blur retries; never
+      // overwrite a newer value typed while this request was in flight.
       toast.push(
         err instanceof SettingsError
           ? t(`office.settings.error_${err.code}`)
@@ -343,36 +381,50 @@ function ShopForm() {
       clearTimeout(branchTimer.current);
       branchTimer.current = null;
     }
-    if (branchDirty.current) {
-      branchDirty.current = false;
-      void persistBranch({ ...branchRef.current }, showErrors);
+    const pending = pendingBranch.current;
+    if (Object.keys(pending).length === 0) {
+      if (!showErrors) return;
+      // The debounce may already have rejected an invalid branch value; surface it
+      // when the field loses focus.
+      const error = branchSettingsError(branchRef.current);
+      if (error !== null)
+        toast.push(t(`office.settings.error_${error}`), 'error');
       return;
     }
-    if (!showErrors) return;
-    // The debounce may already have rejected an invalid branch value; surface it
-    // when the field loses focus.
-    const error = branchSettingsError(branchRef.current);
-    if (error !== null)
-      toast.push(t(`office.settings.error_${error}`), 'error');
+    const validPatch: Partial<BranchSettings> = {};
+    let firstError: SettingsError['code'] | null = null;
+    for (const key of ['name', 'bill_prefix', 'address', 'phone'] as const) {
+      const value = pending[key];
+      if (value === undefined) continue;
+      const error = branchFieldError(key, value);
+      if (error !== null) {
+        firstError ??= error;
+        continue;
+      }
+      validPatch[key] = value;
+    }
+    if (showErrors && firstError !== null)
+      toast.push(t(`office.settings.error_${firstError}`), 'error');
+    if (Object.keys(validPatch).length > 0) void persistBranch(validPatch);
   };
   const changeBranch = (patch: Partial<BranchSettings>) => {
     const next = { ...branchRef.current, ...patch };
     branchRef.current = next;
     setBranch(next);
     if (readOnlyRef.current) return;
-    branchDirty.current = true;
+    pendingBranch.current = { ...pendingBranch.current, ...patch };
     if (branchTimer.current !== null) clearTimeout(branchTimer.current);
     branchTimer.current = setTimeout(() => {
       branchTimer.current = null;
-      if (!branchDirty.current) return;
-      branchDirty.current = false;
-      void persistBranch({ ...branchRef.current }, false);
+      flushBranch(false);
     }, SAVE_DELAY_MS);
   };
-  // Flush a final typed edit when leaving the page (e.g. a reload or Back).
+  // Flush a final typed edit when leaving the page (e.g., a reload or Back).
   // biome-ignore lint/correctness/useExhaustiveDependencies: unmount-only flush
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
       if (shopTimer.current !== null) {
         clearTimeout(shopTimer.current);
         shopTimer.current = null;
@@ -380,17 +432,9 @@ function ShopForm() {
         pendingShop.current = {};
         if (Object.keys(patch).length > 0) void persistShop(patch, false);
       }
-      if (branchTimer.current !== null) {
-        clearTimeout(branchTimer.current);
-        branchTimer.current = null;
-        if (branchDirty.current) {
-          branchDirty.current = false;
-          void persistBranch({ ...branchRef.current }, false);
-        }
-      }
-    },
-    [],
-  );
+      if (Object.keys(pendingBranch.current).length > 0) flushBranch(false);
+    };
+  }, []);
 
   const chooseLogo = (file: File) => {
     if (!isValidLogoFile(file)) {

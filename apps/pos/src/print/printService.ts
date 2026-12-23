@@ -369,15 +369,18 @@ export async function printA4PagesWithAgent(
   let batch: string[] = [];
   let batchBytes = 0;
   let batchStart = start;
-  let batchIndex = 0;
 
   const flushBatch = async (): Promise<void> => {
     if (batch.length === 0) return;
     if (options.signal?.aborted) throw printAbortError();
+    // Key each submission by its immutable absolute page range, never by the mutable
+    // batch counter. A retry resumes at the first unconfirmed page and must present the
+    // same id for the same range so the agent can deduplicate an accepted lost response.
+    const endPage = batchStart + batch.length;
     const jobSuffix =
-      batchStart === 0 && batch.length === remainingCount
-        ? ''
-        : `-b${batchIndex + 1}-p${batchStart + 1}`;
+      batch.length === 1
+        ? `-p${batchStart + 1}`
+        : `-p${batchStart + 1}-${endPage}`;
     const payload: AgentPayload =
       batch.length === 1
         ? {
@@ -406,7 +409,6 @@ export async function printA4PagesWithAgent(
       options.onPage?.(idx);
     }
     batchStart += batch.length;
-    batchIndex += 1;
     batch = [];
     batchBytes = 0;
   };

@@ -48,7 +48,7 @@ import {
   usagePage,
 } from '../platform/tenantAdmin.ts';
 import { auditStatements } from '../sync/audit.ts';
-import { changeLogStatement } from '../sync/changeLog.ts';
+import { changeLogStatement, latestDataSeq } from '../sync/changeLog.ts';
 import { importOps } from '../sync/importOps.ts';
 import { ImportOpsBody } from '../sync/opSchema.ts';
 import { endSupportAccessStatements, supportPayload } from '../sync/status.ts';
@@ -802,6 +802,32 @@ admin.get('/tenants/:id/export', async (c) => {
       400,
       'Export pages need the exported_at cutoff',
     );
+  if (c.req.query('tbl')) {
+    const seqRaw = c.req.query('snapshot_seq');
+    if (seqRaw !== undefined && Number.isSafeInteger(Number(seqRaw))) {
+      const latest = await latestDataSeq(db, tenant.change_log_floor);
+      if (latest > Number(seqRaw))
+        throw new ApiError(
+          'EXPORT_CHANGED',
+          409,
+          'The shop changed during export; restart the export',
+        );
+    } else if (c.req.query('before') !== undefined) {
+      const before = Number(c.req.query('before'));
+      if (Number.isFinite(before)) {
+        const changed = await db.first<{ x: number }>(
+          "SELECT 1 AS x FROM change_log WHERE tenant_id = ?1 AND tbl <> 'audit_log' AND at > ?2 LIMIT 1",
+          before,
+        );
+        if (changed)
+          throw new ApiError(
+            'EXPORT_CHANGED',
+            409,
+            'The shop changed during export; restart the export',
+          );
+      }
+    }
+  }
   const payload = await snapshotPayload(
     (k) => c.req.query(k) ?? (k === 'before' ? String(exportedAt) : undefined),
     db,
@@ -919,6 +945,7 @@ export const PURGE_ORDER = [
   'applied_tx',
   'sync_conflicts',
   'owner_email_codes',
+  'owner_export_restarts',
   ...[...APPLY_ORDER]
     .reverse()
     .filter((t) => t !== 'branches' && t !== 'audit_log'),

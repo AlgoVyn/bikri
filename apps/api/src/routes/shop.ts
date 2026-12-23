@@ -10,6 +10,7 @@ import {
   safeEqual,
   sha256Hex,
   signToken,
+  verifyToken,
 } from '../auth/crypto.ts';
 import { sendSigninEmail } from '../auth/mailer.ts';
 import { ownerCodeKey, ownerSessionKey } from '../auth/ownerKeys.ts';
@@ -31,7 +32,11 @@ import {
   releaseOwnerExportStatement,
 } from '../platform/tenantAdmin.ts';
 import { auditStatements } from '../sync/audit.ts';
-import { changeLogStatement } from '../sync/changeLog.ts';
+import {
+  changeLogStatement,
+  latestDataChange,
+  latestDataSeq,
+} from '../sync/changeLog.ts';
 import { allocateDeviceCode } from '../sync/devices.ts';
 import { importOps } from '../sync/importOps.ts';
 import { ImportOpsBody } from '../sync/opSchema.ts';
@@ -56,6 +61,7 @@ export const SIGNIN = {
 } as const;
 const EXPORT_TTL = 2 * HOUR;
 const EXPORT_EVERY = 24 * HOUR;
+const EXPORT_MAX_RESTARTS = 3;
 
 async function ipLimit(c: Context<AppEnv>): Promise<void> {
   const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
@@ -691,9 +697,26 @@ type ExportToken = {
   kind: 'export';
   tenant_id: string;
   device_id: string;
+  /** Fixed original two-hour deadline; restarts inherit it rather than extending it. */
   exp: number;
   /** The export cut-off captured when the export started (09 §3.4). */
   before?: number;
+  /** Data change_log seq at the start, used to detect concurrent edits. */
+  snapshot_seq: number;
+  /** Number of EXPORT_CHANGED restarts issued along this token's chain. */
+  restarts?: number;
+  /** Original export session; restart state is persisted against this id. */
+  session_id?: string;
+  /** This token's unique id; each token can be consumed by a restart once. */
+  token_id?: string;
+};
+
+type OwnerExportResponse = {
+  export_id: string;
+  exported_at: number;
+  snapshot_seq: number;
+  tables: { tbl: string; rows: number }[];
+  [key: string]: unknown;
 };
 
 async function startOwnerExport(c: Context<AppEnv>) {
@@ -718,7 +741,7 @@ async function startOwnerExport(c: Context<AppEnv>) {
     throw rateLimited('One server export per day', EXPORT_EVERY / 1000);
   try {
     const start = await snapshotPayload(
-      (k) => (k === 'before' ? String(now) : undefined),
+      () => undefined,
       db,
       tenant,
       500,
@@ -726,15 +749,30 @@ async function startOwnerExport(c: Context<AppEnv>) {
       true,
       true,
     );
+    const latest = await latestDataChange(db, tenant.change_log_floor);
+    // A write can land between capturing `now` and reading the latest data sequence.
+    // The cutoff must cover every row included in `snapshot_seq`, otherwise pages stay
+    // 200 while `created_at <= before` silently drops that write.
+    const before = Math.max(now, latest.at);
+    const sessionId = newId(now);
     const token = await signToken(ownerSessionKey(c.env), {
       kind: 'export',
       tenant_id: tenant.id,
       device_id: device.id,
       exp: now + EXPORT_TTL,
-      before: now,
+      before,
+      snapshot_seq: latest.seq,
+      restarts: 0,
+      session_id: sessionId,
+      token_id: sessionId,
     } satisfies ExportToken);
-    await db.batch(audit(c, 'owner_export'));
-    return c.json({ export_id: token, exported_at: now, ...start });
+    await db.batch(audit(c, 'owner_export', { now }));
+    return c.json({
+      export_id: token,
+      exported_at: before,
+      ...start,
+      snapshot_seq: latest.seq,
+    });
   } catch (error) {
     // A failed start keeps the slot otherwise and the owner cannot retry for 24 h.
     await db
@@ -773,6 +811,13 @@ shop.get('/export', async (c) => {
   }
   if (!c.req.query('tbl'))
     throw new ApiError('VALIDATION_FAILED', 400, 'tbl is required');
+  const latest = await latestDataSeq(db, tenant.change_log_floor);
+  if (latest > (t.snapshot_seq ?? 0))
+    throw new ApiError(
+      'EXPORT_CHANGED',
+      409,
+      'The shop changed during export; restart the export',
+    );
   return c.json(
     await snapshotPayload(
       (k) => (k === 'before' ? String(t.before ?? now) : c.req.query(k)),
@@ -783,5 +828,138 @@ shop.get('/export', async (c) => {
       true,
       true,
     ),
+  );
+});
+
+// Restart an in-progress owner export with a fresh cutoff after concurrent edits,
+// without consuming the once-per-day export slot again (R17). Restart state is
+// persisted per original export session: each source token restarts at most once,
+// repeated submissions return the exact stored response even after later edits, and
+// the three-restart cap covers the whole session.
+shop.post('/export/restart', async (c) => {
+  const { tenant, device, db } = c.var;
+  assertReadQuota(tenant, c.var.usage);
+  const body = z
+    .object({ export_id: z.string().min(1).max(4096) })
+    .parse(await readJsonBody(c, 8_000));
+  const previous = await verifyToken<ExportToken>(
+    ownerSessionKey(c.env),
+    body.export_id,
+  );
+  const now = Date.now();
+  if (
+    previous?.kind !== 'export' ||
+    previous.tenant_id !== tenant.id ||
+    previous.device_id !== device.id ||
+    typeof previous.exp !== 'number' ||
+    !Number.isFinite(previous.exp) ||
+    previous.exp <= now
+  )
+    throw new ApiError('VALIDATION_FAILED', 400, 'This export has expired');
+  const sessionId = previous.session_id;
+  const tokenId = previous.token_id;
+  if (
+    typeof sessionId !== 'string' ||
+    sessionId.length === 0 ||
+    sessionId.length > 64 ||
+    typeof tokenId !== 'string' ||
+    tokenId.length === 0 ||
+    tokenId.length > 64
+  )
+    throw new ApiError('VALIDATION_FAILED', 400, 'This export has expired');
+  const previousSeq = Number(previous.snapshot_seq ?? 0);
+  for (let race = 0; race < 3; race += 1) {
+    const stored = await db.first<{ response_json: string }>(
+      'SELECT response_json FROM owner_export_restarts WHERE tenant_id = ?1 AND id = ?2 AND session_id = ?3 LIMIT 1',
+      tokenId,
+      sessionId,
+    );
+    if (stored) {
+      try {
+        return c.json(JSON.parse(stored.response_json) as OwnerExportResponse);
+      } catch {
+        throw new ApiError('INTERNAL', 500, 'Stored export restart is invalid');
+      }
+    }
+    const latest = await latestDataChange(db, tenant.change_log_floor);
+    // A restart is only for a snapshot that actually became stale. Replaying a token
+    // that already restarted returned above before this check, so later edits stay
+    // idempotent while unchanged exports are refused.
+    if (!(latest.seq > previousSeq))
+      throw new ApiError(
+        'VALIDATION_FAILED',
+        400,
+        'The shop has not changed since this export started',
+      );
+    const count = await db.first<{ n: number | null }>(
+      'SELECT COALESCE(MAX(attempt), 0) AS n FROM owner_export_restarts WHERE tenant_id = ?1 AND session_id = ?2',
+      sessionId,
+    );
+    const used = Number(count?.n ?? 0);
+    if (!Number.isSafeInteger(used) || used < 0)
+      throw new ApiError('VALIDATION_FAILED', 400, 'This export has expired');
+    if (used >= EXPORT_MAX_RESTARTS)
+      throw rateLimited(
+        'This export has reached its restart limit',
+        Math.max(1, Math.ceil((previous.exp - now) / 1000)),
+      );
+    const attempt = used + 1;
+    const before = Math.max(1, now, Number(previous.before ?? 0), latest.at);
+    const start = await snapshotPayload(
+      (k) => (k === 'before' ? String(before) : undefined),
+      db,
+      tenant,
+      500,
+      CLIENT_SCHEMA_VERSION,
+      true,
+      true,
+    );
+    const token = await signToken(ownerSessionKey(c.env), {
+      kind: 'export',
+      tenant_id: tenant.id,
+      device_id: device.id,
+      exp: previous.exp,
+      before,
+      snapshot_seq: latest.seq,
+      restarts: attempt,
+      session_id: sessionId,
+      token_id: newId(now),
+    } satisfies ExportToken);
+    const response = {
+      export_id: token,
+      exported_at: before,
+      ...start,
+      snapshot_seq: latest.seq,
+    } as OwnerExportResponse;
+    const auditAfter = {
+      exported_at: before,
+      snapshot_seq: latest.seq,
+      restarts: attempt,
+    };
+    const [inserted] = await db.batch([
+      db.prepare(
+        'INSERT OR IGNORE INTO owner_export_restarts (tenant_id, id, session_id, attempt, response_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
+        tokenId,
+        sessionId,
+        attempt,
+        JSON.stringify(response),
+        now,
+      ),
+      // Guarded by the INSERT's changes(): only the request that actually committed
+      // the restart transition writes the audit row; a race or replay writes nothing.
+      ...audit(c, 'owner_export_restart', {
+        after: auditAfter,
+        onlyIfChanged: true,
+        now,
+      }),
+    ]);
+    if ((inserted?.meta.changes ?? 0) === 1) return c.json(response);
+    // A concurrent retry consumed either this token or this attempt slot. Loop to
+    // return the committed response or recompute the next attempt.
+  }
+  throw new ApiError(
+    'CONFLICT',
+    409,
+    'The export changed while restarting; try again',
   );
 });

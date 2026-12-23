@@ -27,6 +27,7 @@ type ExportPageToken = {
   device_id: string;
   exp: number;
   before?: number;
+  snapshot_seq?: number;
 };
 
 export const shopAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {

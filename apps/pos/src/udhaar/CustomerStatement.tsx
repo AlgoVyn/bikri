@@ -286,6 +286,11 @@ export function CustomerStatement({
           to ? dateText(to, i18n.language, tz) : '…'
         }`
       : t('office.udhaar.all_time');
+  const itemLabels = {
+    line: t('office.udhaar.statement_item_line'),
+    bundle: t('office.udhaar.statement_bundle_line'),
+    component: t('office.udhaar.statement_bundle_component'),
+  };
   const effectiveShowLogo = showLogo && printer?.print_logo !== false;
   const statementMetaHeader = () => ({
     shopName,
@@ -320,8 +325,9 @@ export function CustomerStatement({
       closing: t('office.udhaar.closing_balance'),
       generatedBy: t('office.udhaar.generated_by'),
       pageOf: t('ui.a4_page_of', { page: '{page}', pages: '{pages}' }),
+      item: itemLabels,
       asOf: t('office.udhaar.as_of', {
-        date: dateText(today, i18n.language, tz),
+        date: dateText(to || today, i18n.language, tz),
       }),
     },
   });
@@ -358,7 +364,7 @@ export function CustomerStatement({
     toast,
     loadFull: fullStatement,
     mapRows,
-    csv: statementCsv,
+    csv: (fullRows) => statementCsv(fullRows, itemLabels),
     buildMeta: (fullRows, openingBalance) => ({
       ...statementMetaHeader(),
       rows: fullRows,

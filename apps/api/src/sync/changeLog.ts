@@ -30,3 +30,28 @@ export async function latestSeq(db: TenantDb, floor: number): Promise<number> {
   );
   return row?.seq ?? floor;
 }
+
+/** Highest change_log seq excluding audit-only rows (export start audits do not mutate data). */
+export async function latestDataSeq(
+  db: TenantDb,
+  floor: number,
+): Promise<number> {
+  const row = await db.first<{ seq: number | null }>(
+    "SELECT MAX(seq) AS seq FROM change_log WHERE tenant_id = ?1 AND tbl <> 'audit_log'",
+  );
+  return row?.seq ?? floor;
+}
+
+/** Latest non-audit change_log row, used to bound an owner export restart idempotently. */
+export async function latestDataChange(
+  db: TenantDb,
+  floor: number,
+): Promise<{ seq: number; at: number }> {
+  const row = await db.first<{ seq: number | null; at: number | null }>(
+    "SELECT seq, at FROM change_log WHERE tenant_id = ?1 AND tbl <> 'audit_log' ORDER BY seq DESC LIMIT 1",
+  );
+  return {
+    seq: Number(row?.seq ?? floor),
+    at: Number(row?.at ?? 0),
+  };
+}

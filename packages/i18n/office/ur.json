@@ -449,7 +449,10 @@
       "total": "کل",
       "total_owed": "کل وصول کرنا ہے",
       "voided_bill": "منسوخ",
-      "subtitle": "ادھار، بقایا اور یاد دہانیاں"
+      "subtitle": "ادھار، بقایا اور یاد دہانیاں",
+      "statement_item_line": "⁦{{name}} × {{qty}}⁩ · {{unitPrice}} فی عدد — {{amount}}",
+      "statement_bundle_line": "⁦{{name}} × {{qty}}⁩ — {{amount}}",
+      "statement_bundle_component": "⁦{{name}} × {{qty}}⁩"
     },
     "suppliers": {
       "print_statement": "پرنٹ",
@@ -726,7 +729,11 @@
       "sales": "فروخت",
       "multi_day_title": "{{count}} دن ایک ساتھ بند کریں؟",
       "multi_day_body": "یہ کھلا عرصہ ⁦{{from}} – {{to}}⁩ ({{count}} دن) پر محیط ہے۔ گنی ہوئی ایک رقم اور ایک Z-رپورٹ سب کو بند کرے گی؛ پچھلے دنوں کے الگ day-close ریکارڈ نہیں بنیں گے۔",
-      "multi_day_confirm": "{{count}} دن ایک ساتھ بند کریں"
+      "multi_day_confirm": "{{count}} دن ایک ساتھ بند کریں",
+      "post_close_title": "بندش کے بعد کی فروخت",
+      "post_close": "{{dates}} کی بندش کے بعد کی فروخت — اس بندش میں شامل",
+      "post_close_hint": "یہ فروخت آخری بندش کے بعد درج ہوئی اور اسی عرصے کی ہیں۔",
+      "activity_range": "شامل سرگرمی: ⁦{{from}} – {{to}}⁩"
     },
     "reports": {
       "age_days": "عمر (دن)",
@@ -861,7 +868,8 @@
       "voids": "منسوخ",
       "subtitle": "فروخت، منافع اور اسٹاک",
       "not_enough_days": "رجحان کے لیے ابھی کافی دن نہیں۔",
-      "note": "نوٹ"
+      "note": "نوٹ",
+      "refund_excess": "درج واپسیاں فروخت شدہ مقدار سے {{qty}} زیادہ ہیں — سنک تنازعات دیکھیں۔"
     },
     "backup": {
       "building": "ایکسپورٹ بن رہا ہے…",
@@ -1037,6 +1045,7 @@
       "action_override": "منیجر منظوری",
       "action_owner_email_change": "مالک ای میل تبدیلی",
       "action_owner_export": "مالک ایکسپورٹ",
+      "action_owner_export_restart": "مالک ایکسپورٹ دوبارہ",
       "action_owner_signin": "مالک سائن اِن",
       "action_backup_restore": "بیک اپ بحال",
       "action_discount_over_limit": "حد سے زیادہ رعایت",
@@ -1277,7 +1286,8 @@
     "file_remove_title": "یہ اپ لوڈ ہٹائیں؟",
     "file_remove_body": "تصویر یا لوگو اپ لوڈ نہیں ہوگا۔ اسے واپس نہیں کیا جا سکتا۔",
     "file_kind_product_image": "پروڈکٹ کی تصویر",
-    "file_kind_logo": "دکان کا لوگو"
+    "file_kind_logo": "دکان کا لوگو",
+    "discard_changed": "مسترد کرنے سے پہلے ناکام عمل بدل گیا (کسی اور ٹیب نے دوبارہ کوشش، سنک یا بحالی کی)۔ فہرست دیکھ کر دوبارہ کوشش کریں۔"
   },
   "owner": {
     "title": "تصدیق کریں کہ یہ آپ ہیں",

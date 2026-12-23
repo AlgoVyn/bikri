@@ -771,6 +771,36 @@ test.describe('Settings (T-050)', () => {
       .toBe('Main Branch');
   });
 
+  test('a valid branch field saves while another field is invalid, then both save after correction', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/settings/shop');
+    const prefix = page.getByLabel('Bill prefix');
+    const branchName = page.getByLabel('Branch name');
+    await prefix.fill('M');
+    await branchName.fill('New counter');
+    await expect
+      .poll(async () => {
+        const [branch] = await idbAll<{ name: string }>(page, 'branches');
+        return branch?.name;
+      })
+      .toBe('New counter');
+    await prefix.fill('MN');
+    await prefix.blur();
+    await expect
+      .poll(async () => {
+        const [branch] = await idbAll<{
+          name: string;
+          bill_prefix: string;
+        }>(page, 'branches');
+        return branch ? [branch.name, branch.bill_prefix] : null;
+      })
+      .toEqual(['New counter', 'MN']);
+    await page.reload();
+    await expect(branchName).toHaveValue('New counter');
+    await expect(prefix).toHaveValue('MN');
+  });
+
   test('invalid auto-saved values are reported on blur after the debounce', async ({
     page,
   }) => {

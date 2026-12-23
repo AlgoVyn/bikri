@@ -207,3 +207,139 @@ describe('owner server export (T-053, 13 §7.3)', () => {
     );
   });
 });
+
+describe('owner server export consistency (R17)', () => {
+  it('restarts via the restart endpoint when the server reports EXPORT_CHANGED', async () => {
+    const db = await readyDb('server-export-changed');
+    await addShop(db, { name: 'Server Shop' });
+    let exportCalls = 0;
+    let restarts = 0;
+    let failedOnce = false;
+    request.mockImplementation(async (_db, _staff, path) => {
+      if (path === '/export') {
+        exportCalls += 1;
+        return {
+          export_id: 'first-token',
+          snapshot_seq: 7,
+          exported_at: 5000,
+          tables: [{ tbl: 'products', rows: 1 }],
+        } as never;
+      }
+      if (path === '/export/restart') {
+        restarts += 1;
+        return {
+          export_id: 'second-token',
+          snapshot_seq: 12,
+          exported_at: 9000,
+          tables: [{ tbl: 'products', rows: 1 }],
+        } as never;
+      }
+      if (!failedOnce) {
+        failedOnce = true;
+        throw new SyncHttpError(
+          'EXPORT_CHANGED',
+          409,
+          'The shop changed during export; restart the export',
+          {},
+          null,
+        );
+      }
+      return {
+        tbl: 'products',
+        rows: [{ id: 'p1', name_en: 'A' }],
+        next_after: 'p1',
+        has_more: false,
+      } as never;
+    });
+    const result = await buildServerExport(db, 'st-1');
+    expect(exportCalls).toBe(1);
+    expect(restarts).toBe(1);
+    expect(result.manifest).toMatchObject({
+      exported_at: 9000,
+      snapshot_seq: 12,
+      tables: { products: 1 },
+    });
+    const restartCall = request.mock.calls.find(
+      ([, , path]) => path === '/export/restart',
+    );
+    expect(restartCall?.[3]).toMatchObject({
+      method: 'POST',
+      json: { export_id: 'first-token' },
+    });
+  });
+
+  it('restarts after EXPORT_CHANGED even when sessionStorage refuses writes', async () => {
+    const db = await readyDb('server-export-changed-private');
+    await addShop(db, { name: 'Server Shop' });
+    let exportCalls = 0;
+    let restarts = 0;
+    let failedOnce = false;
+    request.mockImplementation(async (_db, _staff, path) => {
+      if (path === '/export') {
+        exportCalls += 1;
+        return {
+          export_id: 'first-token',
+          snapshot_seq: 7,
+          exported_at: 5000,
+          tables: [{ tbl: 'products', rows: 1 }],
+        } as never;
+      }
+      if (path === '/export/restart') {
+        restarts += 1;
+        return {
+          export_id: 'second-token',
+          snapshot_seq: 12,
+          exported_at: 9000,
+          tables: [{ tbl: 'products', rows: 1 }],
+        } as never;
+      }
+      if (!failedOnce) {
+        failedOnce = true;
+        throw new SyncHttpError(
+          'EXPORT_CHANGED',
+          409,
+          'The shop changed during export; restart the export',
+          {},
+          null,
+        );
+      }
+      return {
+        tbl: 'products',
+        rows: [{ id: 'p1', name_en: 'A' }],
+        next_after: 'p1',
+        has_more: false,
+      } as never;
+    });
+    const getItem = vi
+      .spyOn(Storage.prototype, 'getItem')
+      .mockImplementation(() => {
+        throw new Error('storage blocked');
+      });
+    const setItem = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new Error('QuotaExceededError');
+      });
+    let result: Awaited<ReturnType<typeof buildServerExport>>;
+    try {
+      result = await buildServerExport(db, 'st-1');
+    } finally {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    }
+    expect(exportCalls).toBe(1);
+    expect(restarts).toBe(1);
+    expect(result.manifest).toMatchObject({
+      exported_at: 9000,
+      snapshot_seq: 12,
+      tables: { products: 1 },
+    });
+    const restartCall = request.mock.calls.find(
+      ([, , path]) => path === '/export/restart',
+    );
+    expect(restartCall?.[3]).toMatchObject({
+      method: 'POST',
+      json: { export_id: 'first-token' },
+    });
+  });
+});

@@ -174,6 +174,7 @@ export async function saveDelivery(
   if (worstOps > MAX_OPS_PER_TX) throw new DeliveryError('too_many');
   const now = options.now ?? Date.now();
   const date = input.date;
+  const productIds = [...new Set(input.lines.map((line) => line.productId))];
 
   return writeAction(
     db,
@@ -182,6 +183,25 @@ export async function saveDelivery(
         | SyncedRow
         | undefined;
       if (duplicate) return duplicate;
+      const liveSupplier = await w
+        .table<MasterRow, string>('suppliers')
+        .get(input.supplierId);
+      if (!liveSupplier || liveSupplier.deleted_at)
+        throw new DeliveryError('supplier');
+      const liveProducts = new Map(
+        (await w.table<MasterRow, string>('products').bulkGet(productIds))
+          .filter((row): row is MasterRow => row !== undefined)
+          .map((row) => [row.id, row]),
+      );
+      for (const line of input.lines) {
+        const product = liveProducts.get(line.productId);
+        if (
+          !product ||
+          product.deleted_at ||
+          String(product.kind ?? 'simple') === 'bundle'
+        )
+          throw new DeliveryError('product');
+      }
       const purchase: SyncedRow = {
         id: input.purchaseId,
         supplier_id: input.supplierId,
@@ -208,9 +228,6 @@ export async function saveDelivery(
         { on_hand: number; avg_cost: number }
       >();
       let lineNo = 0;
-      const productIds = [
-        ...new Set(input.lines.map((line) => line.productId)),
-      ];
       const levelRows = await w
         .table<{ product_id: string; on_hand_milli: number }>('stock_levels')
         .bulkGet(productIds);
@@ -226,7 +243,7 @@ export async function saveDelivery(
       for (const [index, line] of input.lines.entries()) {
         lineNo += 1;
         const priced = result.lines[index] as PurchaseLineResult;
-        const product = products.get(line.productId) as MasterRow;
+        const product = liveProducts.get(line.productId) as MasterRow;
         lineRows.push({
           id: newId(now),
           purchase_id: input.purchaseId,
@@ -373,6 +390,7 @@ export async function saveDelivery(
         'purchases',
         'purchase_lines',
         'products',
+        'suppliers',
         'stock_movements',
         'stock_levels',
         'audit_log',

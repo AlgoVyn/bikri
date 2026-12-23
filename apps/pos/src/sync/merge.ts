@@ -11,6 +11,7 @@ import {
   applyStockMovements,
   recomputeLastSoldDates,
 } from '../data/caches.ts';
+import { bumpDataRevision } from '../data/exportRevision.ts';
 import {
   invalidateReportDates,
   reportDateForRow,
@@ -350,11 +351,32 @@ export async function mergeRows(
       { table: (name) => tx.table(name) },
       storedPurchases,
     );
+  if (applied.length > 0) await bumpDataRevision(tx);
   if (opts.snapshot !== true) {
     const reportDates = new Set<string>();
+    const refundLineIds = new Set<string>();
+    const saleLineIds = new Set<string>();
     for (const { tbl, row } of applied) {
       const date = reportDateForRow(tbl, row);
       if (date !== undefined) reportDates.add(date);
+      if (tbl === 'refund_lines' && typeof row.sale_line_id === 'string')
+        refundLineIds.add(row.sale_line_id);
+      if (tbl === 'sale_lines' && typeof row.id === 'string')
+        saleLineIds.add(row.id);
+    }
+    // A late refund (or a sale line it belongs to) changes the chronological cumulative
+    // share of every later refund on the same line, not only the incoming row's date.
+    const lineIds = [...new Set([...refundLineIds, ...saleLineIds])];
+    if (lineIds.length > 0) {
+      const related = (await tx
+        .table('refund_lines')
+        .where('sale_line_id')
+        .anyOf(lineIds)
+        .toArray()) as SyncedRow[];
+      for (const line of related) {
+        const date = reportDateForRow('refund_lines', line);
+        if (date !== undefined) reportDates.add(date);
+      }
     }
     if (reportDates.size > 0)
       await invalidateReportDates(
@@ -386,5 +408,7 @@ export function mergeScope(tbls: Iterable<string>, caches = false): string[] {
   for (const t of tables) if (isPulledTable(t)) names.add(t);
   // A refund line takes its business date from the refund (till-only column).
   if (names.has('refund_lines')) names.add('refunds');
+  // A pulled sale line can re-order its already-stored refund lines' report dates.
+  if (tables.has('sale_lines')) names.add('refund_lines');
   return [...names];
 }

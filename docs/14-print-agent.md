@@ -200,7 +200,7 @@ Base URL: `http://127.0.0.1:17890/v1`. JSON is UTF-8; binary payloads are base64
 - `paperMm`: physical paper width (`58`, `80` or `210`; `210` is driver-mode only).
 - `widthDots`: raw jobs = ESC/POS print-area dots (384 for 58 mm, 512 for 80 mm/42, 576 for 80 mm/48); driver jobs = PNG canvas width (the full paper/head width, e.g. 576; A4 pages are 1240 at 150 dpi).
 - `copies`: 1–3; raw ESC/POS jobs are repeated by Bikri (which sends `1`) so the drawer kicks once, while driver jobs let the agent repeat the job.
-- `jobId` is the idempotency key. The agent remembers recent ids for 24 h and returns the same result on a duplicate without printing again. A duplicate of a **done** job returns the stored success; a duplicate of a **failed** or **canceled** job starts a new attempt so the till's Retry works.
+- `jobId` is the idempotency key. The agent retains compact completed job ids for 24 h separately from the 100-job recent-diagnostics map (no payload is retained) and returns the stored success for a duplicate done job without printing again, even after the detailed record is evicted by the diagnostics cap. Completed-id memory is cleared on agent restart (a resend after restart starts a new attempt); failed or canceled jobs start a new attempt with the same id so the till's Retry works, and a deliberate reprint uses a fresh id.
 
 ### Job response and states
 

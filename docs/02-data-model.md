@@ -25,7 +25,7 @@ This document is the **source of truth** for table and column names. D1 (server)
 |---|---|---|
 | **Master** (mutable) | `shop`, `branches`, `staff`, `categories`, `products`, `bundle_items`, `product_barcodes`, `customers`, `suppliers`, `expense_categories`, `promises`, `quotations`, `quotation_lines` | Have `created_at`, `updated_at`, `deleted_at`, `rev`, `updated_by`. Updated by `upsert` ops with optimistic `base_rev` ([03-sync §5](03-sync.md#5-conflict-rules)). Soft delete only. |
 | **Ledger** (append-only) | `sales`, `sale_lines`, `payments`, `refunds`, `refund_lines`, `sale_voids`, `ledger_entries`, `stock_movements`, `purchases`, `purchase_lines`, `supplier_returns`, `supplier_return_lines`, `expenses`, `cash_moves`, `day_closes`, `audit_log` | Insert only. Never updated or deleted, except the **derived cache** column `sales.status` which both sides recompute ([§4](#4-derived-values)). Migration `0010` enforces this with `BEFORE UPDATE`/`BEFORE DELETE` triggers; deletes are allowed only while the tenant is in `maintenance` (restore purge) or `deleting` (tenant deletion). |
-| **Server-owned** (tenant-scoped) | `devices`, `branch_device_codes`, `enrolment_codes`, `owner_email_codes`, `change_log`, `change_log_watermarks`, `applied_tx`, `sync_conflicts` | Written only by the Worker, always with the caller's `tenant_id`. `devices` and `sync_conflicts` are pulled read-only by tills (`devices` without `token_hash` and `enrolled_by`); `owner_email_codes` and `branch_device_codes` are never pulled or exported. |
+| **Server-owned** (tenant-scoped) | `devices`, `branch_device_codes`, `enrolment_codes`, `owner_email_codes`, `owner_export_restarts`, `change_log`, `change_log_watermarks`, `applied_tx`, `sync_conflicts` | Written only by the Worker, always with the caller's `tenant_id`. `devices` and `sync_conflicts` are pulled read-only by tills (`devices` without `token_hash` and `enrolled_by`); `owner_email_codes`, `owner_export_restarts` and `branch_device_codes` are never pulled or exported. |
 | **Platform** (not tenant-scoped) | `tenants`, `tenant_usage`, `expense_category_templates`, `meta`, `shop_requests`, `operator_audit` | Primary database only; written by the Worker and the operator console; never pulled by tills ([13 §5](13-multi-tenancy.md#5-tenant-scoping-rules-for-implementers)). |
 | **Local-only** (Dexie) | `outbox`, `kv`, `kv_runtime`, `carts`, `held_bills`, `file_queue`, `print_jobs`, `stock_levels`, `party_balances`, `pull_shadow` | Never synced. |
 
@@ -3306,6 +3306,180 @@ WHEN NEW.reason_code = 'refund_return'
 BEGIN
   SELECT RAISE(ABORT, 'constraint failed: refund restock exceeds sold quantity');
 END;
+```
+
+
+### 2.52 Shared refund/void restock cap and correction link (migration `0052_restock_shared_cap.sql`)
+
+Extends the `0051` restock guard to one shared cap across `refund_return` and `void_return` movements for the same sale/product, measured against the sale's actual negative `stock_movements` rather than sale-line quantities. The incoming refund or void document is resolved to its sale once, so both document kinds share the same cap regardless of arrival order. Server-authored negative `entry_fix` corrections now carry `corrects_id` (the positive movement they offset), so restore recovery can exclude generated corrections while preserving manual `adjustment` fixes. Partial indexes cover the void-return and negative-correction branches so the trigger and push lookup never scan the tenant's whole stock-movement history. Trigger/schema-additive only; `SCHEMA_VERSION` and `CLIENT_SCHEMA_VERSION` stay **11**. (The corrected shared-cap trigger was folded into this unreleased migration; it has not been applied to any shared, staging or production database.)
+
+```sql
+-- R01/R03 (23 Dec review) + F2 follow-up: one restock cap shared by refund_return and
+-- void_return, based on the sale's actual negative stock movements, plus a link from
+-- server-authored correcting rows to the movement they offset so restore recovery can
+-- exclude/recompute them without discarding manual adjustments. The incoming refund or
+-- void document is resolved to its sale once and each document kind is summed through
+-- partial indexes (never a full tenant stock_movements scan). Trigger/schema-additive
+-- only; SCHEMA_VERSION and CLIENT_SCHEMA_VERSION stay 11.
+ALTER TABLE stock_movements ADD COLUMN corrects_id TEXT;
+
+-- Partial indexes for the new void-return and negative correction branches of the
+-- shared trigger/lookup. Normal sale and refund movements are unchanged.
+CREATE INDEX stock_movements_void_return
+  ON stock_movements (tenant_id, ref_id, product_id, qty_delta_milli)
+  WHERE reason_code = 'void_return' AND ref_id IS NOT NULL;
+CREATE INDEX stock_movements_restock_correction
+  ON stock_movements (tenant_id, ref_type, ref_id, product_id, qty_delta_milli)
+  WHERE reason_code = 'entry_fix' AND qty_delta_milli < 0;
+
+DROP TRIGGER IF EXISTS stock_movements_refund_restock_cap;
+DROP TRIGGER IF EXISTS stock_movements_restock_cap;
+CREATE TRIGGER stock_movements_restock_cap
+BEFORE INSERT ON stock_movements
+WHEN NEW.reason_code IN ('refund_return', 'void_return')
+  AND NEW.qty_delta_milli > 0
+  AND (
+    CASE NEW.reason_code
+      WHEN 'refund_return' THEN (
+        SELECT r.sale_id FROM refunds r
+        WHERE r.tenant_id = NEW.tenant_id AND r.id = NEW.ref_id
+      )
+      WHEN 'void_return' THEN (
+        SELECT v.sale_id FROM sale_voids v
+        WHERE v.tenant_id = NEW.tenant_id AND v.id = NEW.ref_id
+      )
+    END
+  ) IS NOT NULL
+  AND COALESCE((
+    SELECT SUM(m.qty_delta_milli)
+    FROM refunds r CROSS JOIN stock_movements m
+      ON m.tenant_id = r.tenant_id AND m.ref_id = r.id
+     AND m.reason_code = 'refund_return'
+    WHERE r.tenant_id = NEW.tenant_id
+      AND r.sale_id = (
+        CASE NEW.reason_code
+          WHEN 'refund_return' THEN (
+            SELECT r2.sale_id FROM refunds r2
+            WHERE r2.tenant_id = NEW.tenant_id AND r2.id = NEW.ref_id
+          )
+          WHEN 'void_return' THEN (
+            SELECT v2.sale_id FROM sale_voids v2
+            WHERE v2.tenant_id = NEW.tenant_id AND v2.id = NEW.ref_id
+          )
+        END
+      )
+      AND m.product_id = NEW.product_id
+  ), 0)
+  + COALESCE((
+    SELECT SUM(m.qty_delta_milli)
+    FROM refunds r CROSS JOIN stock_movements m
+      ON m.tenant_id = r.tenant_id AND m.ref_type = 'refund' AND m.ref_id = r.id
+     AND m.reason_code = 'entry_fix' AND m.qty_delta_milli < 0
+    WHERE r.tenant_id = NEW.tenant_id
+      AND r.sale_id = (
+        CASE NEW.reason_code
+          WHEN 'refund_return' THEN (
+            SELECT r3.sale_id FROM refunds r3
+            WHERE r3.tenant_id = NEW.tenant_id AND r3.id = NEW.ref_id
+          )
+          WHEN 'void_return' THEN (
+            SELECT v3.sale_id FROM sale_voids v3
+            WHERE v3.tenant_id = NEW.tenant_id AND v3.id = NEW.ref_id
+          )
+        END
+      )
+      AND m.product_id = NEW.product_id
+  ), 0)
+  + COALESCE((
+    SELECT SUM(m.qty_delta_milli)
+    FROM sale_voids v CROSS JOIN stock_movements m
+      ON m.tenant_id = v.tenant_id AND m.ref_id = v.id
+     AND m.reason_code = 'void_return'
+    WHERE v.tenant_id = NEW.tenant_id
+      AND v.sale_id = (
+        CASE NEW.reason_code
+          WHEN 'refund_return' THEN (
+            SELECT r4.sale_id FROM refunds r4
+            WHERE r4.tenant_id = NEW.tenant_id AND r4.id = NEW.ref_id
+          )
+          WHEN 'void_return' THEN (
+            SELECT v4.sale_id FROM sale_voids v4
+            WHERE v4.tenant_id = NEW.tenant_id AND v4.id = NEW.ref_id
+          )
+        END
+      )
+      AND m.product_id = NEW.product_id
+  ), 0)
+  + COALESCE((
+    SELECT SUM(m.qty_delta_milli)
+    FROM sale_voids v CROSS JOIN stock_movements m
+      ON m.tenant_id = v.tenant_id AND m.ref_type = 'void' AND m.ref_id = v.id
+     AND m.reason_code = 'entry_fix' AND m.qty_delta_milli < 0
+    WHERE v.tenant_id = NEW.tenant_id
+      AND v.sale_id = (
+        CASE NEW.reason_code
+          WHEN 'refund_return' THEN (
+            SELECT r5.sale_id FROM refunds r5
+            WHERE r5.tenant_id = NEW.tenant_id AND r5.id = NEW.ref_id
+          )
+          WHEN 'void_return' THEN (
+            SELECT v5.sale_id FROM sale_voids v5
+            WHERE v5.tenant_id = NEW.tenant_id AND v5.id = NEW.ref_id
+          )
+        END
+      )
+      AND m.product_id = NEW.product_id
+  ), 0)
+  + NEW.qty_delta_milli > COALESCE((
+    SELECT SUM(-s.qty_delta_milli)
+    FROM stock_movements s
+    WHERE s.tenant_id = NEW.tenant_id
+      AND s.product_id = NEW.product_id
+      AND s.reason_code = 'sale'
+      AND s.qty_delta_milli < 0
+      AND s.ref_id = (
+        CASE NEW.reason_code
+          WHEN 'refund_return' THEN (
+            SELECT r6.sale_id FROM refunds r6
+            WHERE r6.tenant_id = NEW.tenant_id AND r6.id = NEW.ref_id
+          )
+          WHEN 'void_return' THEN (
+            SELECT v6.sale_id FROM sale_voids v6
+            WHERE v6.tenant_id = NEW.tenant_id AND v6.id = NEW.ref_id
+          )
+        END
+      )
+  ), 0)
+BEGIN
+  SELECT RAISE(ABORT, 'constraint failed: refund restock exceeds sold quantity');
+END;
+```
+
+### 2.53 Owner export restart state (migration `0053_owner_export_restarts.sql`)
+
+Persists consumed owner-export source tokens and their exact restart responses per tenant. Each issued `export_id` can trigger one restart; replaying an already-restarted token returns the stored response even after later data edits, and the three-restart cap is enforced across the original export session (`session_id`), not a client-presented token chain. Operational rows are tenant-scoped with `PRIMARY KEY (tenant_id, id)`, deleted with the tenant/restore purge, and excluded from snapshots/exports. Additive table only; `SCHEMA_VERSION` and `CLIENT_SCHEMA_VERSION` stay **11**.
+
+```sql
+-- R17/F7 follow-up (23 Dec second review): persist consumed owner-export tokens and
+-- their stored restart responses server-side. Each source token can restart once,
+-- repeated submissions return the identical stored response even after later edits,
+-- and the three-restart cap is enforced across the original export session. The table
+-- is operational (tenant-scoped, deleted with the tenant/restore purge), not part of
+-- shop snapshots or exports. SCHEMA_VERSION and CLIENT_SCHEMA_VERSION stay 11.
+CREATE TABLE owner_export_restarts (
+  tenant_id     TEXT NOT NULL REFERENCES tenants(id),
+  id            TEXT NOT NULL,
+  session_id    TEXT NOT NULL,
+  attempt       INTEGER NOT NULL CHECK (attempt BETWEEN 1 AND 3),
+  response_json TEXT NOT NULL CHECK (json_valid(response_json)),
+  created_at    INTEGER NOT NULL,
+  PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, session_id, attempt)
+) STRICT;
+CREATE INDEX owner_export_restarts_session
+  ON owner_export_restarts (tenant_id, session_id);
+CREATE INDEX owner_export_restarts_created
+  ON owner_export_restarts (created_at);
 ```
 
 ## 3. Dexie schema (till)

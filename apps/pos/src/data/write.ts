@@ -20,6 +20,7 @@ import {
   applyStockMovement,
   applyStockMovements,
 } from './caches.ts';
+import { bumpDataRevision } from './exportRevision.ts';
 import { invalidateReportDates, reportDateForRow } from './reportCacheKeys.ts';
 
 export class TooManyOpsError extends Error {
@@ -623,6 +624,7 @@ export async function writeAction<T>(
         reportDates,
       );
     }
+    if (opCount > 0 || mutated) await bumpDataRevision(tx);
     return result;
   };
 

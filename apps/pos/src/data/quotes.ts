@@ -45,7 +45,8 @@ export type QuoteErrorCode =
   | 'terminal'
   | 'bundle_changed'
   | 'read_only'
-  | 'changed';
+  | 'changed'
+  | 'stale';
 
 export class QuoteError extends Error {
   readonly code: QuoteErrorCode;
@@ -54,6 +55,57 @@ export class QuoteError extends Error {
     this.name = 'QuoteError';
     this.code = code;
   }
+}
+
+/** Digest of everything an open-quote edit may change, used to detect stale drafts. */
+function quoteEditSignature(
+  quote: SyncedRow | Record<string, unknown> | undefined,
+  lines: readonly SyncedRow[],
+): string {
+  if (!quote) return '';
+  const header = [
+    quote.status ?? null,
+    quote.customer_id ?? null,
+    quote.valid_until ?? null,
+    quote.note ?? '',
+    quote.bill_discount_type ?? null,
+    Number(quote.bill_discount_value ?? 0),
+    Number(quote.tax_rate_bp ?? 0),
+    Number(quote.tax_inclusive ?? 0),
+    Number(quote.round_total_to ?? 1),
+    Number(quote.total ?? 0),
+    Number(quote.line_count ?? 0),
+    Number(quote.items_qty_milli ?? 0),
+    Number(quote.gross_total ?? 0),
+    Number(quote.item_discount_total ?? 0),
+    Number(quote.subtotal ?? 0),
+    Number(quote.tax ?? 0),
+    Number(quote.rounding ?? 0),
+  ];
+  const lineRows = lines
+    .filter((line) => line.deleted_at === null || line.deleted_at === undefined)
+    .map((line) => [
+      String(line.id),
+      Number(line.line_no ?? 0),
+      line.product_id ?? null,
+      Number(line.qty_milli ?? 0),
+      Number(line.unit_price ?? 0),
+      line.discount_type ?? null,
+      Number(line.discount_value ?? 0),
+      line.note ?? '',
+      line.bundle_id ?? null,
+      line.bundle_group ?? null,
+      Number(line.bundle_qty ?? 0),
+      Number(line.bundle_component_qty_milli ?? 0),
+      Number(line.bundle_price ?? 0),
+      Number(line.bundle_discount ?? 0),
+      Number(line.net ?? 0),
+    ])
+    .sort((a, b) => {
+      const no = Number(a[1]) - Number(b[1]);
+      return no !== 0 ? no : String(a[0]).localeCompare(String(b[0]));
+    });
+  return JSON.stringify({ header, lines: lineRows });
 }
 
 export type QuoteStatus = 'open' | 'converted' | 'cancelled';
@@ -178,12 +230,14 @@ export async function saveQuote(
         JSON.stringify(live) !== JSON.stringify(cart)
       )
         throw new QuoteError('changed');
+      let currentQuote: SyncedRow | undefined;
       if (existingId) {
         const current = await w
           .table<SyncedRow, string>('quotations')
           .get(existingId);
         if (!current || String(current.status) !== 'open')
           throw new QuoteError('terminal');
+        currentQuote = current;
       }
       const kv = w.table<{ key: string; value: unknown }>('kv');
       const allExistingLines = existing
@@ -193,6 +247,13 @@ export async function saveQuote(
             .equals(quoteId)
             .toArray()
         : [];
+      const baseSignature = cart.quote?.base_signature;
+      if (
+        existingId &&
+        (baseSignature === undefined ||
+          quoteEditSignature(currentQuote, allExistingLines) !== baseSignature)
+      )
+        throw new QuoteError('stale');
       const existingLines = allExistingLines.filter(
         (line) => line.deleted_at === null || line.deleted_at === undefined,
       );
@@ -633,6 +694,9 @@ export async function startQuoteCart(
             valid_until: String(quote.valid_until),
             terms: String(quote.note ?? ''),
             mode: input.mode,
+            ...(input.mode === 'edit'
+              ? { base_signature: quoteEditSignature(quote, lines) }
+              : {}),
           },
     updated_at: now,
   };

@@ -1,5 +1,6 @@
 import { renderReceiptText } from '@bikri/printer';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_STATEMENT_ITEM_LABELS } from '../data/statement.ts';
 import { shortDateText } from '../lib/udhaarFormat.ts';
 import { statementBlocks } from './creditPrint.ts';
 import type { StatementFileMeta } from './statementFile.ts';
@@ -53,6 +54,7 @@ describe('customer statement print blocks', () => {
       openingBalance: 0,
       lang: 'en',
       labels: {
+        item: DEFAULT_STATEMENT_ITEM_LABELS,
         title: 'Statement',
         customer: 'Customer',
         phone: 'Phone',
@@ -155,6 +157,7 @@ describe('customer statement print blocks', () => {
 });
 
 const labels = {
+  item: DEFAULT_STATEMENT_ITEM_LABELS,
   title: 'KHATA STATEMENT',
   customer: 'Customer',
   phone: 'Phone',
@@ -349,5 +352,79 @@ describe('customer statement print details', () => {
     expect(line.text.isWellFormed()).toBe(true);
     expect(line.text).toContain('...');
     expect(line.text.length).toBeLessThanOrEqual(Math.floor((32 * 4) / 3));
+  });
+});
+
+describe('statement period and bundle presentation (R14–R16)', () => {
+  it('prints the chosen period and labels the closing balance with the effective end date', () => {
+    const blocks = statementBlocks(
+      statementMeta({
+        from: '2026-11-01',
+        to: '2026-11-13',
+        rows: [
+          {
+            date: '13 Nov 2026',
+            dateShort: '13/11/26',
+            description: 'Payment - Cash',
+            descriptionShort: 'Payment - Cash',
+            debit: 0,
+            credit: 25000,
+            balance: 125000,
+          },
+        ],
+        labels: {
+          ...labels,
+          period: 'Statement period',
+          periodValue: '1 Nov – 13 Nov 2026',
+          asOf: 'As of 13 Nov 2026',
+        },
+      }),
+    );
+    const text = blocks
+      .map((block) => (block.t === 'text' ? block.text : ''))
+      .join('\n');
+    expect(text).toContain('Statement period: 1 Nov – 13 Nov 2026');
+    expect(text).toContain('As of 13 Nov 2026');
+    expect(text).not.toContain('As of 16 Nov 2026');
+  });
+
+  it('prints one priced pack header and unpriced component names/quantities', () => {
+    const blocks = statementBlocks(
+      statementMeta({
+        rows: [
+          {
+            date: '13 Nov 2026',
+            dateShort: '13/11/26',
+            description: 'Bill INV-1 (2 items)',
+            descriptionShort: 'Bill INV-1',
+            debit: 2500,
+            credit: 0,
+            balance: 2500,
+            items: [
+              {
+                name: 'Pack',
+                qtyMilli: 1000,
+                unitPrice: 2500,
+                amount: 2500,
+                bundleComponents: [
+                  { name: 'Two', qtyMilli: 1000 },
+                  { name: 'One', qtyMilli: 1000 },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const text = blocks
+      .filter((block) => block.t === 'text')
+      .map((block) => (block.t === 'text' ? block.text : ''))
+      .join('\n');
+    expect(text).toContain('  Pack x1 =Rs25');
+    expect(text).toContain('    Two x1');
+    expect(text).toContain('    One x1');
+    expect(text).not.toContain('@Rs14');
+    expect(text).not.toContain('@Rs10');
+    expect(text).not.toContain(' each ');
   });
 });

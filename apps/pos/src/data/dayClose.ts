@@ -49,6 +49,11 @@ export type DayCloseData = {
   dayCount: number;
   /** Informational per-day totals for the open period, oldest first. */
   days: DayCloseDay[];
+  /** Recording dates at/before the last close that have post-close activity. */
+  postCloseDates: string[];
+  /** Date span of the activity actually included in this period (by recording date). */
+  activityFromDate: string | null;
+  activityToDate: string | null;
   openingCash: number;
   firstClose: boolean;
   /** The latest close regardless of age, for the stale-form guard. */
@@ -306,6 +311,20 @@ export async function dayCloseData(
     );
     dayCount = inclusiveDayCount(periodStartDate, periodEndDate);
   }
+  const days = periodDayBreakdown(periodSales.sales, payments, timeZone);
+  const lastCloseDate =
+    last !== null
+      ? typeof last.business_date === 'string' && last.business_date !== ''
+        ? last.business_date
+        : businessDate(periodStart, timeZone)
+      : null;
+  const postCloseDates =
+    lastCloseDate === null
+      ? []
+      : days
+          .map((day) => day.date)
+          .filter((date) => date <= lastCloseDate)
+          .sort();
   return {
     components,
     deviceId,
@@ -314,7 +333,10 @@ export async function dayCloseData(
     periodStartDate,
     periodEndDate,
     dayCount,
-    days: periodDayBreakdown(periodSales.sales, payments, timeZone),
+    days,
+    postCloseDates,
+    activityFromDate: days[0]?.date ?? null,
+    activityToDate: days[days.length - 1]?.date ?? null,
     openingCash: components.opening_cash,
     firstClose: !last,
     lastClose: last,

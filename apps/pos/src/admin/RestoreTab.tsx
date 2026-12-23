@@ -15,6 +15,7 @@ import {
   importableRow,
   initialRestoreState,
   missingRestoreTables,
+  orderRestoreRows,
   type ParsedExport,
   parseExportFile,
   type RestorePhase,
@@ -22,6 +23,7 @@ import {
   readRestoreState,
   reduceRestore,
   restoreAction,
+  validateRestoreReferences,
   writeRestoreState,
 } from './restore.ts';
 import { dangerBtn, FileField, Panel, primaryBtn } from './ui.tsx';
@@ -133,7 +135,7 @@ export function RestoreTab({
               return;
             }
             void parseExportFile(file)
-              .then((parsed) => {
+              .then(async (parsed) => {
                 if (seq !== pickSeq.current) return;
                 if (parsed.tenant.id !== tenantId) {
                   setZip(null);
@@ -147,6 +149,9 @@ export function RestoreTab({
                   toast.push(t('admin.restore_incomplete'), 'error');
                   return;
                 }
+                // Validate every foreign key before the purge action can be enabled.
+                await validateRestoreReferences(parsed);
+                if (seq !== pickSeq.current) return;
                 const stored =
                   readRestoreState(tenantId, sessionStorage) ??
                   initialRestoreState();
@@ -312,10 +317,13 @@ export function RestoreTab({
                     if (table === undefined || table.tbl !== action.tbl) {
                       throw new ExportZipError();
                     }
-                    const tableRows =
+                    const rawRows =
                       table.loadRows !== undefined && table.rows.length === 0
                         ? await table.loadRows()
                         : table.rows;
+                    const tableRows = table.loadRows
+                      ? rawRows
+                      : orderRestoreRows(action.tbl, rawRows);
                     const raw = tableRows.slice(action.from, action.to);
                     const rows: Record<string, string | number | null>[] = [];
                     for (const row of raw) {

@@ -332,6 +332,18 @@ describe('prune cron (03 §4.4; 16, I12, I16)', () => {
     )
       .bind(shop.tenantId, shop.till.id, IDS.owner, now, now + 600_000)
       .run();
+    await env.DB.prepare(
+      `INSERT INTO owner_export_restarts (tenant_id, id, session_id, attempt, response_json, created_at)
+       VALUES (?1, 'shared-restart', 'shared-session', 1, '{}', ?2)`,
+    )
+      .bind(shop.tenantId, old)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO owner_export_restarts (tenant_id, id, session_id, attempt, response_json, created_at)
+       VALUES (?1, 'shared-restart', 'shared-session', 1, '{}', ?2)`,
+    )
+      .bind(other.tenantId, now)
+      .run();
     const oldDay = new Date(old).toISOString().slice(0, 10);
     await env.DB.prepare(
       'INSERT INTO tenant_usage (tenant_id, day, pushes, rows_written, rows_read) VALUES (?1, ?2, 0, 0, 0)',
@@ -370,6 +382,18 @@ describe('prune cron (03 §4.4; 16, I12, I16)', () => {
     expect(
       await n(
         "SELECT COUNT(*) AS n FROM owner_email_codes WHERE id = 'fresh-owner'",
+      ),
+    ).toBe(1);
+    expect(
+      await n(
+        "SELECT COUNT(*) AS n FROM owner_export_restarts WHERE tenant_id = ?1 AND id = 'shared-restart'",
+        shop.tenantId,
+      ),
+    ).toBe(0);
+    expect(
+      await n(
+        "SELECT COUNT(*) AS n FROM owner_export_restarts WHERE tenant_id = ?1 AND id = 'shared-restart'",
+        other.tenantId,
       ),
     ).toBe(1);
     expect(

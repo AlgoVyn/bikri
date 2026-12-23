@@ -5,6 +5,7 @@ import {
   newId,
   type OpRow,
   qtyAllowsDecimals,
+  recordedRefundAllocation,
   refundedRevenue,
 } from '@bikri/core';
 import type { BikriDb, FileQueueEntry, MasterRow, SyncedRow } from '@bikri/db';
@@ -586,7 +587,12 @@ export type ProductDetail = {
   /** True when older movements exist beyond the requested page. */
   hasMoreHistory: boolean;
   /** Oldest first: 14 business days of qty sold (bundles for a bundle product). */
-  last14: { date: string; qty: number; revenue: number }[];
+  last14: {
+    date: string;
+    qty: number;
+    revenue: number;
+    refundExcessMilli: number;
+  }[];
   /** Recipe, availability and derived cost; null for a simple product. */
   bundle: BundleInfo | null;
 };
@@ -961,6 +967,7 @@ export async function productDetail(
       date: businessDate(now - i * DAY_MS, timeZone),
       qty: 0,
       revenue: 0,
+      refundExcessMilli: 0,
     });
   const dayByDate = new Map(days.map((day) => [day.date, day]));
   const first = days[0]?.date ?? '';
@@ -1077,13 +1084,21 @@ export async function productDetail(
           ? dayByDate.get(String(refund.business_date))
           : undefined;
         if (refund && day) {
-          day.qty -= qty;
-          day.revenue -= refundedRevenue(
-            lineRevenue(line, sale.tax_inclusive === 1),
+          const allocation = recordedRefundAllocation(
             Number(line.qty_milli),
             previous,
             qty,
           );
+          day.refundExcessMilli += allocation.excessMilli;
+          day.qty -= allocation.allocatedMilli;
+          if (allocation.allocatedMilli > 0) {
+            day.revenue -= refundedRevenue(
+              lineRevenue(line, sale.tax_inclusive === 1),
+              Number(line.qty_milli),
+              allocation.startMilli,
+              allocation.allocatedMilli,
+            );
+          }
         }
         previous += qty;
       }
@@ -1132,23 +1147,45 @@ export async function productDetail(
           .filter((refund): refund is SyncedRow => refund !== undefined)
           .map((refund) => [String(refund.id), refund]),
       );
-      // Quantity: subtract the returned whole bundles once per refund group.
+      // Quantity: subtract the returned whole bundles once per refund group, capped to
+      // the bundles the original sale group actually contained (over-return safe).
+      const remainingBundles = new Map<string, number>();
+      for (const original of refundOriginalLines.values()) {
+        if (original.bundle_id !== id || !original.bundle_group) continue;
+        const key = `${String(original.sale_id)}|${String(original.bundle_group)}`;
+        if (remainingBundles.has(key)) continue;
+        const sold = Number(original.bundle_qty ?? 0);
+        remainingBundles.set(
+          key,
+          Number.isSafeInteger(sold) && sold > 0 ? sold : 1,
+        );
+      }
       const refundedGroups = new Set<string>();
-      for (const refundLine of allRefundLines) {
+      const groupLines = [...allRefundLines].sort(
+        (a, b) =>
+          Number(allRefunds.get(String(a.refund_id))?.created_at ?? 0) -
+            Number(allRefunds.get(String(b.refund_id))?.created_at ?? 0) ||
+          String(a.id).localeCompare(String(b.id)),
+      );
+      for (const refundLine of groupLines) {
         const original = refundOriginalLines.get(
           String(refundLine.sale_line_id),
         );
         const refund = allRefunds.get(String(refundLine.refund_id));
         if (!original || !refund) continue;
-        const day = dayByDate.get(String(refund.business_date));
-        if (!day) continue;
         const groupKey = `${String(refund.id)}|${String(original.bundle_group)}`;
         if (refundedGroups.has(groupKey)) continue;
         refundedGroups.add(groupKey);
+        const soldKey = `${String(original.sale_id)}|${String(original.bundle_group)}`;
         const perBundle = Number(original.bundle_component_qty_milli);
         const qty = Number(refundLine.qty_milli);
-        if (perBundle > 0 && qty > 0 && qty % perBundle === 0)
-          day.qty -= (qty / perBundle) * 1000;
+        if (!(perBundle > 0 && qty > 0 && qty % perBundle === 0)) continue;
+        const wanted = qty / perBundle;
+        const remaining = remainingBundles.get(soldKey) ?? 0;
+        const allocated = Math.min(wanted, remaining);
+        remainingBundles.set(soldKey, remaining - allocated);
+        const day = dayByDate.get(String(refund.business_date));
+        if (day) day.qty -= allocated * 1000;
       }
       // Revenue: the cumulative ex-tax share of each component line, on the refund's
       // own business date.
@@ -1177,12 +1214,20 @@ export async function productDetail(
             ? dayByDate.get(String(refund.business_date))
             : undefined;
           if (refund && day) {
-            day.revenue -= refundedRevenue(
-              lineRevenue(original, sale.tax_inclusive === 1),
+            const allocation = recordedRefundAllocation(
               Number(original.qty_milli),
               previous,
               qty,
             );
+            day.refundExcessMilli += allocation.excessMilli;
+            if (allocation.allocatedMilli > 0) {
+              day.revenue -= refundedRevenue(
+                lineRevenue(original, sale.tax_inclusive === 1),
+                Number(original.qty_milli),
+                allocation.startMilli,
+                allocation.allocatedMilli,
+              );
+            }
           }
           previous += qty;
         }

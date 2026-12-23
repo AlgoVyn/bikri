@@ -136,6 +136,27 @@ const HOT_QUERIES: Array<{
     index: 'stock_movements_refund_return',
   },
   {
+    name: 'void restocked by sale',
+    sql: `SELECT v.sale_id AS sale_id, m.product_id AS product_id, m.qty_delta_milli AS qty
+      FROM sale_voids v CROSS JOIN stock_movements m
+        ON m.tenant_id = v.tenant_id AND m.ref_id = v.id AND m.reason_code = 'void_return'
+      WHERE v.tenant_id = ?1 AND m.tenant_id = ?1 AND v.sale_id IN (?)`,
+    args: ['t', 's'],
+    index: 'stock_movements_void_return',
+    noTempBTree: true,
+  },
+  {
+    name: 'refund restock correction',
+    sql: `SELECT r.sale_id AS sale_id, m.product_id AS product_id, m.qty_delta_milli AS qty
+      FROM refunds r CROSS JOIN stock_movements m
+        ON m.tenant_id = r.tenant_id AND m.ref_type = 'refund'
+       AND m.ref_id = r.id AND m.reason_code = 'entry_fix' AND m.qty_delta_milli < 0
+      WHERE r.tenant_id = ?1 AND m.tenant_id = ?1 AND r.sale_id IN (?)`,
+    args: ['t', 's'],
+    index: 'stock_movements_restock_correction',
+    noTempBTree: true,
+  },
+  {
     name: 'sale movements for a refund',
     sql: "SELECT ref_id FROM stock_movements WHERE tenant_id = ? AND ref_id = ? AND reason_code = 'sale'",
     args: ['t', 's'],
@@ -260,6 +281,14 @@ const HOT_QUERIES: Array<{
     sql: 'DELETE FROM owner_email_codes WHERE expires_at < ?1',
     args: [0],
     index: 'owner_email_codes_expiry',
+    tenantLeading: false,
+    noTempBTree: true,
+  },
+  {
+    name: 'prune expired owner export restarts',
+    sql: 'DELETE FROM owner_export_restarts WHERE created_at < ?1',
+    args: [0],
+    index: 'owner_export_restarts_created',
     tenantLeading: false,
     noTempBTree: true,
   },

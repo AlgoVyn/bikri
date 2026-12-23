@@ -126,7 +126,9 @@
     "desc_suppliers": "Khareedari aur wajibat",
     "desc_expenses": "Kharcha",
     "desc_reports": "Munafa aur rujhan",
-    "desc_settings": "Printer aur app"
+    "desc_settings": "Printer aur app",
+    "attn_post_close_sales": "{{dates}} ki bandish ke baad ki farokht — inhein agli bandish mein shamil karein",
+    "refund_excess": "Darj wapsiyan farokht shuda miqdar se {{qty}} zyada hain — sync tanaze dekhein."
   },
   "nav": {
     "expenses": "Kharcha",
@@ -193,7 +195,10 @@
     "cost_changed": "Payment ke doran lagat badal gayi. Cart dekh kar dobara koshish karein.",
     "backdate_summary": "{{date}} ki purani sale, {{staff}} ki taraf se",
     "too_many_ops": "Yeh dobara bill sync karne ke liye bohat bara hai. Purana bill wapas karein aur naya bill alag banayein.",
-    "customer_deleted": "Yeh gahak kisi doosre till par delete ho chuka hai. Doosra gahak muntakhib karein ya cart se hata dein."
+    "customer_deleted": "Yeh gahak kisi doosre till par delete ho chuka hai. Doosra gahak muntakhib karein ya cart se hata dein.",
+    "hard_limit_changed": "Gahak ka udhaar sakht had se zyada hai. Manager se manzoori le kar dobara koshish karein.",
+    "product_changed": "Farokht ke doran koi product badal gaya (uska bundle ya recipe badli). Cart dekhein aur payment se pehle product dobara load karein.",
+    "quote_converted": "Yeh quotation is till par pehle hi sale mein badal chuki hai. Mojooda bill kholein ya nai sale ke liye quotation duplicate karein."
   },
   "payment": {
     "bank_wallet": "Bank/wallet",
@@ -375,7 +380,8 @@
     "quote_now_price": "Ab {{amount}}",
     "quote_cancel_title": "Quotation mode chhor dein?",
     "quote_cancel_body": "Is cart ki cheezein hata di jayengi. Quotation save nahin hoga.",
-    "quote_cancel_confirm": "Quotation mode chhor dein"
+    "quote_cancel_confirm": "Quotation mode chhor dein",
+    "quote_changed": "Yeh quotation kholne ke baad badal gayi hai. Aap ka draft mehfooz hai — nai surat dekhne ke liye quotation dobara kholein."
   },
   "shell": {
     "account": "Account",

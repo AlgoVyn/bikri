@@ -38,22 +38,59 @@ function compactMoney(paisa: number): string {
  * Small (Font B) gives 4/3 columns; Urdu lines wrap at 60% of that width.
  */
 function statementItemLine(item: StatementItem, charsPerLine: number): string {
+  const suffix = ` x${qtyCsv(item.qtyMilli)} @${compactMoney(item.unitPrice)} =${compactMoney(item.amount)}`;
+  return statementNameLine(item.name, suffix, '  ', charsPerLine);
+}
+
+function statementNameLine(
+  productName: string,
+  suffix: string,
+  indent: string,
+  charsPerLine: number,
+): string {
   // Keep this line ASCII: `hasNonAscii` would make the printer wrap it at 60%
   // of the column width even for an English product name.
-  const suffix = ` x${qtyCsv(item.qtyMilli)} @${compactMoney(item.unitPrice)} =${compactMoney(item.amount)}`;
   const capacity = textColumns('small', charsPerLine);
-  const width = hasNonAscii(item.name) ? Math.floor(capacity * 0.6) : capacity;
-  const room = Math.max(1, width - 2 - suffix.length);
+  const width = hasNonAscii(productName)
+    ? Math.floor(capacity * 0.6)
+    : capacity;
+  const room = Math.max(1, width - indent.length - suffix.length);
   // Code points, never UTF-16 units: slicing an emoji in half breaks printing.
-  const chars = Array.from(item.name);
+  const chars = Array.from(productName);
   const name =
     chars.length > room
       ? `${chars
           .slice(0, Math.max(0, room - 3))
           .join('')
           .trimEnd()}...`
-      : item.name;
-  return `  ${name}${suffix}`;
+      : productName;
+  return `${indent}${name}${suffix}`;
+}
+
+/** Compact thermal lines for one item; a bundle header is followed by unpriced names. */
+function statementItemLines(
+  item: StatementItem,
+  charsPerLine: number,
+): string[] {
+  if (item.bundleComponents && item.bundleComponents.length > 0) {
+    return [
+      statementNameLine(
+        item.name,
+        ` x${qtyCsv(item.qtyMilli)} =${compactMoney(item.amount)}`,
+        '  ',
+        charsPerLine,
+      ),
+      ...item.bundleComponents.map((component) =>
+        statementNameLine(
+          component.name,
+          ` x${qtyCsv(component.qtyMilli)}`,
+          '    ',
+          charsPerLine,
+        ),
+      ),
+    ];
+  }
+  return [statementItemLine(item, charsPerLine)];
 }
 
 /** One short reference line for the thermal statement, truncated to stay on one line. */
@@ -114,6 +151,12 @@ export function statementBlocks(
       size: 'small',
     },
     {
+      t: 'text',
+      text: `${meta.labels.period}: ${meta.labels.periodValue}`,
+      align: 'center',
+      size: 'small',
+    },
+    {
       t: 'pair',
       left: meta.labels.balance,
       right: money(closingBalance),
@@ -142,11 +185,13 @@ export function statementBlocks(
       });
     }
     for (const item of row.items ?? []) {
-      blocks.push({
-        t: 'text',
-        text: statementItemLine(item, charsPerLine),
-        size: 'small',
-      });
+      for (const line of statementItemLines(item, charsPerLine)) {
+        blocks.push({
+          t: 'text',
+          text: line,
+          size: 'small',
+        });
+      }
     }
   }
   if (meta.openingBalance !== 0) {

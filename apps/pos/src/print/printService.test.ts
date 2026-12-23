@@ -975,3 +975,124 @@ describe('print agent transport (docs/14)', () => {
     ).rejects.toMatchObject({ code: 'UNSUPPORTED' });
   });
 });
+
+describe('A4 retry identity (R13)', () => {
+  const a4AgentPrinter = (): PrinterKv =>
+    agentPrinter({
+      kind: 'a4',
+      agent: {
+        url: 'http://127.0.0.1:17890',
+        token: 'test-token',
+        agentId: 'agent-1',
+        printerName: 'Office',
+        mode: 'driver',
+      },
+    });
+  const multiPageHealth: AgentHealth = {
+    app: 'bikri-print-agent',
+    version: '0.1.14',
+    protocol: 1,
+    platform: 'linux/amd64',
+    paired: true,
+    printers: 1,
+    multiPage: true,
+  };
+
+  function lossyAgent(
+    failOnCall: number,
+    requests: AgentPrintRequest[],
+  ): AgentClient {
+    let call = 0;
+    return fakeAgent({
+      health: async () => multiPageHealth,
+      print: async (_url, _token, request) => {
+        requests.push(request);
+        call += 1;
+        if (call === failOnCall)
+          throw new AgentRequestError('UNAVAILABLE', 'lost');
+        return agentJob('done');
+      },
+    });
+  }
+
+  it('keeps the same absolute-range id for an unconfirmed 201st page and resumes monotonically', async () => {
+    const requests: AgentPrintRequest[] = [];
+    const agent = lossyAgent(2, requests);
+    const pages = Array.from(
+      { length: 201 },
+      () => new Blob([new Uint8Array([1])], { type: 'image/png' }),
+    );
+    const seen: number[] = [];
+    await expect(
+      printA4PagesWithAgent(
+        a4AgentPrinter(),
+        pages,
+        { usb: null, serial: null, agent },
+        {
+          jobId: 'preview',
+          agentHealth: multiPageHealth,
+          onPage: (index) => seen.push(index),
+        },
+      ),
+    ).rejects.toThrow();
+    expect(requests.map((r) => r.jobId)).toEqual([
+      'preview-p1-200',
+      'preview-p201',
+    ]);
+    expect(seen.at(-1)).toBe(199);
+    const beforeRetry = seen.length;
+    await printA4PagesWithAgent(
+      a4AgentPrinter(),
+      pages,
+      { usb: null, serial: null, agent },
+      {
+        jobId: 'preview',
+        startPage: 200,
+        agentHealth: multiPageHealth,
+        onPage: (index) => seen.push(index),
+      },
+    );
+    expect(requests.map((r) => r.jobId)).toEqual([
+      'preview-p1-200',
+      'preview-p201',
+      'preview-p201',
+    ]);
+    expect(seen.slice(beforeRetry)).toEqual([200]);
+    expect(seen).toEqual(Array.from({ length: 201 }, (_, i) => i));
+  });
+
+  it('keeps the same range id when a byte-split batch response is lost', async () => {
+    const requests: AgentPrintRequest[] = [];
+    const agent = lossyAgent(2, requests);
+    const big = () =>
+      new Blob([new Uint8Array(8 * 1024 * 1024)], { type: 'image/png' });
+    const pages = [big(), big()];
+    await expect(
+      printA4PagesWithAgent(
+        a4AgentPrinter(),
+        pages,
+        { usb: null, serial: null, agent },
+        {
+          jobId: 'large',
+          agentHealth: multiPageHealth,
+        },
+      ),
+    ).rejects.toThrow();
+    expect(requests.map((r) => r.jobId)).toEqual(['large-p1', 'large-p2']);
+    await printA4PagesWithAgent(
+      a4AgentPrinter(),
+      pages,
+      { usb: null, serial: null, agent },
+      {
+        jobId: 'large',
+        startPage: 1,
+        agentHealth: multiPageHealth,
+      },
+    );
+    expect(requests.map((r) => r.jobId)).toEqual([
+      'large-p1',
+      'large-p2',
+      'large-p2',
+    ]);
+  });
+});
