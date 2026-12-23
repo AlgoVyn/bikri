@@ -2,6 +2,12 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.58] — 2026-12-23
+
+### Quote-mode Cancel edit keeps 44 px touch target on hybrid devices
+- **Sell quote mode:** the compact 36 px fine-pointer control now keeps the `any-pointer-coarse:min-h-11` fallback important (`min-h-11!`) on both cart and phone quote-mode banners, so hybrid touchscreen laptops/tablets with a mouse retain a 44 px `Cancel edit` touch target.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.57] — 2026-12-23
 
 ### Compact quote-mode banner

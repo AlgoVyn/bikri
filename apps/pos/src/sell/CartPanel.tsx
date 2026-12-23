@@ -154,7 +154,7 @@ export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
           </p>
           <button
             type="button"
-            className="min-h-11 shrink-0 px-2 underline underline-offset-2 lg:any-pointer-fine:min-h-9"
+            className="min-h-11 shrink-0 px-2 underline underline-offset-2 lg:any-pointer-fine:min-h-9 lg:any-pointer-coarse:min-h-11!"
             onClick={p.onCancelQuote}
           >
             {t('sell.quote_cancel_edit')}
