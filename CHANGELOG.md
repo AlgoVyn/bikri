@@ -2,6 +2,12 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.56] — 2026-12-23
+
+### Quote-mode banner no longer shows the validity date
+- **Sell quote mode:** the cart banner and phone quote-mode banner now show only the quote title (`New quotation`, `Editing quotation QTN-…` or `From quotation QTN-…`) and `Cancel edit`; the `Valid until …` line is removed. The date stays editable in the Save quotation dialog and remains on saved quote details and conversion banners.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.55] — 2026-12-22
 
 ### Day-close day count counts unclosed business dates

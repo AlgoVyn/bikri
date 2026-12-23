@@ -154,14 +154,6 @@ export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
                   ? t('sell.quote_editing', { quote: p.quote.quote_no })
                   : t('sell.quote_new')}
               </p>
-              <p className="truncate">
-                {t('sell.quote_valid_until', {
-                  date: formatBusinessDate(
-                    String(p.quote.valid_until ?? ''),
-                    i18n.language,
-                  ),
-                })}
-              </p>
             </div>
             <button
               type="button"

@@ -67,7 +67,6 @@ import { saveQuote } from '../data/quotes.ts';
 import { belowCataloguePrices } from '../data/sale.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { beep } from '../lib/beep.ts';
-import { formatBusinessDate } from '../lib/date.ts';
 import { composing, flushFocusedField, useHotkey } from '../lib/hotkeys.ts';
 import { loadDevicePrefs } from '../shell/devicePrefs.ts';
 import {
@@ -1152,14 +1151,6 @@ export function SellPage() {
                         quote: cart.quote.quote_no,
                       })
                     : t('sell.quote_new')}
-              </p>
-              <p className="truncate">
-                {t('sell.quote_valid_until', {
-                  date: formatBusinessDate(
-                    String(cart.quote.valid_until ?? ''),
-                    i18n.language,
-                  ),
-                })}
               </p>
             </div>
             <button

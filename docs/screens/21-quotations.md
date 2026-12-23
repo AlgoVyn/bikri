@@ -93,7 +93,7 @@ On save:
 
 When the cart was opened from `New quote`, `Edit` or `Duplicate`, Sell shows a quote banner above the cart tabs:
 
-`Editing quotation QTN-A-1042 · valid until 28 Nov 2026` with `Cancel edit` and, for a new quote, `New quotation · number assigned when you save`.
+`Editing quotation QTN-A-1042` with `Cancel edit` and, for a new quote, `New quotation · number assigned when you save`. The banner does not show the validity date; the date is chosen in the Save quotation dialog when saving.
 
 - The cart is the normal Sell cart: search, scanning, quantities, prices, line/bill discounts, notes, bundles and hotkeys behave exactly as in a sale.
 - `Save quote` is the primary action in quote mode. The `Sell` button is hidden in this mode so a cashier cannot accidentally create a sale while they think they are saving a quote. To sell the same cart, save it first, then use `Convert to sale`; or cancel quote mode and use the normal Sell cart.

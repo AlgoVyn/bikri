@@ -73,6 +73,9 @@ async function createQuote(page: Page, locale: Locale): Promise<string> {
   await expect(tile(page)).toBeVisible();
   await tile(page).click();
   await openCart(page);
+  const banner = page.getByTestId('quote-banner');
+  await expect(banner).toBeVisible();
+  await expect(banner).not.toContainText(/Valid until|درست تا/u);
   await page.getByTestId('save-quote').click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByTestId('save-quote-dialog').click();
