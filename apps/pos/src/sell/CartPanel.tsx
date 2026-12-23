@@ -145,24 +145,20 @@ export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
       {p.quote && p.quote.mode !== 'convert' ? (
         <div
           data-testid="quote-banner"
-          className="rounded-control border border-primary bg-primary-subtle p-2 text-small text-primary-subtle-ink"
+          className="flex items-center gap-2 rounded-control border border-primary bg-primary-subtle px-2 py-0 text-small text-primary-subtle-ink"
         >
-          <div className="flex items-start gap-2">
-            <div className="min-w-0 flex-1">
-              <p className="font-medium">
-                {p.quote.mode === 'edit' && p.quote.quote_no
-                  ? t('sell.quote_editing', { quote: p.quote.quote_no })
-                  : t('sell.quote_new')}
-              </p>
-            </div>
-            <button
-              type="button"
-              className="min-h-11 shrink-0 px-2 underline underline-offset-2"
-              onClick={p.onCancelQuote}
-            >
-              {t('sell.quote_cancel_edit')}
-            </button>
-          </div>
+          <p className="min-w-0 flex-1 py-1 font-medium">
+            {p.quote.mode === 'edit' && p.quote.quote_no
+              ? t('sell.quote_editing', { quote: p.quote.quote_no })
+              : t('sell.quote_new')}
+          </p>
+          <button
+            type="button"
+            className="min-h-11 shrink-0 px-2 underline underline-offset-2 lg:any-pointer-fine:min-h-9"
+            onClick={p.onCancelQuote}
+          >
+            {t('sell.quote_cancel_edit')}
+          </button>
         </div>
       ) : null}
       {p.backdate ? (

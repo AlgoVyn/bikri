@@ -2,6 +2,12 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.57] — 2026-12-23
+
+### Compact quote-mode banner
+- **Sell quote mode:** after removing the validity line, the cart and phone quote-mode banners now use a single centered row with no extra vertical padding; `Cancel edit` keeps a 44 px touch target and a 36 px target on fine-pointer desktop widths.
+- No database migration or schema change; schema version stays 11.
+
 ## [1.2.56] — 2026-12-23
 
 ### Quote-mode banner no longer shows the validity date

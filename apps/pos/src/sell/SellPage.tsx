@@ -1139,23 +1139,21 @@ export function SellPage() {
         <h1 className="sr-only">{t('nav.sell')}</h1>
         {cart.quote && cart.lines.length === 0 ? (
           <div
-            className="flex items-start gap-2 rounded-control border border-primary bg-primary-subtle p-2 text-small text-primary-subtle-ink lg:hidden"
+            className="flex items-center gap-2 rounded-control border border-primary bg-primary-subtle px-2 py-0 text-small text-primary-subtle-ink lg:hidden"
             data-testid="quote-mode-banner"
           >
-            <div className="min-w-0 flex-1">
-              <p className="font-medium">
-                {cart.quote.mode === 'edit' && cart.quote.quote_no
-                  ? t('sell.quote_editing', { quote: cart.quote.quote_no })
-                  : cart.quote.mode === 'convert' && cart.quote.quote_no
-                    ? t('sell.quote_converting', {
-                        quote: cart.quote.quote_no,
-                      })
-                    : t('sell.quote_new')}
-              </p>
-            </div>
+            <p className="min-w-0 flex-1 py-1 font-medium">
+              {cart.quote.mode === 'edit' && cart.quote.quote_no
+                ? t('sell.quote_editing', { quote: cart.quote.quote_no })
+                : cart.quote.mode === 'convert' && cart.quote.quote_no
+                  ? t('sell.quote_converting', {
+                      quote: cart.quote.quote_no,
+                    })
+                  : t('sell.quote_new')}
+            </p>
             <button
               type="button"
-              className="min-h-11 shrink-0 px-2 underline underline-offset-2"
+              className="min-h-11 shrink-0 px-2 underline underline-offset-2 any-pointer-fine:min-h-9"
               onClick={stableCancelQuoteMode}
             >
               {t('sell.quote_cancel_edit')}
