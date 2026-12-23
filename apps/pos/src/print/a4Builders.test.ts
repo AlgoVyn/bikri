@@ -369,6 +369,100 @@ describe('Option B A4 builders', () => {
     expect(doc?.lines[0]?.components?.some((line) => line.qty === '1')).toBe(
       true,
     );
+    await fx.db.shop.update('shop', { show_bundle_items: 0 });
+    const hidden = await saleA4Document(fx.db, input.saleId);
+    expect(hidden?.shop.showBundleItems).toBe(false);
+    expect(hidden?.lines[0]?.name).toBe('Starter Pack');
+    expect(hidden?.lines[0]?.amount).toBe('Rs 40,000');
+    expect(hidden?.lines[0]?.components).toBeUndefined();
+  });
+
+  it('hides bundle components on A4 quotations and refunds when the shop turns them off', async () => {
+    const fx = await shopWithStock('a4-bundle-hidden');
+    await addShop(fx.db, { show_bundle_items: 0 });
+    const ctx = await ledgerContext(fx.db, 'st-1');
+    const bundle = await saveNewProduct(
+      fx.db,
+      {
+        name_en: 'Starter Pack',
+        sku: 'A4-HIDDEN-BND',
+        unit: 'set',
+        price: 4_000_000,
+        kind: 'bundle',
+        track_stock: false,
+        bundle_items: [
+          { component_product_id: fx.phone.id, qty_milli: 1000 },
+          { component_product_id: fx.buds.id, qty_milli: 1000 },
+        ],
+      },
+      ctx,
+      { now: NOW },
+    );
+    const baseCart = addBundle(
+      emptyCart('c1'),
+      bundle,
+      [
+        { product: fx.phone, qty_milli: 1000 },
+        { product: fx.buds, qty_milli: 1000 },
+      ],
+      1,
+      'avg',
+    );
+    const quoteCart = {
+      ...baseCart,
+      quote: {
+        quote_id: null,
+        quote_no: null,
+        valid_until: '2026-11-03',
+        terms: '',
+        mode: 'new' as const,
+      },
+    };
+    await fx.db.carts.put(quoteCart);
+    const { quote } = await saveQuote(fx.db, {
+      cartId: 'c1',
+      cart: quoteCart,
+      money: shopMoney(await fx.db.shop.get('shop')),
+      validUntil: '2026-11-03',
+      terms: '',
+      staffId: 'st-1',
+      now: NOW,
+    });
+    const quoteDoc = await quotationA4Document(fx.db, quote.id);
+    expect(quoteDoc?.lines[0]?.name).toBe('Starter Pack');
+    expect(quoteDoc?.lines[0]?.components).toBeUndefined();
+
+    const saleId = 'sale-a4-bundle-hidden';
+    await completeSale(
+      fx.db,
+      sale(baseCart, [{ method: 'cash', amount: 4_000_000 }], { saleId }),
+      fx.ctx,
+      NOW,
+    );
+    const lines = await fx.db.sale_lines
+      .where('sale_id')
+      .equals(saleId)
+      .toArray();
+    await refundSale(
+      fx.db,
+      {
+        refundId: 'refund-a4-bundle-hidden',
+        saleId,
+        lines: lines.map((line) => ({
+          saleLineId: line.id,
+          qtyMilli: Number(line.qty_milli),
+          restock: true,
+        })),
+        reason: 'Faulty',
+        method: 'cash',
+      },
+      fx.ctx,
+      NOW + 1000,
+    );
+    const refundDoc = await refundA4Document(fx.db, 'refund-a4-bundle-hidden');
+    expect(refundDoc?.lines[0]?.name).toBe('Starter Pack');
+    expect(refundDoc?.lines[0]?.components).toBeUndefined();
+    expect(refundDoc?.total).toBe('Rs 40,000');
   });
 
   it('prints counted denominations in the Z-report', async () => {

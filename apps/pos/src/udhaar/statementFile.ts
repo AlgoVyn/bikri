@@ -48,6 +48,8 @@ export type StatementFileMeta = {
   showLogo?: boolean;
   /** Shop setting `show_shop_name_on_receipt`; false hides the name on the thermal print. */
   showShopName?: boolean;
+  /** Shop setting `show_bundle_items`; false prints only the priced pack header. */
+  showBundleItems?: boolean;
   customerName: string;
   contactName?: string;
   phone: string;
@@ -238,7 +240,13 @@ async function draw(
     30 +
     extras * ROW +
     rows.reduce(
-      (sum, row) => sum + statementRowHeight(row, meta.labels.item),
+      (sum, row) =>
+        sum +
+        statementRowHeight(
+          row,
+          meta.labels.item,
+          meta.showBundleItems !== false,
+        ),
       0,
     ) +
     150;
@@ -480,7 +488,11 @@ async function draw(
     const reference = values ? rowReference(values) : '';
     const referenceExtra = reference ? REFERENCE_ROW : 0;
     const rowHeight = values
-      ? statementRowHeight(values, meta.labels.item)
+      ? statementRowHeight(
+          values,
+          meta.labels.item,
+          meta.showBundleItems !== false,
+        )
       : ROW;
     if (index % 2 === 1) {
       ctx.fillStyle = CANVAS.stripe;
@@ -537,7 +549,11 @@ async function draw(
         rowStart +
         (continuation ? CONTINUATION_TOP : ROW + referenceExtra + ITEM_TOP);
       for (const item of items) {
-        for (const detail of statementItemLines(item, meta.labels.item)) {
+        for (const detail of statementItemLines(
+          item,
+          meta.labels.item,
+          meta.showBundleItems !== false,
+        )) {
           fill(
             detail,
             rtl ? descriptionX - 18 : cols.description + 18,
@@ -607,7 +623,13 @@ function statementHeight(
     30 +
     extras * ROW +
     rows.reduce(
-      (sum, row) => sum + statementRowHeight(row, meta.labels.item),
+      (sum, row) =>
+        sum +
+        statementRowHeight(
+          row,
+          meta.labels.item,
+          meta.showBundleItems !== false,
+        ),
       0,
     ) +
     150;
@@ -622,9 +644,11 @@ function rowReference(row: StatementFileRow): string {
 function itemLineCount(
   row: StatementFileRow,
   labels: StatementItemLabels,
+  showBundleItems: boolean,
 ): number {
   return (row.items ?? []).reduce(
-    (sum, item) => sum + statementItemLines(item, labels).length,
+    (sum, item) =>
+      sum + statementItemLines(item, labels, showBundleItems).length,
     0,
   );
 }
@@ -633,8 +657,9 @@ function itemLineCount(
 function statementRowHeight(
   row: StatementFileRow,
   labels: StatementItemLabels,
+  showBundleItems: boolean,
 ): number {
-  const items = itemLineCount(row, labels);
+  const items = itemLineCount(row, labels, showBundleItems);
   if (row.continuation)
     return CONTINUATION_TOP + (items > 0 ? items * ITEM_ROW + ITEM_GAP : 0);
   const reference = rowReference(row) ? REFERENCE_ROW : 0;
@@ -682,7 +707,12 @@ function statementPageGroups(
       ),
     );
     const itemLines = items.map(
-      (item) => statementItemLines(item, meta.labels.item).length,
+      (item) =>
+        statementItemLines(
+          item,
+          meta.labels.item,
+          meta.showBundleItems !== false,
+        ).length,
     );
     const totalLines = itemLines.reduce((sum, count) => sum + count, 0);
     if (totalLines <= firstLines) {
@@ -728,7 +758,11 @@ function statementPageGroups(
   let used = 0;
   for (const row of rows) {
     const capacity = groups.length === 0 ? firstCapacity : continuationCapacity;
-    const rowHeight = statementRowHeight(row, meta.labels.item);
+    const rowHeight = statementRowHeight(
+      row,
+      meta.labels.item,
+      meta.showBundleItems !== false,
+    );
     if (group.length > 0 && used + rowHeight > capacity) {
       groups.push(group);
       group = [];

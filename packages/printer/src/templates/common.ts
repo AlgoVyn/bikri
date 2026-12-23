@@ -229,13 +229,15 @@ export function pushReceiptItems(
         breakdown: ` ${bundleQty}`,
         bold: true,
       });
-      for (const component of group) {
-        pushBundleComponent(
-          blocks,
-          component.name,
-          formatItemCount(component.qtyMilli),
-          layout,
-        );
+      if (shop.showBundleItems !== false) {
+        for (const component of group) {
+          pushBundleComponent(
+            blocks,
+            component.name,
+            formatItemCount(component.qtyMilli),
+            layout,
+          );
+        }
       }
       continue;
     }

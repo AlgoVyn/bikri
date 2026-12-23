@@ -952,6 +952,21 @@ describe('23 Dec 2026 whole-app review regressions', () => {
     expect(csv).toContain('One × 1');
     expect(csv).not.toContain('14.58 each');
     expect(csv).not.toContain('10.42 each');
+    const hiddenCsv = statementCsv(
+      stmt.rows.map((row) => ({
+        date: String(row.entry.business_date),
+        description: row.kind,
+        debit: row.debit,
+        credit: row.credit,
+        balance: row.balance,
+        items: row.items,
+      })),
+      DEFAULT_STATEMENT_ITEM_LABELS,
+      false,
+    );
+    expect(hiddenCsv).toContain('Pack × 1 — Rs 25');
+    expect(hiddenCsv).not.toContain('Two × 1');
+    expect(hiddenCsv).not.toContain('One × 1');
     const urduCsv = statementCsv(
       stmt.rows.map((row) => ({
         date: String(row.entry.business_date),

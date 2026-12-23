@@ -130,6 +130,21 @@ describe('quotation receipt', () => {
     expect(loaded?.quote.staffName).toBeNull();
     expect(loaded?.lines.length).toBe(1);
     expect(loaded?.lines[0]?.bundlePrice).toBe(700000);
+    expect(loaded?.shop.showBundleItems).toBe(true);
+    await fx.db.shop.update('shop', { show_bundle_items: 0 });
+    const hidden = await loadQuotationReceipt(fx.db, quote.id);
+    expect(hidden?.shop.showBundleItems).toBe(false);
+    const hiddenBlocks = buildQuotationReceipt(
+      hidden as NonNullable<typeof hidden>,
+      { paperMm: 80 },
+    );
+    const hiddenText = renderReceiptText(
+      hiddenBlocks,
+      resolvePaper({ paperMm: 80 }),
+    );
+    expect(hiddenText).toContain('Starter Pack');
+    expect(hiddenText).not.toContain('Galaxy A15');
+    expect(hiddenText).not.toContain('Earbuds');
     expect(await loadQuotationReceipt(fx.db, 'missing')).toBeNull();
   });
 

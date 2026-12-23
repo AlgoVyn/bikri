@@ -147,6 +147,7 @@ export const TABLE_COLUMNS = {
     'updated_by',
     'show_shop_name_on_receipt',
     'show_logo_on_receipt',
+    'show_bundle_items',
   ],
   branches: [
     'tenant_id',

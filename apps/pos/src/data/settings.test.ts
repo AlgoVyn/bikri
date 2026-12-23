@@ -231,6 +231,7 @@ describe('settings helpers', () => {
       show_cashier_on_receipt: true,
       show_shop_name_on_receipt: true,
       show_logo_on_receipt: true,
+      show_bundle_items: true,
       show_you_saved: false,
       print_warranty: true,
     });
@@ -246,6 +247,7 @@ describe('settings helpers', () => {
         show_cashier_on_receipt: 0,
         show_shop_name_on_receipt: 0,
         show_logo_on_receipt: 0,
+        show_bundle_items: 0,
         show_you_saved: 1,
         print_warranty: 1,
       } as SyncedRow),
@@ -259,9 +261,29 @@ describe('settings helpers', () => {
       show_cashier_on_receipt: false,
       show_shop_name_on_receipt: false,
       show_logo_on_receipt: false,
+      show_bundle_items: false,
       show_you_saved: true,
       print_warranty: true,
     });
+  });
+
+  it('saves show_bundle_items as a 0/1 shop flag and audits the change', async () => {
+    const db = await setup('bundle-setting');
+    expect(shopSettings(await db.shop.get('shop')).show_bundle_items).toBe(
+      true,
+    );
+    await updateShopSettings(db, { show_bundle_items: false }, 'st-1', NOW);
+    expect((await db.shop.get('shop'))?.show_bundle_items).toBe(0);
+    expect(shopSettings(await db.shop.get('shop')).show_bundle_items).toBe(
+      false,
+    );
+    const audits = await db.audit_log
+      .where('created_at')
+      .between(NOW, NOW + 10)
+      .toArray();
+    expect(audits.map((row) => row.action)).toContain('shop_change');
+    await updateShopSettings(db, { show_bundle_items: true }, 'st-1', NOW + 1);
+    expect((await db.shop.get('shop'))?.show_bundle_items).toBe(1);
   });
 
   it('rejects a missing shop/branch, saves a valid branch and replaces or removes the logo', async () => {

@@ -970,7 +970,8 @@
       "title": "Shop profile & receipt",
       "logo": "Shop logo",
       "subtitle": "Shop, device and data",
-      "show_logo": "Show logo on receipts"
+      "show_logo": "Show logo on receipts",
+      "show_bundle_items": "Show bundle contents on customer documents"
     },
     "staff": {
       "active": "Active",

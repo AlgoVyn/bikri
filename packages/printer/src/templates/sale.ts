@@ -228,6 +228,7 @@ export function buildSaleReceipt(
   const warranties: string[] = [];
   if (shop.printWarranty) {
     for (const line of input.lines) {
+      if (shop.showBundleItems === false && line.bundleGroup) continue;
       const text = warrantyText(line, sale.businessDate, labels);
       if (text !== null) {
         warranties.push(text);

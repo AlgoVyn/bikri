@@ -426,5 +426,40 @@ describe('statement period and bundle presentation (R14–R16)', () => {
     expect(text).not.toContain('@Rs14');
     expect(text).not.toContain('@Rs10');
     expect(text).not.toContain(' each ');
+
+    const hidden = statementBlocks(
+      statementMeta({
+        showBundleItems: false,
+        rows: [
+          {
+            date: '13 Nov 2026',
+            dateShort: '13/11/26',
+            description: 'Bill INV-1 (2 items)',
+            descriptionShort: 'Bill INV-1',
+            debit: 2500,
+            credit: 0,
+            balance: 2500,
+            items: [
+              {
+                name: 'Pack',
+                qtyMilli: 1000,
+                unitPrice: 2500,
+                amount: 2500,
+                bundleComponents: [
+                  { name: 'Two', qtyMilli: 1000 },
+                  { name: 'One', qtyMilli: 1000 },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const hiddenText = hidden
+      .map((block) => (block.t === 'text' ? block.text : ''))
+      .join('\n');
+    expect(hiddenText).toContain('  Pack x1 =Rs25');
+    expect(hiddenText).not.toContain('Two x1');
+    expect(hiddenText).not.toContain('One x1');
   });
 });

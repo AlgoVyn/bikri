@@ -586,7 +586,7 @@ describe('D1 migrations (T-008, multi-tenant)', () => {
       .all<{ key: string; value: string }>();
     expect(
       Object.fromEntries(meta.results.map((r) => [r.key, r.value])),
-    ).toEqual({ last_prune_at: '0', prune_cursor: '', schema_version: '11' });
+    ).toEqual({ last_prune_at: '0', prune_cursor: '', schema_version: '12' });
     const cats = await db
       .prepare(
         'SELECT code FROM expense_category_templates ORDER BY sort_order',
@@ -609,6 +609,21 @@ describe('D1 migrations (T-008, multi-tenant)', () => {
     // Runs before any insert in this file (tests run in order).
     expect(await count('tenants')).toBe(0);
     expect(await count('expense_categories')).toBe(0);
+  });
+
+  it('defaults shop.show_bundle_items to 1 on inserted shops', async () => {
+    await insertTenants();
+    const rows = await db
+      .prepare(
+        'SELECT tenant_id, show_bundle_items FROM shop ORDER BY tenant_id',
+      )
+      .all<{ tenant_id: string; show_bundle_items: number }>();
+    expect(
+      rows.results.map((row) => [row.tenant_id, row.show_bundle_items]),
+    ).toEqual([
+      [A.id, 1],
+      [B.id, 1],
+    ]);
   });
 
   it('accepts one valid row per tenant table in two tenants with colliding ids, SKUs, barcodes, prefixes and invoice numbers', async () => {

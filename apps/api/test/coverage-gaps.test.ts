@@ -102,7 +102,7 @@ describe('Worker coverage gaps', () => {
           }),
         },
         APP_VERSION: '1.2.7',
-        SCHEMA_VERSION: '11',
+        SCHEMA_VERSION: '12',
         MIN_CLIENT_SCHEMA: '1',
       },
       json: (body: unknown, status: number) =>

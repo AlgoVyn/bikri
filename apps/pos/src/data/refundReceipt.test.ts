@@ -1,4 +1,9 @@
 import type { PrintJob, SyncedRow } from '@bikri/db';
+import {
+  buildRefundReceipt,
+  renderReceiptText,
+  resolvePaper,
+} from '@bikri/printer';
 import { afterEach, describe, expect, it } from 'vitest';
 import { jobReceipt } from '../print/receiptFiles.ts';
 import { addBundle, emptyCart } from './cart.ts';
@@ -152,6 +157,20 @@ describe('refund receipt data', () => {
     expect(receipt?.lines).toHaveLength(1);
     expect(receipt?.lines[0]?.bundle?.quantity).toBe(1);
     expect(receipt?.lines[0]?.bundle?.components).toHaveLength(2);
+    await fx.db.shop.update('shop', { show_bundle_items: 0 });
+    const hidden = await loadRefundReceipt(fx.db, 'rr-bundle-refund');
+    expect(hidden?.shop.showBundleItems).toBe(false);
+    const hiddenText = renderReceiptText(
+      buildRefundReceipt(hidden as NonNullable<typeof hidden>, {
+        paperMm: 80,
+      }),
+      resolvePaper({ paperMm: 80 }),
+    );
+    expect(hiddenText).toContain('Starter Pack');
+    expect(hiddenText).toContain('Rs 40,000');
+    expect(hiddenText).not.toContain('Galaxy A15');
+    expect(hiddenText).not.toContain('Earbuds');
+    await fx.db.shop.update('shop', { show_bundle_items: 1 });
     await fx.db.sale_lines.where('sale_id').equals(saleId).modify({
       bundle_name: null,
       bundle_component_qty_milli: null,

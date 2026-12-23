@@ -71,15 +71,18 @@ function statementNameLine(
 function statementItemLines(
   item: StatementItem,
   charsPerLine: number,
+  showBundleItems = true,
 ): string[] {
   if (item.bundleComponents && item.bundleComponents.length > 0) {
+    const header = statementNameLine(
+      item.name,
+      ` x${qtyCsv(item.qtyMilli)} =${compactMoney(item.amount)}`,
+      '  ',
+      charsPerLine,
+    );
+    if (!showBundleItems) return [header];
     return [
-      statementNameLine(
-        item.name,
-        ` x${qtyCsv(item.qtyMilli)} =${compactMoney(item.amount)}`,
-        '  ',
-        charsPerLine,
-      ),
+      header,
       ...item.bundleComponents.map((component) =>
         statementNameLine(
           component.name,
@@ -185,7 +188,11 @@ export function statementBlocks(
       });
     }
     for (const item of row.items ?? []) {
-      for (const line of statementItemLines(item, charsPerLine)) {
+      for (const line of statementItemLines(
+        item,
+        charsPerLine,
+        meta.showBundleItems !== false,
+      )) {
         blocks.push({
           t: 'text',
           text: line,

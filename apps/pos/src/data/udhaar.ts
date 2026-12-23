@@ -755,8 +755,9 @@ export async function customerStatement(
 export function statementCsv(
   rows: readonly StatementCsvRow[],
   itemLabels: StatementItemLabels,
+  showBundleItems = true,
 ): string {
-  return statementCsvRows(rows, 'debit', 'credit', itemLabels);
+  return statementCsvRows(rows, 'debit', 'credit', itemLabels, showBundleItems);
 }
 
 export type ReceivePaymentInput = {

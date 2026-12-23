@@ -598,6 +598,19 @@ describe('statement item localisation and bundle rows (R15/R16)', () => {
     expect(rendered.some((text) => text.includes('One × 1'))).toBe(true);
     expect(rendered.some((text) => text.includes('each'))).toBe(false);
     expect(rendered.some((text) => text.includes('14.58'))).toBe(false);
+
+    const hidden = fakeCanvas();
+    vi.spyOn(document, 'createElement').mockReturnValue(hidden.canvas);
+    await renderStatementPages({
+      ...meta,
+      showBundleItems: false,
+    });
+    const hiddenText = hidden.texts.map((row) => row.text);
+    expect(hiddenText.some((text) => text.includes('Pack × 1 — Rs 25'))).toBe(
+      true,
+    );
+    expect(hiddenText.some((text) => text.includes('Two × 1'))).toBe(false);
+    expect(hiddenText.some((text) => text.includes('One × 1'))).toBe(false);
   });
 
   it('splits multi-bundle item blocks by rendered lines and keeps every page A4-height', async () => {
@@ -642,5 +655,40 @@ describe('statement item localisation and bundle rows (R15/R16)', () => {
     expect(rendered.some((text) => text.includes('Pack A × 1'))).toBe(true);
     expect(rendered.some((text) => text.includes('Pack B × 1'))).toBe(true);
     expect(rendered.filter((text) => text.includes('Comp ')).length).toBe(40);
+
+    // With bundle details hidden, the same two packs fit on one A4 page.
+    const hiddenRecorded: ReturnType<typeof fakeCanvas>[] = [];
+    vi.spyOn(document, 'createElement').mockImplementation(() => {
+      const made = fakeCanvas();
+      hiddenRecorded.push(made);
+      return made.canvas;
+    });
+    const hiddenPages = await renderStatementPages(
+      statementMeta({
+        showBundleItems: false,
+        balance: 500000,
+        rows: [
+          {
+            date: '13 Nov 2026',
+            description: 'Two packs',
+            debit: 500000,
+            credit: 0,
+            balance: 500000,
+            items: [pack('Pack A'), pack('Pack B')],
+          },
+        ],
+      }),
+    );
+    expect(hiddenPages).toHaveLength(1);
+    const hiddenRendered = hiddenRecorded.flatMap((page) =>
+      page.texts.map((call) => call.text),
+    );
+    expect(hiddenRendered.some((text) => text.includes('Pack A × 1'))).toBe(
+      true,
+    );
+    expect(hiddenRendered.some((text) => text.includes('Pack B × 1'))).toBe(
+      true,
+    );
+    expect(hiddenRendered.some((text) => text.includes('Comp '))).toBe(false);
   });
 });

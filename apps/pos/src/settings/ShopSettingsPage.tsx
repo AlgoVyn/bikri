@@ -256,6 +256,7 @@ function ShopForm() {
       receipt_language: form.receipt_language,
       show_shop_name_on_receipt: form.show_shop_name_on_receipt,
       show_logo_on_receipt: form.show_logo_on_receipt,
+      show_bundle_items: form.show_bundle_items,
     }),
     [form],
   );
@@ -876,6 +877,17 @@ function ShopForm() {
               }
             />
             {t('office.settings.show_payment_details')}
+          </label>
+          <label className="flex min-h-11 items-center gap-3 text-small">
+            <input
+              type="checkbox"
+              className="size-5 shrink-0"
+              checked={form.show_bundle_items}
+              onChange={(event) =>
+                changeShop({ show_bundle_items: event.target.checked }, true)
+              }
+            />
+            {t('office.settings.show_bundle_items')}
           </label>
           <label className="flex min-h-11 items-center gap-3 text-small">
             <input
