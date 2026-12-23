@@ -146,6 +146,7 @@ function makeBundle(tax: number): ReportBundle {
       tax,
       refunded: 50_000,
       refundCount: 1,
+      refundExcessMilli: 0,
       paymentMix: {
         cash: 70_000,
         card: 10_000,
@@ -163,6 +164,7 @@ function makeBundle(tax: number): ReportBundle {
           tax,
           udhaarGiven: 30_000,
           udhaarReceived: 10_000,
+          refundExcessMilli: 0,
           mix: {
             cash: 70_000,
             card: 10_000,

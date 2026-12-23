@@ -87,6 +87,7 @@ export type DeviceVars = {
     device_id: string;
     exp: number;
     before?: number;
+    snapshot_seq?: number;
   };
 };
 

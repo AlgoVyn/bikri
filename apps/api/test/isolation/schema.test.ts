@@ -24,6 +24,7 @@ const INDEX_EXCEPTIONS = new Set([
   // M15: the nightly retention delete filters by time across every tenant.
   'enrolment_codes_expiry',
   'owner_email_codes_expiry',
+  'owner_export_restarts_created',
   'change_log_watermarks_day',
 ]);
 /**

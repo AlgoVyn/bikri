@@ -9,6 +9,7 @@ import {
   saveDelivery,
 } from './purchases.ts';
 import { expectedCash } from './reports.ts';
+import { DEFAULT_STATEMENT_ITEM_LABELS } from './statement.ts';
 import {
   createSupplier,
   deleteSupplier,
@@ -595,6 +596,7 @@ describe('suppliers and deliveries (T-045)', () => {
           paid: r.paid,
           balance: r.balance,
         })),
+        DEFAULT_STATEMENT_ITEM_LABELS,
       ).split('\r\n')[0],
     ).toBe('date,description,reference,got,paid,balance');
     expect(await db.payments.count()).toBe(1);
@@ -1221,6 +1223,7 @@ describe('supplier branches', () => {
         balance: row.balance,
         items: row.items,
       })),
+      DEFAULT_STATEMENT_ITEM_LABELS,
     );
     expect(csv).toContain('Phone × 5 · Rs 1,200 each — Rs 6,000');
     expect(csv).toContain('Cable × 3 · Rs 500 each — Rs 1,500');

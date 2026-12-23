@@ -197,6 +197,29 @@ export function DayClosePage() {
     'date',
   );
   const multiDay = data.dayCount > 1;
+  const postClose = data.postCloseDates.length > 0;
+  const showPeriod = multiDay || postClose;
+  const postCloseText = data.postCloseDates
+    .map((date) =>
+      formatBusinessDate(date, i18n.language, data.tz, 'dateShort'),
+    )
+    .join(', ');
+  const activityFrom = data.activityFromDate
+    ? formatBusinessDate(
+        data.activityFromDate,
+        i18n.language,
+        data.tz,
+        'dateShort',
+      )
+    : '';
+  const activityTo = data.activityToDate
+    ? formatBusinessDate(
+        data.activityToDate,
+        i18n.language,
+        data.tz,
+        'dateShort',
+      )
+    : '';
 
   const close = async (
     confirm: { recent?: boolean; multiDay?: boolean } = {},
@@ -410,10 +433,12 @@ export function DayClosePage() {
         } – ${period(data.periodEnd)}`}
       />
 
-      {multiDay ? (
+      {showPeriod ? (
         <section
           aria-labelledby="day-close-open-period-heading"
-          data-testid="day-close-multi-day"
+          data-testid={
+            multiDay ? 'day-close-multi-day' : 'day-close-post-close-section'
+          }
           className="flex flex-col gap-2 rounded-card border border-warning bg-warning-subtle p-3 text-warning-subtle-ink"
         >
           <div>
@@ -421,21 +446,51 @@ export function DayClosePage() {
               id="day-close-open-period-heading"
               className="text-title font-semibold"
             >
-              {t('office.dayclose.open_period_title')}
+              {multiDay
+                ? t('office.dayclose.open_period_title')
+                : t('office.dayclose.post_close_title')}
             </h2>
-            <p
-              data-testid="day-close-covers"
-              className="mt-1 text-small font-medium"
-            >
-              {t('office.dayclose.covers', {
-                from: periodFrom,
-                to: periodTo,
-                count: data.dayCount,
-              })}
-            </p>
-            <p className="mt-1 text-small">
-              {t('office.dayclose.covers_hint')}
-            </p>
+            {multiDay ? (
+              <>
+                <p
+                  data-testid="day-close-covers"
+                  className="mt-1 text-small font-medium"
+                >
+                  {t('office.dayclose.covers', {
+                    from: periodFrom,
+                    to: periodTo,
+                    count: data.dayCount,
+                  })}
+                </p>
+                <p className="mt-1 text-small">
+                  {t('office.dayclose.covers_hint')}
+                </p>
+              </>
+            ) : null}
+            {postClose ? (
+              <>
+                <p
+                  data-testid="day-close-post-close"
+                  className="mt-1 text-small font-medium"
+                >
+                  {t('office.dayclose.post_close', { dates: postCloseText })}
+                </p>
+                <p className="mt-1 text-small">
+                  {t('office.dayclose.post_close_hint')}
+                </p>
+              </>
+            ) : null}
+            {activityFrom && activityTo ? (
+              <p
+                data-testid="day-close-activity-range"
+                className="mt-1 text-small"
+              >
+                {t('office.dayclose.activity_range', {
+                  from: activityFrom,
+                  to: activityTo,
+                })}
+              </p>
+            ) : null}
           </div>
           {data.days.length > 0 && !blind ? (
             <div className="flex flex-col gap-1">

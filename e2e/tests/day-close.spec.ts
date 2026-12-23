@@ -222,8 +222,9 @@ test.describe('Day close (T-047)', () => {
     );
     await page.goto('/bikri/');
     const reminder = page.getByTestId('attn-day_not_closed');
-    await expect(reminder).toContainText(
-      '2 open days not closed on this device',
+    await expect(reminder).toContainText('was not closed on this device');
+    await expect(page.getByTestId('attn-post_close_sales')).toContainText(
+      'Post-close sales',
     );
     await expectNoHorizontalScroll(page);
     await reminder.click();

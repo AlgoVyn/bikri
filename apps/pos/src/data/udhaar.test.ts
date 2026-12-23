@@ -12,6 +12,7 @@ import {
 } from './customers.ts';
 import { refundSale } from './refunds.ts';
 import { completeSale } from './sale.ts';
+import { DEFAULT_STATEMENT_ITEM_LABELS } from './statement.ts';
 import { dropTestDbs } from './testDb.ts';
 import { addShop, NOW, readyDb, sale } from './testShop.ts';
 import {
@@ -182,6 +183,7 @@ describe('udhaar data', () => {
         balance: row.balance,
         items: row.items,
       })),
+      DEFAULT_STATEMENT_ITEM_LABELS,
     );
     expect(csv).toContain('Galaxy A15 × 1 · Rs 3,000 each — Rs 3,000');
   });
@@ -597,6 +599,7 @@ describe('udhaar data', () => {
         credit: row.credit,
         balance: row.balance,
       })),
+      DEFAULT_STATEMENT_ITEM_LABELS,
     );
     expect(csv.split('\r\n')[0]).toBe(
       'date,description,reference,debit,credit,balance',

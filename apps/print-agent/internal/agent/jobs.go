@@ -66,6 +66,9 @@ type Manager struct {
 	mu      sync.Mutex
 	backend backend.Backend
 	jobs    map[string]*jobRecord
+	// Compact completed job ids/status kept for the documented 24h retry window,
+	// separate from the bounded recent-diagnostics map and without payloads.
+	completed map[string]JobStatus
 	// One print at a time per queue, so two receipts cannot interleave their
 	// raw bytes on the same spooler handle.
 	printerLocks map[string]chan struct{}
@@ -78,6 +81,7 @@ func NewManager(b backend.Backend) *Manager {
 	return &Manager{
 		backend:      b,
 		jobs:         map[string]*jobRecord{},
+		completed:    map[string]JobStatus{},
 		printerLocks: map[string]chan struct{}{},
 		ttl:          24 * time.Hour,
 		now:          time.Now,
@@ -112,6 +116,7 @@ func (m *Manager) Submit(ctx context.Context, req *JobRequest) (*JobStatus, erro
 		return nil, err
 	}
 	m.mu.Lock()
+	m.cleanupLocked()
 	if existing := m.jobs[req.JobID]; existing != nil {
 		// A finished job is truly idempotent; a failed or canceled job may be
 		// retried with the same print-job id, so replace it and print again.
@@ -122,7 +127,11 @@ func (m *Manager) Submit(ctx context.Context, req *JobRequest) (*JobStatus, erro
 		}
 		delete(m.jobs, req.JobID)
 	}
-	m.cleanupLocked()
+	if done, ok := m.completed[req.JobID]; ok {
+		copy := done
+		m.mu.Unlock()
+		return &copy, nil
+	}
 	now := m.now().UnixMilli()
 	rec := &jobRecord{
 		JobStatus: JobStatus{
@@ -285,6 +294,11 @@ func (m *Manager) Get(ctx context.Context, id string) (*JobStatus, bool) {
 	m.mu.Lock()
 	rec := m.jobs[id]
 	if rec == nil {
+		if done, ok := m.completed[id]; ok {
+			copy := done
+			m.mu.Unlock()
+			return &copy, true
+		}
 		m.mu.Unlock()
 		return nil, false
 	}
@@ -474,6 +488,15 @@ func (m *Manager) copy(rec *jobRecord) *JobStatus {
 	return &out
 }
 
+func (m *Manager) rememberDoneLocked(rec *jobRecord) {
+	if rec == nil || rec.Status != "done" {
+		return
+	}
+	// JobStatus contains metadata only: never store the encoded payload or spool
+	// handle here, so retaining the full 24h id window stays compact.
+	m.completed[rec.JobID] = rec.JobStatus
+}
+
 func (m *Manager) cleanupLocked() {
 	cutoff := m.now().Add(-m.ttl).UnixMilli()
 	for id, rec := range m.jobs {
@@ -481,8 +504,19 @@ func (m *Manager) cleanupLocked() {
 			delete(m.jobs, id)
 		}
 	}
+	for id, done := range m.completed {
+		at := done.UpdatedAt
+		if at == 0 {
+			at = done.CreatedAt
+		}
+		if at < cutoff {
+			delete(m.completed, id)
+		}
+	}
 	// Keep memory and the diagnostics list bounded even on a busy day (100 jobs
 	// per docs/14 §7). Evict only terminal jobs; an active job must stay pollable.
+	// A completed success moves to the compact id window before its detailed record
+	// is evicted, so a delayed retry within 24h still deduplicates.
 	for len(m.jobs) > maxJobs {
 		var oldestID string
 		var oldestAt int64
@@ -496,6 +530,9 @@ func (m *Manager) cleanupLocked() {
 		}
 		if oldestID == "" {
 			break
+		}
+		if rec := m.jobs[oldestID]; rec != nil {
+			m.rememberDoneLocked(rec)
 		}
 		delete(m.jobs, oldestID)
 	}

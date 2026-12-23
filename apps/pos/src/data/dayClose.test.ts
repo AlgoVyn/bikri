@@ -685,3 +685,78 @@ describe('day close (T-047)', () => {
     expect(await loadDayCloseReceipt(db, 'missing')).toBeNull();
   });
 });
+
+describe('post-close activity and period labels (R12)', () => {
+  it('reports the missed close day separately from activity recorded after the last close', async () => {
+    const { db } = await setup('post-close');
+    await db.day_closes.add({
+      id: 'close-27',
+      device_id: 'dev-1',
+      branch_id: 'br-1',
+      business_date: '2026-10-27',
+      period_start: 0,
+      period_end: NOW,
+      counted_cash: 0,
+      created_at: NOW,
+    } as never);
+    await db.sales.add({
+      id: 'sale-after-close',
+      status: 'paid',
+      total: 4_200_000,
+      udhaar_amount: 0,
+      device_id: 'dev-1',
+      business_date: '2026-10-27',
+      created_at: NOW + 5000,
+    } as never);
+    await db.payments.add({
+      ...payment('cash-after-close', {
+        amount: 4_200_000,
+        created_at: NOW + 5000,
+      }),
+      business_date: '2026-10-27',
+    } as never);
+    const data = await dayCloseData(db, 'dev-1', NOW + 86_400_000);
+    expect(data).toMatchObject({
+      periodStartDate: '2026-10-28',
+      periodEndDate: '2026-10-28',
+      dayCount: 1,
+      postCloseDates: ['2026-10-27'],
+      activityFromDate: '2026-10-27',
+      activityToDate: '2026-10-27',
+      expectedCash: 4_200_000,
+    });
+    expect(data.days).toEqual([
+      {
+        date: '2026-10-27',
+        bills: 1,
+        sales: 4_200_000,
+        cashSales: 4_200_000,
+      },
+    ]);
+
+    // Same-day re-close: one day, but post-close activity on that day is still labelled.
+    const sameDay = await dayCloseData(db, 'dev-1', NOW + 3_600_000);
+    expect(sameDay).toMatchObject({
+      periodStartDate: '2026-10-27',
+      dayCount: 1,
+      postCloseDates: ['2026-10-27'],
+    });
+  });
+
+  it('has no post-close dates when the last close has no later activity', async () => {
+    const { db } = await setup('no-post-close');
+    await db.day_closes.add({
+      id: 'close-27',
+      device_id: 'dev-1',
+      branch_id: 'br-1',
+      business_date: '2026-10-27',
+      period_start: 0,
+      period_end: NOW,
+      counted_cash: 0,
+      created_at: NOW,
+    } as never);
+    const data = await dayCloseData(db, 'dev-1', NOW + 3_600_000);
+    expect(data.postCloseDates).toEqual([]);
+    expect(data.activityFromDate).toBeNull();
+  });
+});

@@ -285,6 +285,11 @@ export function SupplierStatement({
           to ? dateText(to, i18n.language, tz) : '…'
         }`
       : t('office.suppliers.all_time');
+  const itemLabels = {
+    line: t('office.udhaar.statement_item_line'),
+    bundle: t('office.udhaar.statement_bundle_line'),
+    component: t('office.udhaar.statement_bundle_component'),
+  };
   const effectiveShowLogo = showLogo && printer?.print_logo !== false;
   const statementMetaHeader = () => ({
     shopName,
@@ -318,8 +323,9 @@ export function SupplierStatement({
       closing: t('office.suppliers.closing_balance'),
       generatedBy: t('office.suppliers.generated_by'),
       pageOf: t('ui.a4_page_of', { page: '{page}', pages: '{pages}' }),
+      item: itemLabels,
       asOf: t('office.suppliers.as_of', {
-        date: dateText(businessDate(Date.now(), tz), i18n.language, tz),
+        date: dateText(to || businessDate(Date.now(), tz), i18n.language, tz),
       }),
     },
   });
@@ -413,7 +419,7 @@ export function SupplierStatement({
     toast,
     loadFull: fullStatement,
     mapRows,
-    csv: supplierStatementCsv,
+    csv: (fullRows) => supplierStatementCsv(fullRows, itemLabels),
     buildMeta: (fullRows, openingBalance) => ({
       ...statementMetaHeader(),
       rows: mapExportRows(fullRows),

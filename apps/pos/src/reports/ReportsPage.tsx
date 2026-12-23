@@ -1124,6 +1124,18 @@ function SummaryTab({
         </div>
       ) : null}
 
+      {summary.refundExcessMilli > 0 ? (
+        <p
+          role="status"
+          data-testid="report-refund-excess"
+          className="text-small text-warning"
+        >
+          {t('office.reports.refund_excess', {
+            qty: qtyText(summary.refundExcessMilli),
+          })}
+        </p>
+      ) : null}
+
       {!hasActivity ? (
         <EmptyState
           icon={<ReportsIcon />}

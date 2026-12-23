@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import { newId } from '@bikri/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { signToken } from '../src/auth/crypto.ts';
 import { testMail, testOutbox } from '../src/auth/mailer.ts';
@@ -12,7 +13,7 @@ import {
   seedShop,
   setStatus,
 } from './helpers/fixtures.ts';
-import { pushOk, quoteOps, saleOps } from './helpers/ops.ts';
+import { op, pushOk, quoteOps, saleOps } from './helpers/ops.ts';
 import {
   lastCode,
   ownerHeaders,
@@ -593,6 +594,173 @@ describe('OPS-H2: export_id is a capability bound to one device', () => {
         })
       ).status,
     ).toBe(403);
+  });
+
+  it('owner export restart is changed-data only, fixed-deadline, idempotent and session-bounded', async () => {
+    const a = await seedShop('Export restart policy');
+    const session = await ownerSession(a, a.ownerEmail ?? '');
+    const addCategory = async (name: string) => {
+      const now = Date.now();
+      await pushOk(a.till, [
+        op(
+          'categories',
+          'upsert',
+          {
+            id: newId(now),
+            name_en: name,
+            sort_order: 1,
+            created_at: now,
+            updated_at: now,
+            deleted_at: null,
+            updated_by: IDS.owner,
+          },
+          { tx_id: newId(now), base_rev: 0, changed_fields: [] },
+        ),
+      ]);
+    };
+    const decode = (token: string) =>
+      JSON.parse(
+        Buffer.from(token.split('.')[0] ?? '', 'base64url').toString(),
+      ) as { exp: number; restarts?: number; session_id?: string };
+    type RestartResponse = {
+      export_id: string;
+      exported_at: number;
+      snapshot_seq: number;
+      tables: { tbl: string; rows: number }[];
+    };
+    const restart = (exportId: string) =>
+      shopApi(a, session, '/shop/export/restart', {
+        method: 'POST',
+        json: { export_id: exportId },
+      });
+    const start = await json<RestartResponse>(
+      await shopApi(a, session, '/shop/export', { method: 'POST' }),
+    );
+    const unchanged = await restart(start.export_id);
+    expect(unchanged.status).toBe(400);
+    expect((await json<Err>(unchanged)).error.code).toBe('VALIDATION_FAILED');
+    await addCategory('Restart one');
+    const stale = await shopApi(
+      a,
+      session,
+      `/shop/export?export_id=${encodeURIComponent(start.export_id)}&tbl=products`,
+    );
+    expect(stale.status).toBe(409);
+    expect((await json<Err>(stale)).error.code).toBe('EXPORT_CHANGED');
+    const restarted = await json<RestartResponse>(
+      await restart(start.export_id),
+    );
+    expect(restarted.snapshot_seq).toBeGreaterThan(start.snapshot_seq);
+    expect(restarted.exported_at).toBeGreaterThanOrEqual(start.exported_at);
+    expect(decode(restarted.export_id)).toMatchObject({
+      exp: decode(start.export_id).exp,
+      restarts: 1,
+      session_id: decode(start.export_id).session_id,
+    });
+    const repeated = await json<RestartResponse>(
+      await restart(start.export_id),
+    );
+    expect(repeated).toEqual(restarted);
+    expect(await auditCount(a.tenantId, 'owner_export_restart')).toBe(1);
+    // A further edit must not make replaying the original token mint a new restart.
+    await addCategory('Restart two');
+    expect(await json<RestartResponse>(await restart(start.export_id))).toEqual(
+      restarted,
+    );
+    expect(await auditCount(a.tenantId, 'owner_export_restart')).toBe(1);
+    // Chaining from the stored first-restart token advances the same session.
+    const second = await json<RestartResponse>(
+      await restart(restarted.export_id),
+    );
+    expect(second.snapshot_seq).toBeGreaterThan(restarted.snapshot_seq);
+    expect(decode(second.export_id)).toMatchObject({
+      exp: decode(start.export_id).exp,
+      restarts: 2,
+      session_id: decode(start.export_id).session_id,
+    });
+    expect(await auditCount(a.tenantId, 'owner_export_restart')).toBe(2);
+    await addCategory('Restart three');
+    // Replaying the first restart token after later edits is still the stored second.
+    expect(
+      await json<RestartResponse>(await restart(restarted.export_id)),
+    ).toEqual(second);
+    const third = await json<RestartResponse>(await restart(second.export_id));
+    expect(decode(third.export_id)).toMatchObject({
+      exp: decode(start.export_id).exp,
+      restarts: 3,
+      session_id: decode(start.export_id).session_id,
+    });
+    expect(await auditCount(a.tenantId, 'owner_export_restart')).toBe(3);
+    expect(
+      (
+        await shopApi(
+          a,
+          session,
+          `/shop/export?export_id=${encodeURIComponent(third.export_id)}&tbl=products`,
+        )
+      ).status,
+    ).toBe(200);
+    await addCategory('Restart limit');
+    const limited = await restart(third.export_id);
+    expect(limited.status).toBe(429);
+    expect((await json<Err>(limited)).error.code).toBe('RATE_LIMITED');
+    // Replays of consumed tokens stay idempotent and cannot bypass the session cap.
+    expect(await json<RestartResponse>(await restart(start.export_id))).toEqual(
+      restarted,
+    );
+    expect(
+      await json<RestartResponse>(await restart(restarted.export_id)),
+    ).toEqual(second);
+    expect(
+      await json<RestartResponse>(await restart(second.export_id)),
+    ).toEqual(third);
+    expect(await auditCount(a.tenantId, 'owner_export_restart')).toBe(3);
+  });
+
+  it('owner export start cutoff covers the latest non-audit change-log row', async () => {
+    const a = await seedShop('Export start cutoff');
+    const session = await ownerSession(a, a.ownerEmail ?? '');
+    const future = Date.now() + 5_000;
+    await env.DB.prepare(
+      "UPDATE change_log SET at = ?2 WHERE tenant_id = ?1 AND seq = (SELECT MAX(seq) FROM change_log WHERE tenant_id = ?1 AND tbl <> 'audit_log')",
+    )
+      .bind(a.tenantId, future)
+      .run();
+    const start = await json<{
+      export_id: string;
+      exported_at: number;
+      snapshot_seq: number;
+    }>(await shopApi(a, session, '/shop/export', { method: 'POST' }));
+    expect(start.exported_at).toBeGreaterThanOrEqual(future);
+    expect(
+      (
+        await shopApi(
+          a,
+          session,
+          `/shop/export?export_id=${encodeURIComponent(start.export_id)}&tbl=products`,
+        )
+      ).status,
+    ).toBe(200);
+  });
+
+  it('refuses an expired export token on the restart endpoint', async () => {
+    const a = await seedShop('Export restart expired');
+    const session = await ownerSession(a, a.ownerEmail ?? '');
+    const now = Date.now();
+    const expired = await signToken(ownerSessionKey(env), {
+      kind: 'export',
+      tenant_id: a.tenantId,
+      device_id: a.admin.id,
+      exp: now - 1,
+      before: now,
+      snapshot_seq: 0,
+    });
+    const res = await shopApi(a, session, '/shop/export/restart', {
+      method: 'POST',
+      json: { export_id: expired },
+    });
+    expect(res.status).toBe(400);
+    expect((await json<Err>(res)).error.code).toBe('VALIDATION_FAILED');
   });
 
   it('collapses repeated onlyIfChanged writes to one audit row and one change_log row', async () => {

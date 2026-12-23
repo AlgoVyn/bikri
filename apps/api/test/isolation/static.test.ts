@@ -99,6 +99,7 @@ describe('I19 static check', () => {
       /^SELECT \* FROM enrolment_codes WHERE code_hash = \?1$/u,
       /^DELETE FROM enrolment_codes WHERE expires_at < \?1$/u,
       /^DELETE FROM owner_email_codes WHERE expires_at < \?1$/u,
+      /^DELETE FROM owner_export_restarts WHERE created_at < \?1$/u,
       /^DELETE FROM applied_tx WHERE rowid IN \(SELECT rowid FROM applied_tx WHERE applied_at < \?1 LIMIT \?2\)$/u,
     ];
     const tenantRef = new RegExp(

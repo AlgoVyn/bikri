@@ -236,13 +236,10 @@ export type BranchSettings = {
 export async function updateBranchSettings(
   db: BikriDb,
   branchId: string,
-  patch: BranchSettings,
+  patch: Partial<BranchSettings>,
   actor: string | null,
   now = Date.now(),
 ): Promise<MasterRow> {
-  if (patch.name.trim().length === 0) throw new SettingsError('name');
-  if (!/^[A-Z]{2,6}$/u.test(patch.bill_prefix.trim()))
-    throw new SettingsError('prefix');
   const device = await deviceInfo(db);
   const deviceId = String(device?.id ?? '');
   return writeAction(
@@ -250,28 +247,37 @@ export async function updateBranchSettings(
     async (w) => {
       const before = await w.table<MasterRow, string>('branches').get(branchId);
       if (!before) throw new SettingsError('name');
-      const updated = await w.update('branches', branchId, {
-        name: patch.name.trim(),
-        bill_prefix: patch.bill_prefix.trim(),
-        address: patch.address.trim(),
-        phone: patch.phone.trim(),
+      // Merge the caller's intended field patch with the live row under the write lock
+      // so one field's save cannot carry a stale snapshot of another field (R11).
+      const cleaned = {} as Partial<BranchSettings>;
+      const changed: (keyof BranchSettings)[] = [];
+      for (const key of ['name', 'bill_prefix', 'address', 'phone'] as const) {
+        const value = patch[key];
+        if (value === undefined) continue;
+        const next = value.trim();
+        if (key === 'name' && next.length === 0)
+          throw new SettingsError('name');
+        if (key === 'bill_prefix' && !/^[A-Z]{2,6}$/u.test(next))
+          throw new SettingsError('prefix');
+        cleaned[key] = next;
+        if (!sameValue(before[key], next)) changed.push(key);
+      }
+      if (changed.length === 0) return before;
+      const updated = await w.update('branches', branchId, cleaned);
+      await auditLog(w, {
+        action: 'branch_change',
+        entity: 'branches',
+        entity_id: branchId,
+        before_json: JSON.stringify(
+          Object.fromEntries(changed.map((key) => [key, before[key]])),
+        ),
+        after_json: JSON.stringify(
+          Object.fromEntries(changed.map((key) => [key, cleaned[key]])),
+        ),
+        device_id: deviceId,
+        staff_id: actor ?? '',
+        created_at: now,
       });
-      if (w.opCount > 0)
-        await auditLog(w, {
-          action: 'branch_change',
-          entity: 'branches',
-          entity_id: branchId,
-          before_json: JSON.stringify({
-            name: before.name,
-            bill_prefix: before.bill_prefix,
-            address: before.address,
-            phone: before.phone,
-          }),
-          after_json: JSON.stringify(patch),
-          device_id: deviceId,
-          staff_id: actor ?? '',
-          created_at: now,
-        });
       return updated;
     },
     { now, actor, tables: writeScope('branches', 'audit_log') },
@@ -462,6 +468,7 @@ for (const action of [
   'cache_rebuilt',
   'owner_signin',
   'owner_export',
+  'owner_export_restart',
   'operator_export',
   'operator_file_gc',
   'operator_import',

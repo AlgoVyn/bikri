@@ -28,7 +28,10 @@ export async function readyDb(prefix = 'cat'): Promise<BikriDb> {
   await db.expense_categories.add({
     id: 'ec-1',
     code: 'rent',
-    name: 'Rent',
+    name_en: 'Rent',
+    name_ur: '',
+    icon: '',
+    is_system: 0,
     sort_order: 1,
     ...row,
   });

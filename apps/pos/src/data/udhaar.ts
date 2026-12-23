@@ -19,6 +19,7 @@ import {
   partyLedgerBounds,
   type StatementCsvRow,
   type StatementItem,
+  type StatementItemLabels,
   statementBalances,
   statementCsvRows,
   statementLedger,
@@ -669,19 +670,69 @@ export async function customerStatement(
       Number.POSITIVE_INFINITY,
     );
     const bySale = new Map<string, { lineNo: number; item: StatementItem }[]>();
+    const linesBySale = new Map<string, SyncedRow[]>();
     for (const line of lines) {
       const saleId = String(line.sale_id);
-      const group = bySale.get(saleId) ?? [];
-      group.push({
-        lineNo: n(line.line_no),
-        item: {
-          name: String(line.name_snapshot),
-          qtyMilli: n(line.qty_milli),
-          unitPrice: n(line.unit_price),
-          amount: n(line.net),
-        },
-      });
-      bySale.set(saleId, group);
+      const list = linesBySale.get(saleId) ?? [];
+      list.push(line);
+      linesBySale.set(saleId, list);
+    }
+    for (const [saleId, saleLines] of linesBySale) {
+      const ordered = [...saleLines].sort(
+        (a, b) =>
+          n(a.line_no) - n(b.line_no) ||
+          String(a.id).localeCompare(String(b.id)),
+      );
+      const seenGroups = new Set<string>();
+      const items: { lineNo: number; item: StatementItem }[] = [];
+      for (const line of ordered) {
+        const groupKey =
+          line.bundle_group && line.bundle_id
+            ? String(line.bundle_group)
+            : null;
+        if (groupKey && !seenGroups.has(groupKey)) {
+          seenGroups.add(groupKey);
+          const groupLines = ordered.filter(
+            (row) =>
+              row.bundle_group === line.bundle_group &&
+              row.bundle_id === line.bundle_id,
+          );
+          const first = groupLines[0] ?? line;
+          const bundles = n(first.bundle_qty);
+          const qtyBundles =
+            Number.isSafeInteger(bundles) && bundles > 0 ? bundles : 1;
+          const amount = groupLines.reduce((sum, row) => sum + n(row.net), 0);
+          const bundleName =
+            String(first.bundle_name ?? '').trim() ||
+            String(first.name_snapshot ?? '');
+          items.push({
+            lineNo: n(first.line_no),
+            item: {
+              name: bundleName,
+              qtyMilli: qtyBundles * 1000,
+              unitPrice:
+                amount % qtyBundles === 0 ? amount / qtyBundles : amount,
+              amount,
+              bundleComponents: groupLines.map((row) => ({
+                name: String(row.name_snapshot ?? ''),
+                qtyMilli: n(row.qty_milli),
+              })),
+            },
+          });
+        } else if (groupKey) {
+        } else {
+          items.push({
+            lineNo: n(line.line_no),
+            item: {
+              name: String(line.name_snapshot),
+              qtyMilli: n(line.qty_milli),
+              unitPrice: n(line.unit_price),
+              amount: n(line.net),
+            },
+          });
+        }
+      }
+      bySale.set(saleId, items);
     }
     for (const row of all) {
       if (row.kind !== 'sale' || row.saleId === null) continue;
@@ -701,8 +752,11 @@ export async function customerStatement(
 }
 
 /** CSV of the statement rows the caller formatted for the active language. */
-export function statementCsv(rows: readonly StatementCsvRow[]): string {
-  return statementCsvRows(rows, 'debit', 'credit');
+export function statementCsv(
+  rows: readonly StatementCsvRow[],
+  itemLabels: StatementItemLabels,
+): string {
+  return statementCsvRows(rows, 'debit', 'credit', itemLabels);
 }
 
 export type ReceivePaymentInput = {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_STATEMENT_ITEM_LABELS } from '../data/statement.ts';
 import {
   renderStatementPages,
   type StatementFileMeta,
@@ -107,6 +108,7 @@ function statementMeta(
       },
     ],
     labels: {
+      item: DEFAULT_STATEMENT_ITEM_LABELS,
       title: 'Statement',
       customer: 'Customer',
       phone: 'Phone',
@@ -163,6 +165,7 @@ describe('statement row geometry', () => {
         },
       ],
       labels: {
+        item: DEFAULT_STATEMENT_ITEM_LABELS,
         title: 'Statement',
         customer: 'Customer',
         phone: 'Phone',
@@ -276,6 +279,7 @@ describe('statement item geometry', () => {
         },
       ],
       labels: {
+        item: DEFAULT_STATEMENT_ITEM_LABELS,
         title: 'Statement',
         customer: 'Customer',
         phone: 'Phone',
@@ -426,6 +430,7 @@ describe('statement logo-only render', () => {
         },
       ],
       labels: {
+        item: DEFAULT_STATEMENT_ITEM_LABELS,
         title: 'Statement',
         customer: 'Customer',
         phone: 'Phone',
@@ -544,5 +549,98 @@ describe('statement fallback mark', () => {
     const title = texts.find((row) => row.text === 'Statement');
     expect(name?.x).toBe(1240 - 80 - 116);
     expect(title?.x).toBe(80);
+  });
+});
+
+describe('statement item localisation and bundle rows (R15/R16)', () => {
+  it('renders translated item labels and one bundle header with unpriced components', async () => {
+    const { canvas, texts } = fakeCanvas();
+    vi.spyOn(document, 'createElement').mockReturnValue(canvas);
+    const meta = statementMeta({
+      lang: 'ur',
+      balance: 2500,
+      rows: [
+        {
+          date: '13 Nov 2026',
+          description: 'Bill',
+          debit: 2500,
+          credit: 0,
+          balance: 2500,
+          items: [
+            {
+              name: 'Pack',
+              qtyMilli: 1000,
+              unitPrice: 2500,
+              amount: 2500,
+              bundleComponents: [
+                { name: 'Two', qtyMilli: 1000 },
+                { name: 'One', qtyMilli: 1000 },
+              ],
+            },
+          ],
+        },
+      ],
+      labels: {
+        ...statementMeta().labels,
+        item: {
+          line: '{{name}} × {{qty}} · {{unitPrice}} فی عدد — {{amount}}',
+          bundle: '{{name}} × {{qty}} — {{amount}}',
+          component: '{{name}} × {{qty}}',
+        },
+      },
+    });
+    await renderStatementPages(meta);
+    const rendered = texts.map((row) => row.text);
+    expect(rendered.some((text) => text.includes('Pack × 1 — Rs 25'))).toBe(
+      true,
+    );
+    expect(rendered.some((text) => text.includes('Two × 1'))).toBe(true);
+    expect(rendered.some((text) => text.includes('One × 1'))).toBe(true);
+    expect(rendered.some((text) => text.includes('each'))).toBe(false);
+    expect(rendered.some((text) => text.includes('14.58'))).toBe(false);
+  });
+
+  it('splits multi-bundle item blocks by rendered lines and keeps every page A4-height', async () => {
+    const recorded: ReturnType<typeof fakeCanvas>[] = [];
+    vi.spyOn(document, 'createElement').mockImplementation(() => {
+      const made = fakeCanvas();
+      recorded.push(made);
+      return made.canvas;
+    });
+    const components = Array.from({ length: 20 }, (_, index) => ({
+      name: `Comp ${index + 1}`,
+      qtyMilli: 1000,
+    }));
+    const pack = (name: string) => ({
+      name,
+      qtyMilli: 1000,
+      unitPrice: 250000,
+      amount: 250000,
+      bundleComponents: components,
+    });
+    const pages = await renderStatementPages(
+      statementMeta({
+        balance: 500000,
+        rows: [
+          {
+            date: '13 Nov 2026',
+            description: 'Two packs',
+            debit: 500000,
+            credit: 0,
+            balance: 500000,
+            items: [pack('Pack A'), pack('Pack B')],
+          },
+        ],
+      }),
+    );
+    expect(pages.length).toBeGreaterThan(1);
+    expect(recorded).toHaveLength(pages.length);
+    expect(recorded.every((page) => page.canvas.height === 1754)).toBe(true);
+    const rendered = recorded.flatMap((page) =>
+      page.texts.map((call) => call.text),
+    );
+    expect(rendered.some((text) => text.includes('Pack A × 1'))).toBe(true);
+    expect(rendered.some((text) => text.includes('Pack B × 1'))).toBe(true);
+    expect(rendered.filter((text) => text.includes('Comp ')).length).toBe(40);
   });
 });

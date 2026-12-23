@@ -283,13 +283,13 @@ export const collectSaleMoved: LookupCollector = (look, rows) => {
   }
 };
 
-export const collectRefundRestocked: LookupCollector = (look, rows) => {
+export const collectRestockUsed: LookupCollector = (look, rows) => {
   for (const r of rows) {
     const saleId = String(r.sale_id);
     const productId = String(r.product_id);
-    const map = look.refundRestocked.get(saleId) ?? new Map<string, number>();
-    map.set(productId, Number(r.qty ?? 0));
-    look.refundRestocked.set(saleId, map);
+    const map = look.restockUsed.get(saleId) ?? new Map<string, number>();
+    map.set(productId, (map.get(productId) ?? 0) + Number(r.qty ?? 0));
+    look.restockUsed.set(saleId, map);
   }
 };
 

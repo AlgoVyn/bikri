@@ -44,3 +44,26 @@ export function stockValuePaisa(products: readonly StockValueInput[]): number {
 export function movementChangesAvgCost(reasonCode: string): boolean {
   return COSTED_REASONS.has(reasonCode);
 }
+
+/**
+ * True for a server-authored negative adjustment that offsets an over-restock refund or
+ * void movement (its `ref_type` is `refund`/`void` and `ref_id` names that document).
+ * Manual stock fixes use `ref_type='adjustment'` with a null reference and are kept.
+ */
+export function isServerRestockCorrection(row: {
+  reason_code?: unknown;
+  qty_delta_milli?: unknown;
+  ref_type?: unknown;
+  ref_id?: unknown;
+}): boolean {
+  if (String(row.reason_code ?? '') !== 'entry_fix') return false;
+  const qty = Number(row.qty_delta_milli ?? 0);
+  if (!Number.isFinite(qty) || qty >= 0) return false;
+  const refType = String(row.ref_type ?? '');
+  const refId = row.ref_id;
+  return (
+    (refType === 'refund' || refType === 'void') &&
+    typeof refId === 'string' &&
+    refId !== ''
+  );
+}

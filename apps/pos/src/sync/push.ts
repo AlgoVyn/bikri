@@ -13,6 +13,7 @@ import type {
 } from '@bikri/db';
 import type { Table, Transaction } from 'dexie';
 import { rebuildCaches } from '../data/caches.ts';
+import { bumpDataRevision } from '../data/exportRevision.ts';
 import { setRuntimeKv } from '../data/kv.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { clearSearchCache } from '../data/search.ts';
@@ -264,8 +265,8 @@ async function pushAllUnlocked(
       ];
       await db.transaction(
         'rw',
-        [db.outbox, db.pull_shadow, db.kv_runtime, ...batchTables],
-        async () => {
+        [db.outbox, db.pull_shadow, db.kv_runtime, db.kv, ...batchTables],
+        async (tx) => {
           const answered = new Set(res.results.map((r) => r.op_id));
           const settle = batch.filter((entry) => entry.seq !== undefined);
           const currentRows = (await db.outbox.bulkGet(
@@ -494,9 +495,14 @@ async function pushAllUnlocked(
               }
             }
           }
+          let exportedRowsChanged = false;
           for (const [tbl, rows] of rowPuts) {
-            if (rows.size > 0) await db.table(tbl).bulkPut([...rows.values()]);
+            if (rows.size > 0) {
+              await db.table(tbl).bulkPut([...rows.values()]);
+              exportedRowsChanged = true;
+            }
           }
+          if (exportedRowsChanged) await bumpDataRevision(tx);
           const shadowPuts: ShadowRow[] = [];
           const shadowDeletes: [string, string][] = [];
           for (const change of shadowChanges.values()) {
@@ -641,22 +647,52 @@ async function recomputeDiscardedStatuses(
   }
 }
 
+/** The reviewed failed set changed before Discard ran (Retry/Recover/push won the race). */
+export class DiscardChangedError extends Error {
+  constructor() {
+    super('The failed operation changed before discard');
+    this.name = 'DiscardChangedError';
+  }
+}
+
+export type DiscardSelection = readonly OutboxEntry[] | readonly number[];
+
+const discardEntryKey = (entry: OutboxEntry) =>
+  `${entry.tbl}\u0000${entry.row_id}\u0000${entry.kind}\u0000${entry.op_id}\u0000${entry.tx_id}\u0000${entry.status}\u0000${String(entry.seq ?? '')}`;
+
 export async function discardFailed(
   db: BikriDb,
-  seqs: number[],
-): Promise<void> {
-  let ledgerChanged = false;
-  const failed = (await db.outbox.where('seq').anyOf(seqs).toArray()).filter(
-    (entry) => entry.status === 'failed',
-  );
-  if (failed.length === 0) return;
-  // A rejected document is one transaction. Remove every still-queued row of that transaction
-  // (queued child lines included), not just the row the UI happened to show.
-  const txIds = new Set(failed.map((e) => e.tx_id));
-  const entries = await db.outbox
-    .where('tx_id')
-    .anyOf([...txIds])
-    .toArray();
+  selection: DiscardSelection,
+): Promise<OutboxEntry[]> {
+  if (selection.length === 0) return [];
+  const reviewed =
+    typeof selection[0] !== 'number'
+      ? (selection as readonly OutboxEntry[])
+      : null;
+  let txIds: Set<string>;
+  let expectedKeys: string[];
+  let scopeEntries: readonly OutboxEntry[];
+  if (reviewed !== null) {
+    if (!reviewed.some((entry) => entry.status === 'failed'))
+      throw new DiscardChangedError();
+    txIds = new Set(reviewed.map((entry) => entry.tx_id));
+    expectedKeys = reviewed.map(discardEntryKey).sort();
+    scopeEntries = reviewed;
+  } else {
+    const seqs = selection as readonly number[];
+    const selected = (
+      await db.outbox.where('seq').anyOf(seqs).toArray()
+    ).filter((entry) => entry.status === 'failed');
+    if (selected.length === 0) return [];
+    // A rejected document is one transaction. Remove every still-queued row of that
+    // transaction (queued child lines included), not just the row the UI happened to show.
+    txIds = new Set(selected.map((e) => e.tx_id));
+    scopeEntries = await db.outbox
+      .where('tx_id')
+      .anyOf([...txIds])
+      .toArray();
+    expectedKeys = scopeEntries.map(discardEntryKey).sort();
+  }
   const scope = new Set<DexieTableName>([
     'outbox',
     'pull_shadow',
@@ -665,9 +701,23 @@ export async function discardFailed(
     'refunds',
     'sale_lines',
     'refund_lines',
+    'kv',
   ]);
-  for (const entry of entries) scope.add(entry.tbl);
-  await db.transaction('rw', [...scope], async (tx) => {
+  for (const entry of scopeEntries) scope.add(entry.tbl);
+  const result = await db.transaction('rw', [...scope], async (tx) => {
+    const outbox = tx.table('outbox') as Table<OutboxEntry, number>;
+    const currentEntries = await outbox
+      .where('tx_id')
+      .anyOf([...txIds])
+      .toArray();
+    const currentKeys = currentEntries.map(discardEntryKey).sort();
+    if (
+      currentKeys.length !== expectedKeys.length ||
+      currentKeys.some((key, index) => key !== expectedKeys[index])
+    )
+      throw new DiscardChangedError();
+    const entries = currentEntries;
+    let ledgerChanged = false;
     const saleIds = new Set<string>();
     const deleteSeqs: number[] = [];
     const ledgerDeletes = new Map<string, string[]>();
@@ -683,7 +733,7 @@ export async function discardFailed(
     }
     const otherKeys = new Set<string>();
     if (uniquePairs.length > 0) {
-      const followers = await db.outbox
+      const followers = await outbox
         .where('[tbl+row_id]')
         .anyOf(uniquePairs)
         .toArray();
@@ -725,17 +775,17 @@ export async function discardFailed(
     ];
     const [refundRows, voidRows, shadowRows] = await Promise.all([
       refundIds.length > 0
-        ? (db.refunds.bulkGet(refundIds) as Promise<
+        ? (tx.table('refunds').bulkGet(refundIds) as Promise<
             (Record<string, unknown> | undefined)[]
           >)
         : Promise.resolve([]),
       voidIds.length > 0
-        ? (db.sale_voids.bulkGet(voidIds) as Promise<
+        ? (tx.table('sale_voids').bulkGet(voidIds) as Promise<
             (Record<string, unknown> | undefined)[]
           >)
         : Promise.resolve([]),
       nonOtherMasterPairs.length > 0
-        ? db.pull_shadow.bulkGet(nonOtherMasterPairs)
+        ? tx.table('pull_shadow').bulkGet(nonOtherMasterPairs)
         : Promise.resolve([]),
     ]);
     for (const row of refundRows) {
@@ -757,7 +807,7 @@ export async function discardFailed(
     const liveByKey = new Map<string, Record<string, unknown>>();
     await Promise.all(
       [...nonOtherMasterIdsByTable.entries()].map(async ([tbl, ids]) => {
-        const rows = await db.table(tbl).bulkGet(ids);
+        const rows = await tx.table(tbl).bulkGet(ids);
         rows.forEach((row, idx) => {
           if (row)
             liveByKey.set(
@@ -820,20 +870,23 @@ export async function discardFailed(
       }
     }
     for (const [tbl, rows] of masterPuts) {
-      if (rows.size > 0) await db.table(tbl).bulkPut([...rows.values()]);
+      if (rows.size > 0) await tx.table(tbl).bulkPut([...rows.values()]);
     }
     for (const [tbl, ids] of masterDeletes) {
-      if (ids.length > 0) await db.table(tbl).bulkDelete(ids);
+      if (ids.length > 0) await tx.table(tbl).bulkDelete(ids);
     }
     if (shadowDeletes.length > 0)
-      await db.pull_shadow.bulkDelete(shadowDeletes);
-    for (const [tbl, ids] of ledgerDeletes) await db.table(tbl).bulkDelete(ids);
-    if (deleteSeqs.length > 0) await db.outbox.bulkDelete(deleteSeqs);
+      await tx.table('pull_shadow').bulkDelete(shadowDeletes);
+    for (const [tbl, ids] of ledgerDeletes) await tx.table(tbl).bulkDelete(ids);
+    if (deleteSeqs.length > 0) await outbox.bulkDelete(deleteSeqs);
     await recomputeDiscardedStatuses(tx, saleIds);
+    await bumpDataRevision(tx);
+    return { removed: entries, ledgerChanged };
   });
-  if (ledgerChanged) await rebuildCaches(db);
+  if (result.ledgerChanged) await rebuildCaches(db);
   // Search and the catalogue's sold snapshot still contain the discarded rows.
   clearSearchCache();
   invalidateWarmCatalogue();
-  if (ledgerChanged) clearSoldCache();
+  if (result.ledgerChanged) clearSoldCache();
+  return result.removed;
 }

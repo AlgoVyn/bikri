@@ -235,7 +235,7 @@ Split vectors (sale T1 = Rs 2,150 or T5 = Rs 200, with the payments stated):
 | R9 | T5: 10000 / 10000 | — | line 0 | 6666 | 0 | **6700** | +34 |
 | R10 | T5: 20000 / 0 | 6700 / 0, 6700 / 0 | line 2 | 6667 | 0 | **6600** (capped, rounded down) | −67 |
 
-Restock: each refund line has `restock` (default 1). Restocked lines write `stock_movements` `refund_return` (+qty). Not restocked (faulty items going back to supplier, etc.) writes nothing; the owner can later record `damaged`.
+Restock: each refund line has `restock` (default 1). Restocked lines write `stock_movements` `refund_return` (+qty). Not restocked (faulty items going back to supplier, etc.) writes nothing; the owner can later record `damaged`. Refund returns and void returns share one restock cap equal to the sale's actual negative `stock_movements`; when two offline tills exceed it, both money events are kept, the excess is offset by a negative `entry_fix` (published to tills), and readers project over-refunded lines without allocating more than the sold quantity, showing the excess separately.
 
 Refund profit effect (same cumulative pattern as `line_refund`, so repeated partial refunds never drift by a paisa): `refunded_revenue = mulDivRound(line_revenue, p + q, Q) − mulDivRound(line_revenue, p, Q)`, `refunded_cost = mulDivRound(p + q, unit_cost_snapshot, 1000) − mulDivRound(p, unit_cost_snapshot, 1000)`.
 

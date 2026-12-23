@@ -335,8 +335,12 @@ export type Lookups = {
   bundleDeleted: Set<string>;
   /** Stored sale movements of a sale: product → positive qty sold. */
   saleMoved: Map<string, Map<string, number>>;
-  /** Stored refund_return restocked quantity: sale → product → positive qty. */
-  refundRestocked: Map<string, Map<string, number>>;
+  /**
+   * Net/consumed restock capacity per sale → product: stored refund_return and
+   * void_return movements minus their correcting entry_fix rows, plus restock already
+   * planned by earlier transactions of this push.
+   */
+  restockUsed: Map<string, Map<string, number>>;
   /** Parties referenced by payments/ledger rows, for polymorphic party checks. */
   customers: Set<string>;
   suppliers: Set<string>;

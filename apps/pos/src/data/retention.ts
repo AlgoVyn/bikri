@@ -8,6 +8,7 @@
  * long-term record.
  */
 import type { BikriDb } from '@bikri/db';
+import { bumpDataRevision } from './exportRevision.ts';
 
 const DAY = 86_400_000;
 
@@ -47,7 +48,7 @@ export async function pruneLocalHistory(
   return db.transaction(
     'rw',
     [db.print_jobs, db.file_queue, db.kv, db.sync_conflicts],
-    async () => {
+    async (tx) => {
       const oldJobs = await db.print_jobs
         .where('[status+created_at]')
         .between(
@@ -94,8 +95,10 @@ export async function pruneLocalHistory(
             row.at < now - RESOLVED_CONFLICT_RETENTION_MS,
         )
         .primaryKeys();
-      if (oldConflicts.length > 0)
+      if (oldConflicts.length > 0) {
         await db.sync_conflicts.bulkDelete(oldConflicts);
+        await bumpDataRevision(tx);
+      }
 
       let removedErrors = 0;
       const stored = (await db.kv.get('pull_errors')) as

@@ -34,6 +34,7 @@ const DELETION_RESERVE = 8;
 /** Tables of a tenant, children first, for deletion (13 §7.4). */
 export const DELETE_ORDER = [
   'owner_email_codes',
+  'owner_export_restarts',
   'enrolment_codes',
   'applied_tx',
   'sync_conflicts',
@@ -350,6 +351,9 @@ export async function pruneAll(env: Env, now: number): Promise<PruneReport> {
           ),
           DB.prepare(
             'DELETE FROM owner_email_codes WHERE expires_at < ?1',
+          ).bind(now - DAY),
+          DB.prepare(
+            'DELETE FROM owner_export_restarts WHERE created_at < ?1',
           ).bind(now - DAY),
           DB.prepare('DELETE FROM tenant_usage WHERE day < ?1').bind(day90),
           // Superseded per-day watermarks: only the newest row at or before the cutoff

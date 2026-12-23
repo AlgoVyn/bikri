@@ -481,6 +481,8 @@ export type CartQuote = {
   valid_until: string | null;
   terms: string;
   mode: 'new' | 'edit' | 'convert';
+  /** Digest of the quote header/lines when edit mode loaded, for stale-save detection. */
+  base_signature?: string;
 };
 
 export type Cart = {

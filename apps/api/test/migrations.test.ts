@@ -131,6 +131,16 @@ function validRows(t: TenantFixture): ReadonlyArray<readonly [string, Row]> {
       },
     ],
     [
+      'owner_export_restarts',
+      {
+        id: 'oer1',
+        session_id: 'sess1',
+        attempt: 1,
+        response_json: '{}',
+        created_at: T,
+      },
+    ],
+    [
       'change_log',
       { tbl: 'products', row_id: 'p1', op: 'upsert', row_json: '{}', at: T },
     ],

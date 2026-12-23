@@ -31,6 +31,7 @@ const BACKUP_ORDER = [
   'branch_device_codes',
   'enrolment_codes',
   'owner_email_codes',
+  'owner_export_restarts',
   'shop',
   'branches',
   'staff',

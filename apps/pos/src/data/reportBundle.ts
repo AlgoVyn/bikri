@@ -3,6 +3,7 @@ import {
   businessDate,
   isTimeZone,
   mulDivRound,
+  recordedRefundAllocation,
   refundedCost,
   refundedRevenue,
   refundedTax,
@@ -61,6 +62,8 @@ export type DailyPoint = {
   tax: number;
   udhaarGiven: number;
   udhaarReceived: number;
+  /** Recorded refund quantity above the sold quantity (milli-units). */
+  refundExcessMilli: number;
   mix: PaymentMix;
 };
 
@@ -78,6 +81,7 @@ export type ReportSummary = {
   tax: number;
   refunded: number;
   refundCount: number;
+  refundExcessMilli: number;
   paymentMix: PaymentMix;
   daily: DailyPoint[];
   hourly: HourlyPoint[];
@@ -406,6 +410,7 @@ function emptyDaily(date: string): DailyPoint {
     tax: 0,
     udhaarGiven: 0,
     udhaarReceived: 0,
+    refundExcessMilli: 0,
     mix: emptyMix(),
   };
 }
@@ -438,6 +443,7 @@ function buildSummary(
       out.tax += day.tax;
       out.udhaarGiven += day.udhaarGiven;
       out.udhaarReceived += day.udhaarReceived;
+      out.refundExcessMilli += day.refundExcessMilli;
       for (const method of ['cash', 'card', 'bank_wallet', 'udhaar'] as const)
         out.paymentMix[method] += day.mix[method];
       return out;
@@ -450,6 +456,7 @@ function buildSummary(
       tax: 0,
       udhaarGiven: 0,
       udhaarReceived: 0,
+      refundExcessMilli: 0,
       paymentMix: emptyMix(),
     },
   );
@@ -516,6 +523,7 @@ export async function reportBundle(
         day.tax += totals.tax;
         day.udhaarGiven += totals.udhaarGiven;
         day.udhaarReceived += totals.udhaarReceived;
+        day.refundExcessMilli += totals.refundExcessMilli ?? 0;
         for (const method of ['cash', 'card', 'bank_wallet', 'udhaar'] as const)
           day.mix[method] += totals.mix[method];
         grossSold += totals.grossSold;
@@ -733,27 +741,40 @@ export async function reportBundle(
               ? dayMap.get(String(refund.business_date))
               : undefined;
             if (refund && day) {
-              const returnedRevenue = refundedRevenue(
-                lineRevenueValue,
+              const allocation = recordedRefundAllocation(
                 soldQty,
                 previous,
                 qty,
               );
-              const returnedCost = refundedCost(
-                n(line.unit_cost_snapshot),
-                previous,
-                qty,
-              );
-              day.grossProfit -= returnedRevenue - returnedCost;
-              day.tax -= refundedTax(n(line.tax_alloc), soldQty, previous, qty);
-              revenue -= returnedRevenue;
-              addProductLine(
-                productAgg,
-                line,
-                -qty,
-                -returnedRevenue,
-                -returnedCost,
-              );
+              day.refundExcessMilli += allocation.excessMilli;
+              if (allocation.allocatedMilli > 0) {
+                const returnedRevenue = refundedRevenue(
+                  lineRevenueValue,
+                  soldQty,
+                  allocation.startMilli,
+                  allocation.allocatedMilli,
+                );
+                const returnedCost = refundedCost(
+                  n(line.unit_cost_snapshot),
+                  allocation.startMilli,
+                  allocation.allocatedMilli,
+                );
+                day.grossProfit -= returnedRevenue - returnedCost;
+                day.tax -= refundedTax(
+                  n(line.tax_alloc),
+                  soldQty,
+                  allocation.startMilli,
+                  allocation.allocatedMilli,
+                );
+                revenue -= returnedRevenue;
+                addProductLine(
+                  productAgg,
+                  line,
+                  -allocation.allocatedMilli,
+                  -returnedRevenue,
+                  -returnedCost,
+                );
+              }
             }
           }
           previous += qty;

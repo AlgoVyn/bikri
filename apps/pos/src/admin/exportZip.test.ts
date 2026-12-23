@@ -139,3 +139,60 @@ describe('operator export', () => {
     expect(refundsCsv?.data[2]).toBe(0xbf);
   });
 });
+
+describe('operator export consistency (R17)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('restarts the export from a fresh snapshot when a page reports EXPORT_CHANGED', async () => {
+    let starts = 0;
+    let failedOnce = false;
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        calls.push(url);
+        if (!url.includes('tbl=')) {
+          starts += 1;
+          const seq = starts === 1 ? 4 : 9;
+          return new Response(
+            JSON.stringify({
+              tenant: { id: 't1', slug: 'shop', display_name: 'Shop' },
+              snapshot_seq: seq,
+              exported_at: seq * 1000,
+              tables: [{ tbl: 'products', rows: 1 }],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (!failedOnce) {
+          failedOnce = true;
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: 'EXPORT_CHANGED',
+                message: 'The shop changed during export; restart the export',
+              },
+            }),
+            { status: 409, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            tbl: 'products',
+            rows: [{ id: 'p1', name_en: 'Phone', price: 100 }],
+            next_after: 'p1',
+            has_more: false,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }),
+    );
+    const built = await buildTenantExport('t1', () => undefined);
+    expect(starts).toBe(2);
+    expect(calls.some((url) => url.includes('snapshot_seq=4'))).toBe(true);
+    expect(calls.some((url) => url.includes('snapshot_seq=9'))).toBe(true);
+    expect(built.filename).toContain('1970-01-01');
+    expect(built.tables).toEqual([{ tbl: 'products', rows: 1 }]);
+  });
+});

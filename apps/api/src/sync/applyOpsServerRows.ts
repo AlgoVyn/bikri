@@ -27,6 +27,7 @@ import {
   rowInGroupAny,
 } from './applyOpsShared.ts';
 import { changeLogStatement } from './changeLog.ts';
+import { restockUsedBefore, saleSoldQty } from './checks/stock.ts';
 import type { PushOp } from './opSchema.ts';
 
 /** A prepared insert that is skipped when this transaction was already applied. */
@@ -626,22 +627,18 @@ export function stockRepairStatements(
       );
     }
     for (const [productId, qty] of byProduct) {
-      const sold =
-        (look.saleMoved.get(saleId)?.get(productId) ?? 0) +
-        movements('sale', saleId, productId).reduce(
-          (sum, movement) => sum - number(movement.qty_delta_milli),
-          0,
-        );
+      const sold = saleSoldQty(look, group, saleId, productId);
       if (sold <= 0) continue;
       const moved = movements('refund_return', id, productId).reduce(
         (sum, movement) => sum + number(movement.qty_delta_milli),
         0,
       );
-      const alreadyRestocked =
-        look.refundRestocked.get(saleId)?.get(productId) ?? 0;
-      // An over-refund is accepted as a conflict, but it must never restock more
-      // units than the sale actually removed (including earlier refunds' restocks).
-      const missing = Math.min(qty - moved, sold - alreadyRestocked - moved);
+      const used = restockUsedBefore(look, group, saleId, productId, {
+        exclude: { refType: 'refund', refId: id },
+      });
+      // A refund/void pair shares one restock cap bounded by the sale's actual
+      // negative movement; earlier returns and their corrections already count.
+      const missing = Math.min(qty - moved, sold - used - moved);
       if (missing > 0)
         addMovement(productId, missing, 'refund_return', 'refund', id, null);
     }
@@ -670,18 +667,16 @@ export function stockRepairStatements(
       if (line.product_id) products.add(line.product_id);
     }
     for (const productId of products) {
-      const sold =
-        (look.saleMoved.get(saleId)?.get(productId) ?? 0) +
-        movements('sale', saleId, productId).reduce(
-          (sum, movement) => sum - number(movement.qty_delta_milli),
-          0,
-        );
+      const sold = saleSoldQty(look, group, saleId, productId);
       if (sold <= 0) continue;
       const moved = movements('void_return', id, productId).reduce(
         (sum, movement) => sum + number(movement.qty_delta_milli),
         0,
       );
-      const missing = sold - moved;
+      const used = restockUsedBefore(look, group, saleId, productId, {
+        exclude: { refType: 'void', refId: id },
+      });
+      const missing = sold - used - moved;
       if (missing > 0)
         addMovement(productId, missing, 'void_return', 'void', id, null);
     }

@@ -451,6 +451,7 @@ export const TABLE_COLUMNS = {
     'staff_id',
     'business_date',
     'created_at',
+    'corrects_id',
   ],
   purchases: [
     'tenant_id',
@@ -707,6 +708,14 @@ export const TABLE_COLUMNS = {
     'applied_at',
     'result',
     'results_json',
+  ],
+  owner_export_restarts: [
+    'tenant_id',
+    'id',
+    'session_id',
+    'attempt',
+    'response_json',
+    'created_at',
   ],
 } as const satisfies Record<string, readonly string[]>;
 

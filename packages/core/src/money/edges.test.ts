@@ -14,6 +14,7 @@ import {
 import { computePurchase } from './purchases.ts';
 import {
   computeRefundLine,
+  recordedRefundAllocation,
   refundedCost,
   refundedRevenue,
   refundedTax,
@@ -21,6 +22,7 @@ import {
   splitRefund,
 } from './refunds.ts';
 import {
+  isServerRestockCorrection,
   movementChangesAvgCost,
   onHandMilli,
   stockValuePaisa,
@@ -962,5 +964,108 @@ describe('ledger and stock', () => {
     expect(movementChangesAvgCost('received_other')).toBe(true);
     expect(movementChangesAvgCost('supplier_return')).toBe(false);
     expect(movementChangesAvgCost('sale')).toBe(false);
+  });
+
+  it('projects recorded refund allocations without exceeding the sold quantity', () => {
+    expect(() => recordedRefundAllocation(1.5, 0, 0)).toThrow(RangeError);
+    expect(() => recordedRefundAllocation(-1, 0, 0)).toThrow(RangeError);
+    expect(() => recordedRefundAllocation(0, -1, 0)).toThrow(RangeError);
+    expect(() => recordedRefundAllocation(0, 0, -1)).toThrow(RangeError);
+    expect(recordedRefundAllocation(0, 0, 500)).toEqual({
+      startMilli: 0,
+      allocatedMilli: 0,
+      excessMilli: 500,
+    });
+    expect(recordedRefundAllocation(1000, 200, 300)).toEqual({
+      startMilli: 200,
+      allocatedMilli: 300,
+      excessMilli: 0,
+    });
+    expect(recordedRefundAllocation(1000, 500, 700)).toEqual({
+      startMilli: 500,
+      allocatedMilli: 500,
+      excessMilli: 200,
+    });
+    expect(recordedRefundAllocation(1000, 1500, 300)).toEqual({
+      startMilli: 1000,
+      allocatedMilli: 0,
+      excessMilli: 300,
+    });
+  });
+
+  it('identifies generated restock corrections without matching manual fixes', () => {
+    expect(
+      isServerRestockCorrection({
+        reason_code: 'entry_fix',
+        qty_delta_milli: -1000,
+        ref_type: 'refund',
+        ref_id: 'r1',
+      }),
+    ).toBe(true);
+    expect(
+      isServerRestockCorrection({
+        reason_code: 'entry_fix',
+        qty_delta_milli: -500,
+        ref_type: 'void',
+        ref_id: 'v1',
+      }),
+    ).toBe(true);
+    expect(
+      isServerRestockCorrection({
+        reason_code: 'entry_fix',
+        qty_delta_milli: -500,
+        ref_type: 'adjustment',
+        ref_id: null,
+      }),
+    ).toBe(false);
+    expect(
+      isServerRestockCorrection({
+        reason_code: 'entry_fix',
+        qty_delta_milli: -500,
+        ref_type: 'refund',
+        ref_id: '',
+      }),
+    ).toBe(false);
+    expect(
+      isServerRestockCorrection({
+        reason_code: 'entry_fix',
+        qty_delta_milli: -500,
+        ref_type: 'refund',
+        ref_id: 42,
+      }),
+    ).toBe(false);
+    expect(
+      isServerRestockCorrection({
+        reason_code: 'entry_fix',
+        qty_delta_milli: 'bad',
+        ref_type: 'refund',
+        ref_id: 'r1',
+      }),
+    ).toBe(false);
+    expect(
+      isServerRestockCorrection({
+        reason_code: 'entry_fix',
+        qty_delta_milli: 0,
+        ref_type: 'refund',
+        ref_id: 'r1',
+      }),
+    ).toBe(false);
+    expect(
+      isServerRestockCorrection({
+        reason_code: 'count',
+        qty_delta_milli: -500,
+        ref_type: 'refund',
+        ref_id: 'r1',
+      }),
+    ).toBe(false);
+    expect(isServerRestockCorrection({})).toBe(false);
+    expect(isServerRestockCorrection({ reason_code: 'entry_fix' })).toBe(false);
+    expect(
+      isServerRestockCorrection({
+        reason_code: 'entry_fix',
+        qty_delta_milli: -1,
+        ref_id: 'r1',
+      }),
+    ).toBe(false);
   });
 });

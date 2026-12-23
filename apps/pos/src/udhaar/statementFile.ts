@@ -1,5 +1,9 @@
 import type { RasterSource } from '@bikri/printer';
-import { type StatementItem, statementItemLabel } from '../data/statement.ts';
+import {
+  type StatementItem,
+  type StatementItemLabels,
+  statementItemLines,
+} from '../data/statement.ts';
 import {
   canvasFont,
   latinFontFace,
@@ -73,6 +77,8 @@ export type StatementFileMeta = {
     asOf: string;
     pageOf?: string;
     reference: string;
+    /** Localized item-line templates. */
+    item: StatementItemLabels;
   };
 };
 
@@ -231,7 +237,10 @@ async function draw(
     48 +
     30 +
     extras * ROW +
-    rows.reduce((sum, row) => sum + statementRowHeight(row), 0) +
+    rows.reduce(
+      (sum, row) => sum + statementRowHeight(row, meta.labels.item),
+      0,
+    ) +
     150;
   const height = Math.max(MIN_HEIGHT, contentBottom + 30);
   const canvas = document.createElement('canvas');
@@ -470,7 +479,9 @@ async function draw(
     const continuation = values?.continuation === true;
     const reference = values ? rowReference(values) : '';
     const referenceExtra = reference ? REFERENCE_ROW : 0;
-    const rowHeight = values ? statementRowHeight(values) : ROW;
+    const rowHeight = values
+      ? statementRowHeight(values, meta.labels.item)
+      : ROW;
     if (index % 2 === 1) {
       ctx.fillStyle = CANVAS.stripe;
       ctx.fillRect(MARGIN, rowTop, WIDTH - MARGIN * 2, rowHeight);
@@ -526,14 +537,15 @@ async function draw(
         rowStart +
         (continuation ? CONTINUATION_TOP : ROW + referenceExtra + ITEM_TOP);
       for (const item of items) {
-        const detail = statementItemLabel(item);
-        fill(
-          detail,
-          rtl ? descriptionX - 18 : cols.description + 18,
-          itemY,
-          itemWidth,
-        );
-        itemY += ITEM_ROW;
+        for (const detail of statementItemLines(item, meta.labels.item)) {
+          fill(
+            detail,
+            rtl ? descriptionX - 18 : cols.description + 18,
+            itemY,
+            itemWidth,
+          );
+          itemY += ITEM_ROW;
+        }
       }
       ctx.fillStyle = CANVAS.ink;
     }
@@ -594,7 +606,10 @@ function statementHeight(
     48 +
     30 +
     extras * ROW +
-    rows.reduce((sum, row) => sum + statementRowHeight(row), 0) +
+    rows.reduce(
+      (sum, row) => sum + statementRowHeight(row, meta.labels.item),
+      0,
+    ) +
     150;
   return Math.max(MIN_HEIGHT, contentBottom + 30);
 }
@@ -604,9 +619,22 @@ function rowReference(row: StatementFileRow): string {
   return row.continuation ? '' : String(row.reference ?? '').trim();
 }
 
+function itemLineCount(
+  row: StatementFileRow,
+  labels: StatementItemLabels,
+): number {
+  return (row.items ?? []).reduce(
+    (sum, item) => sum + statementItemLines(item, labels).length,
+    0,
+  );
+}
+
 /** Height of one ledger row, including its reference line and item block. */
-function statementRowHeight(row: StatementFileRow): number {
-  const items = row.items?.length ?? 0;
+function statementRowHeight(
+  row: StatementFileRow,
+  labels: StatementItemLabels,
+): number {
+  const items = itemLineCount(row, labels);
   if (row.continuation)
     return CONTINUATION_TOP + (items > 0 ? items * ITEM_ROW + ITEM_GAP : 0);
   const reference = rowReference(row) ? REFERENCE_ROW : 0;
@@ -635,32 +663,50 @@ function statementPageGroups(
     );
   const firstCapacity = capacityFor(470 + statementHeaderShift(meta));
   const continuationCapacity = capacityFor(CONTINUED_TABLE_TOP);
-  const moreItems = Math.max(
+  const moreLines = Math.max(
     1,
     Math.floor((continuationCapacity - CONTINUATION_TOP - ITEM_GAP) / ITEM_ROW),
   );
-  // A single delivery can have more item lines than fit on one sheet. Split
-  // only its item block: the ledger amount stays on the first chunk and later
-  // pages continue the lines under an ellipsis.
+  // A single delivery can have more rendered item lines than fit on one sheet.
+  // Split only its item block, counting rendered lines (a bundle header plus its
+  // components) rather than the number of StatementItem objects: the ledger
+  // amount stays on the first chunk and later pages continue the lines.
   const rows: StatementFileRow[] = [];
   for (const row of meta.rows) {
     const items = row.items ?? [];
     const referenceExtra = rowReference(row) ? REFERENCE_ROW : 0;
-    const firstItems = Math.max(
+    const firstLines = Math.max(
       1,
       Math.floor(
         (firstCapacity - ROW - referenceExtra - ITEM_TOP - ITEM_GAP) / ITEM_ROW,
       ),
     );
-    if (items.length <= firstItems) {
+    const itemLines = items.map(
+      (item) => statementItemLines(item, meta.labels.item).length,
+    );
+    const totalLines = itemLines.reduce((sum, count) => sum + count, 0);
+    if (totalLines <= firstLines) {
       rows.push(row);
       continue;
     }
     let at = 0;
     let first = true;
     while (at < items.length) {
-      const take = first ? firstItems : moreItems;
-      const chunk = items.slice(at, at + take);
+      const capacity = first ? firstLines : moreLines;
+      const chunk: StatementItem[] = [];
+      let lines = 0;
+      while (at < items.length) {
+        const item = items[at];
+        const count = itemLines[at] ?? 0;
+        if (item === undefined) break;
+        if (chunk.length > 0 && lines + count > capacity) break;
+        chunk.push(item);
+        lines += count;
+        at += 1;
+        // A single item (the largest bundle is one header plus 20 components) fits
+        // inside either capacity; guard against a malformed item larger than a page.
+        if (lines >= capacity) break;
+      }
       rows.push(
         first
           ? { ...row, items: chunk }
@@ -674,7 +720,6 @@ function statementPageGroups(
               balance: 0,
             },
       );
-      at += take;
       first = false;
     }
   }
@@ -683,7 +728,7 @@ function statementPageGroups(
   let used = 0;
   for (const row of rows) {
     const capacity = groups.length === 0 ? firstCapacity : continuationCapacity;
-    const rowHeight = statementRowHeight(row);
+    const rowHeight = statementRowHeight(row, meta.labels.item);
     if (group.length > 0 && used + rowHeight > capacity) {
       groups.push(group);
       group = [];

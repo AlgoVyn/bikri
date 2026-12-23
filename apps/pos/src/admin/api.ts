@@ -307,6 +307,7 @@ export function exportPage(
   after: string,
   limit = 1000,
   before?: number,
+  snapshotSeq?: number,
 ): Promise<ExportPage> {
   const q = new URLSearchParams({
     tbl,
@@ -314,6 +315,7 @@ export function exportPage(
     limit: String(limit),
   });
   if (before !== undefined) q.set('before', String(before));
+  if (snapshotSeq !== undefined) q.set('snapshot_seq', String(snapshotSeq));
   return apiJson(idPath(id, `/export?${q.toString()}`));
 }
 

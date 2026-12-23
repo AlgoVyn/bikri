@@ -775,13 +775,22 @@ describe('review fixes', () => {
       null,
       null,
     ]);
+    // The refund already returned the only sold unit; one shared restock cap keeps
+    // the later void from returning the same unit again.
     expect(
       await env.DB.prepare(
         "SELECT qty_delta_milli FROM stock_movements WHERE tenant_id = ?1 AND ref_id = ?2 AND reason_code = 'void_return'",
       )
         .bind(shop.tenantId, voidId)
         .first<{ qty_delta_milli: number }>(),
-    ).toEqual({ qty_delta_milli: 1000 });
+    ).toBeNull();
+    expect(
+      await env.DB.prepare(
+        'SELECT COALESCE(SUM(qty_delta_milli), 0) AS n FROM stock_movements WHERE tenant_id = ?1 AND product_id = ?2',
+      )
+        .bind(shop.tenantId, IDS.product)
+        .first<{ n: number }>(),
+    ).toEqual({ n: 0 });
   });
 
   it('rejects a pull or snapshot from a client below MIN_CLIENT_SCHEMA', async () => {

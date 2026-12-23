@@ -21,8 +21,8 @@ import {
   collectProducts,
   collectPurchaseLines,
   collectQuotes,
-  collectRefundRestocked,
   collectRefundUdhaar,
+  collectRestockUsed,
   collectReversals,
   collectSaleLineSale,
   collectSaleLines,
@@ -506,12 +506,33 @@ export async function loadLookups(
   chunked(
     saleIds,
     (p) =>
-      `SELECT r.sale_id AS sale_id, m.product_id AS product_id, SUM(m.qty_delta_milli) AS qty
-       FROM refunds r JOIN stock_movements m
-         ON m.tenant_id = r.tenant_id AND m.ref_id = r.id AND m.reason_code = 'refund_return'
-       WHERE r.tenant_id = ?1 AND m.tenant_id = ?1 AND r.sale_id IN (${p}) AND m.qty_delta_milli > 0
-       GROUP BY r.sale_id, m.product_id`,
-    collectRefundRestocked,
+      `SELECT r.sale_id AS sale_id, m.product_id AS product_id,
+              m.qty_delta_milli AS qty
+       FROM refunds r CROSS JOIN stock_movements m
+         ON m.tenant_id = r.tenant_id AND m.ref_id = r.id
+        AND m.reason_code = 'refund_return'
+       WHERE r.tenant_id = ?1 AND m.tenant_id = ?1 AND r.sale_id IN (${p})
+       UNION ALL
+       SELECT r.sale_id, m.product_id, m.qty_delta_milli
+       FROM refunds r CROSS JOIN stock_movements m
+         ON m.tenant_id = r.tenant_id AND m.ref_type = 'refund'
+        AND m.ref_id = r.id AND m.reason_code = 'entry_fix'
+        AND m.qty_delta_milli < 0
+       WHERE r.tenant_id = ?1 AND m.tenant_id = ?1 AND r.sale_id IN (${p})
+       UNION ALL
+       SELECT v.sale_id, m.product_id, m.qty_delta_milli
+       FROM sale_voids v CROSS JOIN stock_movements m
+         ON m.tenant_id = v.tenant_id AND m.ref_id = v.id
+        AND m.reason_code = 'void_return'
+       WHERE v.tenant_id = ?1 AND m.tenant_id = ?1 AND v.sale_id IN (${p})
+       UNION ALL
+       SELECT v.sale_id, m.product_id, m.qty_delta_milli
+       FROM sale_voids v CROSS JOIN stock_movements m
+         ON m.tenant_id = v.tenant_id AND m.ref_type = 'void'
+        AND m.ref_id = v.id AND m.reason_code = 'entry_fix'
+        AND m.qty_delta_milli < 0
+       WHERE v.tenant_id = ?1 AND m.tenant_id = ?1 AND v.sale_id IN (${p})`,
+    collectRestockUsed,
   );
   chunked(
     refundIds,
@@ -707,7 +728,7 @@ export async function loadLookups(
     bundleOfComponent: new Map(),
     bundleDeleted: new Set(),
     saleMoved: new Map(),
-    refundRestocked: new Map(),
+    restockUsed: new Map(),
     customers: new Set(),
     suppliers: new Set(),
     forwardParties: new Set(),
@@ -807,6 +828,11 @@ export function applyLookupChanges(
   // overlay can account for them regardless of op order.
   const refundSale = new Map<string, string>();
   const saleLineProduct = new Map<string, string>();
+  const saleLineInfo = new Map<
+    string,
+    Map<string, { qty: number; latest: number }>
+  >();
+  const movementSaleQty = new Map<string, number>();
   for (const op of ops) {
     if (op.kind === 'delete' || !op.row) continue;
     if (
@@ -819,8 +845,38 @@ export function applyLookupChanges(
       op.tbl === 'sale_lines' &&
       typeof op.row.id === 'string' &&
       typeof op.row.product_id === 'string'
-    )
+    ) {
       saleLineProduct.set(op.row.id, op.row.product_id);
+      if (typeof op.row.sale_id === 'string') {
+        const byProduct =
+          saleLineInfo.get(op.row.sale_id) ??
+          new Map<string, { qty: number; latest: number }>();
+        const qty = Number(op.row.qty_milli ?? 0);
+        if (Number.isSafeInteger(qty) && qty > 0) {
+          const info = byProduct.get(op.row.product_id) ?? {
+            qty: 0,
+            latest: 0,
+          };
+          info.qty += qty;
+          info.latest = Math.max(info.latest, Number(op.row.created_at ?? 0));
+          byProduct.set(op.row.product_id, info);
+        }
+        saleLineInfo.set(op.row.sale_id, byProduct);
+      }
+    }
+    if (
+      op.tbl === 'stock_movements' &&
+      op.row.reason_code === 'sale' &&
+      typeof op.row.ref_id === 'string' &&
+      typeof op.row.product_id === 'string' &&
+      Number(op.row.qty_delta_milli ?? 0) < 0
+    ) {
+      const key = `${op.row.ref_id}\u0000${op.row.product_id}`;
+      movementSaleQty.set(
+        key,
+        (movementSaleQty.get(key) ?? 0) - Number(op.row.qty_delta_milli ?? 0),
+      );
+    }
   }
   for (const op of ops) {
     if (op.tbl === 'customers' || op.tbl === 'suppliers') {
@@ -863,6 +919,24 @@ export function applyLookupChanges(
       look.pushedCreates.add(key(op.tbl, id));
     if (op.tbl === 'sales') {
       look.pushedSales.set(id, saleInfoFromRow(op.row));
+      // A sale whose tracked movement is server-repaired still removed those units;
+      // later transactions of the same push must see the repaired remainder in the
+      // restock cap, matching stockRepairStatements exactly (including its product
+      // track-stock and freshness guards, and partial client movements).
+      for (const [productId, info] of saleLineInfo.get(id) ?? []) {
+        const product = look.products.get(productId);
+        if (
+          product?.track_stock !== 1 ||
+          info.latest < Number(product.updated_at ?? 0)
+        )
+          continue;
+        const clientMoved = movementSaleQty.get(`${id}\u0000${productId}`) ?? 0;
+        const missing = info.qty - clientMoved;
+        if (missing <= 0) continue;
+        const moved = look.saleMoved.get(id) ?? new Map<string, number>();
+        moved.set(productId, (moved.get(productId) ?? 0) + missing);
+        look.saleMoved.set(id, moved);
+      }
       continue;
     }
     if (op.tbl === 'sale_lines' && op.kind === 'insert') {
@@ -904,15 +978,52 @@ export function applyLookupChanges(
           look.saleLineById.get(saleLineId)?.product_id ??
           null;
         if (saleId && productId && Number.isSafeInteger(qty) && qty > 0) {
-          const map =
-            look.refundRestocked.get(saleId) ?? new Map<string, number>();
+          const map = look.restockUsed.get(saleId) ?? new Map<string, number>();
           map.set(productId, (map.get(productId) ?? 0) + qty);
-          look.refundRestocked.set(saleId, map);
+          look.restockUsed.set(saleId, map);
         }
       }
     }
-    if (op.tbl === 'sale_voids' && typeof op.row.sale_id === 'string')
-      look.existingVoids.add(op.row.sale_id);
+    if (op.tbl === 'stock_movements' && op.kind === 'insert') {
+      const reason = String(op.row.reason_code ?? '');
+      const qty = Number(op.row.qty_delta_milli ?? 0);
+      if (
+        reason === 'sale' &&
+        qty < 0 &&
+        typeof op.row.ref_id === 'string' &&
+        typeof op.row.product_id === 'string'
+      ) {
+        const saleId = op.row.ref_id;
+        const moved = look.saleMoved.get(saleId) ?? new Map<string, number>();
+        moved.set(op.row.product_id, (moved.get(op.row.product_id) ?? 0) - qty);
+        look.saleMoved.set(saleId, moved);
+      }
+    }
+    if (op.tbl === 'sale_voids' && typeof op.row.sale_id === 'string') {
+      const saleId = op.row.sale_id;
+      look.existingVoids.add(saleId);
+      // A void returns every sold tracked unit of the bill to stock (client movement or
+      // server repair fills the remainder), so no later transaction of this push may
+      // restock the same sale/product again.
+      const markFull = (productId: string) => {
+        if (productId === '') return;
+        const map = look.restockUsed.get(saleId) ?? new Map<string, number>();
+        map.set(productId, Number.MAX_SAFE_INTEGER);
+        look.restockUsed.set(saleId, map);
+      };
+      for (const line of look.saleLinesBySale.get(saleId) ?? []) {
+        if (line.product_id) markFull(line.product_id);
+      }
+      for (const candidate of ops) {
+        if (
+          candidate.tbl === 'sale_lines' &&
+          candidate.kind === 'insert' &&
+          candidate.row?.sale_id === saleId &&
+          typeof candidate.row.product_id === 'string'
+        )
+          markFull(candidate.row.product_id);
+      }
+    }
     if (op.tbl === 'expenses' && op.kind === 'insert') {
       // An offline expense and its reversal are separate transactions of one push; the
       // reversal check must see the original and its existing reversal (API-M1).

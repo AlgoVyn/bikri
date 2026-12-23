@@ -426,6 +426,194 @@ function assertNotEmpty(
 }
 
 /**
+ * Deterministic restore plan for stock movements. The shared restock trigger
+ * checks each positive refund/void return against the negative sale movements
+ * and any correcting entry_fix offsets already inserted. Applying sale rows
+ * first, then negative adjustments/corrections, then positive returns makes the
+ * plan safe regardless of ULID timestamps or the archive's row order. Ties sort
+ * by id so progress/resume offsets are stable across reloads.
+ */
+function stockMovementRank(row: ExportRow): number {
+  const reason = String(row.reason_code ?? '');
+  const qty = Number(row.qty_delta_milli ?? 0);
+  if (reason === 'sale' && qty < 0) return 0;
+  if (
+    qty < 0 &&
+    (reason === 'entry_fix' ||
+      reason === 'refund_return' ||
+      reason === 'void_return')
+  )
+    return 1;
+  if (reason === 'refund_return' || reason === 'void_return') return 3;
+  return 2;
+}
+
+/** Self-referential parent column on ledger tables that must import parents first. */
+const SELF_REFERENCE_COLUMN: Readonly<Record<string, string>> = {
+  sales: 'replaces_sale_id',
+  expenses: 'reverses_id',
+};
+
+function selfReferenceParent(row: ExportRow, column: string): string | null {
+  const value = row[column];
+  if (value === null || value === undefined) return null;
+  const text = String(value);
+  return text === '' ? null : text;
+}
+
+/** Minimal binary min-heap on string ids for deterministic Kahn ordering. */
+class IdHeap {
+  private readonly items: string[] = [];
+
+  get size(): number {
+    return this.items.length;
+  }
+
+  push(id: string): void {
+    const items = this.items;
+    items.push(id);
+    let at = items.length - 1;
+    while (at > 0) {
+      const parent = (at - 1) >> 1;
+      const parentId = items[parent] ?? '';
+      if (parentId <= id) break;
+      items[at] = parentId;
+      at = parent;
+    }
+    items[at] = id;
+  }
+
+  pop(): string | undefined {
+    const items = this.items;
+    const top = items[0];
+    const last = items.pop();
+    if (top === undefined || last === undefined || items.length === 0)
+      return top;
+    let at = 0;
+    for (;;) {
+      const left = at * 2 + 1;
+      const right = left + 1;
+      if (left >= items.length) break;
+      let child = left;
+      if (right < items.length && (items[right] ?? '') < (items[left] ?? ''))
+        child = right;
+      const childId = items[child] ?? '';
+      if (last <= childId) break;
+      items[at] = childId;
+      at = child;
+    }
+    items[at] = last;
+    return top;
+  }
+}
+
+/**
+ * Parents-before-children topological order with id tie-breaking. Cyclic rows are
+ * appended deterministically at the end so a pure ordering never loops; preflight
+ * rejects archives with cycles before any destructive request.
+ */
+function orderSelfReferencedRows(
+  rows: readonly ExportRow[],
+  column: string,
+): { ordered: ExportRow[]; cyclic: boolean } {
+  const byId = new Map<string, ExportRow>();
+  const ids: string[] = [];
+  for (const row of rows) {
+    const id = String(row.id ?? '');
+    byId.set(id, row);
+    ids.push(id);
+  }
+  const indegree = new Map<string, number>();
+  const children = new Map<string, string[]>();
+  for (const id of ids) indegree.set(id, 0);
+  for (const id of ids) {
+    const row = byId.get(id);
+    if (row === undefined) continue;
+    const parent = selfReferenceParent(row, column);
+    if (parent === null || !byId.has(parent)) continue;
+    if (parent === id) {
+      indegree.set(id, (indegree.get(id) ?? 0) + 1);
+      continue;
+    }
+    indegree.set(id, (indegree.get(id) ?? 0) + 1);
+    const list = children.get(parent);
+    if (list === undefined) children.set(parent, [id]);
+    else list.push(id);
+  }
+  const ready = new IdHeap();
+  for (const id of ids) if ((indegree.get(id) ?? 0) === 0) ready.push(id);
+  const ordered: ExportRow[] = [];
+  const emitted = new Set<string>();
+  while (ready.size > 0) {
+    const id = ready.pop();
+    if (id === undefined) break;
+    const row = byId.get(id);
+    if (row === undefined) continue;
+    ordered.push(row);
+    emitted.add(id);
+    for (const child of children.get(id) ?? []) {
+      const next = (indegree.get(child) ?? 1) - 1;
+      indegree.set(child, next);
+      if (next === 0) ready.push(child);
+    }
+  }
+  if (ordered.length < ids.length) {
+    const cyclic = ids
+      .filter((id) => !emitted.has(id))
+      .sort((left, right) => left.localeCompare(right));
+    for (const id of cyclic) {
+      const row = byId.get(id);
+      if (row !== undefined) ordered.push(row);
+    }
+    return { ordered, cyclic: true };
+  }
+  return { ordered, cyclic: false };
+}
+
+/** True when following self-references revisits a row (preflight rejects these). */
+function hasSelfReferenceCycle(
+  rows: readonly ExportRow[],
+  column: string,
+): boolean {
+  const byId = new Map<string, ExportRow>();
+  for (const row of rows) byId.set(String(row.id ?? ''), row);
+  const state = new Map<string, 1 | 2>();
+  for (const start of byId.keys()) {
+    if (state.get(start) === 2) continue;
+    const trail: string[] = [];
+    let current = start;
+    while (true) {
+      const seen = state.get(current);
+      if (seen === 1) return true;
+      if (seen === 2) break;
+      state.set(current, 1);
+      trail.push(current);
+      const row = byId.get(current);
+      if (row === undefined) break;
+      const parent = selfReferenceParent(row, column);
+      if (parent === null || !byId.has(parent)) break;
+      current = parent;
+    }
+    for (const id of trail) state.set(id, 2);
+  }
+  return false;
+}
+
+export function orderRestoreRows(tbl: string, rows: ExportRow[]): ExportRow[] {
+  if (tbl === 'stock_movements') {
+    return [...rows].sort((left, right) => {
+      const rank = stockMovementRank(left) - stockMovementRank(right);
+      if (rank !== 0) return rank;
+      return String(left.id ?? '').localeCompare(String(right.id ?? ''));
+    });
+  }
+  const selfColumn = SELF_REFERENCE_COLUMN[tbl];
+  if (selfColumn !== undefined)
+    return orderSelfReferencedRows(rows, selfColumn).ordered;
+  return rows;
+}
+
+/**
  * Reads a bikri-export manifest and validates every table. Version 1 lists
  * `tables: [{tbl, rows}]` and `<tbl>.json`; version 2 (owner export) lists
  * `tables: {name: count}` and `json/<tbl>.json`.
@@ -483,7 +671,10 @@ export async function parseExportFile(file: Blob): Promise<ParsedExport> {
       rows: [],
       count,
       loadRows: async () => {
-        cached ??= parseTableJson(decoder.decode(await reader.read(entryName)));
+        cached ??= orderRestoreRows(
+          tbl,
+          parseTableJson(decoder.decode(await reader.read(entryName))),
+        );
         return cached;
       },
       release: () => {
@@ -509,6 +700,383 @@ export function missingRestoreTables(
 ): string[] {
   const present = new Set(parsed.tables.map((table) => table.tbl));
   return SYNC_IMPORT_ORDER.filter((tbl) => !present.has(tbl));
+}
+
+/**
+ * Composite foreign keys enforced by D1 for the restored tables. `devices` and
+ * `audit_log` are server-owned and skipped by the restore importer; every other
+ * relationship is checked before the wizard allows maintenance/purge/import.
+ */
+const RESTORE_REFERENCES: Readonly<
+  Record<string, readonly { column: string; table: string }[]>
+> = {
+  products: [{ column: 'category_id', table: 'categories' }],
+  bundle_items: [
+    { column: 'bundle_id', table: 'products' },
+    { column: 'component_product_id', table: 'products' },
+  ],
+  product_barcodes: [{ column: 'product_id', table: 'products' }],
+  promises: [{ column: 'customer_id', table: 'customers' }],
+  sales: [
+    { column: 'branch_id', table: 'branches' },
+    { column: 'staff_id', table: 'staff' },
+    { column: 'customer_id', table: 'customers' },
+    { column: 'replaces_sale_id', table: 'sales' },
+  ],
+  quotations: [
+    { column: 'branch_id', table: 'branches' },
+    { column: 'staff_id', table: 'staff' },
+    { column: 'customer_id', table: 'customers' },
+    { column: 'converted_sale_id', table: 'sales' },
+  ],
+  quotation_lines: [
+    { column: 'quote_id', table: 'quotations' },
+    { column: 'product_id', table: 'products' },
+  ],
+  sale_lines: [
+    { column: 'sale_id', table: 'sales' },
+    { column: 'product_id', table: 'products' },
+  ],
+  refunds: [
+    { column: 'sale_id', table: 'sales' },
+    { column: 'branch_id', table: 'branches' },
+    { column: 'staff_id', table: 'staff' },
+  ],
+  refund_lines: [
+    { column: 'refund_id', table: 'refunds' },
+    { column: 'sale_line_id', table: 'sale_lines' },
+  ],
+  sale_voids: [
+    { column: 'sale_id', table: 'sales' },
+    { column: 'replacement_sale_id', table: 'sales' },
+    { column: 'branch_id', table: 'branches' },
+    { column: 'staff_id', table: 'staff' },
+  ],
+  purchases: [
+    { column: 'supplier_id', table: 'suppliers' },
+    { column: 'branch_id', table: 'branches' },
+    { column: 'staff_id', table: 'staff' },
+  ],
+  purchase_lines: [
+    { column: 'purchase_id', table: 'purchases' },
+    { column: 'product_id', table: 'products' },
+  ],
+  supplier_returns: [
+    { column: 'purchase_id', table: 'purchases' },
+    { column: 'supplier_id', table: 'suppliers' },
+    { column: 'branch_id', table: 'branches' },
+    { column: 'staff_id', table: 'staff' },
+  ],
+  supplier_return_lines: [
+    { column: 'return_id', table: 'supplier_returns' },
+    { column: 'product_id', table: 'products' },
+    { column: 'purchase_line_id', table: 'purchase_lines' },
+  ],
+  payments: [
+    { column: 'sale_id', table: 'sales' },
+    { column: 'refund_id', table: 'refunds' },
+    { column: 'purchase_id', table: 'purchases' },
+    { column: 'supplier_return_id', table: 'supplier_returns' },
+    { column: 'branch_id', table: 'branches' },
+    { column: 'staff_id', table: 'staff' },
+  ],
+  ledger_entries: [
+    { column: 'branch_id', table: 'branches' },
+    { column: 'staff_id', table: 'staff' },
+  ],
+  stock_movements: [
+    { column: 'product_id', table: 'products' },
+    { column: 'branch_id', table: 'branches' },
+    { column: 'staff_id', table: 'staff' },
+  ],
+  expenses: [
+    { column: 'category_id', table: 'expense_categories' },
+    { column: 'branch_id', table: 'branches' },
+    { column: 'staff_id', table: 'staff' },
+    { column: 'reverses_id', table: 'expenses' },
+  ],
+  cash_moves: [
+    { column: 'branch_id', table: 'branches' },
+    { column: 'staff_id', table: 'staff' },
+  ],
+  day_closes: [
+    { column: 'branch_id', table: 'branches' },
+    { column: 'staff_id', table: 'staff' },
+  ],
+};
+
+/**
+ * Disk-backed id index (temporary IndexedDB database) for validating an archive's
+ * foreign keys without keeping every parent id set in memory. Removed when closed.
+ */
+class RestoreReferenceIndex {
+  private db: IDBDatabase | null = null;
+  private readonly name =
+    `bikri-restore-check-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+  async open(): Promise<void> {
+    const request = indexedDB.open(this.name, 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('refs');
+    };
+    this.db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error ?? new Error('idb'));
+      request.onblocked = () => reject(new Error('idb blocked'));
+    });
+  }
+
+  private key(table: string, id: string): string {
+    return `${table}\u0000${id}`;
+  }
+
+  async add(table: string, ids: readonly string[]): Promise<void> {
+    const db = this.db;
+    if (!db) throw new Error('reference index is closed');
+    for (let at = 0; at < ids.length; at += 200) {
+      const chunk = ids.slice(at, at + 200);
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('refs', 'readwrite');
+        const store = tx.objectStore('refs');
+        for (const id of chunk) store.put(1, this.key(table, id));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('idb write'));
+        tx.onabort = () => reject(tx.error ?? new Error('idb abort'));
+      });
+    }
+  }
+
+  async putValues(entries: readonly [string, string][]): Promise<void> {
+    const db = this.db;
+    if (!db) throw new Error('reference index is closed');
+    for (let at = 0; at < entries.length; at += 200) {
+      const chunk = entries.slice(at, at + 200);
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('refs', 'readwrite');
+        const store = tx.objectStore('refs');
+        for (const [key, value] of chunk) store.put(value, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('idb write'));
+        tx.onabort = () => reject(tx.error ?? new Error('idb abort'));
+      });
+    }
+  }
+
+  async getValues(keys: readonly string[]): Promise<Map<string, string>> {
+    const db = this.db;
+    const out = new Map<string, string>();
+    if (!db) return out;
+    for (let at = 0; at < keys.length; at += 200) {
+      const chunk = keys.slice(at, at + 200);
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('refs', 'readonly');
+        const store = tx.objectStore('refs');
+        let pending = chunk.length;
+        for (const key of chunk) {
+          const request = store.get(key);
+          request.onsuccess = () => {
+            if (typeof request.result === 'string')
+              out.set(key, request.result);
+            pending -= 1;
+            if (pending === 0) resolve();
+          };
+          request.onerror = () =>
+            reject(request.error ?? new Error('idb read'));
+        }
+        tx.onerror = () => reject(tx.error ?? new Error('idb read'));
+        if (pending === 0) resolve();
+      });
+    }
+    return out;
+  }
+
+  async hasAll(table: string, ids: readonly string[]): Promise<boolean> {
+    const db = this.db;
+    if (!db) return false;
+    for (let at = 0; at < ids.length; at += 200) {
+      const chunk = ids.slice(at, at + 200);
+      const ok = await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction('refs', 'readonly');
+        const store = tx.objectStore('refs');
+        let pending = chunk.length;
+        let all = true;
+        for (const id of chunk) {
+          const request = store.count(this.key(table, id));
+          request.onsuccess = () => {
+            if (request.result === 0) all = false;
+            pending -= 1;
+            if (pending === 0) resolve(all);
+          };
+          request.onerror = () =>
+            reject(request.error ?? new Error('idb read'));
+        }
+        tx.onerror = () => reject(tx.error ?? new Error('idb read'));
+      });
+      if (!ok) return false;
+    }
+    return true;
+  }
+
+  close(): void {
+    this.db?.close();
+    this.db = null;
+    indexedDB.deleteDatabase(this.name);
+  }
+}
+
+const saleRefKey = (tbl: 'refunds' | 'sale_voids', id: string) =>
+  `\u0000sale_ref\u0000${tbl}\u0000${id}`;
+
+/**
+ * Verify archive restock rows can pass the shared refund/void cap trigger in the
+ * deterministic plan order. The trigger compares signed positive returns and
+ * negative correcting entry_fix rows across both refund and void documents for
+ * the same sale/product against the sale's actual negative movements.
+ */
+async function validateRestockCompatibility(
+  index: RestoreReferenceIndex,
+  rows: readonly ExportRow[],
+): Promise<void> {
+  const needed = new Set<string>();
+  for (const row of rows) {
+    const reason = String(row.reason_code ?? '');
+    const qty = Number(row.qty_delta_milli ?? 0);
+    const refId = typeof row.ref_id === 'string' ? row.ref_id : '';
+    if (refId === '') continue;
+    if (reason === 'refund_return') needed.add(saleRefKey('refunds', refId));
+    else if (reason === 'void_return')
+      needed.add(saleRefKey('sale_voids', refId));
+    else if (
+      reason === 'entry_fix' &&
+      qty < 0 &&
+      (row.ref_type === 'refund' || row.ref_type === 'void')
+    ) {
+      needed.add(
+        saleRefKey(row.ref_type === 'refund' ? 'refunds' : 'sale_voids', refId),
+      );
+    }
+  }
+  const resolved = await index.getValues([...needed]);
+  const sold = new Map<string, number>();
+  const returns = new Map<string, number>();
+  const key = (saleId: string, productId: string) =>
+    `${saleId}\u0000${productId}`;
+  const add = (map: Map<string, number>, id: string, value: number) => {
+    map.set(id, (map.get(id) ?? 0) + value);
+  };
+  for (const row of rows) {
+    const productId = typeof row.product_id === 'string' ? row.product_id : '';
+    if (productId === '') continue;
+    const reason = String(row.reason_code ?? '');
+    const qty = Number(row.qty_delta_milli ?? 0);
+    if (!Number.isSafeInteger(qty)) continue;
+    const refId = typeof row.ref_id === 'string' ? row.ref_id : '';
+    if (reason === 'sale') {
+      if (qty < 0 && refId !== '') add(sold, key(refId, productId), -qty);
+      continue;
+    }
+    if (reason === 'refund_return' || reason === 'void_return') {
+      if (refId === '') continue;
+      const saleId = resolved.get(
+        saleRefKey(
+          reason === 'refund_return' ? 'refunds' : 'sale_voids',
+          refId,
+        ),
+      );
+      if (saleId !== undefined) add(returns, key(saleId, productId), qty);
+      continue;
+    }
+    if (
+      reason === 'entry_fix' &&
+      qty < 0 &&
+      refId !== '' &&
+      (row.ref_type === 'refund' || row.ref_type === 'void')
+    ) {
+      const saleId = resolved.get(
+        saleRefKey(row.ref_type === 'refund' ? 'refunds' : 'sale_voids', refId),
+      );
+      if (saleId !== undefined) add(returns, key(saleId, productId), qty);
+    }
+  }
+  for (const [saleProduct, net] of returns) {
+    if (net > (sold.get(saleProduct) ?? 0)) throw new ExportZipError();
+  }
+}
+
+/**
+ * Pre-purge dependency validation (review R17): parse every imported table lazily,
+ * index its ids on disk, and reject any non-null reference that has no parent row in
+ * the same archive before the wizard may enable maintenance or purge.
+ */
+export async function validateRestoreReferences(
+  parsed: Pick<ParsedExport, 'tables'>,
+): Promise<void> {
+  const byTable = new Map(
+    parsed.tables.map((table) => [table.tbl, table] as const),
+  );
+  const index = new RestoreReferenceIndex();
+  await index.open();
+  try {
+    for (const tbl of SYNC_IMPORT_ORDER) {
+      if (tbl === 'audit_log') continue;
+      const table = byTable.get(tbl);
+      if (!table) continue;
+      try {
+        const rows = table.loadRows
+          ? await table.loadRows()
+          : orderRestoreRows(tbl, table.rows);
+        const selfColumn = SELF_REFERENCE_COLUMN[tbl];
+        if (selfColumn !== undefined && hasSelfReferenceCycle(rows, selfColumn))
+          throw new ExportZipError();
+        const ids: string[] = [];
+        for (const row of rows) {
+          if (typeof row.id === 'string' && row.id !== '') ids.push(row.id);
+        }
+        await index.add(tbl, ids);
+        if (tbl === 'refunds' || tbl === 'sale_voids') {
+          const entries: [string, string][] = [];
+          for (const row of rows) {
+            if (typeof row.id === 'string' && typeof row.sale_id === 'string')
+              entries.push([saleRefKey(tbl, row.id), row.sale_id]);
+          }
+          if (entries.length > 0) await index.putValues(entries);
+        }
+        if (tbl === 'stock_movements')
+          await validateRestockCompatibility(index, rows);
+        const refs = RESTORE_REFERENCES[tbl] ?? [];
+        if (refs.length > 0) {
+          for (const ref of refs) {
+            const keys: string[] = [];
+            for (const row of rows) {
+              const value = row[ref.column];
+              if (value === null || value === undefined) continue;
+              keys.push(String(value));
+            }
+            const missing = new Set<string>();
+            for (let at = 0; at < keys.length; at += 200) {
+              const chunk = keys.slice(at, at + 200);
+              const present = await index.hasAll(ref.table, chunk);
+              if (!present) {
+                // Narrow down to report up to one broken value for tests/debugging.
+                for (const key of chunk) {
+                  if (!(await index.hasAll(ref.table, [key]))) missing.add(key);
+                }
+                if (missing.size > 0) break;
+              }
+            }
+            if (missing.size > 0) throw new ExportZipError();
+          }
+        }
+      } finally {
+        // Keep memory bounded: parseExportFile caches rows lazily and import
+        // reparses/releases one table at a time. The id index above is already
+        // on disk, so the in-memory rows are no longer needed after this table.
+        table.release?.();
+      }
+    }
+  } finally {
+    index.close();
+  }
 }
 
 const ALLOWED_COLUMNS = new Map<string, ReadonlySet<string>>();

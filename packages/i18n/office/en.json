@@ -449,7 +449,10 @@
       "total": "Total",
       "total_owed": "Total owed to you",
       "voided_bill": "Cancelled",
-      "subtitle": "Credit, balances and reminders"
+      "subtitle": "Credit, balances and reminders",
+      "statement_item_line": "{{name}} × {{qty}} · {{unitPrice}} each — {{amount}}",
+      "statement_bundle_line": "{{name}} × {{qty}} — {{amount}}",
+      "statement_bundle_component": "{{name}} × {{qty}}"
     },
     "suppliers": {
       "print_statement": "Print",
@@ -726,7 +729,11 @@
       "sales": "Sales",
       "multi_day_title": "Close {{count}} days together?",
       "multi_day_body": "This open period covers {{from}} – {{to}} ({{count}} days). One counted amount and one Z-report will close all of them; earlier days will not get separate day-close records.",
-      "multi_day_confirm": "Close {{count}} days together"
+      "multi_day_confirm": "Close {{count}} days together",
+      "post_close_title": "Post-close sales",
+      "post_close": "Post-close sales on {{dates}} — included in this close",
+      "post_close_hint": "These sales were recorded after the last close and belong to this period.",
+      "activity_range": "Activity included: {{from}} – {{to}}"
     },
     "reports": {
       "age_days": "Age (days)",
@@ -861,7 +868,8 @@
       "voids": "Cancelled bills",
       "subtitle": "Sales, profit and stock trends",
       "not_enough_days": "Not enough days for a trend yet.",
-      "note": "Note"
+      "note": "Note",
+      "refund_excess": "Recorded refunds exceed sold quantities by {{qty}} — review sync conflicts."
     },
     "backup": {
       "building": "Building export…",
@@ -1037,6 +1045,7 @@
       "action_override": "Manager override",
       "action_owner_email_change": "Owner email change",
       "action_owner_export": "Owner export",
+      "action_owner_export_restart": "Owner export restart",
       "action_owner_signin": "Owner sign-in",
       "action_backup_restore": "Backup restored",
       "action_discount_over_limit": "Discount over limit",
@@ -1277,7 +1286,8 @@
     "file_remove_title": "Remove this upload?",
     "file_remove_body": "The photo or logo will not be uploaded. This cannot be undone.",
     "file_kind_product_image": "Product photo",
-    "file_kind_logo": "Shop logo"
+    "file_kind_logo": "Shop logo",
+    "discard_changed": "The failed operation changed before discard (another tab retried, pushed or recovered it). Review the list and try again."
   },
   "owner": {
     "title": "Confirm it's you",
