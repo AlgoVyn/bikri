@@ -13,6 +13,7 @@ import {
   type PackedBitmap,
   packMono,
   scaleToFit,
+  solidRule,
 } from './raster.ts';
 import type {
   Block,
@@ -41,6 +42,8 @@ export type EncodeOptions = {
   drawerPin?: 2 | 5;
   /** `ur` rasterises every text line. `en` and `roman-ur` rasterise non-ASCII only. */
   language?: ReceiptLanguage;
+  /** Default true. False falls back to PC437 box-drawing rules for text-only printers. */
+  raster?: boolean;
   renderer?: RasterRenderer;
   /** Greyscale or RGBA logo. Scaled, dithered, and centered. Omitted if null. */
   logo?: RasterSource | null;
@@ -146,6 +149,18 @@ class ByteBuf {
       this.buffer[this.length] = code;
       this.length += 1;
     }
+  }
+
+  /** PC437 box-drawing horizontal rule for rasterless text printers. */
+  rule(chars: number, double: boolean): void {
+    this.ensure(chars + 1);
+    const code = double ? 0xcd : 0xc4;
+    for (let i = 0; i < chars; i += 1) {
+      this.buffer[this.length] = code;
+      this.length += 1;
+    }
+    this.buffer[this.length] = 0x0a;
+    this.length += 1;
   }
 
   toUint8Array(): Uint8Array {
@@ -312,6 +327,7 @@ export function encodeEscPos(
     cut: options.cut ?? 'partial',
     pin,
     imageMode: (options.language ?? 'en') === 'ur',
+    raster: options.raster !== false,
     moduleSize: options.qrModuleSize ?? qrModuleSizeFor(options.dots),
     renderer: options.renderer,
     logo: options.logo ?? null,
@@ -326,6 +342,7 @@ type EncodeState = {
   cut: CutMode;
   pin: 2 | 5;
   imageMode: boolean;
+  raster: boolean;
   moduleSize: number;
   renderer: RasterRenderer | undefined;
   logo: RasterSource | null;
@@ -388,6 +405,24 @@ function encodeCommands(
   for (const command of commands) {
     switch (command.kind) {
       case 'text': {
+        if (command.rule !== undefined) {
+          if (!state.raster) {
+            applyStyle({
+              align: 'left',
+              bold: false,
+              size: 'normal',
+              font: 'A',
+            });
+            buf.rule(state.charsPerLine, command.rule === '=');
+            break;
+          }
+          // Full solid rule in both text and raster mode; ASCII dashes look
+          // dotted on thermal heads. Two/four dots thick plus one feed line
+          // keeps the same vertical rhythm as a text row without a large image.
+          writeRaster(solidRule(state.dots, command.rule));
+          pushFeed(buf, 1);
+          break;
+        }
         // On image (Urdu) receipts every line is raster, the small footer too (06 §4.4).
         const raster = state.imageMode || hasNonAscii(command.text);
         if (raster) {

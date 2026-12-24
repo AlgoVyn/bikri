@@ -99,6 +99,7 @@ describe('80 mm column headers (PRT-M2)', () => {
         text: headerText,
         nowrap: true,
         cells: columnHeaderCells(englishReceiptLabels),
+        bold: true,
       });
     }
   });

@@ -35,12 +35,14 @@ const PAGE: Record<58 | 80, { body: number; margin: number }> = {
 function pageCss(widthMm: 58 | 80, charsPerLine: number): string {
   const { body, margin } = PAGE[widthMm];
   const fontMm = (body / (charsPerLine * 0.6)).toFixed(3);
-  return `@page { size: ${widthMm}mm 297mm; margin: 0 } body { width: ${body}mm; margin: 0 ${margin}mm; font: ${fontMm}mm/1.35 'JetBrains Mono', monospace }`;
+  return `@page { size: ${widthMm}mm 297mm; margin: 0 } body { width: ${body}mm; margin: 0 ${margin}mm; font: ${fontMm}mm/1.35 'Inter', system-ui, sans-serif; font-variant-numeric: tabular-nums }`;
 }
 
 const COMMON_CSS = [
   'html, body { background: #fff; color: #000 }',
   '.l { white-space: pre; overflow: hidden; text-align: left }',
+  '.rule { border-top: 1px solid #000; height: 0; margin: 1.2mm 0 }',
+  '.rule.rule-double { border-top-width: 2px }',
   '.center { text-align: center } .left { text-align: left } .right { text-align: right }',
   '.b { font-weight: 700 } .dw { font-size: 2em; line-height: 1.2 }',
   // Double height only (1D 21 01): stretch vertically, keep the column width.
@@ -162,6 +164,12 @@ export function renderReceiptHtml(
         break;
       }
       case 'text': {
+        if (command.rule !== undefined) {
+          body.push(
+            `<div class="rule${command.rule === '=' ? ' rule-double' : ''}"></div>`,
+          );
+          break;
+        }
         // Style the branding line only where pushPoweredBy put it (Font B,
         // centred); a shop footer that happens to repeat the words stays a
         // normal line.

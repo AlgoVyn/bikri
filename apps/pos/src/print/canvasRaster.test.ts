@@ -32,7 +32,7 @@ describe('canvas raster cells (PRT-M1)', () => {
     // Each cell is capped at its real column, not the full 576-dot paper.
     expect(calls.map((call) => call.maxWidth)).toEqual([336, 60, 180]);
     expect(calls[0]?.font).toContain('Noto Naskh Arabic UI');
-    expect(calls[1]?.font).toContain('JetBrains Mono');
+    expect(calls[1]?.font).toContain('Inter');
   });
 
   it('keeps the column header order for a fully Urdu row', () => {

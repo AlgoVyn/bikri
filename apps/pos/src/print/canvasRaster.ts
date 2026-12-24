@@ -1,4 +1,4 @@
-/** Browser text rasteriser for Urdu / non-ASCII receipt lines (06 §6). */
+/** Browser text rasteriser for thermal receipt lines (06 §6). */
 import type {
   RasterRenderer,
   RasterSource,
@@ -19,16 +19,14 @@ export async function prepareRasterFonts(
 ): Promise<void> {
   const fonts = doc.fonts;
   if (!fonts) return;
-  // JetBrains Mono is the receipt's ASCII face (receiptImage.ts); without it the
-  // canvas falls back to the OS monospace and the glyph grid stops matching the
-  // 48/32-column layout. The woff2 ships with the app (styles/fonts.css).
+  // Inter is the receipt's Latin face (receiptImage.ts / HTML print / preview);
+  // Noto Naskh is the Urdu face. Loading them before drawing prevents canvas
+  // silently falling back to a system font. Both woff2 files ship with the app.
   await Promise.allSettled([
     fonts.load('400 24px "Noto Naskh Arabic UI"', 'ب'),
     fonts.load('700 24px "Noto Naskh Arabic UI"', 'ب'),
     fonts.load('400 24px Inter'),
     fonts.load('700 24px Inter'),
-    fonts.load('400 24px "JetBrains Mono"'),
-    fonts.load('700 24px "JetBrains Mono"'),
   ]);
 }
 
@@ -43,9 +41,9 @@ export function createCanvasRasterRenderer(
   >();
   return {
     renderLine(text: string, o: RenderLineOptions): RasterSource {
-      // JetBrains Mono advances ~0.6em per glyph. Size ASCII lines from the column
-      // count so 32/48-column text lands on the same grid as the ESC/POS text path;
-      // `maxWidth` alone would condense a fixed 24px line instead.
+      // Size lines from the column count so 32/48-column text lands on the same
+      // grid as the ESC/POS text path; `maxWidth` alone would condense a fixed
+      // 24px line instead.
       const columns =
         o.charsPerLine ?? Math.max(1, Math.round(o.dots / (o.rtl ? 20 : 12)));
       const px = o.rtl
@@ -83,7 +81,7 @@ export function createCanvasRasterRenderer(
         ctx.font = `${o.bold ? 700 : 400} ${px}px ${
           cellRtl
             ? "'Noto Naskh Arabic UI', serif"
-            : "'JetBrains Mono', ui-monospace, monospace"
+            : "'Inter', ui-sans-serif, system-ui, sans-serif"
         }`;
         ctx.direction = cellRtl ? 'rtl' : 'ltr';
         ctx.textAlign = cellAlign;
@@ -101,7 +99,7 @@ export function createCanvasRasterRenderer(
         ctx.font = `${o.bold ? 700 : 400} ${px}px ${
           o.rtl
             ? "'Noto Naskh Arabic UI', serif"
-            : "'JetBrains Mono', ui-monospace, monospace"
+            : "'Inter', ui-sans-serif, system-ui, sans-serif"
         }`;
         ctx.direction = o.rtl ? 'rtl' : 'ltr';
         const align = o.align;

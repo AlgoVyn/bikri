@@ -1,7 +1,10 @@
 import { mulDivRound } from '@bikri/core';
 import {
   type Block,
+  columnHeaderCells,
+  formatColumnHeader,
   formatReceiptMoney,
+  formatReceiptNumber,
   formatReceiptPhone,
   formatTaxRate,
   itemLayoutFor,
@@ -26,9 +29,17 @@ export type PreviewShop = {
   show_shop_name_on_receipt?: boolean;
   show_logo_on_receipt?: boolean;
   show_bundle_items?: boolean;
+  show_you_saved?: boolean;
+  print_warranty?: boolean;
 };
 
 const SAMPLE_PRICE = 4_200_000;
+const SAMPLE_SAVED = 200_000;
+const SAMPLE_WARRANTY = {
+  name: 'Starter Pack',
+  days: '365',
+  date: '27-10-2027',
+};
 
 /**
  * Sample receipt for the wizard and Settings → Receipt (screens/01 step 3). The
@@ -38,6 +49,7 @@ export function previewBlocks(
   shop: PreviewShop,
   uiLanguage = 'en',
   itemLayout: 'columns' | 'stacked' = 'columns',
+  charsPerLine = 48,
 ): Block[] {
   const receiptLanguage = resolveReceiptLanguage(
     shop.receipt_language,
@@ -71,18 +83,34 @@ export function previewBlocks(
   for (const line of shop.header.split('\n').filter((l) => l.trim())) {
     blocks.push({ t: 'text', text: line.trim(), align: 'center' });
   }
-  blocks.push(
-    { t: 'rule', char: '-' },
-    {
-      t: 'item',
-      name: 'Starter Pack',
-      qty: '1',
-      amount: formatReceiptMoney(SAMPLE_PRICE),
-      breakdown: ' 1',
+  blocks.push({ t: 'rule', char: '-' });
+  if (itemLayout === 'columns') {
+    blocks.push({
+      t: 'text',
+      text: formatColumnHeader(labels, charsPerLine),
+      nowrap: true,
+      cells: columnHeaderCells(labels),
       bold: true,
-    },
-  );
-  if (shop.show_bundle_items !== false) {
+    });
+  } else {
+    blocks.push({
+      t: 'pair',
+      left: labels.item,
+      right: labels.amount,
+      bold: true,
+    });
+  }
+  const showBundleItems = shop.show_bundle_items !== false;
+  blocks.push({
+    t: 'item',
+    name: 'Starter Pack',
+    qty: '1',
+    amount: formatReceiptMoney(SAMPLE_PRICE),
+    breakdown: `    1 x ${formatReceiptNumber(SAMPLE_PRICE, 'intl')}`,
+    detail: `1 x ${formatReceiptNumber(SAMPLE_PRICE, 'intl')}`,
+    bold: showBundleItems,
+  });
+  if (showBundleItems) {
     if (itemLayout === 'stacked') {
       blocks.push({
         t: 'item',
@@ -142,6 +170,27 @@ export function previewBlocks(
     });
   }
   blocks.push({ t: 'rule', char: '=' });
+  if (shop.show_you_saved === true) {
+    blocks.push({
+      t: 'pair',
+      left: labels.youSaved,
+      right: formatReceiptMoney(SAMPLE_SAVED),
+    });
+  }
+  const showWarranty = shop.print_warranty !== false;
+  if (showWarranty) {
+    blocks.push(
+      { t: 'rule', char: '-' },
+      {
+        t: 'text',
+        text: labels.warrantyMany
+          .replace('{name}', SAMPLE_WARRANTY.name)
+          .replace('{days}', SAMPLE_WARRANTY.days)
+          .replace('{date}', SAMPLE_WARRANTY.date),
+      },
+      { t: 'rule', char: '-' },
+    );
+  }
   for (const line of shop.footer.split('\n').filter((l) => l.trim())) {
     blocks.push({ t: 'text', text: line.trim(), align: 'center' });
   }
@@ -166,7 +215,7 @@ export function ReceiptPreview({
   const showLogo = shop.show_logo_on_receipt !== false;
   const itemLayout = itemLayoutFor(chars, paperMm);
   const lines = receiptTextLines(
-    previewBlocks(shop, i18n.language, itemLayout),
+    previewBlocks(shop, i18n.language, itemLayout, chars),
     {
       charsPerLine: chars,
       itemLayout,
@@ -182,12 +231,12 @@ export function ReceiptPreview({
       <figcaption className="mb-2 text-small text-brand-navy">
         {t('setup.preview')}
       </figcaption>
-      {/* The paper width comes from the receipt text (chars × monospace ch), never
-          from the logo's intrinsic 576 px bitmap: that used to double the card and
-          push the logo out of centre. The dithered bitmap already contains the
+      {/* The paper width comes from the receipt character grid, never from the
+          logo's intrinsic 576 px bitmap: that used to double the card and push
+          the logo out of centre. The dithered bitmap already contains the
           printer's 60%-wide centred logo, so it is drawn at the paper width. */}
       <div
-        className="mx-auto max-w-full font-mono text-receipt"
+        className="mx-auto max-w-full font-sans text-receipt tabular-nums"
         style={{ width: `${chars}ch` }}
       >
         {showLogo && logoUrl ? (
@@ -201,45 +250,54 @@ export function ReceiptPreview({
           data-testid="receipt-preview"
           className="overflow-x-auto leading-tight [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          {lines.map((line, index) => (
-            <div
-              // The receipt lines are stable and style-only; index is the only key.
-              // biome-ignore lint/suspicious/noArrayIndexKey: rendered receipt rows have no id
-              key={index}
-              className={`whitespace-pre ${line.bold ? 'font-bold' : ''} ${line.size === 'small' ? 'text-caption' : ''}`}
-              dir={
-                !line.cells?.length && lineNeedsRtl(line.text ?? '')
-                  ? 'rtl'
-                  : undefined
-              }
-              style={{ textAlign: line.align }}
-            >
-              {line.cells && line.cells.length > 0 ? (
-                <span
-                  className={
-                    line.cells.length > 2
-                      ? 'grid grid-cols-[minmax(0,1fr)_5ch_15ch] gap-1'
-                      : 'flex justify-between gap-2'
-                  }
-                >
-                  {line.cells.map((cell, cellIndex) => (
-                    <span
-                      // biome-ignore lint/suspicious/noArrayIndexKey: receipt cells have no id
-                      key={cellIndex}
-                      dir="auto"
-                      className={
-                        cell.align === 'end' ? 'text-right' : 'text-left'
-                      }
-                    >
-                      {cell.text}
-                    </span>
-                  ))}
-                </span>
-              ) : (
-                line.text || '\u00a0'
-              )}
-            </div>
-          ))}
+          {lines.map((line, index) =>
+            line.rule !== undefined ? (
+              <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: rendered receipt rows have no id
+                key={index}
+                aria-hidden="true"
+                className={`my-1 border-black ${line.rule === '=' ? 'border-t-2' : 'border-t'}`}
+              />
+            ) : (
+              <div
+                // The receipt lines are stable and style-only; index is the only key.
+                // biome-ignore lint/suspicious/noArrayIndexKey: rendered receipt rows have no id
+                key={index}
+                className={`whitespace-pre ${line.bold ? 'font-bold' : ''} ${line.size === 'small' ? 'text-caption' : ''}`}
+                dir={
+                  !line.cells?.length && lineNeedsRtl(line.text ?? '')
+                    ? 'rtl'
+                    : undefined
+                }
+                style={{ textAlign: line.align }}
+              >
+                {line.cells && line.cells.length > 0 ? (
+                  <span
+                    className={
+                      line.cells.length > 2
+                        ? 'grid grid-cols-[minmax(0,1fr)_5ch_15ch] gap-1'
+                        : 'flex justify-between gap-2'
+                    }
+                  >
+                    {line.cells.map((cell, cellIndex) => (
+                      <span
+                        // biome-ignore lint/suspicious/noArrayIndexKey: receipt cells have no id
+                        key={cellIndex}
+                        dir="auto"
+                        className={
+                          cell.align === 'end' ? 'text-right' : 'text-left'
+                        }
+                      >
+                        {cell.text}
+                      </span>
+                    ))}
+                  </span>
+                ) : (
+                  line.text || '\u00a0'
+                )}
+              </div>
+            ),
+          )}
         </div>
       </div>
     </figure>

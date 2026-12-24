@@ -59,6 +59,31 @@ describe('receipt picture (screens/07 AC 2)', () => {
     expect(rows.every((r) => r.height > 0)).toBe(true);
   });
 
+  it('draws rules as solid full-width rows with thicker emphasis', () => {
+    const rows = receiptRows(
+      [
+        { t: 'rule', char: '-' },
+        { t: 'rule', char: '=' },
+      ],
+      { dots: 576, charsPerLine: 48, itemLayout: 'columns', logo: null },
+    );
+    expect(rows[0]).toMatchObject({ kind: 'rule', char: '-' });
+    expect(rows[1]).toMatchObject({ kind: 'rule', char: '=' });
+    const thin = rows[0];
+    const thick = rows[1];
+    if (thin?.kind !== 'rule' || thick?.kind !== 'rule')
+      throw new Error('no rule rows');
+    expect(thick.thickness).toBeGreaterThan(thin.thickness);
+    expect(
+      receiptRows([{ t: 'rule', char: '-' }], {
+        dots: 576,
+        charsPerLine: 48,
+        itemLayout: 'columns',
+        logo: null,
+      })[0]?.kind,
+    ).toBe('rule');
+  });
+
   it('keeps an RGBA shop logo in colour on the shared receipt image', () => {
     const rows = receiptRows([{ t: 'logo' }], {
       dots: 8,
@@ -145,6 +170,8 @@ describe('receipt picture (screens/07 AC 2)', () => {
       ['2', 396, 'right', 'ltr', 60],
       ['Rs 900', 576, 'right', 'ltr', 180],
     ]);
+    expect(calls[0]?.font).toContain('Noto Naskh Arabic UI');
+    expect(calls[1]?.font).toContain('Inter');
   });
 
   it('draws the Urdu 80 mm header in name/qty/amount columns', async () => {

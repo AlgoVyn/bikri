@@ -8,6 +8,7 @@ import {
   prepareLogoColor,
   scaleToFit,
   scaleToFitColor,
+  solidRule,
 } from './raster.ts';
 import type { RasterSource } from './types.ts';
 
@@ -24,6 +25,21 @@ function gray(
   }
   return { width, height, data, format: 'gray' };
 }
+
+describe('solidRule', () => {
+  it('fills every row to the print width and pads partial bytes white', () => {
+    expect(solidRule(10, '-')).toEqual({
+      widthBytes: 2,
+      height: 2,
+      data: Uint8Array.from([0xff, 0xc0, 0xff, 0xc0]),
+    });
+    expect(solidRule(8, '=')).toEqual({
+      widthBytes: 1,
+      height: 4,
+      data: Uint8Array.from([0xff, 0xff, 0xff, 0xff]),
+    });
+  });
+});
 
 describe('packMono', () => {
   it('packs a known 16×2 bitmap MSB-first, 1 = black', () => {

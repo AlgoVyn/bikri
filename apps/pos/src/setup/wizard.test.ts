@@ -71,4 +71,101 @@ describe('setup step 3 helpers', () => {
     expect(hidden).not.toContain('Samsung A15 4/128');
     expect(hidden).toContain('Subtotal (1 item)');
   });
+
+  it('includes the table header in both 80 mm and 58 mm previews', () => {
+    const base = {
+      name: 'Shop',
+      address: 'Hall Road',
+      phone: '+923001234567',
+      header: '',
+      footer: 'Thanks',
+      tax_rate_bp: 0,
+      inclusive: false,
+    };
+    const wide = previewBlocks(base);
+    expect(
+      wide.find((block) => block.t === 'text' && block.cells?.length === 3),
+    ).toMatchObject({
+      cells: [
+        { text: 'ITEM' },
+        { text: 'QTY', align: 'end' },
+        { text: 'AMOUNT', align: 'end' },
+      ],
+    });
+    const narrow = previewBlocks(base, 'en', 'stacked', 32);
+    expect(narrow).toContainEqual({
+      t: 'pair',
+      left: 'ITEM',
+      right: 'AMOUNT',
+      bold: true,
+    });
+  });
+
+  it('shows You saved and warranty in the preview only when enabled', () => {
+    const base = {
+      name: 'Shop',
+      address: 'Hall Road',
+      phone: '+923001234567',
+      header: '',
+      footer: 'Thanks',
+      tax_rate_bp: 0,
+      inclusive: false,
+      show_you_saved: true,
+      print_warranty: true,
+    };
+    const shown = previewBlocks(base);
+    expect(shown).toContainEqual({
+      t: 'pair',
+      left: 'You saved',
+      right: 'Rs 2,000',
+    });
+    expect(
+      shown.some(
+        (block) => block.t === 'text' && block.text.startsWith('Warranty: '),
+      ),
+    ).toBe(true);
+    const hidden = previewBlocks({
+      ...base,
+      show_you_saved: false,
+      print_warranty: false,
+    });
+    expect(
+      hidden.some((block) => block.t === 'pair' && block.left === 'You saved'),
+    ).toBe(false);
+    expect(
+      hidden.some(
+        (block) => block.t === 'text' && block.text.startsWith('Warranty: '),
+      ),
+    ).toBe(false);
+    const hiddenBundle = previewBlocks({
+      ...base,
+      show_bundle_items: false,
+      print_warranty: true,
+    });
+    expect(
+      hiddenBundle.some(
+        (block) => block.t === 'text' && block.text.startsWith('Warranty: '),
+      ),
+    ).toBe(true);
+  });
+
+  it('drops the bold bundle header when bundle items are hidden', () => {
+    const base = {
+      name: 'Shop',
+      address: 'Hall Road',
+      phone: '+923001234567',
+      header: '',
+      footer: 'Thanks',
+      tax_rate_bp: 0,
+      inclusive: false,
+    };
+    const bundle = (blocks: ReturnType<typeof previewBlocks>) =>
+      blocks.find(
+        (block) => block.t === 'item' && block.name === 'Starter Pack',
+      );
+    expect(bundle(previewBlocks(base))).toMatchObject({ bold: true });
+    expect(
+      bundle(previewBlocks({ ...base, show_bundle_items: false })),
+    ).toMatchObject({ bold: false });
+  });
 });

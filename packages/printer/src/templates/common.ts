@@ -198,6 +198,16 @@ export function pushReceiptItems(
       text: formatColumnHeader(labels, charsPerLine),
       nowrap: true,
       cells: columnHeaderCells(labels),
+      bold: true,
+    });
+  } else {
+    // Stacked 58 mm has no qty column (qty sits on the item's second line),
+    // but still labels the item and amount columns.
+    blocks.push({
+      t: 'pair',
+      left: labels.item,
+      right: labels.amount,
+      bold: true,
     });
   }
   const money = (paisa: number): string =>
@@ -217,19 +227,29 @@ export function pushReceiptItems(
       const bundleQty = line.bundleQty ?? group[0]?.bundleQty ?? 1;
       // The component nets are already the total for every bundle in the group;
       // multiplying them by bundleQty again doubled the fallback header.
+      const bundleUnit = line.bundlePrice ?? null;
       const bundleTotal =
-        line.bundlePrice != null
-          ? line.bundlePrice * bundleQty
+        bundleUnit != null
+          ? bundleUnit * bundleQty
           : group.reduce((sum, component) => sum + component.net, 0);
+      const breakdown =
+        bundleUnit != null
+          ? `    ${bundleQty} x ${formatReceiptNumber(bundleUnit, shop.numberGrouping)}`
+          : `    ${bundleQty}`;
+      const showBundleItems = shop.showBundleItems !== false;
       blocks.push({
         t: 'item',
         name: (line.bundleName ?? '').trim(),
         qty: `${bundleQty}`,
         amount: money(bundleTotal),
-        breakdown: ` ${bundleQty}`,
-        bold: true,
+        // Same qty x price line on 58 mm (breakdown) and 80 mm (detail),
+        // even when component rows are hidden.
+        breakdown,
+        detail: bundleUnit != null ? breakdown.trimStart() : undefined,
+        // The bold header marks the component group; hide it with the children.
+        bold: showBundleItems,
       });
-      if (shop.showBundleItems !== false) {
+      if (showBundleItems) {
         for (const component of group) {
           pushBundleComponent(
             blocks,
@@ -247,19 +267,14 @@ export function pushReceiptItems(
       line.discount > 0
         ? ` -${formatReceiptNumber(line.discount, shop.numberGrouping)}`
         : '';
-    const showDetail = line.discount > 0 || line.qtyMilli !== 1000;
-    const detail = showDetail
-      ? `${money(line.unitPrice)} ${labels.each}${
-          line.discount > 0 ? ` - ${labels.less} ${money(line.discount)}` : ''
-        }`
-      : undefined;
+    const breakdown = `    ${qty} x ${unitNumber}${discount}`;
     blocks.push({
       t: 'item',
       name: line.name.trim(),
       qty,
       amount: money(line.net),
-      breakdown: ` ${qty} x ${unitNumber}${discount}`,
-      detail,
+      breakdown,
+      detail: breakdown.trimStart(),
     });
   }
 }

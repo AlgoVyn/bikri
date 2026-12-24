@@ -477,7 +477,7 @@ describe('transports (06 §10)', () => {
     ).toBe(false);
   });
 
-  it('loads the JetBrains Mono face before rasterising', async () => {
+  it('loads the Inter face before rasterising', async () => {
     const loads: string[] = [];
     const doc = {
       fonts: {
@@ -488,9 +488,7 @@ describe('transports (06 §10)', () => {
       },
     } as unknown as Document;
     await prepareRasterFonts(doc);
-    expect(
-      loads.filter((font) => font.includes('JetBrains Mono')),
-    ).toHaveLength(2);
+    expect(loads.filter((font) => font.includes('Inter'))).toHaveLength(2);
   });
 
   it('timeout → TIMEOUT; claim refused → PERMISSION; cable out → DISCONNECTED; the sale is kept', async () => {

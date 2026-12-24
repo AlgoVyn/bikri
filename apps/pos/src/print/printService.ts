@@ -102,6 +102,7 @@ export function encodeFor(
     logo: printer.print_logo === false ? null : options.logo,
     renderer: options.renderer,
     language: options.language ?? 'en',
+    raster: printer.raster !== false,
   });
 }
 

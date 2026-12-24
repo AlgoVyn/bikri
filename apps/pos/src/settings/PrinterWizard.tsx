@@ -1120,7 +1120,10 @@ export function PrinterWizard({
               <YesNo
                 label={t('printer.q_urdu')}
                 value={urdu}
-                onChange={setUrdu}
+                onChange={(answer) => {
+                  setUrdu(answer);
+                  if (answer !== null) patch({ raster: answer !== 'no' });
+                }}
               />
               {urdu === 'no' ? (
                 <p className="text-small text-text-muted">

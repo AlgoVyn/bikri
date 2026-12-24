@@ -309,6 +309,50 @@ describe('ESC/POS commands (06 §3)', () => {
     ).toBeGreaterThan(0);
   });
 
+  it('draws rules as solid full-width raster lines, not ASCII dashes', () => {
+    const bytes = encodeEscPos(
+      [
+        { t: 'rule', char: '-' },
+        { t: 'rule', char: '=' },
+      ],
+      { charsPerLine: 48, dots: 576, cut: 'none' },
+    );
+    const start = indexOf(bytes, [0x1d, 0x76, 0x30, 0x00, 72, 0, 2, 0]);
+    expect(start).toBe(13);
+    // Two solid rows across all 72 bytes, then a one-line feed.
+    expect(
+      bytes.slice(start + 8, start + 8 + 144).every((b) => b === 0xff),
+    ).toBe(true);
+    expect(hex(bytes.subarray(start + 8 + 144, start + 8 + 144 + 3))).toBe(
+      '1b 64 01',
+    );
+    const double = indexOf(bytes, [0x1d, 0x76, 0x30, 0x00, 72, 0, 4, 0]);
+    expect(double).toBeGreaterThan(start);
+    expect(
+      indexOf(
+        bytes,
+        [...'---'].map((c) => c.charCodeAt(0)),
+      ),
+    ).toBe(-1);
+  });
+
+  it('falls back to PC437 box-drawing rules for rasterless printers', () => {
+    const bytes = encodeEscPos(
+      [
+        { t: 'rule', char: '-' },
+        { t: 'rule', char: '=' },
+      ],
+      { charsPerLine: 32, dots: 384, cut: 'none', raster: false },
+    );
+    expect(indexOf(bytes, [0x1d, 0x76, 0x30])).toBe(-1);
+    expect(hex(bytes.subarray(13, 13 + 33))).toBe(
+      `${Array.from({ length: 32 }, () => 'c4').join(' ')} 0a`,
+    );
+    expect(hex(bytes.subarray(13 + 33, 13 + 66 + 1))).toBe(
+      `${Array.from({ length: 32 }, () => 'cd').join(' ')} 0a`,
+    );
+  });
+
   it('writes multi-band images directly with the encodeGsV0 bytes (M17.1)', () => {
     const source: RasterSource = {
       width: 8,

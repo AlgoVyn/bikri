@@ -29,7 +29,7 @@ export type ImageOptions = {
 };
 
 const PAD = 16;
-const MONO = "'JetBrains Mono', ui-monospace, monospace";
+const SANS = "'Inter', ui-sans-serif, system-ui, sans-serif";
 const URDU = "'Noto Naskh Arabic UI', serif";
 
 type Row =
@@ -41,6 +41,12 @@ type Row =
       size: string;
       height: number;
       cells?: readonly { text: string; align?: 'start' | 'end' }[];
+    }
+  | {
+      kind: 'rule';
+      char: '-' | '=';
+      thickness: number;
+      height: number;
     }
   | { kind: 'raster'; source: RasterSource; height: number }
   | { kind: 'qr'; data: string; size: number; height: number }
@@ -57,6 +63,16 @@ export function receiptRows(blocks: Block[], options: ImageOptions): Row[] {
   })) {
     switch (c.kind) {
       case 'text': {
+        if (c.rule !== undefined) {
+          const double = c.rule === '=';
+          rows.push({
+            kind: 'rule',
+            char: c.rule,
+            thickness: Math.max(1, Math.round(line / (double ? 8 : 14))),
+            height: Math.max(6, Math.round(line * 0.9)),
+          });
+          break;
+        }
         const size = c.size ?? 'normal';
         const rtl = lineNeedsRtl(c.text);
         const scale = size === 'small' ? 0.75 : size === 'normal' ? 1 : 2;
@@ -164,7 +180,15 @@ export async function renderReceiptCanvas(
     : null;
   let y = pad;
   for (const row of rows) {
-    if (row.kind === 'raster') {
+    if (row.kind === 'rule') {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(
+        leftPad,
+        y + Math.floor((row.height - row.thickness) / 2),
+        options.dots,
+        row.thickness,
+      );
+    } else if (row.kind === 'raster') {
       const x =
         leftPad +
         Math.max(0, Math.floor((options.dots - row.source.width) / 2));
@@ -203,7 +227,7 @@ export async function renderReceiptCanvas(
         maxWidth: number,
       ): void => {
         ctx.save();
-        ctx.font = `${row.bold ? 700 : 400} ${px}px ${cellRtl ? URDU : MONO}`;
+        ctx.font = `${row.bold ? 700 : 400} ${px}px ${cellRtl ? URDU : SANS}`;
         ctx.direction = cellRtl ? 'rtl' : 'ltr';
         ctx.textAlign = cellAlign;
         if (row.size === 'double-height') {
@@ -232,7 +256,7 @@ export async function renderReceiptCanvas(
         }
       } else {
         ctx.save();
-        ctx.font = `${row.bold ? 700 : 400} ${px}px ${rtl ? URDU : MONO}`;
+        ctx.font = `${row.bold ? 700 : 400} ${px}px ${rtl ? URDU : SANS}`;
         ctx.direction = rtl ? 'rtl' : 'ltr';
         ctx.textAlign =
           row.align === 'center'
