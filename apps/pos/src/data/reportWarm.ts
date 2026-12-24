@@ -42,6 +42,7 @@ export async function warmInWorker(db: BikriDb): Promise<void> {
     timer = setTimeout(finish, WARM_TIMEOUT_MS);
     worker.postMessage({
       kind: 'report',
+      backgroundWarm: true,
       id: WARM_REQUEST_ID,
       tenantId: db.tenantId,
       range: { from: addDays(today, -(WARM_DAYS - 1)), to: today },

@@ -7,6 +7,7 @@ import type {
   SyncedRow,
 } from '@bikri/db';
 import type { Table } from 'dexie';
+import { readDataRevision, readDataRevisionIn } from './exportRevision.ts';
 import { clearReportCache } from './reportCacheKeys.ts';
 
 /**
@@ -385,69 +386,218 @@ export async function applyLedgerEntries(
   await partyBalances(src).bulkPut(next);
 }
 
-/** 02 §3.2: clear both caches and recompute them from movements and ledger entries. */
-export async function rebuildCaches(db: BikriDb): Promise<void> {
-  // A restored/snapshot shop can change any day; drop the derived report days too.
-  // Keep the delete + epoch bump in one transaction so a concurrent report/warm cannot
-  // write stale cache rows between the delete and the epoch increment.
-  await db.transaction('rw', db.kv, (tx) =>
-    clearReportCache({ table: (name) => tx.table(name) }),
-  );
-  // Two transactions, not one over four stores: the stock cache and the party cache
-  // are independent and a large restore should not block both sets of live queries
-  // for the whole rebuild. The party pass keeps one party's entries, not every row.
-  // Compute and rewrite the stock cache in one rw transaction so a concurrent sale or
-  // adjustment can never be overwritten by a stale pre-read snapshot.
+const REBUILD_PAGE = 1_000;
+const REBUILD_MAX_ATTEMPTS = 4;
+
+/** Bounded primary-key pages: each read commits before the next, so no store is held. */
+async function eachIdPage<T extends { id: string }>(
+  table: Table<T, string>,
+  visit: (rows: readonly T[]) => void,
+): Promise<void> {
+  let after = '';
+  for (;;) {
+    const page = await table
+      .where(':id')
+      .above(after)
+      .limit(REBUILD_PAGE)
+      .toArray();
+    if (page.length === 0) break;
+    visit(page);
+    after = String(page[page.length - 1]?.id ?? '');
+    if (page.length < REBUILD_PAGE) break;
+  }
+}
+
+async function readStockCache(db: BikriDb): Promise<StockLevel[]> {
+  const nextStock = new Map<string, number>();
+  await eachIdPage(db.stock_movements, (page) => {
+    for (const movement of page) {
+      const id = String(movement.product_id);
+      nextStock.set(
+        id,
+        (nextStock.get(id) ?? 0) + Number(movement.qty_delta_milli),
+      );
+    }
+  });
+  const voided = new Set<string>();
+  await eachIdPage(db.sale_voids, (page) => {
+    for (const row of page) voided.add(String(row.sale_id));
+  });
+  // The slow-mover report reads this instead of one reverse seek per product.
+  const nextLastSold = new Map<string, string>();
+  await eachIdPage(db.sale_lines, (page) => {
+    for (const line of page) {
+      if (!line.product_id || voided.has(String(line.sale_id))) continue;
+      const date = String(line.business_date ?? '');
+      if (date === '') continue;
+      const id = String(line.product_id);
+      if (date > (nextLastSold.get(id) ?? '')) nextLastSold.set(id, date);
+    }
+  });
+  return [...nextStock].map(([product_id, on_hand_milli]) => ({
+    product_id,
+    on_hand_milli,
+    last_sold_date: nextLastSold.get(product_id) ?? null,
+  }));
+}
+
+async function rebuildStockExclusive(db: BikriDb): Promise<void> {
   await db.transaction(
     'rw',
     [db.stock_levels, db.stock_movements, db.sale_lines, db.sale_voids],
-    async () => {
+    async (tx) => {
       const nextStock = new Map<string, number>();
-      await db.stock_movements.each((m) => {
-        const id = String(m.product_id);
-        nextStock.set(id, (nextStock.get(id) ?? 0) + Number(m.qty_delta_milli));
-      });
-      // The slow-mover report reads this instead of one reverse seek per product.
+      await (tx.table('stock_movements') as Table<SyncedRow, string>).each(
+        (movement) => {
+          const id = String(movement.product_id);
+          nextStock.set(
+            id,
+            (nextStock.get(id) ?? 0) + Number(movement.qty_delta_milli),
+          );
+        },
+      );
       const voided = new Set(
-        (await db.sale_voids.toArray()).map((row) => String(row.sale_id)),
+        (
+          (await (
+            tx.table('sale_voids') as Table<SyncedRow, string>
+          ).toArray()) as SyncedRow[]
+        ).map((row) => String(row.sale_id)),
       );
       const nextLastSold = new Map<string, string>();
-      await db.sale_lines.each((line) => {
-        if (!line.product_id || voided.has(String(line.sale_id))) return;
-        const date = String(line.business_date ?? '');
-        if (date === '') return;
-        const id = String(line.product_id);
-        if (date > (nextLastSold.get(id) ?? '')) nextLastSold.set(id, date);
-      });
-      await db.stock_levels.clear();
-      await db.stock_levels.bulkPut(
-        [...nextStock].map(([product_id, on_hand_milli]) => ({
+      await (tx.table('sale_lines') as Table<SyncedRow, string>).each(
+        (line) => {
+          if (!line.product_id || voided.has(String(line.sale_id))) return;
+          const date = String(line.business_date ?? '');
+          if (date === '') return;
+          const id = String(line.product_id);
+          if (date > (nextLastSold.get(id) ?? '')) nextLastSold.set(id, date);
+        },
+      );
+      const levels = tx.table('stock_levels') as Table<StockLevel, string>;
+      await levels.clear();
+      const rows: StockLevel[] = [...nextStock].map(
+        ([product_id, on_hand_milli]) => ({
           product_id,
           on_hand_milli,
           last_sold_date: nextLastSold.get(product_id) ?? null,
-        })),
+        }),
       );
+      if (rows.length > 0) await levels.bulkPut(rows);
     },
   );
-  // Let live queries and a sale written during a restore run between the two passes.
-  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+async function rebuildStockCache(db: BikriDb): Promise<void> {
+  for (let attempt = 0; attempt < REBUILD_MAX_ATTEMPTS; attempt += 1) {
+    // The revision is read before the bounded scans and checked again inside the
+    // short publish transaction. Any concurrent local/sync write advances it, so a
+    // stale snapshot is discarded and retried instead of overwriting newer caches.
+    const revision = await readDataRevision(db);
+    const rows = await readStockCache(db);
+    const published = await db.transaction(
+      'rw',
+      [db.kv, db.stock_levels],
+      async (tx) => {
+        if ((await readDataRevisionIn(tx)) !== revision) return false;
+        const levels = tx.table('stock_levels') as Table<StockLevel, string>;
+        await levels.clear();
+        if (rows.length > 0) await levels.bulkPut(rows);
+        return true;
+      },
+    );
+    if (published) return;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  // Extremely busy shop: fall back to the original exclusive transaction so the
+  // rebuild still finishes instead of starving.
+  await rebuildStockExclusive(db);
+}
+
+async function readPartyCache(db: BikriDb): Promise<PartyBalance[]> {
+  // Supplier last-delivery dates live on the party cache (V18); rebuild them from
+  // purchases rather than scanning that table on every supplier-list open.
+  const deliveries = new Map<string, string>();
+  await eachIdPage(db.purchases, (page) => {
+    for (const purchase of page) {
+      const supplierId = String(purchase.supplier_id ?? '');
+      const date = String(purchase.business_date ?? '');
+      if (supplierId === '' || date === '') continue;
+      if (date > (deliveries.get(supplierId) ?? ''))
+        deliveries.set(supplierId, date);
+    }
+  });
+  // Collect only the distinct party keys, then stream one party's entries at a time.
+  const parties = new Set<string>();
+  await eachIdPage(db.ledger_entries, (page) => {
+    for (const entry of page) {
+      const type = entry.party_type;
+      const id = entry.party_id;
+      const createdAt = entry.created_at;
+      if (
+        typeof type !== 'string' ||
+        typeof id !== 'string' ||
+        typeof createdAt !== 'number' ||
+        !Number.isFinite(createdAt)
+      )
+        continue;
+      parties.add(`${type}\u0000${id}`);
+    }
+  });
+  const balances: PartyBalance[] = [];
+  const ledger = db.ledger_entries;
+  for (const key of [...parties].sort()) {
+    const separator = key.indexOf('\u0000');
+    const type = key.slice(0, separator) as PartyType;
+    const id = key.slice(separator + 1);
+    const entries = await ledger
+      .where('[party_type+party_id+created_at]')
+      .between([type, id, -Infinity], [type, id, Infinity])
+      .toArray();
+    balances.push(
+      balanceOf(
+        type,
+        id,
+        entries,
+        type === 'supplier' ? deliveries.get(id) : undefined,
+      ),
+    );
+  }
+  // A supplier with only free deliveries has no ledger row; keep its date visible.
+  const seen = new Set(
+    balances
+      .filter((row) => row.party_type === 'supplier')
+      .map((row) => row.party_id),
+  );
+  for (const [supplierId, date] of deliveries) {
+    if (seen.has(supplierId)) continue;
+    balances.push({
+      party_type: 'supplier',
+      party_id: supplierId,
+      balance: 0,
+      last_activity_at: 0,
+      oldest_unpaid_at: null,
+      last_payment_at: null,
+      last_delivery_date: date,
+    });
+  }
+  return balances;
+}
+
+async function rebuildPartyExclusive(db: BikriDb): Promise<void> {
   await db.transaction(
     'rw',
     [db.party_balances, db.ledger_entries, db.purchases],
-    async () => {
-      // Supplier last-delivery dates live on the party cache (V18); rebuild them from
-      // purchases rather than scanning that table on every supplier-list open.
+    async (tx) => {
       const deliveries = new Map<string, string>();
-      await db.purchases.each((purchase) => {
-        const supplierId = String(purchase.supplier_id ?? '');
-        const date = String(purchase.business_date ?? '');
-        if (supplierId === '' || date === '') return;
-        if (date > (deliveries.get(supplierId) ?? ''))
-          deliveries.set(supplierId, date);
-      });
-      await db.party_balances.clear();
-      // The index is ordered by party then time, so a party's entries are contiguous.
-      // Flush one party at a time instead of retaining every ledger row in a Map.
+      await (tx.table('purchases') as Table<SyncedRow, string>).each(
+        (purchase) => {
+          const supplierId = String(purchase.supplier_id ?? '');
+          const date = String(purchase.business_date ?? '');
+          if (supplierId === '' || date === '') return;
+          if (date > (deliveries.get(supplierId) ?? ''))
+            deliveries.set(supplierId, date);
+        },
+      );
       const balances: PartyBalance[] = [];
       let currentType: PartyType | null = null;
       let currentId = '';
@@ -465,7 +615,7 @@ export async function rebuildCaches(db: BikriDb): Promise<void> {
             ),
           );
       };
-      await db.ledger_entries
+      await (tx.table('ledger_entries') as Table<SyncedRow, string>)
         .orderBy('[party_type+party_id+created_at]')
         .each((entry) => {
           const type = entry.party_type as PartyType;
@@ -479,7 +629,6 @@ export async function rebuildCaches(db: BikriDb): Promise<void> {
           current.push(entry);
         });
       flush();
-      // A supplier with only free deliveries has no ledger row; keep its date visible.
       const seen = new Set(
         balances
           .filter((row) => row.party_type === 'supplier')
@@ -497,9 +646,55 @@ export async function rebuildCaches(db: BikriDb): Promise<void> {
           last_delivery_date: date,
         });
       }
-      await db.party_balances.bulkPut(balances);
+      const target = tx.table('party_balances') as Table<
+        PartyBalance,
+        [PartyType, string]
+      >;
+      await target.clear();
+      if (balances.length > 0) await target.bulkPut(balances);
     },
   );
+}
+
+async function rebuildPartyCache(db: BikriDb): Promise<void> {
+  for (let attempt = 0; attempt < REBUILD_MAX_ATTEMPTS; attempt += 1) {
+    const revision = await readDataRevision(db);
+    const balances = await readPartyCache(db);
+    const published = await db.transaction(
+      'rw',
+      [db.kv, db.party_balances],
+      async (tx) => {
+        if ((await readDataRevisionIn(tx)) !== revision) return false;
+        const target = tx.table('party_balances') as Table<
+          PartyBalance,
+          [PartyType, string]
+        >;
+        await target.clear();
+        if (balances.length > 0) await target.bulkPut(balances);
+        return true;
+      },
+    );
+    if (published) return;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  await rebuildPartyExclusive(db);
+}
+
+/** 02 §3.2: clear both caches and recompute them from movements and ledger entries. */
+export async function rebuildCaches(db: BikriDb): Promise<void> {
+  // A restored/snapshot shop can change any day; drop the derived report days too.
+  // Keep the delete + epoch bump in one transaction so a concurrent report/warm cannot
+  // write stale cache rows between the delete and the epoch increment.
+  await db.transaction('rw', db.kv, (tx) =>
+    clearReportCache({ table: (name) => tx.table(name) }),
+  );
+  // Bounded reads happen outside the long write transaction; a revision check and
+  // retry keeps concurrent sales/voids/pulls from being overwritten. The stock and
+  // party passes stay separate so neither holds both sets of live-query stores.
+  await rebuildStockCache(db);
+  // Let live queries and a sale written during the reads run between the two passes.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await rebuildPartyCache(db);
 }
 
 /**

@@ -7,10 +7,13 @@ import { i18n, initI18n } from '../i18n/i18n.ts';
 import { ledgerContext, saveNewProduct } from './catalog.ts';
 import {
   addDays,
+  type ReportSaleAggregateCache,
   reportBundle,
   reportDays,
   slowMoversReport,
 } from './reportBundle.ts';
+import { dateRuns } from './reportCache.ts';
+import { reportDayKey } from './reportCacheKeys.ts';
 import { reportCsv, reportTotal } from './reportCsv.ts';
 import { completeSale } from './sale.ts';
 import { dropTestDbs } from './testDb.ts';
@@ -1680,5 +1683,644 @@ describe('report tabs (screens/16)', () => {
       overTotal: 1000,
     });
     expect(bundle.dayCloses.rows).toHaveLength(2);
+  });
+});
+
+describe('per-tab report detail', () => {
+  async function tiedProducts(prefix: string) {
+    const db = await readyDb(prefix);
+    await addShop(db, { timezone: TZ, created_at: NOW - 11 * 86_400_000 });
+    const range = { from: addDays(TODAY, -10), to: TODAY };
+    const days = reportDays(range.from, range.to);
+    const keys = days.map((_, i) => String(i).padStart(2, '0'));
+    for (const [i, date] of days.entries()) {
+      const key = String(i).padStart(2, '0');
+      const base = {
+        business_date: date,
+        created_at: NOW - (10 - i) * 86_400_000,
+      };
+      await db.categories.add({ ...row, id: key, name_en: key });
+      await db.products.add({
+        ...row,
+        id: key,
+        name_en: key,
+        sku: key,
+        brand: key,
+        category_id: key,
+        track_stock: 0,
+        unit: 'pc',
+        price: 12500,
+      });
+      await db.sales.add({
+        ...base,
+        id: key,
+        staff_id: key,
+        device_id: 'dev-1',
+        status: 'paid',
+        total: 12500,
+      });
+      await db.sale_lines.add({
+        ...base,
+        id: key,
+        sale_id: key,
+        product_id: key,
+        qty_milli: 1000,
+        unit_cost_snapshot: 6000,
+        net: 12500,
+      });
+    }
+    const options = {
+      now: NOW,
+      today: TODAY,
+      timeZone: TZ,
+      detail: ['products', 'staff'] as const,
+      slowMovers: false,
+    };
+    return { db, range, days, keys, options };
+  }
+
+  it('keeps tied rankings and CSV rows stable when cached dates change', async () => {
+    const { db, range, days, keys, options } =
+      await tiedProducts('report-ties');
+    const read = () => reportBundle(db, range, options);
+    const cold = await read();
+    const warm = await read();
+    await db.kv.bulkDelete(days.slice(1).map(reportDayKey));
+    const partial = await read();
+    for (const bundle of [cold, warm, partial]) {
+      const { bestByQty, bestByRevenue, bestByProfit, categories, brands } =
+        bundle.products;
+      for (const ranking of [bestByQty, bestByRevenue, bestByProfit]) {
+        expect(ranking.map((item) => item.key)).toEqual(keys.slice(0, 10));
+      }
+      for (const rows of [bundle.products.rows, categories, brands]) {
+        expect(rows.map((item) => item.key)).toEqual(keys);
+      }
+      expect(bundle.staff.map((item) => item.staffId)).toEqual(keys);
+      expect(reportCsv('products', bundle)).toEqual(
+        reportCsv('products', cold),
+      );
+    }
+  });
+
+  it('does not double count a cached date when a later read fails and is retried', async () => {
+    const { db, range, days, options } = await tiedProducts('report-retry');
+    const expected = await reportBundle(db, range, options);
+    // Summary reads the middle days. Detail must fill two separate runs.
+    await db.kv.bulkDelete(days.slice(1, -1).map(reportDayKey));
+    const shared = { ...options, saleAggregateCache: {} };
+    await reportBundle(db, range, { ...shared, summaryOnly: true });
+    const where = db.sales.where.bind(db.sales);
+    const reads = vi
+      .spyOn(db.sales, 'where')
+      .mockImplementationOnce(where)
+      .mockImplementationOnce(() => {
+        throw new Error('interrupted');
+      });
+    try {
+      await expect(reportBundle(db, range, shared)).rejects.toThrow(
+        'interrupted',
+      );
+    } finally {
+      reads.mockRestore();
+    }
+    expect(await reportBundle(db, range, shared)).toEqual(expected);
+  });
+
+  it('computes only the requested detail section while sharing the same summary', async () => {
+    const db = await sample('report-sections');
+    const range = { from: TODAY, to: TODAY };
+    const options = { now: NOW, today: TODAY, timeZone: TZ };
+    const full = await reportBundle(db, range, options);
+    const empty = await reportBundle(db, range, { ...options, detail: [] });
+    const props = {
+      products: 'products',
+      stock: 'stock',
+      udhaar: 'udhaar',
+      staff: 'staff',
+      day_closes: 'dayCloses',
+      expenses: 'expenses',
+    } as const;
+    for (const [section, prop] of Object.entries(props)) {
+      const bundle = await reportBundle(db, range, {
+        ...options,
+        detail: [section as keyof typeof props],
+      });
+      expect(bundle.summary).toEqual(full.summary);
+      expect(bundle[prop]).toEqual(full[prop]);
+      for (const [otherSection, otherProp] of Object.entries(props)) {
+        if (otherSection === section) continue;
+        expect(bundle[otherProp]).toEqual(empty[otherProp]);
+      }
+      expect(bundle.taxEnabled).toBe(full.taxEnabled);
+    }
+  });
+
+  it('reuses one sale aggregate pass across Products and Staff', async () => {
+    const db = await sample('report-detail-reuse');
+    const range = { from: YESTERDAY, to: TODAY };
+    const options = { now: NOW, today: TODAY, timeZone: TZ, slowMovers: false };
+    const full = await reportBundle(db, range, options);
+    const cache: ReportSaleAggregateCache = {};
+    const products = await reportBundle(db, range, {
+      ...options,
+      detail: ['products'],
+      saleAggregateCache: cache,
+    });
+    expect(products.products).toEqual(full.products);
+    expect(cache.value).toBeDefined();
+
+    const originalSalesWhere = db.sales.where.bind(db.sales);
+    const originalLinesWhere = db.sale_lines.where.bind(db.sale_lines);
+    const originalRefundsWhere = db.refunds.where.bind(db.refunds);
+    const originalRefundLinesWhere = db.refund_lines.where.bind(
+      db.refund_lines,
+    );
+    const blocked = () => {
+      throw new Error('re-scanned sales data for the same range');
+    };
+    db.sales.where = blocked as unknown as typeof db.sales.where;
+    db.sale_lines.where = blocked as unknown as typeof db.sale_lines.where;
+    db.refunds.where = blocked as unknown as typeof db.refunds.where;
+    db.refund_lines.where = blocked as unknown as typeof db.refund_lines.where;
+    try {
+      const staff = await reportBundle(db, range, {
+        ...options,
+        detail: ['staff'],
+        saleAggregateCache: cache,
+      });
+      expect(staff.staff).toEqual(full.staff);
+      expect(staff.summary).toEqual(full.summary);
+    } finally {
+      db.sales.where = originalSalesWhere;
+      db.sale_lines.where = originalLinesWhere;
+      db.refunds.where = originalRefundsWhere;
+      db.refund_lines.where = originalRefundLinesWhere;
+    }
+  });
+
+  it('builds cold detail aggregates from the same bounded reads as the summary', async () => {
+    const db = await readyDb('report-detail-cold-share');
+    await addShop(db, {
+      timezone: TZ,
+      created_at: NOW - 35 * 86_400_000,
+    });
+    const range = { from: addDays(TODAY, -29), to: TODAY };
+    const where = vi.spyOn(db.sale_lines, 'where');
+    const bundle = await reportBundle(db, range, {
+      now: NOW,
+      today: TODAY,
+      timeZone: TZ,
+      detail: ['products'],
+      slowMovers: false,
+    });
+    expect(bundle.summary.bills).toBe(0);
+    // One line query per missing-day run; the separate aggregate month scan is skipped.
+    expect(where).toHaveBeenCalledTimes(
+      dateRuns(reportDays(range.from, range.to)).length,
+    );
+  });
+
+  it('accumulates missing days and reads only cached dates for detail on partial caches', async () => {
+    const db = await readyDb('report-detail-partial-cache');
+    await addShop(db, {
+      timezone: TZ,
+      created_at: NOW - 40 * 86_400_000,
+    });
+    const dayCount = 30;
+    const dates = Array.from({ length: dayCount }, (_, index) =>
+      addDays(TODAY, -(dayCount - 1 - index)),
+    );
+    const sales: SyncedRow[] = [];
+    const lines: SyncedRow[] = [];
+    for (let index = 0; index < dayCount; index += 1) {
+      const date = dates[index] as string;
+      const saleId = `sale-p-${index}`;
+      const at = NOW - (dayCount - index) * 1000;
+      sales.push({
+        id: saleId,
+        invoice_no: `A-P-${index}`,
+        invoice_seq: index + 1,
+        branch_id: 'br-1',
+        device_id: index % 2 === 0 ? 'dev-1' : 'dev-2',
+        staff_id: 'st-1',
+        customer_id: null,
+        business_date: date,
+        created_at: at,
+        line_count: 1,
+        items_qty_milli: 1000,
+        gross_total: 10000,
+        item_discount_total: 0,
+        subtotal: 10000,
+        bill_discount_type: null,
+        bill_discount_value: 0,
+        bill_discount: 0,
+        bundle_discount_total: 0,
+        tax_rate_bp: 0,
+        tax: 0,
+        tax_inclusive: 0,
+        rounding: 0,
+        total: 10000,
+        paid_total: 10000,
+        udhaar_amount: 0,
+        cash_tendered: 10000,
+        change_given: 0,
+        status: 'paid',
+        replaces_sale_id: null,
+        note: '',
+      } as SyncedRow);
+      lines.push({
+        id: `line-p-${index}`,
+        sale_id: saleId,
+        line_no: 1,
+        product_id: 'prod-p',
+        business_date: date,
+        name_snapshot: 'Item',
+        sku_snapshot: 'SKU',
+        qty_milli: 1000,
+        unit_price: 10000,
+        gross: 10000,
+        discount_type: null,
+        discount_value: 0,
+        discount: 0,
+        net: 10000,
+        bill_discount_alloc: 0,
+        tax_alloc: 0,
+        rounding_alloc: 0,
+        unit_cost_snapshot: 5000,
+        below_cost: 0,
+        serial: null,
+        warranty_until: null,
+        created_at: at,
+      } as SyncedRow);
+    }
+    await db.products.add({
+      id: 'prod-p',
+      name_en: 'Item',
+      name_ur: '',
+      sku: 'SKU',
+      unit: 'pc',
+      price: 10000,
+      avg_cost: 5000,
+      track_stock: 0,
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      rev: 1,
+    } as never);
+    await db.sales.bulkAdd(sales);
+    await db.sale_lines.bulkAdd(lines);
+    // Same line refunded twice in different 14-day windows (one 400/1000, then 300/1000).
+    const refund1Date = dates[4] as string;
+    const refund2Date = dates[17] as string;
+    await db.refunds.bulkAdd([
+      {
+        id: 'refund-p-1',
+        sale_id: 'sale-p-0',
+        kind: 'partial',
+        reason: 'first',
+        method: 'cash',
+        amount: 4000,
+        udhaar_part: 0,
+        branch_id: 'br-1',
+        device_id: 'dev-1',
+        staff_id: 'st-1',
+        business_date: refund1Date,
+        created_at: NOW - 1000,
+      },
+      {
+        id: 'refund-p-2',
+        sale_id: 'sale-p-0',
+        kind: 'partial',
+        reason: 'second',
+        method: 'cash',
+        amount: 3000,
+        udhaar_part: 0,
+        branch_id: 'br-1',
+        device_id: 'dev-1',
+        staff_id: 'st-1',
+        business_date: refund2Date,
+        created_at: NOW - 900,
+      },
+    ] as never);
+    await db.refund_lines.bulkAdd([
+      {
+        id: 'rl-p-1',
+        refund_id: 'refund-p-1',
+        sale_line_id: 'line-p-0',
+        qty_milli: 400,
+        business_date: refund1Date,
+        created_at: NOW - 1000,
+      },
+      {
+        id: 'rl-p-2',
+        refund_id: 'refund-p-2',
+        sale_line_id: 'line-p-0',
+        qty_milli: 300,
+        business_date: refund2Date,
+        created_at: NOW - 900,
+      },
+    ] as never);
+
+    const range = { from: dates[0] as string, to: TODAY };
+    const options = { now: NOW, today: TODAY, timeZone: TZ, slowMovers: false };
+    const full = await reportBundle(db, range, options);
+    const devRange = { ...range, deviceId: 'dev-1' };
+    const fullDev = await reportBundle(db, devRange, options);
+
+    const cacheToday = async () => {
+      await db.kv.where('key').startsWith('report_day:').delete();
+      await reportBundle(
+        db,
+        { from: TODAY, to: TODAY },
+        { ...options, summaryOnly: true },
+      );
+    };
+    const reads = { queries: 0, rows: 0, bulkRows: 0 };
+    const originalWhere = db.sale_lines.where.bind(db.sale_lines);
+    const originalBulkGet = db.sale_lines.bulkGet.bind(db.sale_lines);
+    db.sale_lines.where = ((index: string) => {
+      const collection = originalWhere(index);
+      return {
+        between: (...args: [string, string, boolean, boolean]) => ({
+          toArray: async () => {
+            const rows = await collection.between(...args).toArray();
+            reads.queries += 1;
+            reads.rows += rows.length;
+            return rows;
+          },
+        }),
+      } as unknown as typeof collection;
+    }) as typeof db.sale_lines.where;
+    db.sale_lines.bulkGet = (async (
+      ...args: Parameters<typeof originalBulkGet>
+    ) => {
+      const rows = await originalBulkGet(...args);
+      reads.bulkRows += rows.filter((row) => row !== undefined).length;
+      return rows;
+    }) as typeof db.sale_lines.bulkGet;
+
+    const check = async (
+      selectedRange: typeof range | typeof devRange,
+      expected: typeof full,
+      summaryFirst = false,
+    ) => {
+      await cacheToday();
+      reads.queries = 0;
+      reads.rows = 0;
+      reads.bulkRows = 0;
+      const saleAggregateCache: ReportSaleAggregateCache = {};
+      if (summaryFirst) {
+        const summary = await reportBundle(db, selectedRange, {
+          ...options,
+          summaryOnly: true,
+          saleAggregateCache,
+        });
+        expect(summary.summary).toEqual(expected.summary);
+        expect(reads.rows).toBe(dayCount - 1);
+      }
+      const partial = await reportBundle(db, selectedRange, {
+        ...options,
+        detail: ['products', 'staff'],
+        saleAggregateCache,
+      });
+      expect(partial.summary).toEqual(expected.summary);
+      expect(partial.products).toEqual(expected.products);
+      expect(partial.staff).toEqual(expected.staff);
+      // 3 missing-day summary runs + 1 cached day; each sale line read once, plus
+      // the two refund runs' original-line lookups.
+      expect(reads).toEqual({ queries: 4, rows: dayCount, bulkRows: 2 });
+    };
+    try {
+      await check(range, full);
+      await check(devRange, fullDev);
+      await check(range, full, true);
+      await check(devRange, fullDev, true);
+    } finally {
+      db.sale_lines.where = originalWhere;
+      db.sale_lines.bulkGet = originalBulkGet;
+    }
+  });
+});
+
+describe('per-tab detail edge cases', () => {
+  it('aggregates bundle lines, cross-month refunds, orphan lines and expense reversals', async () => {
+    const db = await readyDb('report-detail-edges');
+    await addShop(db, { timezone: TZ });
+    const at = (hour: number, day = 15) => Date.UTC(2026, 9, day, 9 + hour);
+    const sale = (
+      id: string,
+      date: string,
+      total: number,
+      extra: Record<string, unknown> = {},
+    ) =>
+      ({
+        id,
+        invoice_no: `A-A-${id}`,
+        invoice_seq: 1,
+        branch_id: 'br-1',
+        device_id: 'dev-1',
+        staff_id: 'st-1',
+        customer_id: null,
+        business_date: date,
+        created_at: at(0),
+        line_count: 1,
+        items_qty_milli: 1000,
+        gross_total: total,
+        item_discount_total: 0,
+        subtotal: total,
+        bill_discount_type: null,
+        bill_discount_value: 0,
+        bill_discount: 0,
+        bundle_discount_total: 0,
+        tax_rate_bp: 0,
+        tax: 0,
+        tax_inclusive: 0,
+        rounding: 0,
+        total,
+        paid_total: total,
+        udhaar_amount: 0,
+        cash_tendered: total,
+        change_given: 0,
+        status: 'paid',
+        replaces_sale_id: null,
+        note: '',
+        ...extra,
+      }) as SyncedRow;
+    const line = (
+      id: string,
+      saleId: string,
+      date: string,
+      net: number,
+      extra: Record<string, unknown> = {},
+    ) =>
+      ({
+        id,
+        sale_id: saleId,
+        line_no: 1,
+        product_id: 'p1',
+        business_date: date,
+        name_snapshot: 'Item',
+        sku_snapshot: 'SKU',
+        qty_milli: 1000,
+        unit_price: net,
+        gross: net,
+        discount_type: null,
+        discount_value: 0,
+        discount: 0,
+        net,
+        bill_discount_alloc: 0,
+        tax_alloc: 0,
+        rounding_alloc: 0,
+        unit_cost_snapshot: 500,
+        below_cost: 0,
+        serial: null,
+        warranty_until: null,
+        created_at: at(1),
+        ...extra,
+      }) as SyncedRow;
+    await db.sales.bulkAdd([
+      sale('s-oct', '2026-10-15', 10000),
+      sale('s-sep', '2026-09-10', 5000, {
+        staff_id: 'st-2',
+        created_at: at(0, 10),
+      }),
+    ] as never);
+    await db.sale_lines.bulkAdd([
+      line('l-oct', 's-oct', '2026-10-15', 8000, {
+        bundle_id: 'b1',
+        bundle_group: 'g1',
+        bundle_qty: 1000,
+        bundle_discount: 500,
+        discount: 2000,
+      }),
+      line('l-oct-2', 's-oct', '2026-10-15', 2000, {
+        product_id: 'p2',
+        unit_cost_snapshot: 100,
+      }),
+      line('l-sep', 's-sep', '2026-09-10', 5000),
+      line('l-orphan', 'missing-sale', '2026-10-15', 100),
+    ] as never);
+    await db.refunds.bulkAdd([
+      {
+        id: 'r-oct',
+        sale_id: 's-oct',
+        business_date: '2026-10-20',
+        created_at: at(2, 20),
+        amount: 1500,
+        udhaar_part: 500,
+        method: 'cash',
+        staff_id: 'st-1',
+        device_id: 'dev-1',
+        branch_id: 'br-1',
+        kind: 'partial',
+        reason: 'test',
+      },
+      {
+        id: 'r-sep',
+        sale_id: 's-oct',
+        business_date: '2026-09-20',
+        created_at: at(2, 10),
+        amount: 500,
+        udhaar_part: 0,
+        method: 'cash',
+        staff_id: 'st-1',
+        device_id: 'dev-1',
+        branch_id: 'br-1',
+        kind: 'partial',
+        reason: 'earlier month',
+      },
+    ] as never);
+    await db.refund_lines.bulkAdd([
+      {
+        id: 'rl-oct',
+        refund_id: 'r-oct',
+        sale_line_id: 'l-oct',
+        qty_milli: 500,
+        business_date: '2026-10-20',
+        created_at: at(2, 20),
+      },
+      {
+        id: 'rl-sep',
+        refund_id: 'r-sep',
+        sale_line_id: 'l-oct',
+        qty_milli: 250,
+        business_date: '2026-09-20',
+        created_at: at(2, 10),
+      },
+      {
+        id: 'rl-missing',
+        refund_id: 'r-oct',
+        sale_line_id: 'missing-line',
+        qty_milli: 100,
+        business_date: '2026-10-20',
+        created_at: at(2, 20),
+      },
+      {
+        id: 'rl-orphan',
+        refund_id: 'r-oct',
+        sale_line_id: 'l-orphan',
+        qty_milli: 100,
+        business_date: '2026-10-20',
+        created_at: at(2, 20),
+      },
+    ] as never);
+    await db.expenses.bulkAdd([
+      {
+        id: 'e1',
+        business_date: '2026-10-15',
+        amount: 3000,
+        category_id: 'ec-1',
+        method: 'cash',
+        payee: 'Shop',
+        note: 'Supplies',
+        reverses_id: null,
+        device_id: 'dev-1',
+        branch_id: 'br-1',
+        staff_id: 'st-1',
+        created_at: at(3),
+      },
+      {
+        id: 'e2',
+        business_date: '2026-10-16',
+        amount: 1000,
+        category_id: 'missing-cat',
+        reverses_id: 'e1',
+        device_id: 'dev-1',
+        branch_id: 'br-1',
+        staff_id: 'st-1',
+        created_at: at(4),
+      },
+    ] as never);
+    const range = { from: '2026-10-01', to: '2026-10-31' };
+    const options = {
+      now: Date.UTC(2026, 9, 31, 9),
+      today: '2026-10-31',
+      timeZone: TZ,
+      slowMovers: false,
+    };
+    const products = await reportBundle(db, range, {
+      ...options,
+      detail: ['products'],
+    });
+    expect(products.products.rows.map((row) => row.productId)).toContain('p1');
+    expect(products.staff).toEqual([]);
+
+    const staff = await reportBundle(db, range, {
+      ...options,
+      detail: ['staff'],
+    });
+    expect(staff.staff.map((row) => row.staffId)).toContain('st-1');
+    expect(staff.products.rows).toEqual([]);
+
+    const expenses = await reportBundle(db, range, {
+      ...options,
+      detail: ['expenses'],
+    });
+    expect(expenses.expenses.entries).toHaveLength(2);
+    expect(expenses.expenses.total).toBe(2000);
+    expect(
+      expenses.expenses.entries.find((entry) => entry.id === 'e2')?.category,
+    ).toBeNull();
   });
 });

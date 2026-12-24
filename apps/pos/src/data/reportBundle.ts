@@ -10,7 +10,11 @@ import {
 } from '@bikri/core';
 import type { BikriDb, MasterRow, StockLevel, SyncedRow } from '@bikri/db';
 import { byIds, rowsAnyOfChunked } from './bulk.ts';
-import { ensureReportDays } from './reportCache.ts';
+import {
+  type EnsureReportDaysOptions,
+  ensureReportDays,
+  type ReportDayRun,
+} from './reportCache.ts';
 import {
   clampReportRange,
   firstBusinessDay,
@@ -261,11 +265,58 @@ export type ReportOptions = {
    * report cache and skipping stock and party scans.
    */
   summaryOnly?: boolean;
+  /**
+   * Detail sections to compute with the summary. Defaults to all sections; a tab asks
+   * only for the section it shows, so its cold load does not scan unrelated data.
+   */
+  detail?: readonly ReportDetailSection[];
+  /**
+   * Worker-scoped holder shared by Products and Staff requests for the same range and
+   * data version, so the sale/line aggregation runs once instead of once per tab.
+   */
+  saleAggregateCache?: ReportSaleAggregateCache;
   /** Defaults to true; the Reports tabs other than Products set false. */
   slowMovers?: boolean;
   /** Return only the slow-mover rows, without cloning the whole report bundle. */
   slowMoversOnly?: boolean;
 };
+
+export type ReportSaleAggregates = {
+  productAgg: Map<string, ProductAgg>;
+  staffAgg: Map<string, StaffReportRow>;
+};
+
+export type ReportSaleAggregateCache = {
+  value?: ReportSaleAggregates;
+  /** Sales already read during Summary. Fill the other dates only on demand. */
+  partial?: { aggregates: ReportSaleAggregates; remaining: string[] };
+};
+
+export type ReportDetailSection =
+  | 'products'
+  | 'stock'
+  | 'udhaar'
+  | 'staff'
+  | 'day_closes'
+  | 'expenses';
+
+export const ALL_REPORT_DETAIL_SECTIONS: readonly ReportDetailSection[] = [
+  'products',
+  'stock',
+  'udhaar',
+  'staff',
+  'day_closes',
+  'expenses',
+];
+
+/** Canonical sorted section list (`undefined` = all sections). */
+export function reportDetailSections(
+  detail?: readonly ReportDetailSection[],
+): ReportDetailSection[] {
+  if (detail === undefined) return [...ALL_REPORT_DETAIL_SECTIONS];
+  const requested = new Set(detail);
+  return ALL_REPORT_DETAIL_SECTIONS.filter((section) => requested.has(section));
+}
 
 export { addDays } from '@bikri/core';
 
@@ -479,6 +530,99 @@ function buildSummary(
   };
 }
 
+function subscriptionSummary(
+  summary: ReportSummary,
+  taxEnabled: boolean,
+  range: ReportRange,
+): ReportBundle {
+  return {
+    range,
+    summary,
+    ...emptySections(),
+    taxEnabled,
+  };
+}
+
+function emptySaleAggregates(): ReportSaleAggregates {
+  return { productAgg: new Map(), staffAgg: new Map() };
+}
+
+async function cachedSummary(
+  db: BikriDb,
+  range: ReportRange,
+  days: readonly string[],
+  timeZone: string,
+  cache?: ReportSaleAggregateCache,
+): Promise<ReportSummary> {
+  // A cold Summary already reads everything needed for Products and Staff.
+  // Retain only the totals from those reads, never the raw history. A fully
+  // cached Summary must still be served without opening the sale stores.
+  const options: EnsureReportDaysOptions = {};
+  const computedDates = new Set<string>();
+  const fresh =
+    cache && !cache.value && !cache.partial ? emptySaleAggregates() : undefined;
+  if (fresh) {
+    options.onRun = (run) => {
+      for (const date of run.dates) computedDates.add(date);
+      accumulateSaleAggregates(fresh, range, run);
+    };
+  }
+  const entries = await ensureReportDays(db, days, timeZone, options);
+  if (cache && fresh && computedDates.size > 0) {
+    const remaining = days.filter((date) => !computedDates.has(date));
+    if (remaining.length === 0) cache.value = fresh;
+    else cache.partial = { aggregates: fresh, remaining };
+  }
+  const dayMap = new Map<string, DailyPoint>();
+  for (const date of days) dayMap.set(date, emptyDaily(date));
+  const hourly = emptyHourly();
+  const singleDay = days.length === 1;
+  let grossSold = 0;
+  let revenue = 0;
+  let refunded = 0;
+  let refundCount = 0;
+  for (const date of days) {
+    const entry = entries.get(date);
+    if (!entry) continue;
+    for (const [deviceId, totals] of Object.entries(entry.byDevice)) {
+      if (range.deviceId !== undefined && deviceId !== range.deviceId) continue;
+      const day = dayMap.get(date);
+      if (!day) continue;
+      day.sold += totals.sold;
+      day.bills += totals.bills;
+      day.grossProfit += totals.grossProfit;
+      day.expenses += totals.expenses;
+      day.tax += totals.tax;
+      day.udhaarGiven += totals.udhaarGiven;
+      day.udhaarReceived += totals.udhaarReceived;
+      day.refundExcessMilli += totals.refundExcessMilli ?? 0;
+      for (const method of ['cash', 'card', 'bank_wallet', 'udhaar'] as const)
+        day.mix[method] += totals.mix[method];
+      grossSold += totals.grossSold;
+      revenue += totals.revenue;
+      refunded += totals.refunded;
+      refundCount += totals.refundCount;
+      for (let hour = 0; hour < 24; hour += 1) {
+        const point = hourly[hour];
+        if (!point) continue;
+        point.sold +=
+          (singleDay ? totals.dayHourlySold[hour] : totals.hourlySold[hour]) ??
+          0;
+        point.bills +=
+          (singleDay
+            ? totals.dayHourlyBills[hour]
+            : totals.hourlyBills[hour]) ?? 0;
+      }
+    }
+  }
+  return buildSummary([...dayMap.values()], hourly, {
+    grossSold,
+    revenue,
+    refunded,
+    refundCount,
+  });
+}
+
 /** All report tabs for one range, computed on the device from Dexie (screens/16). */
 export async function reportBundle(
   db: BikriDb,
@@ -498,62 +642,91 @@ export async function reportBundle(
   const timeZone = isTimeZone(options.timeZone)
     ? options.timeZone
     : 'Asia/Karachi';
-  if (options.summaryOnly === true) {
-    const entries = await ensureReportDays(db, days, timeZone);
-    const dayMap = new Map<string, DailyPoint>();
-    for (const date of days) dayMap.set(date, emptyDaily(date));
-    const hourly = emptyHourly();
-    const singleDay = days.length === 1;
-    let grossSold = 0;
-    let revenue = 0;
-    let refunded = 0;
-    let refundCount = 0;
-    for (const date of days) {
-      const entry = entries.get(date);
-      if (!entry) continue;
-      for (const [deviceId, totals] of Object.entries(entry.byDevice)) {
-        if (range.deviceId !== undefined && deviceId !== range.deviceId)
-          continue;
-        const day = dayMap.get(date);
-        if (!day) continue;
-        day.sold += totals.sold;
-        day.bills += totals.bills;
-        day.grossProfit += totals.grossProfit;
-        day.expenses += totals.expenses;
-        day.tax += totals.tax;
-        day.udhaarGiven += totals.udhaarGiven;
-        day.udhaarReceived += totals.udhaarReceived;
-        day.refundExcessMilli += totals.refundExcessMilli ?? 0;
-        for (const method of ['cash', 'card', 'bank_wallet', 'udhaar'] as const)
-          day.mix[method] += totals.mix[method];
-        grossSold += totals.grossSold;
-        revenue += totals.revenue;
-        refunded += totals.refunded;
-        refundCount += totals.refundCount;
-        for (let hour = 0; hour < 24; hour += 1) {
-          const point = hourly[hour];
-          if (!point) continue;
-          point.sold +=
-            (singleDay
-              ? totals.dayHourlySold[hour]
-              : totals.hourlySold[hour]) ?? 0;
-          point.bills +=
-            (singleDay
-              ? totals.dayHourlyBills[hour]
-              : totals.hourlyBills[hour]) ?? 0;
-        }
-      }
-    }
-    const summary = buildSummary([...dayMap.values()], hourly, {
-      grossSold,
-      revenue,
-      refunded,
-      refundCount,
-    });
-    const shop = await db.shop.get('shop');
+  if (options.summaryOnly === true || options.detail !== undefined) {
+    const requested = new Set<ReportDetailSection>(
+      options.summaryOnly ? [] : reportDetailSections(options.detail),
+    );
+    const wantsProducts = requested.has('products');
+    const wantsStock = requested.has('stock');
+    const wantsUdhaar = requested.has('udhaar');
+    const wantsStaff = requested.has('staff');
+    const wantsDayCloses = requested.has('day_closes');
+    const wantsExpenses = requested.has('expenses');
+    const wantsSaleAggregates = wantsProducts || wantsStaff;
+    const cache = options.saleAggregateCache ?? {};
+    const collectSales =
+      wantsSaleAggregates ||
+      (options.summaryOnly && options.saleAggregateCache !== undefined);
+    const [summary, shop] = await Promise.all([
+      cachedSummary(
+        db,
+        range,
+        days,
+        timeZone,
+        collectSales ? cache : undefined,
+      ),
+      db.shop.get('shop'),
+    ]);
     const taxEnabled = n(shop?.tax_rate_bp) > 0 || summary.tax !== 0;
-    return { range, summary, ...emptySections(), taxEnabled };
+    if (options.summaryOnly)
+      return subscriptionSummary(summary, taxEnabled, range);
+    const empty = emptySections();
+    const aggregates =
+      cache.value ?? cache.partial?.aggregates ?? emptySaleAggregates();
+    if (wantsSaleAggregates && !cache.value) {
+      const remaining = cache.partial?.remaining ?? days;
+      // If a read fails midway, retry from scratch instead of reusing totals
+      // that may already include some of the remaining dates.
+      cache.partial = undefined;
+      await loadSaleAggregatesForDates(db, range, remaining, aggregates);
+      cache.value = aggregates;
+    }
+    const [products, stock, udhaar, staff, dayCloses, expenses] =
+      await Promise.all([
+        wantsProducts
+          ? productReports(db, {
+              agg: aggregates.productAgg,
+              today,
+              withSlowMovers: options.slowMovers !== false,
+            })
+          : Promise.resolve(empty.products),
+        wantsStock ? stockReport(db, range) : Promise.resolve(empty.stock),
+        wantsUdhaar
+          ? udhaarReport(db, { now, today })
+          : Promise.resolve(empty.udhaar),
+        wantsStaff
+          ? staffReport(db, { range, staff: aggregates.staffAgg })
+          : Promise.resolve(empty.staff),
+        wantsDayCloses
+          ? dayCloseReport(db, range)
+          : Promise.resolve(empty.dayCloses),
+        wantsExpenses
+          ? expenseReportRange(db, range)
+          : Promise.resolve(empty.expenses),
+      ]);
+    return {
+      range,
+      summary,
+      products,
+      stock,
+      udhaar,
+      staff,
+      dayCloses,
+      expenses,
+      taxEnabled,
+    };
   }
+
+  const requestedSections = new Set<ReportDetailSection>(
+    reportDetailSections(options.detail),
+  );
+  const wantsProducts = requestedSections.has('products');
+  const wantsStock = requestedSections.has('stock');
+  const wantsUdhaar = requestedSections.has('udhaar');
+  const wantsStaff = requestedSections.has('staff');
+  const wantsDayCloses = requestedSections.has('day_closes');
+  const wantsExpenses = requestedSections.has('expenses');
+  const empty = emptySections();
 
   const dayMap = new Map<string, DailyPoint>();
   for (const date of days) dayMap.set(date, emptyDaily(date));
@@ -627,20 +800,22 @@ export async function reportBundle(
       const udhaar = n(sale.udhaar_amount);
       day.udhaarGiven += udhaar;
       day.mix.udhaar += udhaar;
-      const staff = staffRowFor(staffAgg, String(sale.staff_id));
-      staff.bills += 1;
-      staff.sold += total;
       const saleLinesForSale = linesBySale.get(sale.id) ?? [];
-      // The bundle allocation residual is not a staff discount (07 §3.1).
-      let bundleResidual = 0;
-      for (const line of saleLinesForSale) {
-        if (line.bundle_id) bundleResidual += n(line.discount);
+      if (wantsStaff) {
+        const staff = staffRowFor(staffAgg, String(sale.staff_id));
+        staff.bills += 1;
+        staff.sold += total;
+        // The bundle allocation residual is not a staff discount (07 §3.1).
+        let bundleResidual = 0;
+        for (const line of saleLinesForSale) {
+          if (line.bundle_id) bundleResidual += n(line.discount);
+        }
+        staff.discounts +=
+          n(sale.item_discount_total) -
+          bundleResidual +
+          n(sale.bill_discount) +
+          n(sale.bundle_discount_total);
       }
-      staff.discounts +=
-        n(sale.item_discount_total) -
-        bundleResidual +
-        n(sale.bill_discount) +
-        n(sale.bundle_discount_total);
       const taxInclusive = sale.tax_inclusive === 1;
       for (const line of saleLinesForSale) {
         const lineRevenueValue = lineRevenue(line, taxInclusive);
@@ -651,13 +826,14 @@ export async function reportBundle(
         );
         day.grossProfit += lineRevenueValue - lineCost;
         revenue += lineRevenueValue;
-        addProductLine(
-          productAgg,
-          line,
-          n(line.qty_milli),
-          lineRevenueValue,
-          lineCost,
-        );
+        if (wantsProducts)
+          addProductLine(
+            productAgg,
+            line,
+            n(line.qty_milli),
+            lineRevenueValue,
+            lineCost,
+          );
       }
     }
     const refunds = (
@@ -707,9 +883,11 @@ export async function reportBundle(
         addMix(day.mix, String(refund.method ?? ''), -money);
         refundCount += 1;
         refunded += money + khata;
-        const staff = staffRowFor(staffAgg, String(refund.staff_id));
-        staff.refunds += 1;
-        staff.refunded += money + khata;
+        if (wantsStaff) {
+          const staff = staffRowFor(staffAgg, String(refund.staff_id));
+          staff.refunds += 1;
+          staff.refunded += money + khata;
+        }
       }
 
       const allRefundLinesBySaleLine = new Map<string, SyncedRow[]>();
@@ -767,13 +945,14 @@ export async function reportBundle(
                   allocation.allocatedMilli,
                 );
                 revenue -= returnedRevenue;
-                addProductLine(
-                  productAgg,
-                  line,
-                  -allocation.allocatedMilli,
-                  -returnedRevenue,
-                  -returnedCost,
-                );
+                if (wantsProducts)
+                  addProductLine(
+                    productAgg,
+                    line,
+                    -allocation.allocatedMilli,
+                    -returnedRevenue,
+                    -returnedCost,
+                  );
               }
             }
           }
@@ -815,19 +994,24 @@ export async function reportBundle(
       if (!day) continue;
       const amount = n(expense.amount) * (expense.reverses_id ? -1 : 1);
       day.expenses += amount;
-      const category = String(expense.category_id);
-      expenseTotals.set(category, (expenseTotals.get(category) ?? 0) + amount);
-      expenseEntries.push({
-        id: String(expense.id),
-        date: String(expense.business_date),
-        categoryId: category,
-        payee: String(expense.payee ?? ''),
-        note: String(expense.note ?? ''),
-        amount,
-        method: String(expense.method ?? 'cash'),
-        reverses: Boolean(expense.reverses_id),
-        createdAt: n(expense.created_at),
-      });
+      if (wantsExpenses) {
+        const category = String(expense.category_id);
+        expenseTotals.set(
+          category,
+          (expenseTotals.get(category) ?? 0) + amount,
+        );
+        expenseEntries.push({
+          id: String(expense.id),
+          date: String(expense.business_date),
+          categoryId: category,
+          payee: String(expense.payee ?? ''),
+          note: String(expense.note ?? ''),
+          amount,
+          method: String(expense.method ?? 'cash'),
+          reverses: Boolean(expense.reverses_id),
+          createdAt: n(expense.created_at),
+        });
+      }
     }
   }
 
@@ -840,36 +1024,63 @@ export async function reportBundle(
   });
   const shop = await db.shop.get('shop');
   const taxEnabled = n(shop?.tax_rate_bp) > 0 || summary.tax !== 0;
-  const [productRows, trackedProducts, allStockLevels] = await Promise.all([
-    byIds(
-      db.products,
-      [...productAgg.values()]
-        .map((row) => row.productId)
-        .filter((id): id is string => id !== null),
-    ),
-    db.products
-      .where('track_stock')
-      .equals(1)
-      .filter((product) => !product.deleted_at)
-      .toArray(),
-    db.stock_levels.toArray(),
-  ]);
+  const withSlowMovers = wantsProducts && options.slowMovers !== false;
+  let productRows: Map<string, MasterRow> | undefined;
+  let trackedProducts: MasterRow[] | undefined;
+  let allStockLevels: StockLevel[] | undefined;
+  if (wantsProducts || wantsStock) {
+    const productIds = wantsProducts
+      ? [...productAgg.values()]
+          .map((row) => row.productId)
+          .filter((id): id is string => id !== null)
+      : [];
+    const [rows, tracked, levels] = await Promise.all([
+      wantsProducts
+        ? byIds(db.products, productIds)
+        : Promise.resolve<Map<string, MasterRow>>(new Map()),
+      wantsStock || withSlowMovers
+        ? db.products
+            .where('track_stock')
+            .equals(1)
+            .filter((product) => !product.deleted_at)
+            .toArray()
+        : Promise.resolve<MasterRow[] | undefined>(undefined),
+      wantsStock || withSlowMovers
+        ? db.stock_levels.toArray()
+        : Promise.resolve<StockLevel[] | undefined>(undefined),
+    ]);
+    if (wantsProducts) productRows = rows;
+    trackedProducts = tracked;
+    allStockLevels = levels;
+  }
   const [products, stock] = await Promise.all([
-    productReports(db, {
-      agg: productAgg,
-      today,
-      withSlowMovers: options.slowMovers !== false,
-      productRows,
-      trackedProducts,
-      allStockLevels,
-    }),
-    stockReport(db, range, trackedProducts, allStockLevels),
+    wantsProducts
+      ? productReports(db, {
+          agg: productAgg,
+          today,
+          withSlowMovers,
+          productRows,
+          trackedProducts,
+          allStockLevels,
+        })
+      : Promise.resolve(empty.products),
+    wantsStock
+      ? stockReport(db, range, trackedProducts, allStockLevels)
+      : Promise.resolve(empty.stock),
   ]);
   const [udhaar, staff, dayCloses, expenseReport] = await Promise.all([
-    udhaarReport(db, { now, today }),
-    staffReport(db, { range, staff: staffAgg }),
-    dayCloseReport(db, range),
-    expenseReportFor(db, expenseTotals, expenseEntries),
+    wantsUdhaar
+      ? udhaarReport(db, { now, today })
+      : Promise.resolve(empty.udhaar),
+    wantsStaff
+      ? staffReport(db, { range, staff: staffAgg })
+      : Promise.resolve(empty.staff),
+    wantsDayCloses
+      ? dayCloseReport(db, range)
+      : Promise.resolve(empty.dayCloses),
+    wantsExpenses
+      ? expenseReportFor(db, expenseTotals, expenseEntries)
+      : Promise.resolve(empty.expenses),
   ]);
   return {
     range,
@@ -882,6 +1093,17 @@ export async function reportBundle(
     expenses: expenseReport,
     taxEnabled,
   };
+}
+
+// Missing dates are aggregated before cached ones. Never let that insertion
+// order decide which tied product makes the top ten or where a CSV row lands.
+function compareKeys(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function rankBy(metric: 'qtyMilli' | 'revenue' | 'profit') {
+  return (a: GroupReportRow, b: GroupReportRow) =>
+    b[metric] - a[metric] || compareKeys(a.key, b.key);
 }
 
 async function productReports(
@@ -968,26 +1190,23 @@ async function productReports(
       })
     : [];
 
-  const byQty = [...rows]
+  const byQty = rows
     .filter((row) => row.qtyMilli > 0)
-    .sort((a, b) => b.qtyMilli - a.qtyMilli)
+    .sort(rankBy('qtyMilli'))
     .slice(0, 10);
-  const byRevenue = [...rows]
-    .filter((row) => row.revenue > 0)
-    .sort((a, b) => b.revenue - a.revenue)
-    .slice(0, 10);
-  const byProfit = [...rows].sort((a, b) => b.profit - a.profit).slice(0, 10);
+  const byProfit = [...rows].sort(rankBy('profit')).slice(0, 10);
+  rows.sort(rankBy('revenue'));
   return {
-    rows: rows.sort((a, b) => b.revenue - a.revenue),
+    rows,
     bestByQty: byQty,
-    bestByRevenue: byRevenue,
+    bestByRevenue: rows.slice(0, 10).filter((row) => row.revenue > 0),
     bestByProfit: byProfit,
     categories: [...categoryRows.values()]
       .filter((row) => row.qtyMilli !== 0 || row.revenue !== 0)
-      .sort((a, b) => b.revenue - a.revenue),
+      .sort(rankBy('revenue')),
     brands: [...brandRows.values()]
       .filter((row) => row.qtyMilli !== 0 || row.revenue !== 0)
-      .sort((a, b) => b.revenue - a.revenue),
+      .sort(rankBy('revenue')),
     slowMovers,
   };
 }
@@ -1386,6 +1605,10 @@ async function staffReport(
   db: BikriDb,
   input: { range: ReportRange; staff: Map<string, StaffReportRow> },
 ): Promise<StaffReportRow[]> {
+  // The shared aggregate map may back other cached section bundles; copy each row
+  // before adding voids and derived fields so one request cannot mutate another.
+  const staff = new Map<string, StaffReportRow>();
+  for (const [id, row] of input.staff) staff.set(id, { ...row });
   const voids = (
     await db.sale_voids
       .where('business_date')
@@ -1397,23 +1620,28 @@ async function staffReport(
     voids.map((row) => String(row.sale_id)),
   );
   for (const voidRow of voids) {
-    const row = staffRowFor(input.staff, String(voidRow.staff_id));
+    const row = staffRowFor(staff, String(voidRow.staff_id));
     row.voids += 1;
     row.voided += n(voidedSales.get(String(voidRow.sale_id))?.total);
   }
-  const staff = await byIds(db.staff, [...input.staff.keys()]);
-  for (const row of input.staff.values()) {
-    row.name = String(staff.get(row.staffId)?.name ?? '');
+  const staffRows = await byIds(db.staff, [...staff.keys()]);
+  for (const row of staff.values()) {
+    row.name = String(staffRows.get(row.staffId)?.name ?? '');
     row.netSold = row.sold - row.refunded;
   }
-  return [...input.staff.values()]
+  return [...staff.values()]
     .filter(
       (row) =>
         row.bills + row.refunds + row.voids > 0 ||
         row.sold !== 0 ||
         row.refunded !== 0,
     )
-    .sort((a, b) => b.sold - a.sold || a.name.localeCompare(b.name));
+    .sort(
+      (a, b) =>
+        b.sold - a.sold ||
+        a.name.localeCompare(b.name) ||
+        compareKeys(a.staffId, b.staffId),
+    );
 }
 
 async function dayCloseReport(
@@ -1529,4 +1757,255 @@ async function expenseReportFor(
         reverses: entry.reverses,
       })),
   };
+}
+
+type SaleAggregateRows = Pick<
+  ReportDayRun,
+  | 'sales'
+  | 'saleLines'
+  | 'refunds'
+  | 'relatedRefundLines'
+  | 'originalLines'
+  | 'originalSales'
+>;
+
+/** Fold one bounded run of rows into Products/Staff aggregates without retaining them. */
+function accumulateSaleAggregates(
+  target: ReportSaleAggregates,
+  range: ReportRange,
+  rows: SaleAggregateRows,
+): void {
+  const { productAgg, staffAgg } = target;
+  const allSalesById = new Map<string, SyncedRow>();
+  const salesById = new Map<string, SyncedRow>();
+  for (const sale of rows.sales) {
+    if (sale.status === 'void') continue;
+    const id = String(sale.id);
+    allSalesById.set(id, sale);
+    if (inRange(sale, range)) salesById.set(id, sale);
+  }
+  const linesBySale = new Map<string, SyncedRow[]>();
+  for (const line of rows.saleLines) {
+    const key = String(line.sale_id);
+    if (!salesById.has(key)) continue;
+    const list = linesBySale.get(key) ?? [];
+    list.push(line);
+    linesBySale.set(key, list);
+  }
+  for (const sale of salesById.values()) {
+    const total = n(sale.total);
+    const saleLinesForSale = linesBySale.get(String(sale.id)) ?? [];
+    const staff = staffRowFor(staffAgg, String(sale.staff_id));
+    staff.bills += 1;
+    staff.sold += total;
+    let bundleResidual = 0;
+    for (const line of saleLinesForSale) {
+      if (line.bundle_id) bundleResidual += n(line.discount);
+    }
+    staff.discounts +=
+      n(sale.item_discount_total) -
+      bundleResidual +
+      n(sale.bill_discount) +
+      n(sale.bundle_discount_total);
+    const taxInclusive = sale.tax_inclusive === 1;
+    for (const line of saleLinesForSale) {
+      const lineRevenueValue = lineRevenue(line, taxInclusive);
+      const lineCost = mulDivRound(
+        n(line.qty_milli),
+        n(line.unit_cost_snapshot),
+        1000,
+      );
+      addProductLine(
+        productAgg,
+        line,
+        n(line.qty_milli),
+        lineRevenueValue,
+        lineCost,
+      );
+    }
+  }
+  const refunds = rows.refunds.filter((refund) => inRange(refund, range));
+  if (refunds.length === 0) return;
+  for (const refund of refunds) {
+    const staff = staffRowFor(staffAgg, String(refund.staff_id));
+    staff.refunds += 1;
+    staff.refunded += n(refund.amount) + n(refund.udhaar_part);
+  }
+  const refundById = new Map(refunds.map((refund) => [refund.id, refund]));
+  const refundIds = new Set(refunds.map((refund) => String(refund.id)));
+  const allRefundLinesBySaleLine = new Map<string, SyncedRow[]>();
+  for (const line of rows.relatedRefundLines) {
+    const key = String(line.sale_line_id);
+    const list = allRefundLinesBySaleLine.get(key) ?? [];
+    list.push(line);
+    allRefundLinesBySaleLine.set(key, list);
+  }
+  for (const [lineId, refundLinesForLine] of allRefundLinesBySaleLine) {
+    const line = rows.originalLines.get(lineId);
+    if (!line) continue;
+    const sale =
+      allSalesById.get(String(line.sale_id)) ??
+      rows.originalSales.get(String(line.sale_id));
+    if (!sale) continue;
+    const taxInclusive = sale.tax_inclusive === 1;
+    const lineRevenueValue = lineRevenue(line, taxInclusive);
+    const soldQty = n(line.qty_milli);
+    let previous = 0;
+    for (const refundLine of [...refundLinesForLine].sort(compareLedger)) {
+      const refundId = String(refundLine.refund_id);
+      const qty = n(refundLine.qty_milli);
+      if (refundIds.has(refundId)) {
+        const refund = refundById.get(refundId);
+        if (refund) {
+          const allocation = recordedRefundAllocation(soldQty, previous, qty);
+          if (allocation.allocatedMilli > 0) {
+            const returnedRevenue = refundedRevenue(
+              lineRevenueValue,
+              soldQty,
+              allocation.startMilli,
+              allocation.allocatedMilli,
+            );
+            const returnedCost = refundedCost(
+              n(line.unit_cost_snapshot),
+              allocation.startMilli,
+              allocation.allocatedMilli,
+            );
+            addProductLine(
+              productAgg,
+              line,
+              -allocation.allocatedMilli,
+              -returnedRevenue,
+              -returnedCost,
+            );
+          }
+        }
+      }
+      previous += qty;
+    }
+  }
+}
+
+function dateSegments(dates: readonly string[]): string[][] {
+  const segments: string[][] = [];
+  let current: string[] = [];
+  let previous = '';
+  for (const date of dates) {
+    if (previous !== '' && addDays(previous, 1) !== date) {
+      if (current.length > 0) segments.push(current);
+      current = [];
+    }
+    current.push(date);
+    previous = date;
+  }
+  if (current.length > 0) segments.push(current);
+  return segments;
+}
+
+/**
+ * Product/Staff aggregates for selected dates only (the days whose daily totals were
+ * already cached). Each month is split into consecutive runs so no untouched day is read.
+ */
+async function loadSaleAggregatesForDates(
+  db: BikriDb,
+  range: ReportRange,
+  dates: readonly string[],
+  target: ReportSaleAggregates,
+): Promise<void> {
+  if (dates.length === 0) return;
+  for (const chunk of monthChunks(range.from, range.to)) {
+    const chunkDates = dates.filter(
+      (date) => date >= chunk.from && date <= chunk.to,
+    );
+    if (chunkDates.length === 0) continue;
+    for (const run of dateSegments(chunkDates)) {
+      const from = run[0] as string;
+      const to = run[run.length - 1] as string;
+      const wanted = new Set(run);
+      const [saleRows, saleLines, refundRows] = await Promise.all([
+        db.sales.where('business_date').between(from, to, true, true).toArray(),
+        db.sale_lines
+          .where('business_date')
+          .between(from, to, true, true)
+          .toArray(),
+        db.refunds
+          .where('business_date')
+          .between(from, to, true, true)
+          .toArray(),
+      ]);
+      const sales = saleRows.filter(
+        (sale) =>
+          wanted.has(String(sale.business_date)) && sale.status !== 'void',
+      );
+      const saleIds = new Set(sales.map((sale) => String(sale.id)));
+      const refunds = refundRows.filter((refund) =>
+        wanted.has(String(refund.business_date)),
+      );
+      let relatedRefundLines: SyncedRow[] = [];
+      let originalLines = new Map<string, SyncedRow>();
+      let originalSales = new Map<string, SyncedRow>();
+      if (refunds.length > 0) {
+        const refundIds = new Set(refunds.map((refund) => String(refund.id)));
+        const refundLines = (
+          await db.refund_lines
+            .where('business_date')
+            .between(from, to, true, true)
+            .toArray()
+        ).filter((line) => refundIds.has(String(line.refund_id)));
+        const touchedLineIds = unique(
+          refundLines.map((line) => String(line.sale_line_id)),
+        );
+        relatedRefundLines = await rowsAnyOfChunked(
+          db.refund_lines,
+          'sale_line_id',
+          touchedLineIds,
+        );
+        originalLines = await byIds(db.sale_lines, touchedLineIds);
+        const originalSaleIds = unique(
+          [...originalLines.values()].map((line) => String(line.sale_id)),
+        ).filter((id) => !saleIds.has(id));
+        originalSales = await byIds(db.sales, originalSaleIds);
+      }
+      accumulateSaleAggregates(target, range, {
+        sales,
+        saleLines,
+        refunds,
+        relatedRefundLines,
+        originalLines,
+        originalSales,
+      });
+    }
+  }
+}
+
+async function expenseReportRange(
+  db: BikriDb,
+  range: ReportRange,
+): Promise<ExpenseReport> {
+  const expenseTotals = new Map<string, number>();
+  const expenseEntries: ExpenseEntryRaw[] = [];
+  for (const chunk of monthChunks(range.from, range.to)) {
+    const expenses = (
+      await db.expenses
+        .where('business_date')
+        .between(chunk.from, chunk.to, true, true)
+        .toArray()
+    ).filter((expense) => inRange(expense, range));
+    for (const expense of expenses) {
+      const amount = n(expense.amount) * (expense.reverses_id ? -1 : 1);
+      const category = String(expense.category_id);
+      expenseTotals.set(category, (expenseTotals.get(category) ?? 0) + amount);
+      expenseEntries.push({
+        id: String(expense.id),
+        date: String(expense.business_date),
+        categoryId: category,
+        payee: String(expense.payee ?? ''),
+        note: String(expense.note ?? ''),
+        amount,
+        method: String(expense.method ?? 'cash'),
+        reverses: Boolean(expense.reverses_id),
+        createdAt: n(expense.created_at),
+      });
+    }
+  }
+  return expenseReportFor(db, expenseTotals, expenseEntries);
 }

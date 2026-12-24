@@ -2,6 +2,7 @@ import { addDays, businessDate } from '@bikri/core';
 import type { BikriDb, PartyType, SyncedRow } from '@bikri/db';
 import { loadCatalogueMaster, loadStockLevels } from '../state/catalogue.ts';
 import { heldExpiringCount } from './cart.ts';
+import { readDataRevision } from './exportRevision.ts';
 import { unresolvedFailedCount } from './printJobs.ts';
 
 export type AttentionItem =
@@ -65,25 +66,55 @@ export async function lowStockCount(db: BikriDb): Promise<number> {
   return count;
 }
 
-/** screens/04 attention list, at most 5 items, in the spec's order. */
-export async function attentionItems(
+type AttentionOptions = {
+  today: string;
+  yesterday: string;
+  deviceId: string;
+  isOwner: boolean;
+  now?: number;
+  timeZone?: string;
+};
+
+type Wants = (...tables: string[]) => boolean;
+
+type AttentionBaseCache = { key: string; items: AttentionItem[] };
+const attentionBaseCache = new WeakMap<BikriDb, AttentionBaseCache>();
+
+function combineAttention(
+  sync: readonly AttentionItem[],
+  base: readonly AttentionItem[],
+  failedPrints: AttentionItem | null,
+  held: AttentionItem | null,
+): AttentionItem[] {
+  const beforeFailed = base.filter(
+    (item) =>
+      item.kind !== 'conflicts' &&
+      item.kind !== 'day_not_closed' &&
+      item.kind !== 'post_close_sales',
+  );
+  const conflicts = base.filter((item) => item.kind === 'conflicts');
+  const afterHeld = base.filter(
+    (item) =>
+      item.kind === 'day_not_closed' || item.kind === 'post_close_sales',
+  );
+  return [
+    ...sync,
+    ...beforeFailed,
+    ...(failedPrints === null ? [] : [failedPrints]),
+    ...conflicts,
+    ...(held === null ? [] : [held]),
+    ...afterHeld,
+  ].slice(0, 5);
+}
+
+async function baseAttentionItems(
   db: BikriDb,
-  opts: {
-    today: string;
-    yesterday: string;
-    deviceId: string;
-    isOwner: boolean;
-    now?: number;
-    timeZone?: string;
-  },
-  /** Tables changed by the write that triggered the refresh; undefined = all. */
-  changed?: ReadonlySet<string>,
+  opts: AttentionOptions,
+  lastClose: SyncedRow | null,
+  timeZone: string,
+  wants: Wants,
 ): Promise<AttentionItem[]> {
-  const wants = (...tables: string[]) =>
-    changed === undefined || tables.some((table) => changed.has(table));
-  const items: AttentionItem[] = wants('outbox', 'kv')
-    ? await syncAttention(db, opts.now)
-    : [];
+  const items: AttentionItem[] = [];
   if (wants('products', 'stock_levels')) {
     const low = await lowStockCount(db);
     if (low > 0) items.push({ kind: 'low_stock', count: low });
@@ -112,10 +143,6 @@ export async function attentionItems(
     );
     if (over > 0) items.push({ kind: 'over_limit', count: over });
   }
-  if (wants('print_jobs')) {
-    const failed = await unresolvedFailedCount(db);
-    if (failed > 0) items.push({ kind: 'failed_prints', count: failed });
-  }
   if (opts.isOwner && wants('sync_conflicts')) {
     const conflicts = await db.sync_conflicts
       .where('resolution')
@@ -123,16 +150,7 @@ export async function attentionItems(
       .count();
     if (conflicts > 0) items.push({ kind: 'conflicts', count: conflicts });
   }
-  if (wants('held_bills')) {
-    const held = await heldExpiringCount(db, opts.now);
-    if (held > 0) items.push({ kind: 'held_expiring', count: held });
-  }
   if (wants('sales', 'day_closes', 'devices')) {
-    const timeZone = opts.timeZone ?? 'Asia/Karachi';
-    const lastClose = await db.day_closes
-      .where('[device_id+period_end]')
-      .between([opts.deviceId, 0], [opts.deviceId, Number.MAX_SAFE_INTEGER])
-      .last();
     const lastCloseDate = lastClose
       ? typeof lastClose.business_date === 'string' &&
         lastClose.business_date !== ''
@@ -202,7 +220,98 @@ export async function attentionItems(
         items.push({ kind: 'post_close_sales', dates: postDates });
     }
   }
-  return items.slice(0, 5);
+  return items;
+}
+
+async function failedPrintAttention(
+  db: BikriDb,
+): Promise<AttentionItem | null> {
+  const failed = await unresolvedFailedCount(db);
+  return failed > 0 ? { kind: 'failed_prints', count: failed } : null;
+}
+
+async function heldAttention(
+  db: BikriDb,
+  now: number | undefined,
+): Promise<AttentionItem | null> {
+  const held = await heldExpiringCount(db, now);
+  return held > 0 ? { kind: 'held_expiring', count: held } : null;
+}
+
+async function latestCloseFor(
+  db: BikriDb,
+  deviceId: string,
+): Promise<SyncedRow | null> {
+  const last = await db.day_closes
+    .where('[device_id+period_end]')
+    .between([deviceId, 0], [deviceId, Number.MAX_SAFE_INTEGER])
+    .last();
+  return last ?? null;
+}
+
+/** screens/04 attention list, at most 5 items, in the spec's order. */
+export async function attentionItems(
+  db: BikriDb,
+  opts: AttentionOptions,
+  /** Tables changed by the write that triggered the refresh; undefined = all. */
+  changed?: ReadonlySet<string>,
+): Promise<AttentionItem[]> {
+  const wants: Wants = (...tables) =>
+    changed === undefined || tables.some((table) => changed.has(table));
+  const timeZone = opts.timeZone ?? 'Asia/Karachi';
+  const needsClose = wants('sales', 'day_closes', 'devices');
+  const lastClose = needsClose ? await latestCloseFor(db, opts.deviceId) : null;
+  if (changed !== undefined) {
+    const sync = wants('outbox', 'kv') ? await syncAttention(db, opts.now) : [];
+    const base = await baseAttentionItems(db, opts, lastClose, timeZone, wants);
+    const failed = wants('print_jobs') ? await failedPrintAttention(db) : null;
+    const held = wants('held_bills') ? await heldAttention(db, opts.now) : null;
+    return combineAttention(sync, base, failed, held);
+  }
+  const revision = await readDataRevision(db);
+  const lastPull = Number(
+    (await db.kv_runtime.get('last_pull_at'))?.value ?? 0,
+  );
+  const key = JSON.stringify({
+    tenant: db.tenantId,
+    deviceId: opts.deviceId,
+    isOwner: opts.isOwner,
+    today: opts.today,
+    yesterday: opts.yesterday,
+    timeZone,
+    revision,
+    lastPull,
+    lastClose: lastClose
+      ? [
+          String(lastClose.id),
+          Number(lastClose.period_end ?? 0),
+          String(lastClose.business_date ?? ''),
+        ]
+      : null,
+  });
+  let cached = attentionBaseCache.get(db);
+  if (cached?.key !== key) {
+    cached = {
+      key,
+      items: await baseAttentionItems(
+        db,
+        opts,
+        lastClose,
+        timeZone,
+        () => true,
+      ),
+    };
+    attentionBaseCache.set(db, cached);
+  }
+  // Sync warnings, failed prints and held-bill expiry are cheap and can change
+  // without a data write; recompute them even on a cache hit so a 24-hour threshold,
+  // print completion/retry, or sync-stale day advances on the next refresh.
+  const [sync, failed, held] = await Promise.all([
+    syncAttention(db, opts.now),
+    failedPrintAttention(db),
+    heldAttention(db, opts.now),
+  ]);
+  return combineAttention(sync, cached.items, failed, held);
 }
 
 export type RecentBill = { sale: SyncedRow; methods: string[] };

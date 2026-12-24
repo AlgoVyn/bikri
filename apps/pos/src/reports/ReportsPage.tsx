@@ -26,6 +26,7 @@ import { isBusinessDate } from '../data/dates.ts';
 import { getDb } from '../data/db.ts';
 import {
   type ReportBundle,
+  type ReportDetailSection,
   type ReportOptions,
   reportBundle,
   type SlowMover,
@@ -297,7 +298,10 @@ function ReportsPageContent() {
       return dataVersionRef.current;
     }, [workerState, limited, timeZone, businessToday]) ?? 0;
 
-  const needsDetail = tab !== 'summary';
+  const detailSection: ReportDetailSection | null =
+    tab === 'summary' ? null : tab;
+  const detailKey = detailSection ?? 'summary';
+  const needsDetail = detailSection !== null;
   const data = useLiveQuery(async () => {
     if (workerState === 'starting' || dataVersion === 0) return undefined;
     const db = getDb();
@@ -317,27 +321,28 @@ function ReportsPageContent() {
       ...range,
       deviceId: deviceId || undefined,
     };
-    // The summary loads first and detail waits until a tab/export needs it. Products
-    // asks for slow movers separately so a tab click never clones the whole bundle.
+    // The summary loads first and each tab asks only for its own detail section.
+    // Products asks for slow movers separately so a tab click never clones the whole bundle.
     const options: ReportOptions = {
       now,
       today,
       timeZone,
       slowMovers: false,
       summaryOnly: !needsDetail,
+      ...(detailSection === null ? {} : { detail: [detailSection] }),
     };
     const identityKey = JSON.stringify({
       from: range.from,
       to: range.to,
       deviceId,
-      detail: needsDetail,
+      detail: detailKey,
     });
     const requestKey = JSON.stringify({
       from: range.from,
       to: range.to,
       deviceId,
       dataVersion,
-      detail: needsDetail,
+      detail: detailKey,
     });
     const sameRequest = lastRequestKey.current === requestKey;
     // Coalesce a burst of invalidations (a pull page, a sale, a settings write) before
@@ -407,6 +412,7 @@ function ReportsPageContent() {
       shopName: String(shop?.name ?? ''),
       range: reportRangeValue,
       summaryOnly: !needsDetail,
+      detail: detailKey,
     };
   }, [
     preset,
@@ -419,6 +425,7 @@ function ReportsPageContent() {
     businessToday,
     dataVersion,
     needsDetail,
+    detailSection,
   ]);
 
   useEffect(() => {
@@ -439,8 +446,16 @@ function ReportsPageContent() {
     setSlowMovers(null);
   }, [dataVersion]);
 
+  // Include the data detail key so a tab switch asks for slow movers only after its
+  // own bundle has arrived.
   useEffect(() => {
-    if (tab !== 'products' || slowMovers !== null || !data || data.summaryOnly)
+    if (
+      tab !== 'products' ||
+      slowMovers !== null ||
+      !data ||
+      data.summaryOnly ||
+      data.detail !== 'products'
+    )
       return;
     let alive = true;
     const fallback = () =>
@@ -522,7 +537,11 @@ function ReportsPageContent() {
     );
 
   if (data === undefined) return <PageLoading compact />;
-  if (data !== null && needsDetail && data.summaryOnly)
+  if (
+    data !== null &&
+    needsDetail &&
+    (data.summaryOnly || data.detail !== detailKey)
+  )
     return <PageLoading compact />;
   if (data === null)
     return (

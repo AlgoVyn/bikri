@@ -31,6 +31,8 @@ Table headers and cells share one start alignment (left in English/Roman Urdu, r
 
 **Bundles.** Reports stay component-level: sold, profit, tax, best sellers and stock value use the real component sale lines; the cost-weighted split is the component revenue ([07 §3.4](../07-money-rules.md#34-bundles-v11)). A bundle product's own last-14/30-day figure sums each group's `bundle_qty` (so two bundles in one group count as two) and the group line finals. A separate `Bundles` tab/report (sold bundles, revenue, margin per bundle) is a later task, not part of the first bundle release.
 
+**Tied results (D-393).** When quantities, revenue or profit tie, sort by the product or group key in ascending order before selecting the top ten. Use the same order for tied rows in the Products CSV. Staff with equal sales and identical display names are ordered by staff ID. Reading dates from cache in a different order must leave the rankings and CSV unchanged.
+
 ## CSV columns
 
 `Export CSV` exports the current tab. Amounts are always rupees with two decimals (`43000.00`), quantities are decimal (`2.5`), and text is quoted when needed. Without `cost.view` the cost/profit columns are omitted.
