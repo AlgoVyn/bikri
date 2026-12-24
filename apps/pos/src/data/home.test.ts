@@ -1,8 +1,11 @@
 import type { SyncedRow } from '@bikri/db';
 import { afterEach, describe, expect, it } from 'vitest';
+import { HELD_EXPIRY_MS } from './cart.ts';
 import { attentionItems, lowStockCount } from './home.ts';
+import { recoverInterruptedPrintJobs, retryPrintJob } from './printJobs.ts';
 import { dropTestDbs } from './testDb.ts';
 import { NOW, readyDb } from './testShop.ts';
+import { writeAction } from './write.ts';
 
 afterEach(dropTestDbs);
 
@@ -288,5 +291,95 @@ describe('post-close day attention (R12)', () => {
       kind: 'post_close_sales',
       dates: ['2026-10-27'],
     });
+  });
+});
+
+describe('attention cache', () => {
+  const opts = {
+    today: '2026-10-27',
+    yesterday: '2026-10-26',
+    deviceId: 'dev-1',
+    isOwner: false,
+    timeZone: 'Asia/Karachi',
+  };
+
+  it('recomputes after a local write advances the data revision', async () => {
+    const db = await readyDb('home-cache-write');
+    const created = await writeAction(db, (w) =>
+      w.create('products', {
+        name_en: 'Tracked',
+        track_stock: 1,
+        min_stock_milli: 5000,
+      }),
+    );
+    expect(
+      (await attentionItems(db, { ...opts, now: NOW })).map((i) => i.kind),
+    ).toContain('low_stock');
+    await writeAction(db, (w) =>
+      w.update('products', created.id, { track_stock: 0 }),
+    );
+    expect(
+      (await attentionItems(db, { ...opts, now: NOW })).map((i) => i.kind),
+    ).not.toContain('low_stock');
+  });
+
+  it('recomputes time-based sync and held-bill warnings on a cached base', async () => {
+    const db = await readyDb('home-cache-time');
+    await db.held_bills.add({
+      id: 'held-1',
+      held_at: NOW,
+      created_at: NOW,
+    } as never);
+    const first = await attentionItems(db, { ...opts, now: NOW });
+    expect(first.some((item) => item.kind === 'held_expiring')).toBe(false);
+    const later = await attentionItems(db, {
+      ...opts,
+      now: NOW + HELD_EXPIRY_MS - 24 * 60 * 60 * 1000 + 1,
+    });
+    expect(later).toContainEqual({ kind: 'held_expiring', count: 1 });
+  });
+
+  it('shows a recovered interrupted print on partial and full refreshes', async () => {
+    const db = await readyDb('home-cache-print-recover');
+    await db.print_jobs.add({
+      id: 'pj-printing',
+      status: 'printing',
+      created_at: NOW,
+      started_at: NOW,
+    } as never);
+    const first = await attentionItems(db, { ...opts, now: NOW });
+    expect(first.some((item) => item.kind === 'failed_prints')).toBe(false);
+    await recoverInterruptedPrintJobs(db, NOW + 3 * 60_000, 2 * 60_000);
+    const partial = await attentionItems(
+      db,
+      { ...opts, now: NOW + 3 * 60_000 },
+      new Set(['print_jobs']),
+    );
+    expect(partial).toContainEqual({ kind: 'failed_prints', count: 1 });
+    const full = await attentionItems(db, {
+      ...opts,
+      now: NOW + 3 * 60_000,
+    });
+    expect(full).toContainEqual({ kind: 'failed_prints', count: 1 });
+  });
+
+  it('clears a retried failed print on partial and full refreshes', async () => {
+    const db = await readyDb('home-cache-print-retry');
+    await db.print_jobs.add({
+      id: 'pj-failed',
+      status: 'failed',
+      created_at: NOW,
+    } as never);
+    const first = await attentionItems(db, { ...opts, now: NOW });
+    expect(first).toContainEqual({ kind: 'failed_prints', count: 1 });
+    await retryPrintJob(db, 'pj-failed');
+    const partial = await attentionItems(
+      db,
+      { ...opts, now: NOW + 60_000 },
+      new Set(['print_jobs']),
+    );
+    expect(partial.some((item) => item.kind === 'failed_prints')).toBe(false);
+    const full = await attentionItems(db, { ...opts, now: NOW + 60_000 });
+    expect(full.some((item) => item.kind === 'failed_prints')).toBe(false);
   });
 });

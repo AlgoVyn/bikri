@@ -493,6 +493,22 @@ describe('caches (02 §3.1, §3.2)', () => {
     });
   });
 
+  it('rebuildCaches keeps a ledger write committed during the rebuild', async () => {
+    const db = freshDb();
+    await writeAction(db, (w) =>
+      w.insert('ledger_entries', entry('l1', 'c1', 4000, 100)),
+    );
+    const adjust = writeAction(db, (w) =>
+      w.insert('ledger_entries', entry('l2', 'c1', 1500, 200)),
+    );
+    const rebuild = rebuildCaches(db);
+    await Promise.all([adjust, rebuild]);
+    expect(await db.party_balances.get(['customer', 'c1'])).toMatchObject({
+      balance: 5500,
+      last_activity_at: 200,
+    });
+  });
+
   it('daily check passes on a consistent db and repairs a drifted one', async () => {
     const db = freshDb();
     await writeAction(db, async (w) => {

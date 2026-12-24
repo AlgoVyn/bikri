@@ -217,6 +217,48 @@ describe('Today figures (07 §9, screens/04 AC 1)', () => {
     expect(await expectedCash(db, 'dev-1', NOW)).toBe(74000);
   });
 
+  it('keeps the expected-cash cache correct across future rows and clock changes', async () => {
+    const db = await readyDb('rep-cash-cache-time');
+    await db.payments.add({
+      id: 'p-future',
+      direction: 'in',
+      method: 'cash',
+      purpose: 'sale',
+      amount: 12345,
+      cash_tendered: null,
+      change_given: null,
+      reference: '',
+      sale_id: null,
+      refund_id: null,
+      purchase_id: null,
+      supplier_return_id: null,
+      party_type: null,
+      party_id: null,
+      note: '',
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: '2026-10-27',
+      created_at: 5000,
+    } as never);
+    expect(await expectedCash(db, 'dev-1', 4000)).toBe(0);
+    expect(await expectedCash(db, 'dev-1', 6000)).toBe(12345);
+    expect(await expectedCash(db, 'dev-1', 6000)).toBe(12345);
+    expect(await expectedCash(db, 'dev-1', 7000)).toBe(12345);
+    expect(await expectedCash(db, 'dev-1', 4500)).toBe(0);
+    // A changed device creation date is a different drawer start, even without a close.
+    await db.devices.put({
+      id: 'dev-1',
+      name: 'Counter',
+      code: 'A',
+      branch_id: 'br-1',
+      is_admin: 1,
+      created_at: 3000,
+    } as never);
+    expect(await expectedCash(db, 'dev-1', 3000)).toBe(0);
+    expect(await expectedCash(db, 'dev-1', 4000)).toBe(0);
+  });
+
   it('nets a same-day full refund of an untracked item to 0 while keeping gross sales and refunds separate', async () => {
     const db = await readyDb('rep-untracked-same-day');
     const ctx = await ledgerContext(db, 'st-1');

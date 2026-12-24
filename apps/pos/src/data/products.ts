@@ -1,5 +1,6 @@
 import { businessDate, generateSku, newId, type OpRow } from '@bikri/core';
 import type { MasterRow, SyncedRow } from '@bikri/db';
+import type { DeviceInfo } from './localTenant.ts';
 import type { Writer } from './write.ts';
 
 export type NewProduct = {
@@ -32,6 +33,9 @@ export type LedgerContext = {
   device_id: string;
   staff_id: string;
   timeZone?: string;
+  /** Preloaded by `ledgerContext` so one action does not read them twice. */
+  device?: DeviceInfo;
+  branch?: MasterRow;
 };
 
 export type PreparedNewProduct = {

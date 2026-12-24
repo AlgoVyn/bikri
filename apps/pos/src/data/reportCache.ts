@@ -104,12 +104,19 @@ function compareLedger(a: SyncedRow, b: SyncedRow): number {
   );
 }
 
-function dateRuns(dates: readonly string[]): string[][] {
+/** Bound each missing-day scan so a long cold range never loads its whole history at once. */
+export const REPORT_RUN_MAX_DAYS = 14;
+
+/** Split sorted dates into bounded consecutive runs (calendar gaps also start a run). */
+export function dateRuns(dates: readonly string[]): string[][] {
   const runs: string[][] = [];
   let current: string[] = [];
   let previous = '';
   for (const date of dates) {
-    if (previous !== '' && addDays(previous, 1) !== date) {
+    if (
+      previous !== '' &&
+      (addDays(previous, 1) !== date || current.length >= REPORT_RUN_MAX_DAYS)
+    ) {
       runs.push(current);
       current = [];
     }
@@ -120,10 +127,27 @@ function dateRuns(dates: readonly string[]): string[][] {
   return runs;
 }
 
+export type ReportDayRun = {
+  dates: readonly string[];
+  sales: readonly SyncedRow[];
+  saleLines: readonly SyncedRow[];
+  refunds: readonly SyncedRow[];
+  refundLines: readonly SyncedRow[];
+  relatedRefundLines: readonly SyncedRow[];
+  originalLines: ReadonlyMap<string, SyncedRow>;
+  originalSales: ReadonlyMap<string, SyncedRow>;
+};
+
+export type EnsureReportDaysOptions = {
+  /** Receives each bounded missing-day read so a detail can share its scan. */
+  onRun?: (run: ReportDayRun) => void;
+};
+
 async function computeReportRun(
   db: BikriDb,
   dates: readonly string[],
   timeZone: string,
+  onRun?: (run: ReportDayRun) => void,
 ): Promise<Map<string, ReportDayCache>> {
   const from = dates[0] as string;
   const to = dates[dates.length - 1] as string;
@@ -172,12 +196,19 @@ async function computeReportRun(
     totals.dayHourlyBills[hour] = dayBillsDelta + bills;
   };
 
-  const sales = (
-    await db.sales
-      .where('business_date')
-      .between(from, to, true, true)
-      .toArray()
-  ).filter(
+  // Start independent index reads together, but finish this bounded window
+  // before fetching another. Do not keep a transaction open during aggregation.
+  const read = (table: Table<SyncedRow, string>) =>
+    table.where('business_date').between(from, to, true, true).toArray();
+  const [saleRows, saleLines, refundRows, payments, expenses] =
+    await Promise.all([
+      read(db.sales),
+      read(db.sale_lines),
+      read(db.refunds),
+      read(db.payments),
+      read(db.expenses),
+    ]);
+  const sales = saleRows.filter(
     (sale) => wanted.has(String(sale.business_date)) && sale.status !== 'void',
   );
   const saleById = new Map(sales.map((sale) => [String(sale.id), sale]));
@@ -195,10 +226,6 @@ async function computeReportRun(
     addHour(totals, sale.created_at, sale.business_date, total, 1);
   }
 
-  const saleLines = await db.sale_lines
-    .where('business_date')
-    .between(from, to, true, true)
-    .toArray();
   for (const line of saleLines) {
     const sale = saleById.get(String(line.sale_id));
     if (!sale) continue;
@@ -213,38 +240,36 @@ async function computeReportRun(
     totals.revenue += lineRevenueValue;
   }
 
-  const refunds = (
-    await db.refunds
-      .where('business_date')
-      .between(from, to, true, true)
-      .toArray()
-  ).filter((refund) => wanted.has(String(refund.business_date)));
+  const refunds = refundRows.filter((refund) =>
+    wanted.has(String(refund.business_date)),
+  );
+  let refundLines: SyncedRow[] = [];
+  let relatedRefundLines: SyncedRow[] = [];
+  let originalLines = new Map<string, SyncedRow>();
+  let originalSales = new Map<string, SyncedRow>();
   if (refunds.length > 0) {
     const refundById = new Map(
       refunds.map((refund) => [String(refund.id), refund]),
     );
     const refundIds = new Set(refundById.keys());
-    const refundLines = (
-      await db.refund_lines
-        .where('business_date')
-        .between(from, to, true, true)
-        .toArray()
-    ).filter((line) => refundIds.has(String(line.refund_id)));
+    refundLines = (await read(db.refund_lines)).filter((line) =>
+      refundIds.has(String(line.refund_id)),
+    );
     const touchedLineIds = [
       ...new Set(refundLines.map((line) => String(line.sale_line_id))),
     ];
-    const relatedRefundLines = await rowsAnyOfChunked(
+    relatedRefundLines = await rowsAnyOfChunked(
       db.refund_lines,
       'sale_line_id',
       touchedLineIds,
     );
-    const originalLines = await byIds(db.sale_lines, touchedLineIds);
+    originalLines = await byIds(db.sale_lines, touchedLineIds);
     const originalSaleIds = [
       ...new Set(
         [...originalLines.values()].map((line) => String(line.sale_id)),
       ),
     ].filter((id) => !saleById.has(id));
-    const originalSales = await byIds(db.sales, originalSaleIds);
+    originalSales = await byIds(db.sales, originalSaleIds);
 
     for (const refund of refunds) {
       const totals = totalsFor(refund.business_date, String(refund.device_id));
@@ -320,15 +345,20 @@ async function computeReportRun(
       }
     }
   }
+  onRun?.({
+    dates,
+    sales,
+    saleLines,
+    refunds,
+    refundLines,
+    relatedRefundLines,
+    originalLines,
+    originalSales,
+  });
 
-  const payments = (
-    await db.payments
-      .where('business_date')
-      .between(from, to, true, true)
-      .toArray()
-  ).filter((payment) => wanted.has(String(payment.business_date)));
   for (const payment of payments) {
     const date = String(payment.business_date);
+    if (!wanted.has(date)) continue;
     const deviceId = String(payment.device_id);
     const amount = n(payment.amount);
     if (payment.direction === 'in' && payment.purpose === 'sale') {
@@ -343,13 +373,8 @@ async function computeReportRun(
     }
   }
 
-  const expenses = (
-    await db.expenses
-      .where('business_date')
-      .between(from, to, true, true)
-      .toArray()
-  ).filter((expense) => wanted.has(String(expense.business_date)));
   for (const expense of expenses) {
+    if (!wanted.has(String(expense.business_date))) continue;
     totalsFor(expense.business_date, String(expense.device_id)).expenses +=
       n(expense.amount) * (expense.reverses_id ? -1 : 1);
   }
@@ -367,10 +392,11 @@ async function computeReportDays(
   db: BikriDb,
   dates: readonly string[],
   timeZone: string,
+  onRun?: (run: ReportDayRun) => void,
 ): Promise<Map<string, ReportDayCache>> {
   const out = new Map<string, ReportDayCache>();
   for (const run of dateRuns(dates)) {
-    const part = await computeReportRun(db, run, timeZone);
+    const part = await computeReportRun(db, run, timeZone, onRun);
     for (const [date, entry] of part) out.set(date, entry);
   }
   return out;
@@ -385,6 +411,7 @@ export async function ensureReportDays(
   db: BikriDb,
   days: readonly string[],
   rawTimeZone?: string,
+  options: EnsureReportDaysOptions = {},
 ): Promise<Map<string, ReportDayCache>> {
   const sorted = [
     ...new Set(
@@ -417,7 +444,12 @@ export async function ensureReportDays(
     }
   }
   if (missing.length === 0) return out;
-  const computed = await computeReportDays(db, missing, timeZone);
+  const computed = await computeReportDays(
+    db,
+    missing,
+    timeZone,
+    options.onRun,
+  );
   await db.transaction('rw', db.kv, async () => {
     const current = Number(
       (await db.kv.get(REPORT_CACHE_EPOCH_KEY))?.value ?? 0,

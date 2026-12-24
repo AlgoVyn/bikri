@@ -3,6 +3,8 @@ import { renderReceiptText } from '@bikri/printer';
 import { router } from '../app.tsx';
 import { getDb } from '../data/db.ts';
 import { setKv } from '../data/kv.ts';
+import type { ReportBundle, ReportOptions } from '../data/reportBundle.ts';
+import type { ReportRange } from '../data/reports.ts';
 import { beepCount } from '../lib/beep.ts';
 import { jobReceipt } from '../print/receiptFiles.ts';
 import { printHtmlViaSystem } from '../print/systemPrint.ts';
@@ -35,6 +37,11 @@ declare global {
       setKv: (key: string, value: unknown) => Promise<void>;
       /** Client-side navigation (keeps the in-memory session, unlike page.goto). */
       navigate: (to: string) => Promise<void>;
+      /** One direct report-worker request for benchmarks; terminates its worker. */
+      requestReport: (
+        range: ReportRange,
+        options: ReportOptions,
+      ) => Promise<ReportBundle>;
       seedProducts: typeof seedProducts;
       seedManyProducts: typeof seedManyProducts;
       beeps: () => number;
@@ -52,6 +59,60 @@ declare global {
 }
 
 /** E2E-only hooks (dev and `--mode e2e` builds; never in production, D-088). */
+async function requestReport(
+  range: ReportRange,
+  options: ReportOptions,
+): Promise<ReportBundle> {
+  const worker = new Worker(new URL('../dbWorker.ts', import.meta.url), {
+    type: 'module',
+  });
+  try {
+    return await new Promise<ReportBundle>((resolve, reject) => {
+      const id = 1;
+      const timer = setTimeout(
+        () => reject(new Error('report request timed out')),
+        60_000,
+      );
+      const settle = () => {
+        clearTimeout(timer);
+        worker.onmessage = null;
+        worker.onerror = null;
+        worker.onmessageerror = null;
+      };
+      worker.onmessage = (event: MessageEvent) => {
+        const payload = event.data as {
+          id?: number;
+          bundle?: ReportBundle;
+          error?: string;
+        };
+        if (payload.id !== id) return;
+        settle();
+        if (payload.error !== undefined) reject(new Error(payload.error));
+        else if (payload.bundle !== undefined) resolve(payload.bundle);
+        else reject(new Error('empty report'));
+      };
+      worker.onerror = (event) => {
+        settle();
+        reject(new Error(event.message || 'report worker failed'));
+      };
+      worker.onmessageerror = () => {
+        settle();
+        reject(new Error('report worker message failed'));
+      };
+      worker.postMessage({
+        kind: 'report',
+        id,
+        tenantId: getDb().tenantId,
+        range,
+        options,
+        version: 1,
+      });
+    });
+  } finally {
+    worker.terminate();
+  }
+}
+
 export function installTestHooks(): void {
   window.__bikriTest = {
     seedReadyShop,
@@ -67,6 +128,7 @@ export function installTestHooks(): void {
     seedTodaySales,
     setKv: (key, value) => setKv(getDb(), key, value),
     navigate: (to) => router.navigate({ to }),
+    requestReport,
     seedProducts,
     seedManyProducts,
     beeps: beepCount,

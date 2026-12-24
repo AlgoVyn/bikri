@@ -9,8 +9,6 @@ import type { Cart, SyncedRow } from '@bikri/db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   type FormEvent,
-  lazy,
-  Suspense,
   useEffect,
   useId,
   useMemo,
@@ -66,11 +64,7 @@ import { formatShopMoney } from '../lib/money';
 import { kickDrawerForCash } from '../print/drawer.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { cartItemCount } from './itemCount.ts';
-
-const SaleComplete = lazy(() =>
-  import('./SaleComplete.tsx').then((m) => ({ default: m.SaleComplete })),
-);
-
+import { SaleComplete } from './SaleComplete.tsx';
 import { CustomerDialog } from './SellDialogs.tsx';
 import { mutateCart, useCustomer } from './useSell.ts';
 
@@ -144,14 +138,12 @@ export function PayDialog({
       title={done ? t('pay.done_title') : t('sell.take_payment')}
     >
       {done ? (
-        <Suspense fallback={<p className="sr-only">{t('common.loading')}</p>}>
-          <SaleComplete
-            done={done}
-            onNewSale={() => onOpenChange(false)}
-            onScan={onScan}
-            onOpenBill={() => onOpenBill(String(done.sale.id))}
-          />
-        </Suspense>
+        <SaleComplete
+          done={done}
+          onNewSale={() => onOpenChange(false)}
+          onScan={onScan}
+          onOpenBill={() => onOpenBill(String(done.sale.id))}
+        />
       ) : open ? (
         <PayStep
           cartId={cartId}

@@ -286,9 +286,15 @@ export async function completeSale(
     )
       throw new SaleInvalidError('hard limit');
   }
-  const device = await deviceInfo(db);
-  const branch = await db.branches.get(ctx.branch_id);
-  if (!device || !branch) throw new SaleInvalidError('device not set up');
+  const device = ctx.device ?? (await deviceInfo(db));
+  const branch = ctx.branch ?? (await db.branches.get(ctx.branch_id));
+  if (
+    !device ||
+    !branch ||
+    device.id !== ctx.device_id ||
+    branch.id !== ctx.branch_id
+  )
+    throw new SaleInvalidError('device not set up');
   const shop = await db.shop.get('shop');
   const timeZone = ctx.timeZone ?? shopTimeZoneValue(shop);
   const reissue = cart.reissue ?? null;

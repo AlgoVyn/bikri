@@ -1,4 +1,5 @@
 import type { MasterRow } from '@bikri/db';
+import type { Table } from 'dexie';
 import { afterEach, describe, expect, it } from 'vitest';
 import { byIds, rowsAnyOf, rowsAnyOfChunked } from './bulk.ts';
 import { dropTestDbs } from './testDb.ts';
@@ -56,5 +57,67 @@ describe('rowsAnyOf', () => {
     const map = await byIds<MasterRow>(db.products, ids);
     expect(map.size).toBe(201);
     expect(map.get('p-200')?.sku).toBe('SKU-200');
+  });
+
+  it('stops rowsAnyOf batches when cancelled during the first query', async () => {
+    const controller = new AbortController();
+    let queries = 0;
+    let release!: (rows: MasterRow[]) => void;
+    const first = new Promise<MasterRow[]>((resolve) => {
+      release = resolve;
+    });
+    const table = {
+      where: () => ({
+        anyOf: () => {
+          queries += 1;
+          return {
+            toArray: () => (queries === 1 ? first : Promise.resolve([])),
+          };
+        },
+      }),
+    } as unknown as Table<MasterRow, string>;
+    const pending = rowsAnyOf<MasterRow>(
+      table,
+      'id',
+      Array.from({ length: 250 }, (_, i) => `p-${i}`),
+      (row) => row.id,
+      1_000,
+      controller.signal,
+    );
+    expect(queries).toBe(1);
+    controller.abort();
+    release([]);
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(queries).toBe(1);
+  });
+
+  it('stops rowsAnyOfChunked batches when cancelled during the first query', async () => {
+    const controller = new AbortController();
+    let queries = 0;
+    let release!: (rows: MasterRow[]) => void;
+    const first = new Promise<MasterRow[]>((resolve) => {
+      release = resolve;
+    });
+    const table = {
+      where: () => ({
+        anyOf: () => {
+          queries += 1;
+          return {
+            toArray: () => (queries === 1 ? first : Promise.resolve([])),
+          };
+        },
+      }),
+    } as unknown as Table<MasterRow, string>;
+    const pending = rowsAnyOfChunked<MasterRow>(
+      table,
+      'id',
+      Array.from({ length: 250 }, (_, i) => `p-${i}`),
+      controller.signal,
+    );
+    expect(queries).toBe(1);
+    controller.abort();
+    release([]);
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(queries).toBe(1);
   });
 });

@@ -12,6 +12,7 @@ import { SALE_STATUS_RANK } from '../lib/saleStatus.ts';
 import type { SortDirection } from '../lib/sort.ts';
 import { rowsAnyOf, rowsAnyOfChunked } from './bulk.ts';
 import type { TableSource } from './caches.ts';
+import { monthChunks } from './reportRange.ts';
 
 const n = (v: unknown): number => Number(v ?? 0);
 const INVOICE_COLLATOR = new Intl.Collator(undefined, { numeric: true });
@@ -306,11 +307,21 @@ export type SalesHistoryData = {
 export async function loadSalesHistory(
   src: TableSource,
   range: { from: string; to: string },
+  options: { signal?: AbortSignal } = {},
 ): Promise<SalesHistoryData> {
-  const sales = await (src.table('sales') as Table<SyncedRow>)
-    .where('business_date')
-    .between(range.from, range.to, true, true)
-    .toArray();
+  const { signal } = options;
+  const read = async <T>(run: () => Promise<T>): Promise<T> => {
+    throwIfAborted(signal);
+    const value = await run();
+    throwIfAborted(signal);
+    return value;
+  };
+  const sales = await read(() =>
+    (src.table('sales') as Table<SyncedRow>)
+      .where('business_date')
+      .between(range.from, range.to, true, true)
+      .toArray(),
+  );
   const ids = sales.map((s) => s.id);
   const saleIdSet = new Set(ids);
 
@@ -319,10 +330,12 @@ export async function loadSalesHistory(
     // A sale payment carries the sale's business date, so the range index reads only
     // the selected days instead of opening one index range per bill (D-119).
     const pays = (
-      await (src.table('payments') as Table<SyncedRow>)
-        .where('business_date')
-        .between(range.from, range.to, true, true)
-        .toArray()
+      await read(() =>
+        (src.table('payments') as Table<SyncedRow>)
+          .where('business_date')
+          .between(range.from, range.to, true, true)
+          .toArray(),
+      )
     ).filter((p) => p.sale_id !== null && saleIdSet.has(String(p.sale_id)));
     for (const p of pays) {
       const key = String(p.sale_id);
@@ -335,10 +348,12 @@ export async function loadSalesHistory(
   // Refunds count on the date they happen, so one range read serves both the bill rows
   // (money given back to this sale) and the summary. The old code read every refund from
   // the range start and then read the same range again for the summary.
-  const rangeRefunds = await (src.table('refunds') as Table<SyncedRow>)
-    .where('business_date')
-    .between(range.from, range.to, true, true)
-    .toArray();
+  const rangeRefunds = await read(() =>
+    (src.table('refunds') as Table<SyncedRow>)
+      .where('business_date')
+      .between(range.from, range.to, true, true)
+      .toArray(),
+  );
   const refundsById = new Map<string, SyncedRow[]>();
   if (ids.length > 0) {
     for (const refund of rangeRefunds) {
@@ -358,10 +373,13 @@ export async function loadSalesHistory(
       )
       .map((sale) => sale.id);
     if (refundedSaleIds.length > 0) {
-      const allRefunds = await rowsAnyOfChunked<SyncedRow>(
-        src.table('refunds') as Table<SyncedRow>,
-        'sale_id',
-        refundedSaleIds,
+      const allRefunds = await read(() =>
+        rowsAnyOfChunked<SyncedRow>(
+          src.table('refunds') as Table<SyncedRow>,
+          'sale_id',
+          refundedSaleIds,
+          signal,
+        ),
       );
       for (const refund of allRefunds)
         refundsById.delete(String(refund.sale_id));
@@ -380,10 +398,12 @@ export async function loadSalesHistory(
   // one index query, not 90 days of print history.
   const jobsBySale = new Map<string, PrintJobLite[]>();
   if (ids.length > 0) {
-    const failed = await (src.table('print_jobs') as Table<PrintJobLite>)
-      .where('status')
-      .equals('failed')
-      .toArray();
+    const failed = await read(() =>
+      (src.table('print_jobs') as Table<PrintJobLite>)
+        .where('status')
+        .equals('failed')
+        .toArray(),
+    );
     const failedSaleIds = [
       ...new Set(
         failed
@@ -392,12 +412,15 @@ export async function loadSalesHistory(
       ),
     ];
     if (failedSaleIds.length > 0) {
-      const jobs = await rowsAnyOf<PrintJobLite>(
-        src.table('print_jobs') as Table<PrintJobLite>,
-        'sale_id',
-        failedSaleIds,
-        (job) => String(job.sale_id),
-        Number.POSITIVE_INFINITY,
+      const jobs = await read(() =>
+        rowsAnyOf<PrintJobLite>(
+          src.table('print_jobs') as Table<PrintJobLite>,
+          'sale_id',
+          failedSaleIds,
+          (job) => String(job.sale_id),
+          Number.POSITIVE_INFINITY,
+          signal,
+        ),
       );
       for (const job of jobs) {
         const key = String(job.sale_id ?? '');
@@ -415,28 +438,32 @@ export async function loadSalesHistory(
     ),
   ];
   const customers = new Map(
-    (await (src.table('customers') as Table<MasterRow>).bulkGet(customerIds))
+    (
+      await read(() =>
+        (src.table('customers') as Table<MasterRow>).bulkGet(customerIds),
+      )
+    )
       .filter((c): c is MasterRow => c !== undefined)
       .map((c) => [c.id, c]),
   );
   const staff = new Map(
     (
-      await (src.table('staff') as Table<MasterRow>).bulkGet([
-        ...new Set(sales.map((s) => String(s.staff_id))),
-      ])
+      await read(() =>
+        (src.table('staff') as Table<MasterRow>).bulkGet([
+          ...new Set(sales.map((s) => String(s.staff_id))),
+        ]),
+      )
     )
       .filter((s): s is MasterRow => s !== undefined)
       .map((s) => [s.id, s]),
   );
   const deviceIds = [...new Set(sales.map((sale) => String(sale.device_id)))];
-  const deviceRows = await (
-    src.table('devices') as Table<SyncedRow, string>
-  ).bulkGet(deviceIds);
-  const localDevice = (await (
-    src.table('kv') as Table<{ key: string; value: unknown }>
-  ).get('device')) as
-    | { value?: { id?: string; name?: string; code?: string } }
-    | undefined;
+  const deviceRows = await read(() =>
+    (src.table('devices') as Table<SyncedRow, string>).bulkGet(deviceIds),
+  );
+  const localDevice = (await read(() =>
+    (src.table('kv') as Table<{ key: string; value: unknown }>).get('device'),
+  )) as { value?: { id?: string; name?: string; code?: string } } | undefined;
   const deviceNames = new Map<string, string>();
   deviceIds.forEach((id, index) => {
     const device = deviceRows[index];
@@ -509,25 +536,24 @@ export async function loadSalesHistory(
  * Line names/SKUs for the selected range, loaded only when the user types a search.
  * The date is denormalised (D-228), so this is bounded by the range, not the shop's age.
  */
-export async function loadSalesLineText(
-  src: TableSource,
-  range: { from: string; to: string },
-): Promise<Map<string, string>> {
-  const partsBySale = new Map<string, string[]>();
-  await (src.table('sale_lines') as Table<SyncedRow>)
-    .where('business_date')
-    .between(range.from, range.to, true, true)
-    .each((line) => {
-      const saleId = String(line.sale_id);
-      const text =
-        `${String(line.name_snapshot ?? '')} ${String(line.sku_snapshot ?? '')} ${String(line.bundle_name ?? '')}`
-          .trim()
-          .toLowerCase();
-      if (!text) return;
-      const bucket = partsBySale.get(saleId);
-      if (bucket === undefined) partsBySale.set(saleId, [text]);
-      else bucket.push(text);
-    });
+function appendLineText(
+  partsBySale: Map<string, string[]>,
+  line: SyncedRow,
+): void {
+  const saleId = String(line.sale_id);
+  const text =
+    `${String(line.name_snapshot ?? '')} ${String(line.sku_snapshot ?? '')} ${String(line.bundle_name ?? '')}`
+      .trim()
+      .toLowerCase();
+  if (!text) return;
+  const bucket = partsBySale.get(saleId);
+  if (bucket === undefined) partsBySale.set(saleId, [text]);
+  else bucket.push(text);
+}
+
+function joinLineText(
+  partsBySale: ReadonlyMap<string, string[]>,
+): Map<string, string> {
   const lineText = new Map<string, string>();
   for (const [saleId, parts] of partsBySale) {
     lineText.set(saleId, parts.join(' '));
@@ -535,11 +561,48 @@ export async function loadSalesLineText(
   return lineText;
 }
 
+export async function loadSalesLineText(
+  src: TableSource,
+  range: { from: string; to: string },
+  options: { signal?: AbortSignal } = {},
+): Promise<Map<string, string>> {
+  throwIfAborted(options.signal);
+  const partsBySale = new Map<string, string[]>();
+  const query = (src.table('sale_lines') as Table<SyncedRow>)
+    .where('business_date')
+    .between(range.from, range.to, true, true);
+  const signal = options.signal;
+  await (signal ? query.until(() => signal.aborted) : query).each((line) =>
+    appendLineText(partsBySale, line),
+  );
+  throwIfAborted(signal);
+  return joinLineText(partsBySale);
+}
+
+/** Line names/SKUs for a known set of bills (bounded refinement after a narrower search). */
+export async function loadSalesLineTextForIds(
+  src: TableSource,
+  saleIds: readonly string[],
+): Promise<Map<string, string>> {
+  const ids = [...new Set(saleIds.filter((id) => id !== ''))];
+  if (ids.length === 0) return new Map();
+  const lines = await rowsAnyOfChunked<SyncedRow>(
+    src.table('sale_lines') as Table<SyncedRow>,
+    'sale_id',
+    ids,
+  );
+  const partsBySale = new Map<string, string[]>();
+  for (const line of lines) appendLineText(partsBySale, line);
+  return joinLineText(partsBySale);
+}
+
 /** Pure filter/sort for the loaded range: a keystroke does not touch IndexedDB. */
 export function filterSalesHistory(
   data: SalesHistoryData,
   filter: SalesFilter,
   lineText?: ReadonlyMap<string, string>,
+  /** Optional candidate set for a refinement of the previous search. */
+  onlySaleIds?: ReadonlySet<string>,
 ): SalesHistory {
   const q = (filter.query ?? '').trim().toLowerCase();
   const hasQuery = q !== '';
@@ -549,6 +612,7 @@ export function filterSalesHistory(
   const rows: SaleListRow[] = [];
   for (const row of data.rows) {
     const s = row.sale;
+    if (onlySaleIds && !onlySaleIds.has(String(s.id))) continue;
     if (filter.branchId && s.branch_id !== filter.branchId) continue;
     if (filter.staffId && s.staff_id !== filter.staffId) continue;
     if (filter.deviceId && s.device_id !== filter.deviceId) continue;
@@ -654,12 +718,16 @@ export function filterSalesHistory(
 export async function salesHistory(
   src: TableSource,
   filter: SalesFilter,
+  options: { signal?: AbortSignal } = {},
 ): Promise<SalesHistory> {
+  throwIfAborted(options.signal);
   const range = { from: filter.from, to: filter.to };
-  const data = await loadSalesHistory(src, range);
+  const data = await loadSalesHistory(src, range, options);
+  throwIfAborted(options.signal);
   const lineText = (filter.query ?? '').trim()
-    ? await loadSalesLineText(src, range)
+    ? await loadSalesLineText(src, range, options)
     : undefined;
+  throwIfAborted(options.signal);
   return filterSalesHistory(data, filter, lineText);
 }
 
@@ -698,6 +766,21 @@ function csvStatus(status: string): string {
   return status;
 }
 
+export type SaleLineDiscountOptions = {
+  /** Selected range; lets a dense export filter one bounded date scan per month. */
+  range?: { from: string; to: string };
+  /** True when selected bills are a large share of the range (dense filter). */
+  dense?: boolean;
+  /** Abort between bounded discount batches (main-thread export cancellation). */
+  signal?: AbortSignal;
+  onProgress?: (done: number, total: number) => void;
+};
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted)
+    throw new DOMException('sales export cancelled', 'AbortError');
+}
+
 /**
  * Commercial line + whole-bundle discounts per sale, excluding bundle allocation
  * rounding residuals (07 §3.1, §3.4).
@@ -706,16 +789,62 @@ export async function loadSaleLineDiscounts(
   src: TableSource,
   saleIds: readonly string[],
   yieldTo?: () => Promise<void>,
+  options: SaleLineDiscountOptions = {},
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   const list = [...new Set(saleIds.filter((id) => id !== ''))];
   if (list.length === 0) return out;
+  throwIfAborted(options.signal);
   const table = src.table('sale_lines') as Table<SyncedRow>;
+  const discountFor = (lines: readonly SyncedRow[]): number => {
+    const commercial = commercialLines(
+      lines.map((line) => ({
+        net: n(line.net),
+        discount: n(line.discount),
+        group: line.bundle_group ? String(line.bundle_group) : null,
+        bundleQty: n(line.bundle_qty),
+        bundleDiscount: n(line.bundle_discount),
+      })),
+    );
+    return sumSafe([commercial.itemDiscount, commercial.bundleDiscount]);
+  };
+  if (options.dense === true && options.range !== undefined) {
+    // Dense exports (thousands of selected bills) are faster as a few bounded
+    // business-date chunks than hundreds of `sale_id anyOf` groups. A line carries
+    // the sale's business date (D-228), so one sale's lines stay in one chunk.
+    const wanted = new Set(list);
+    for (const chunk of monthChunks(options.range.from, options.range.to)) {
+      throwIfAborted(options.signal);
+      await yieldTo?.();
+      throwIfAborted(options.signal);
+      const lines = await table
+        .where('business_date')
+        .between(chunk.from, chunk.to, true, true)
+        .toArray();
+      throwIfAborted(options.signal);
+      const bySale = new Map<string, SyncedRow[]>();
+      for (const line of lines) {
+        const key = String(line.sale_id ?? '');
+        if (!wanted.has(key)) continue;
+        const bucket = bySale.get(key) ?? [];
+        bucket.push(line);
+        bySale.set(key, bucket);
+      }
+      for (const [id, rows] of bySale) out.set(id, discountFor(rows));
+      options.onProgress?.(Math.min(list.length, out.size), list.length);
+    }
+    for (const id of list) if (!out.has(id)) out.set(id, 0);
+    options.onProgress?.(list.length, list.length);
+    return out;
+  }
   for (let at = 0; at < list.length; at += 100) {
     // Large exports read hundreds of groups; let queued page requests run between them.
+    throwIfAborted(options.signal);
     await yieldTo?.();
+    throwIfAborted(options.signal);
     const chunk = list.slice(at, at + 100);
     const lines = await table.where('sale_id').anyOf(chunk).toArray();
+    throwIfAborted(options.signal);
     const bySale = new Map<string, SyncedRow[]>();
     for (const line of lines) {
       const key = String(line.sale_id ?? '');
@@ -724,22 +853,10 @@ export async function loadSaleLineDiscounts(
       bucket.push(line);
       bySale.set(key, bucket);
     }
-    for (const id of chunk) {
-      const commercial = commercialLines(
-        (bySale.get(id) ?? []).map((line) => ({
-          net: n(line.net),
-          discount: n(line.discount),
-          group: line.bundle_group ? String(line.bundle_group) : null,
-          bundleQty: n(line.bundle_qty),
-          bundleDiscount: n(line.bundle_discount),
-        })),
-      );
-      out.set(
-        id,
-        sumSafe([commercial.itemDiscount, commercial.bundleDiscount]),
-      );
-    }
+    for (const id of chunk) out.set(id, discountFor(bySale.get(id) ?? []));
+    options.onProgress?.(Math.min(list.length, at + chunk.length), list.length);
   }
+  options.onProgress?.(list.length, list.length);
   return out;
 }
 

@@ -14,12 +14,14 @@ const {
   loadSalesHistory,
   filterSalesHistory,
   loadSalesLineText,
+  loadSalesLineTextForIds,
   loadSaleLineDiscounts,
   post,
 } = vi.hoisted(() => ({
   loadSalesHistory: vi.fn(),
   filterSalesHistory: vi.fn(),
   loadSalesLineText: vi.fn(),
+  loadSalesLineTextForIds: vi.fn(),
   loadSaleLineDiscounts: vi.fn(),
   post: vi.fn(),
 }));
@@ -41,6 +43,7 @@ vi.mock('../data/salesHistory.ts', async (importOriginal) => {
     loadSalesHistory,
     loadSaleLineDiscounts,
     loadSalesLineText,
+    loadSalesLineTextForIds,
     filterSalesHistory,
   };
 });
@@ -116,6 +119,7 @@ describe('salesWorker', () => {
     });
     filterSalesHistory.mockReturnValue(filteredHistory());
     loadSalesLineText.mockResolvedValue(new Map());
+    loadSalesLineTextForIds.mockResolvedValue(new Map());
     loadSaleLineDiscounts.mockResolvedValue(new Map());
   });
 
@@ -261,7 +265,7 @@ describe('salesWorker', () => {
     expect(loadSalesLineText).toHaveBeenCalledTimes(2);
   });
 
-  it('does not retain an unbounded line-text map across searches', async () => {
+  it('keeps an above-limit search fast without retaining the huge line-text map', async () => {
     const huge = new Map([['sale-1', 'x'.repeat(4_000_001)]]);
     loadSalesLineText.mockResolvedValueOnce(huge);
     const withQuery = (id: number, query: string) =>
@@ -289,7 +293,121 @@ describe('salesWorker', () => {
     await vi.waitFor(() =>
       expect(posted().some((row) => row.id === 46)).toBe(true),
     );
+    // Same non-empty search after clearing reuses the cached result, not the huge map.
+    expect(loadSalesLineText).toHaveBeenCalledTimes(1);
+    // A different search must read line text again: the huge map itself was not kept.
+    enqueueSales(withQuery(47, 'other'), post);
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 47)).toBe(true),
+    );
     expect(loadSalesLineText).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains a line-text map within the widened entry budget across clear/retype', async () => {
+    const many = new Map(
+      Array.from({ length: 60_000 }, (_, index) => [`sale-${index}`, 'sku']),
+    );
+    loadSalesLineText.mockResolvedValueOnce(many);
+    const withQuery = (id: number, query: string) =>
+      request({
+        id,
+        tenantId: 't-many',
+        filter: {
+          from: '2026-11-01',
+          to: '2026-11-30',
+          sort: 'time',
+          query,
+        },
+      });
+    enqueueSales(withQuery(60, 'sku'), post);
+    await vi.waitFor(() => expect(loaded).toHaveLength(1));
+    loaded[0]?.resolve(emptyHistory());
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 60)).toBe(true),
+    );
+    enqueueSales(withQuery(61, ''), post);
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 61)).toBe(true),
+    );
+    enqueueSales(withQuery(62, 'sku-1'), post);
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 62)).toBe(true),
+    );
+    expect(loadSalesLineText).toHaveBeenCalledTimes(1);
+    expect(loadSalesLineTextForIds).not.toHaveBeenCalled();
+  });
+
+  it('retains candidate ids so a refinement above the character cap reads only those bills', async () => {
+    const rows = [1, 2, 3, 4].map((index) => ({
+      sale: { id: `sale-${index}` },
+    })) as unknown as SalesHistoryData['rows'];
+    const data: SalesHistoryData = { rows, rangeRefunds: [] };
+    loadSalesHistory.mockResolvedValueOnce(data);
+    const huge = new Map([
+      ['sale-1', 'sku-1'],
+      ['sale-2', `sku ${'x'.repeat(4_000_000)}`],
+    ]);
+    loadSalesLineText.mockResolvedValueOnce(huge);
+    loadSalesLineTextForIds.mockResolvedValueOnce(
+      new Map([
+        ['sale-1', 'sku-1'],
+        ['sale-2', `sku ${'x'.repeat(4_000_000)}`],
+      ]),
+    );
+    filterSalesHistory.mockImplementation(
+      (
+        source: SalesHistoryData,
+        filter: { query?: string },
+        lineText: ReadonlyMap<string, string> | undefined,
+        onlyIds: ReadonlySet<string> | undefined,
+      ) => {
+        const query = (filter.query ?? '').trim().toLowerCase();
+        const matched = source.rows.filter((row) => {
+          const id = String(row.sale.id);
+          if (onlyIds && !onlyIds.has(id)) return false;
+          return (lineText?.get(id) ?? '').includes(query);
+        });
+        return {
+          rows: matched,
+          days: [
+            {
+              date: '2026-11-10',
+              bills: matched.length,
+              total: 0,
+              rows: matched,
+            },
+          ],
+          summary: { bills: matched.length, sold: 0, refunds: 0, avgBill: 0 },
+        };
+      },
+    );
+    const withQuery = (id: number, query: string) =>
+      request({
+        id,
+        tenantId: 't-refine',
+        filter: {
+          from: '2026-11-01',
+          to: '2026-11-30',
+          sort: 'time',
+          query,
+        },
+      });
+    enqueueSales(withQuery(70, 'sku'), post);
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 70)).toBe(true),
+    );
+    expect(loadSalesLineText).toHaveBeenCalledTimes(1);
+    enqueueSales(withQuery(71, 'sku-1'), post);
+    await vi.waitFor(() =>
+      expect(posted().some((row) => row.id === 71)).toBe(true),
+    );
+    expect(loadSalesLineText).toHaveBeenCalledTimes(1);
+    expect(loadSalesLineTextForIds).toHaveBeenCalledTimes(1);
+    const calledIds = loadSalesLineTextForIds.mock.calls[0]?.[1] as
+      | string[]
+      | undefined;
+    expect([...(calledIds ?? [])].sort()).toEqual(['sale-1', 'sale-2']);
+    expect(posted().find((row) => row.id === 71)?.rowCount).toBe(1);
   });
 
   it('yields to a queued page request while a CSV export reads line discounts', async () => {
@@ -327,8 +445,11 @@ describe('salesWorker', () => {
         expect.arrayContaining([51, 52]),
       ),
     );
-    const ids = posted().map((row) => row.id);
+    const ids = posted()
+      .filter((row) => row.progress === undefined)
+      .map((row) => row.id);
     expect(ids.indexOf(52)).toBeLessThan(ids.indexOf(51));
+    expect(posted().some((row) => row.id === 51 && row.progress)).toBe(true);
   });
 
   it('returns an error envelope that SalesList treats as a main-thread fallback', async () => {

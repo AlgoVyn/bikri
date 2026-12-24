@@ -1,6 +1,11 @@
 import type { SyncedRow } from '@bikri/db';
 import { afterEach, describe, expect, it } from 'vitest';
-import { addDays, reportBundle, slowMoversReport } from './reportBundle.ts';
+import {
+  addDays,
+  type ReportSaleAggregateCache,
+  reportBundle,
+  slowMoversReport,
+} from './reportBundle.ts';
 import { dropTestDbs } from './testDb.ts';
 import { addShop, readyDb } from './testShop.ts';
 
@@ -133,6 +138,38 @@ describe('reports performance (screens/16 AC 5)', () => {
     // A shared CI runner is not the reference PC; the map operations and bill count
     // above are deterministic, and 10 s still catches a full-scan regression.
     expect(elapsed).toBeLessThan(10_000);
+
+    // Direct cold detail request: the daily cache starts empty and must use bounded
+    // runs before the detail aggregation; Products and Staff then share one aggregate
+    // pass.
+    const range = { from: '2026-07-30', to: '2026-10-27' };
+    const detailOptions = {
+      now: BASE,
+      today: '2026-10-27',
+      slowMovers: false,
+    };
+    const aggregateCache: ReportSaleAggregateCache = {};
+    const productsStarted = performance.now();
+    const products = await reportBundle(db, range, {
+      ...detailOptions,
+      detail: ['products'],
+      saleAggregateCache: aggregateCache,
+    });
+    expect(products.summary.bills).toBe(BILLS);
+    expect(products.products.rows[0]?.productId).toBe('product-1');
+    expect(products.products.rows[0]?.qtyMilli).toBe(BILLS * 1000);
+    expect(performance.now() - productsStarted).toBeLessThan(10_000);
+    expect(aggregateCache.value).toBeDefined();
+
+    const staffStarted = performance.now();
+    const staff = await reportBundle(db, range, {
+      ...detailOptions,
+      detail: ['staff'],
+      saleAggregateCache: aggregateCache,
+    });
+    expect(staff.staff[0]?.bills).toBe(BILLS);
+    expect(staff.summary.bills).toBe(BILLS);
+    expect(performance.now() - staffStarted).toBeLessThan(10_000);
   });
 
   it('finds a thousand slow movers in the worker budget', {

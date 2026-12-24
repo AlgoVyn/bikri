@@ -17,7 +17,9 @@ import type { openTenantDb } from '@bikri/db';
 import {
   type ReportBundle,
   type ReportOptions,
+  type ReportSaleAggregateCache,
   reportBundle,
+  reportDetailSections,
   type SlowMover,
   slowMoversReport,
   summaryOnlyBundle,
@@ -27,6 +29,8 @@ import { dbFor, dropDb } from '../workerDb.ts';
 
 export type ReportWorkerRequest = {
   kind: 'report';
+  /** The one-shot cache warmer exits without serving detail tabs. */
+  backgroundWarm?: boolean;
   id: number;
   tenantId: string;
   range: ReportRange;
@@ -44,7 +48,10 @@ export type ReportWorkerResponse = {
 type ReportCache = {
   key: string;
   summary?: ReportBundle;
-  full?: ReportBundle;
+  /** One bundle per requested detail section list for the same range/version. */
+  details: Map<string, ReportBundle>;
+  /** Shared sale aggregates for Products and Staff within this range/version. */
+  saleAggregates: ReportSaleAggregateCache;
 };
 let reportCache: ReportCache | null = null;
 /**
@@ -96,32 +103,45 @@ async function compute(
     let cached =
       reportCache !== null && reportCache.key === key ? reportCache : null;
     if (cached === null) {
-      cached = { key };
+      cached = { key, details: new Map(), saleAggregates: {} };
       reportCache = cached;
     }
     let bundle: ReportBundle;
     if (options.summaryOnly === true) {
-      if (cached.summary === undefined && cached.full !== undefined) {
-        cached.summary = summaryOnlyBundle(cached.full);
-      }
       if (cached.summary === undefined) {
-        cached.summary = await reportBundle(db, range, {
-          ...options,
-          slowMovers: false,
-          summaryOnly: true,
-        });
+        const detail = cached.details.values().next().value as
+          | ReportBundle
+          | undefined;
+        cached.summary =
+          detail !== undefined
+            ? summaryOnlyBundle(detail)
+            : await reportBundle(db, range, {
+                ...options,
+                slowMovers: false,
+                summaryOnly: true,
+                saleAggregateCache: request.backgroundWarm
+                  ? undefined
+                  : cached.saleAggregates,
+              });
       }
       bundle = cached.summary;
     } else {
-      if (cached.full === undefined) {
-        cached.full = await reportBundle(db, range, {
+      const detailSections = reportDetailSections(options.detail);
+      const detailKey = detailSections.join(',');
+      const existing = cached.details.get(detailKey);
+      if (existing !== undefined) {
+        bundle = existing;
+      } else {
+        bundle = await reportBundle(db, range, {
           ...options,
           slowMovers: false,
           summaryOnly: false,
+          detail: detailSections,
+          saleAggregateCache: cached.saleAggregates,
         });
-        cached.summary ??= summaryOnlyBundle(cached.full);
+        cached.details.set(detailKey, bundle);
+        cached.summary ??= summaryOnlyBundle(bundle);
       }
-      bundle = cached.full;
     }
     if (options.slowMovers === true) {
       let slow: SlowMover[] | undefined;

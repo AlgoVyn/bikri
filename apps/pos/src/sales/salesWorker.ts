@@ -1,17 +1,24 @@
 /**
- * Sales history worker (24 Nov review H1/L1). The full date range is read and filtered
- * off the main thread; the page receives only one page of rows plus the summary. The
- * worker keeps the last range in memory so a tab/filter/page change does not re-read
- * IndexedDB. A `version` from the page invalidates it after a write or pull.
+ * Sales history worker (24 Nov review H1/L1, 24 Dec performance review). The full date
+ * range is read and filtered off the main thread; the page receives only one page of rows
+ * plus the summary. The worker keeps the last range in memory so a tab/filter/page change
+ * does not re-read IndexedDB. A `version` from the page invalidates it after a write or pull.
+ *
+ * Searches retain the line-text index while it fits a bounded budget. Above that budget
+ * the last non-empty query result and candidate ids stay cached so repeated and refined
+ * searches avoid another full line scan; clearing/retyping within the idle window stays fast.
  */
 import {
+  defaultSaleSortDirection,
   filterSalesHistory,
   loadSaleLineDiscounts,
   loadSalesHistory,
   loadSalesLineText,
+  loadSalesLineTextForIds,
   pageOf,
   type SalesDay,
   type SalesFilter,
+  type SalesHistory,
   type SalesHistoryData,
   type SalesSummary,
   salesCsv,
@@ -32,6 +39,8 @@ export type SalesWorkerRequest = {
   timeZone?: string;
 };
 
+export type SalesExportProgress = { done: number; total: number };
+
 export type SalesWorkerResponse = {
   id: number;
   summary?: SalesSummary;
@@ -39,6 +48,7 @@ export type SalesWorkerResponse = {
   pageCount?: number;
   rowCount?: number;
   csv?: string;
+  progress?: SalesExportProgress;
   error?: string;
 };
 
@@ -48,14 +58,21 @@ type Cache = {
   version: number;
   data: SalesHistoryData;
   lineText?: Map<string, string>;
-  /** Last non-empty search that used the line-text index; empty queries keep it. */
+  /** Present when `lineText` only covers these ids (over the full-index budget). */
+  lineTextCandidates?: Set<string>;
+  /** Last non-empty search activity; expiry is idle time across all search caches. */
   lineTextAt?: number;
+  lastQuery?: string;
+  lastBaseKey?: string;
+  /** Bills matching `lastQuery` under `lastBaseKey`; a prefix refinement is a subset. */
+  candidateIds?: Set<string>;
+  /** Exact filtered result for clearing and retyping / re-rendering the same search. */
+  lastResult?: { key: string; history: SalesHistory };
 };
 
 const IDLE_CACHE_MS = 60_000;
-/** Keep a repeat search fast, but cap the retained line-text index by size and idle time. */
 const LINE_TEXT_IDLE_MS = 60_000;
-const LINE_TEXT_MAX_ENTRIES = 25_000;
+const LINE_TEXT_MAX_ENTRIES = 100_000;
 const LINE_TEXT_MAX_CHARS = 4_000_000;
 let cache: Cache | null = null;
 let cacheExpiry: ReturnType<typeof setTimeout> | null = null;
@@ -71,17 +88,27 @@ function lineTextWithinBounds(text: ReadonlyMap<string, string>): boolean {
   return true;
 }
 
+function clearSearchCache(target: Cache): void {
+  target.lineText = undefined;
+  target.lineTextCandidates = undefined;
+  target.lineTextAt = undefined;
+  target.lastQuery = undefined;
+  target.lastBaseKey = undefined;
+  target.candidateIds = undefined;
+  target.lastResult = undefined;
+}
+
 function clearLineTextExpiry(): void {
   if (lineTextExpiry !== null) clearTimeout(lineTextExpiry);
   lineTextExpiry = null;
 }
 
-function scheduleLineTextExpiry(): void {
+function touchSearchCache(target: Cache): void {
+  target.lineTextAt = Date.now();
   clearLineTextExpiry();
   lineTextExpiry = setTimeout(() => {
     if (cache !== null) {
-      cache.lineText = undefined;
-      cache.lineTextAt = undefined;
+      clearSearchCache(cache);
     }
     lineTextExpiry = null;
   }, LINE_TEXT_IDLE_MS);
@@ -96,9 +123,67 @@ function refreshIdleExpiry(): void {
   }, IDLE_CACHE_MS);
 }
 
+function normalizedQuery(filter: SalesFilter): string {
+  return (filter.query ?? '').trim().toLowerCase();
+}
+
+function queryDigits(query: string): string {
+  return query.replace(/\D/gu, '').replace(/^0+/u, '');
+}
+
+/**
+ * True when `next` can only match bills that matched `previous` (plus the same
+ * non-query filters). The digit clause matters: phone digit matching switches on at
+ * three digits, so a refinement that newly enters digit matching is not a subset.
+ */
+function isRefinement(previous: string, next: string): boolean {
+  if (previous === '' || !next.startsWith(previous)) return false;
+  const nextDigits = queryDigits(next);
+  if (nextDigits.length < 3) return true;
+  const previousDigits = queryDigits(previous);
+  return previousDigits.length >= 3 && nextDigits.startsWith(previousDigits);
+}
+
+function baseFilterKey(filter: SalesFilter): string {
+  return JSON.stringify({
+    method: filter.method ?? null,
+    status: filter.status ?? null,
+    staffId: filter.staffId ?? null,
+    deviceId: filter.deviceId ?? null,
+    branchId: filter.branchId ?? null,
+  });
+}
+
+function filterKey(
+  filter: SalesFilter,
+  query: string,
+  baseKey: string,
+): string {
+  const sort = filter.sort ?? 'time';
+  return JSON.stringify({
+    base: baseKey,
+    query,
+    sort,
+    direction: filter.direction ?? defaultSaleSortDirection(sort),
+  });
+}
+
+function subsetText(
+  source: ReadonlyMap<string, string>,
+  ids: ReadonlySet<string>,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const id of ids) {
+    const text = source.get(id);
+    if (text !== undefined) out.set(id, text);
+  }
+  return out;
+}
+
 async function compute(
   request: SalesWorkerRequest,
   yieldTo?: () => Promise<void>,
+  onProgress?: (progress: SalesExportProgress) => void,
 ): Promise<SalesWorkerResponse> {
   const { id, tenantId, range, filter, page, pageSize, version } = request;
   let db: ReturnType<typeof dbFor> | null = null;
@@ -118,44 +203,114 @@ async function compute(
         data: await loadSalesHistory(db, range),
       };
     }
-    const query = (filter.query ?? '').trim();
-    let lineText = query === '' ? undefined : cache.lineText;
-    let retainLineText = true;
-    if (query !== '') {
-      const now = Date.now();
-      if (
-        lineText !== undefined &&
-        cache.lineTextAt !== undefined &&
-        now - cache.lineTextAt > LINE_TEXT_IDLE_MS
-      ) {
-        clearLineTextExpiry();
-        cache.lineText = undefined;
-        cache.lineTextAt = undefined;
-        lineText = undefined;
-      }
-      if (lineText === undefined) {
-        const loaded = await loadSalesLineText(db, range);
-        lineText = loaded;
-        retainLineText = lineTextWithinBounds(loaded);
-        if (retainLineText) {
-          cache.lineText = loaded;
-          cache.lineTextAt = now;
-          scheduleLineTextExpiry();
-        }
-      } else {
-        // Extend the idle window only while searches use the index, not on page turns.
-        cache.lineTextAt = Date.now();
-        scheduleLineTextExpiry();
-      }
+    const query = normalizedQuery(filter);
+    if (
+      query !== '' &&
+      cache.lineTextAt !== undefined &&
+      Date.now() - cache.lineTextAt > LINE_TEXT_IDLE_MS
+    ) {
+      clearSearchCache(cache);
     }
-    refreshIdleExpiry();
-    const history = filterSalesHistory(cache.data, filter, lineText);
-    if (query !== '' && !retainLineText) cache.lineText = undefined;
+    const baseKey = baseFilterKey(filter);
+    const requestKey = filterKey(filter, query, baseKey);
+    let history: SalesHistory;
+    if (query === '') {
+      refreshIdleExpiry();
+      history = filterSalesHistory(cache.data, filter);
+    } else if (cache.lastResult?.key === requestKey) {
+      history = cache.lastResult.history;
+      touchSearchCache(cache);
+      refreshIdleExpiry();
+    } else {
+      const hadFullText =
+        cache.lineText !== undefined && cache.lineTextCandidates === undefined;
+      const refinement =
+        cache.lastBaseKey === baseKey &&
+        cache.lastQuery !== undefined &&
+        cache.candidateIds !== undefined &&
+        isRefinement(cache.lastQuery, query);
+      let lineText: Map<string, string> | undefined;
+      let onlyIds: ReadonlySet<string> | undefined;
+      let loadedText: Map<string, string> | undefined;
+      let loadedCandidatesOnly = false;
+      if (refinement) {
+        const candidateIds = cache.candidateIds as Set<string>;
+        onlyIds = candidateIds;
+        if (cache.lineText !== undefined) {
+          lineText = cache.lineText;
+        } else if (
+          candidateIds.size > 0 &&
+          candidateIds.size * 2 <= cache.data.rows.length
+        ) {
+          loadedText = await loadSalesLineTextForIds(db, [...candidateIds]);
+          loadedCandidatesOnly = true;
+          lineText = loadedText;
+        } else if (candidateIds.size > 0) {
+          loadedText = await loadSalesLineText(db, range);
+          lineText = loadedText;
+        }
+        history = filterSalesHistory(cache.data, filter, lineText, onlyIds);
+      } else {
+        if (hadFullText) {
+          lineText = cache.lineText;
+        } else {
+          loadedText = await loadSalesLineText(db, range);
+          lineText = loadedText;
+        }
+        history = filterSalesHistory(cache.data, filter, lineText);
+      }
+      const matchedIds = new Set(
+        history.rows.map((row) => String(row.sale.id)),
+      );
+      cache.lastQuery = query;
+      cache.lastBaseKey = baseKey;
+      cache.candidateIds = matchedIds;
+      cache.lastResult = { key: requestKey, history };
+      if (loadedText !== undefined) {
+        if (loadedCandidatesOnly) {
+          const text = subsetText(loadedText, matchedIds);
+          if (lineTextWithinBounds(text)) {
+            cache.lineText = text;
+            cache.lineTextCandidates = new Set(matchedIds);
+          } else {
+            cache.lineText = undefined;
+            cache.lineTextCandidates = undefined;
+          }
+        } else if (lineTextWithinBounds(loadedText)) {
+          cache.lineText = loadedText;
+          cache.lineTextCandidates = undefined;
+        } else {
+          const text = subsetText(loadedText, matchedIds);
+          if (lineTextWithinBounds(text)) {
+            cache.lineText = text;
+            cache.lineTextCandidates = new Set(matchedIds);
+          } else {
+            cache.lineText = undefined;
+            cache.lineTextCandidates = undefined;
+          }
+        }
+      } else if (cache.lineTextCandidates !== undefined) {
+        // Used the retained candidate-only map; the new match set is a subset.
+        const text = subsetText(cache.lineText ?? new Map(), matchedIds);
+        cache.lineText = text;
+        cache.lineTextCandidates = new Set(matchedIds);
+      }
+      touchSearchCache(cache);
+      refreshIdleExpiry();
+    }
     if (request.csv === true) {
+      const total = history.rows.length;
+      onProgress?.({ done: 0, total });
+      const dense = total >= 2000 && total * 2 >= cache.data.rows.length;
       const lineDiscounts = await loadSaleLineDiscounts(
         db,
         history.rows.map((row) => row.sale.id),
         yieldTo,
+        {
+          range,
+          dense,
+          onProgress: (done, count) => onProgress?.({ done, total: count }),
+        },
       );
       await yieldTo?.();
       return {
@@ -225,6 +380,9 @@ async function pump(): Promise<void> {
       const response = await compute(
         request,
         isCsv ? settlePendingPage : undefined,
+        isCsv
+          ? (progress) => postResponse?.({ id: request.id, progress })
+          : undefined,
       );
       postResponse?.(response);
       // A page that posted while this request ran must settle even when its own

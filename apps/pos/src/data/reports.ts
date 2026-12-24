@@ -8,6 +8,7 @@ import {
 } from '@bikri/core';
 import type { BikriDb, SyncedRow } from '@bikri/db';
 import { byIds, rowsAnyOfChunked } from './bulk.ts';
+import { readDataRevision } from './exportRevision.ts';
 
 /** Business-date range (inclusive), optionally one device (07 §9). */
 export type ReportRange = { from: string; to: string; deviceId?: string };
@@ -193,6 +194,41 @@ export async function summary(
   return out;
 }
 
+type ExpectedCashCacheEntry = {
+  start: number;
+  end: number;
+  value: number;
+};
+const CASH_CACHE_LIMIT = 8;
+const expectedCashCache = new WeakMap<
+  BikriDb,
+  Map<string, ExpectedCashCacheEntry>
+>();
+
+async function hasDeviceRowsBetween(
+  db: BikriDb,
+  deviceId: string,
+  fromExclusive: number,
+  toInclusive: number,
+): Promise<boolean> {
+  const tables = [db.payments, db.cash_moves, db.expenses];
+  const found = await Promise.all(
+    tables.map((table) =>
+      table
+        .where('[device_id+created_at]')
+        .between(
+          [deviceId, fromExclusive],
+          [deviceId, toInclusive],
+          false,
+          true,
+        )
+        .limit(1)
+        .first(),
+    ),
+  );
+  return found.some((row) => row !== undefined);
+}
+
 /** Expected cash in this device's drawer since its last close (07 §8). */
 export async function expectedCash(
   db: BikriDb,
@@ -203,11 +239,32 @@ export async function expectedCash(
     .where('[device_id+period_end]')
     .between([deviceId, 0], [deviceId, Number.MAX_SAFE_INTEGER])
     .last();
-  const device = await db.devices.get(deviceId);
+  const revision = await readDataRevision(db);
+  const cacheKey = `${deviceId}\u0000${String(last?.id ?? '')}\u0000${String(last?.period_end ?? '')}\u0000${revision}`;
+  const cache = expectedCashCache.get(db);
+  const device = last ? undefined : await db.devices.get(deviceId);
   const start = last ? n(last.period_end) : n(device?.created_at);
   // A backwards clock correction can leave the last close after `now`; include it so
   // the drawer calculation starts from the real latest close instead of double-counting.
   const end = Math.max(now, start);
+  const cached = cache?.get(cacheKey);
+  if (cached !== undefined && cached.start === start) {
+    if (cached.end === end) return cached.value;
+    // Reuse only when no cash source row lies between the cached end and this one.
+    // This keeps future-dated rows (clock skew/pulls) and backwards clock corrections
+    // correct without rescanning the whole drawer period on every minute refresh.
+    if (
+      !(await hasDeviceRowsBetween(
+        db,
+        deviceId,
+        Math.min(cached.end, end),
+        Math.max(cached.end, end),
+      ))
+    ) {
+      cached.end = end;
+      return cached.value;
+    }
+  }
   const since = <T extends SyncedRow>(rows: T[]) =>
     rows.filter((r) => n(r.created_at) > start && n(r.created_at) <= end);
   const payments = since(
@@ -236,7 +293,7 @@ export async function expectedCash(
       .between([deviceId, start], [deviceId, end], false, true)
       .toArray(),
   ).filter((e) => e.method === 'cash');
-  return computeDayClose({
+  const value = computeDayClose({
     opening_cash: last ? n(last.counted_cash) : 0,
     cash_sales: pick('in', ['sale']),
     udhaar_cash_in: pick('in', ['customer_payment']),
@@ -250,4 +307,13 @@ export async function expectedCash(
     pay_outs: sum(moves.filter((m) => m.kind === 'pay_out')),
     counted_cash: 0,
   }).expected_cash;
+  let target = cache;
+  if (target === undefined) {
+    target = new Map();
+    expectedCashCache.set(db, target);
+  } else if (target.size >= CASH_CACHE_LIMIT) {
+    target.clear();
+  }
+  target.set(cacheKey, { start, end, value });
+  return value;
 }

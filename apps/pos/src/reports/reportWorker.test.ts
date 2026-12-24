@@ -167,6 +167,102 @@ describe('reportWorker queue', () => {
     });
   });
 
+  it('computes detail per tab and reuses summary and previously loaded tabs', async () => {
+    reportBundle.mockImplementation(async (_db, range, options) => ({
+      marker: options.detail?.join(',') ?? 'summary',
+      range,
+      summary: { bills: 2 },
+      taxEnabled: false,
+      products: { rows: [], slowMovers: [] },
+    }));
+    const post = vi.fn<(response: ReportWorkerResponse) => void>();
+    const base = {
+      ...request(40, { detail: ['staff'] as const }),
+      tenantId: 't-sections',
+    };
+    enqueueReport(base, post);
+    await vi.waitFor(() => expect(reportBundle).toHaveBeenCalledTimes(1));
+    expect(reportBundle).toHaveBeenCalledWith(
+      expect.anything(),
+      base.range,
+      expect.objectContaining({ detail: ['staff'], summaryOnly: false }),
+    );
+
+    enqueueReport(
+      {
+        ...base,
+        id: 41,
+        options: { ...base.options, detail: ['expenses'] },
+      },
+      post,
+    );
+    await vi.waitFor(() => expect(reportBundle).toHaveBeenCalledTimes(2));
+    expect(reportBundle).toHaveBeenLastCalledWith(
+      expect.anything(),
+      base.range,
+      expect.objectContaining({ detail: ['expenses'] }),
+    );
+
+    enqueueReport({ ...base, id: 42 }, post);
+    await vi.waitFor(() =>
+      expect(post.mock.calls.map(([response]) => response.id)).toContain(42),
+    );
+    enqueueReport(
+      { ...base, id: 43, options: { ...base.options, summaryOnly: true } },
+      post,
+    );
+    await vi.waitFor(() =>
+      expect(post.mock.calls.map(([response]) => response.id)).toContain(43),
+    );
+    expect(reportBundle).toHaveBeenCalledTimes(2);
+    const responses = post.mock.calls.map(([response]) => response);
+    expect(
+      responses.find((response) => response.id === 42)?.bundle,
+    ).toMatchObject({ marker: 'staff' });
+    expect(
+      responses.find((response) => response.id === 43)?.bundle,
+    ).toMatchObject({ summary: { bills: 2 } });
+  });
+
+  it('shares the sale aggregate cache between Products and Staff tab requests', async () => {
+    const caches: unknown[] = [];
+    reportBundle.mockImplementation(async (_db, range, options) => {
+      caches.push(options.saleAggregateCache);
+      if (
+        options.detail?.includes('products') ||
+        options.detail?.includes('staff')
+      )
+        options.saleAggregateCache.value ??= { marker: 'aggregates' };
+      return {
+        marker: options.detail?.join(',') ?? 'summary',
+        range,
+        summary: { bills: 2 },
+        taxEnabled: false,
+        products: { rows: [], slowMovers: [] },
+        staff: [],
+      };
+    });
+    const post = vi.fn<(response: ReportWorkerResponse) => void>();
+    const base = {
+      ...request(45, { detail: ['products'] as const }),
+      tenantId: 't-aggregate-cache',
+    };
+    enqueueReport(base, post);
+    await vi.waitFor(() => expect(reportBundle).toHaveBeenCalledTimes(1));
+    enqueueReport(
+      {
+        ...base,
+        id: 46,
+        options: { ...base.options, detail: ['staff'] },
+      },
+      post,
+    );
+    await vi.waitFor(() => expect(reportBundle).toHaveBeenCalledTimes(2));
+    expect(caches).toHaveLength(2);
+    expect(caches[0]).toBe(caches[1]);
+    expect(caches[1]).toEqual({ value: { marker: 'aggregates' } });
+  });
+
   it('settles a superseded bundle with the next bundle, never a slow response', async () => {
     const first = deferred<ReportBundle>();
     const third = deferred<ReportBundle>();

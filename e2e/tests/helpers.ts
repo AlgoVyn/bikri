@@ -286,6 +286,13 @@ declare global {
       seedTodaySales: () => Promise<void>;
       setKv: (key: string, value: unknown) => Promise<void>;
       navigate: (to: string) => Promise<void>;
+      requestReport: (
+        range: { from: string; to: string; deviceId?: string },
+        options: Record<string, unknown>,
+      ) => Promise<{
+        summary: { bills: number };
+        products: { rows: unknown[] };
+      }>;
       seedProducts: (
         list: {
           name: string;

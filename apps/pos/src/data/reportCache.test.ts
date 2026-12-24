@@ -4,7 +4,11 @@ import { seedSampleDay } from '../dev/sampleDay.ts';
 import { mergeRows, mergeScope } from '../sync/merge.ts';
 import { rebuildCaches } from './caches.ts';
 import { reportBundle } from './reportBundle.ts';
-import { ensureReportDays } from './reportCache.ts';
+import {
+  dateRuns,
+  ensureReportDays,
+  REPORT_RUN_MAX_DAYS,
+} from './reportCache.ts';
 import {
   invalidateReportDates,
   REPORT_CACHE_EPOCH_KEY,
@@ -324,6 +328,28 @@ describe('daily report cache', () => {
     } finally {
       db.kv.bulkGet = originalBulkGet;
     }
+  });
+
+  it('splits missing-day runs into bounded consecutive windows', () => {
+    const long = Array.from({ length: REPORT_RUN_MAX_DAYS * 2 + 2 }, (_, i) =>
+      addDays('2026-08-01', i),
+    );
+    const runs = dateRuns(long);
+    expect(runs.map((run) => run.length)).toEqual([
+      REPORT_RUN_MAX_DAYS,
+      REPORT_RUN_MAX_DAYS,
+      2,
+    ]);
+    expect(runs[0]?.[0]).toBe(long[0]);
+    expect(runs[0]?.at(-1)).toBe(long[REPORT_RUN_MAX_DAYS - 1]);
+    expect(runs[1]?.[0]).toBe(long[REPORT_RUN_MAX_DAYS]);
+    expect(runs[2]?.[0]).toBe(long[REPORT_RUN_MAX_DAYS * 2]);
+    // A calendar gap starts a new bounded run too.
+    const gapped = ['2026-08-01', '2026-08-02', addDays('2026-08-02', 2)];
+    expect(dateRuns(gapped)).toEqual([
+      ['2026-08-01', '2026-08-02'],
+      ['2026-08-04'],
+    ]);
   });
 
   it('caches voided sales, backdated hours, refund sequences and expense reversals', async () => {

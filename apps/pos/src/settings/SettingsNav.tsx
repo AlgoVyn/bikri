@@ -27,6 +27,7 @@ import { safeDbQuery } from '../data/safeDb.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { useOnline } from '../shell/TopBarParts.tsx';
 import { useCurrentStaff } from '../state/currentStaff.ts';
+import { readOutboxCounts } from '../sync/outbox.ts';
 
 const rowLink = 'flex min-h-14 items-center gap-3 p-3';
 
@@ -86,12 +87,12 @@ function SettingsNavContent({
     () =>
       safeDbQuery(async () => {
         const db = getDb();
-        const [device, tenant, enrolled, pending, failed, lastSync, printer] =
+        const [device, tenant, enrolled, counts, failed, lastSync, printer] =
           await Promise.all([
             deviceInfo(db),
             tenantInfo(db),
             db.kv.get('device_token').then((row) => Boolean(row?.value)),
-            db.outbox.where('status').anyOf('pending', 'sending').count(),
+            readOutboxCounts(db),
             db.outbox.where('status').equals('failed').count(),
             db.kv_runtime
               .get('last_sync_at')
@@ -102,7 +103,15 @@ function SettingsNavContent({
                 hasConfiguredPrinter(row?.value as PrinterKv | null),
               ),
           ]);
-        return { device, tenant, enrolled, pending, failed, lastSync, printer };
+        return {
+          device,
+          tenant,
+          enrolled,
+          pending: counts.pending + counts.sending,
+          failed,
+          lastSync,
+          printer,
+        };
       }, undefined),
     [],
   );

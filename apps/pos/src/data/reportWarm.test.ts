@@ -51,6 +51,7 @@ describe('report cache worker warm', () => {
     const today = businessDate(NOW, 'Asia/Karachi');
     expect(request).toMatchObject({
       kind: 'report',
+      backgroundWarm: true,
       tenantId: db.tenantId,
       options: {
         summaryOnly: true,

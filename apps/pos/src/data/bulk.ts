@@ -10,6 +10,11 @@ type AnyOfTable<T> = {
   };
 };
 
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted)
+    throw new DOMException('operation cancelled', 'AbortError');
+}
+
 /**
  * Rows whose `keyOf` is in `ids`.
  *
@@ -24,18 +29,26 @@ export async function rowsAnyOf<T>(
   ids: readonly string[],
   keyOf: (row: T) => string,
   scanAbove = SCAN_ABOVE,
+  signal?: AbortSignal,
 ): Promise<T[]> {
+  throwIfAborted(signal);
   const list = [...new Set(ids.filter((id) => id !== ''))];
   if (list.length === 0) return [];
   if (list.length > scanAbove) {
     const wanted = new Set(list);
-    return (await table.toArray()).filter((row) => wanted.has(keyOf(row)));
+    const all = await table.toArray();
+    throwIfAborted(signal);
+    return all.filter((row) => wanted.has(keyOf(row)));
   }
   const out: T[] = [];
   for (let at = 0; at < list.length; at += 100) {
+    throwIfAborted(signal);
     const chunk = list.slice(at, at + 100);
-    if (chunk.length > 0)
-      out.push(...(await table.where(index).anyOf(chunk).toArray()));
+    if (chunk.length > 0) {
+      const rows = await table.where(index).anyOf(chunk).toArray();
+      throwIfAborted(signal);
+      out.push(...rows);
+    }
   }
   return out;
 }
@@ -47,8 +60,9 @@ export function rowsAnyOfTable<T>(
   ids: readonly string[],
   keyOf: (row: T) => string,
   scanAbove = SCAN_ABOVE,
+  signal?: AbortSignal,
 ): Promise<T[]> {
-  return rowsAnyOf(table, index, ids, keyOf, scanAbove);
+  return rowsAnyOf(table, index, ids, keyOf, scanAbove, signal);
 }
 
 /** Chunked `anyOf` with no whole-table fallback (D-231; use for bounded reports). */
@@ -56,14 +70,20 @@ export async function rowsAnyOfChunked<T>(
   table: Table<T, string>,
   index: string,
   ids: readonly string[],
+  signal?: AbortSignal,
 ): Promise<T[]> {
+  throwIfAborted(signal);
   const list = [...new Set(ids.filter((id) => id !== ''))];
   if (list.length === 0) return [];
   const out: T[] = [];
   for (let at = 0; at < list.length; at += 100) {
+    throwIfAborted(signal);
     const chunk = list.slice(at, at + 100);
-    if (chunk.length > 0)
-      out.push(...(await table.where(index).anyOf(chunk).toArray()));
+    if (chunk.length > 0) {
+      const rows = await table.where(index).anyOf(chunk).toArray();
+      throwIfAborted(signal);
+      out.push(...rows);
+    }
   }
   return out;
 }

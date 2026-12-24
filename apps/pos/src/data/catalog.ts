@@ -1463,7 +1463,13 @@ export async function ledgerContext(
     (await defaultBranch(db));
   if (!device || !branch)
     throw new Error('This till has no device or branch yet');
-  return { branch_id: branch.id, device_id: device.id, staff_id: staffId };
+  return {
+    branch_id: branch.id,
+    device_id: device.id,
+    staff_id: staffId,
+    device,
+    branch,
+  };
 }
 
 export function productAudit(

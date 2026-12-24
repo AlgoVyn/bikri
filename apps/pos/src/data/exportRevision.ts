@@ -25,3 +25,12 @@ export async function readDataRevision(
     | undefined;
   return typeof row?.value === 'string' ? row.value : '';
 }
+
+/** Read the revision inside an existing transaction (for an atomic publish check). */
+export async function readDataRevisionIn(tx: Transaction): Promise<string> {
+  if (!tx.storeNames.includes('kv')) return '';
+  const row = (await (tx.table('kv') as Table<KvRow, string>).get(
+    DATA_REVISION_KEY,
+  )) as { value?: unknown } | undefined;
+  return typeof row?.value === 'string' ? row.value : '';
+}

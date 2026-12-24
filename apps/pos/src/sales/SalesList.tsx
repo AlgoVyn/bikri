@@ -51,7 +51,6 @@ import {
 import {
   defaultSaleSortDirection,
   filterSalesHistory,
-  loadSaleLineDiscounts,
   loadSalesHistory,
   loadSalesLineText,
   type MethodFilter,
@@ -64,9 +63,7 @@ import {
   type SalesFilter,
   type SalesPreset,
   type SalesSummary,
-  salesCsv,
   salesFilterOptions,
-  salesHistory,
 } from '../data/salesHistory.ts';
 import { useBusinessDates } from '../data/useBusinessDates.ts';
 import {
@@ -93,62 +90,18 @@ import { useListFilters } from '../state/listFilters.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { cashierTodayOnly, quoteVisible } from '../state/reportScope.ts';
 import { BackdateDialog } from './BackdateDialog.tsx';
-import type { SalesWorkerRequest, SalesWorkerResponse } from './salesWorker.ts';
+import {
+  exportSalesCsv,
+  type SalesCsvExportHandle,
+  SalesExportTimeoutError,
+} from './salesCsvExport.ts';
+import type {
+  SalesExportProgress,
+  SalesWorkerResponse,
+} from './salesWorker.ts';
 
 const PAGE = 50;
 
-/** Build the CSV in the history worker; reuse the open worker when it is healthy. */
-async function exportCsvInWorker(
-  request: Omit<SalesWorkerRequest, 'kind' | 'page' | 'pageSize' | 'csv'>,
-  worker?: Worker | null,
-): Promise<string> {
-  const target =
-    worker ??
-    new Worker(new URL('../dbWorker.ts', import.meta.url), {
-      type: 'module',
-    });
-  const owned = worker === undefined || worker === null;
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      target.removeEventListener('message', onMessage);
-      target.removeEventListener('error', onError);
-      target.removeEventListener('messageerror', onError);
-      if (owned) target.terminate();
-    };
-    const fail = (message: string): void => {
-      finish();
-      reject(new Error(message));
-    };
-    const onMessage = (event: MessageEvent<SalesWorkerResponse>): void => {
-      if (event.data.id !== request.id) return;
-      if (event.data.csv !== undefined) {
-        finish();
-        resolve(event.data.csv);
-        return;
-      }
-      fail(event.data.error ?? 'empty sales export');
-    };
-    const onError = (): void => fail('sales export worker failed');
-    const timer = setTimeout(
-      () => fail('sales export worker timed out'),
-      60_000,
-    );
-    target.addEventListener('message', onMessage);
-    target.addEventListener('error', onError);
-    target.addEventListener('messageerror', onError);
-    target.postMessage({
-      ...request,
-      kind: 'sales',
-      page: 0,
-      pageSize: 1,
-      csv: true,
-    });
-  });
-}
 const SALES_PRESETS: SalesPreset[] = [
   'today',
   'yesterday',
@@ -410,7 +363,21 @@ function SalesListContent({
   const workerRef = useRef<Worker | null>(null);
   const requestId = useRef(0);
   const exportBusy = useRef(false);
+  const activeExport = useRef<SalesCsvExportHandle | null>(null);
+  const exportCsvRef = useRef<(() => Promise<void>) | null>(null);
+  const mounted = useRef(true);
+  const [exportProgress, setExportProgress] =
+    useState<SalesExportProgress | null>(null);
   const [workerFailed, setWorkerFailed] = useState(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      activeExport.current?.cancel();
+      activeExport.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     let worker: Worker;
@@ -591,9 +558,14 @@ function SalesListContent({
     listTop.current?.scrollIntoView?.({ block: 'start' });
   };
 
+  const cancelExport = useCallback(() => {
+    activeExport.current?.cancel();
+  }, []);
+
   const exportCsv = useCallback(async () => {
     if (exportBusy.current) return;
     exportBusy.current = true;
+    setExportProgress({ done: 0, total: 0 });
     try {
       const filter: SalesFilter = {
         ...range,
@@ -606,35 +578,42 @@ function SalesListContent({
         sort,
         direction,
       };
-      try {
-        const csv = await exportCsvInWorker(
-          {
-            id: ++requestId.current,
-            tenantId: getDb().tenantId,
-            range: { from: range.from, to: range.to },
-            filter,
-            version: dataVersion,
-            timeZone,
+      const handle = exportSalesCsv(
+        {
+          id: ++requestId.current,
+          tenantId: getDb().tenantId,
+          range: { from: range.from, to: range.to },
+          filter,
+          version: dataVersion,
+          timeZone,
+        },
+        {
+          onProgress: (progress) => {
+            if (mounted.current) setExportProgress(progress);
           },
-          workerFailed ? null : workerRef.current,
-        );
-        downloadText('bikri-sales.csv', csv);
-      } catch {
-        // A browser without module workers keeps the main-thread export.
-        const full = await salesHistory(getDb(), filter);
-        const lineDiscounts = await loadSaleLineDiscounts(
-          getDb(),
-          full.rows.map((row) => row.sale.id),
-        );
-        downloadText(
-          'bikri-sales.csv',
-          salesCsv(full.rows, timeZone, lineDiscounts),
+        },
+      );
+      activeExport.current = handle;
+      const csv = await handle.promise;
+      if (mounted.current) downloadText('bikri-sales.csv', csv);
+    } catch (error) {
+      if (mounted.current && (error as Error | null)?.name !== 'AbortError') {
+        const retry = () => {
+          void exportCsvRef.current?.();
+        };
+        const timeout = error instanceof SalesExportTimeoutError;
+        toast.push(
+          timeout
+            ? t('office.sales.export_timeout')
+            : t('office.sales.export_failed'),
+          'error',
+          [{ label: t('common.retry'), onClick: retry }],
         );
       }
-    } catch {
-      toast.push(t('errors.generic'), 'error');
     } finally {
+      activeExport.current = null;
       exportBusy.current = false;
+      if (mounted.current) setExportProgress(null);
     }
   }, [
     range,
@@ -651,8 +630,10 @@ function SalesListContent({
     timeZone,
     toast,
     t,
-    workerFailed,
   ]);
+  // The error toast can stay open while filters or data change; Retry runs the latest
+  // export request instead of the closure from when the failure happened.
+  exportCsvRef.current = exportCsv;
 
   const reprint = useCallback(
     async (saleId: string) => {
@@ -694,7 +675,10 @@ function SalesListContent({
           <button
             type="button"
             className={buttonQuiet}
-            disabled={!pageData || pageData.rowCount === 0}
+            disabled={
+              !pageData || pageData.rowCount === 0 || exportProgress !== null
+            }
+            aria-busy={exportProgress !== null}
             onClick={() => void exportCsv()}
           >
             {t('office.sales.export_csv')}
@@ -717,7 +701,10 @@ function SalesListContent({
               {
                 label: t('office.sales.export_csv'),
                 mobileOnly: true,
-                disabled: !pageData || pageData.rowCount === 0,
+                disabled:
+                  !pageData ||
+                  pageData.rowCount === 0 ||
+                  exportProgress !== null,
                 onSelect: () => void exportCsv(),
               },
             ]
@@ -801,6 +788,36 @@ function SalesListContent({
           ) : null}
         </div>
       </div>
+
+      {exportProgress !== null ? (
+        <div
+          role="status"
+          data-testid="sales-export-progress"
+          className="flex flex-wrap items-center gap-2 rounded-card border border-divider bg-surface px-3 py-2"
+        >
+          <progress
+            className="h-2 min-w-32 flex-1"
+            aria-label={t('office.sales.export_csv')}
+            max={Math.max(1, exportProgress.total)}
+            value={
+              exportProgress.total > 0
+                ? Math.min(exportProgress.done, exportProgress.total)
+                : undefined
+            }
+          />
+          <span className="text-small text-text-muted">
+            {exportProgress.total > 0
+              ? t('office.sales.export_progress', {
+                  done: exportProgress.done,
+                  total: exportProgress.total,
+                })
+              : t('office.sales.export_preparing')}
+          </span>
+          <button type="button" className={buttonQuiet} onClick={cancelExport}>
+            {t('office.sales.export_cancel')}
+          </button>
+        </div>
+      ) : null}
 
       <div ref={listTop}>
         <ListSurface

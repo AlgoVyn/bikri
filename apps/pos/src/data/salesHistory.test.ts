@@ -1,3 +1,4 @@
+import type { SyncedRow } from '@bikri/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   addBundle,
@@ -14,6 +15,7 @@ import {
   billDetail,
   lastMonthRange,
   loadSaleLineDiscounts,
+  loadSalesLineText,
   pageOf,
   rangeFor,
   type SalesDay,
@@ -574,6 +576,21 @@ describe('sales history (screens/10)', () => {
       history.rows.map((row) => row.sale.id),
     );
     const csv = salesCsv(history.rows, 'Asia/Karachi', lineDiscounts);
+    // Dense selection reads the same discounts through bounded business-date chunks.
+    const progress: number[] = [];
+    const denseDiscounts = await loadSaleLineDiscounts(
+      db,
+      history.rows.map((row) => row.sale.id),
+      undefined,
+      {
+        range: { from: '2026-10-27', to: '2026-10-27' },
+        dense: true,
+        onProgress: (done) => progress.push(done),
+      },
+    );
+    expect(denseDiscounts).toEqual(lineDiscounts);
+    expect(salesCsv(history.rows, 'Asia/Karachi', denseDiscounts)).toBe(csv);
+    expect(progress.at(-1)).toBe(history.rows.length);
     const lines = csv.split('\r\n');
     const col = (row: string, name: string) => {
       const headers = lines[0]!.split(',');
@@ -582,5 +599,72 @@ describe('sales history (screens/10)', () => {
     expect(col(lines[1]!, 'discounts')).toBe('0');
     expect(col(lines[2]!, 'discounts')).toBe('200');
     expect(col(lines[3]!, 'discounts')).toBe('325');
+
+    const controller = new AbortController();
+    let rangeQueries = 0;
+    const source = {
+      table: (name: string) => {
+        const table = db.table(name);
+        if (name !== 'sale_lines') return table;
+        return {
+          where: (index: string) => {
+            rangeQueries += 1;
+            return table.where(index);
+          },
+        } as unknown as typeof table;
+      },
+    };
+    await expect(
+      loadSaleLineDiscounts(
+        source,
+        history.rows.map((row) => row.sale.id),
+        undefined,
+        {
+          range: { from: '2026-09-01', to: '2026-10-31' },
+          dense: true,
+          signal: controller.signal,
+          onProgress: () => controller.abort(),
+        },
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    // Aborted after the September query; the October range query never ran.
+    expect(rangeQueries).toBe(1);
+
+    // Mid-scan cancellation stops the line-text cursor after the current row.
+    const textAbort = new AbortController();
+    let visited = 0;
+    const textSource = {
+      table: (name: string) => {
+        const table = db.table(name);
+        if (name !== 'sale_lines') return table;
+        return {
+          where: (index: string) => ({
+            between: (...args: [string, string, boolean, boolean]) => {
+              const collection = table.where(index).between(...args);
+              return {
+                until: (stop: () => boolean) => ({
+                  each: (cb: (line: SyncedRow) => void) => {
+                    const stopped = collection.until(stop);
+                    return stopped.each((line: unknown) => {
+                      visited += 1;
+                      cb(line as SyncedRow);
+                      textAbort.abort();
+                    });
+                  },
+                }),
+              };
+            },
+          }),
+        } as unknown as typeof table;
+      },
+    };
+    await expect(
+      loadSalesLineText(
+        textSource,
+        { from: '2026-10-27', to: '2026-10-27' },
+        { signal: textAbort.signal },
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(visited).toBe(1);
   });
 });
