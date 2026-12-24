@@ -219,6 +219,7 @@ export function ReceiptPreview({
     {
       charsPerLine: chars,
       itemLayout,
+      proportional: true,
     },
   );
   return (
@@ -236,7 +237,7 @@ export function ReceiptPreview({
           the logo out of centre. The dithered bitmap already contains the
           printer's 60%-wide centred logo, so it is drawn at the paper width. */}
       <div
-        className="mx-auto max-w-full font-sans text-receipt tabular-nums"
+        className="mx-auto max-w-full font-sans font-medium text-receipt tabular-nums"
         style={{ width: `${chars}ch` }}
       >
         {showLogo && logoUrl ? (
@@ -263,13 +264,16 @@ export function ReceiptPreview({
                 // The receipt lines are stable and style-only; index is the only key.
                 // biome-ignore lint/suspicious/noArrayIndexKey: rendered receipt rows have no id
                 key={index}
-                className={`whitespace-pre ${line.bold ? 'font-bold' : ''} ${line.size === 'small' ? 'text-caption' : ''}`}
+                className={`whitespace-pre ${line.bold ? 'font-bold' : ''}`}
+                style={{
+                  textAlign: line.align,
+                  fontSize: line.size === 'small' ? '0.75em' : undefined,
+                }}
                 dir={
                   !line.cells?.length && lineNeedsRtl(line.text ?? '')
                     ? 'rtl'
                     : undefined
                 }
-                style={{ textAlign: line.align }}
               >
                 {line.cells && line.cells.length > 0 ? (
                   <span

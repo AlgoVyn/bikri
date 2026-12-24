@@ -229,8 +229,8 @@ describe('transports (06 §10)', () => {
         system: async () => ({ ok: true }),
       },
     );
-    expect(seenWidth).toBeLessThanOrEqual(346);
-    expect(seenHeight).toBe(120);
+    expect(seenWidth).toBeLessThanOrEqual(230);
+    expect(seenHeight).toBe(80);
   });
 
   it('chunks USB writes at 4096 bytes', async () => {

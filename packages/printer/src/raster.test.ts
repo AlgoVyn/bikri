@@ -185,23 +185,23 @@ describe('encodeGsV0', () => {
 });
 
 describe('logo preparation (06 §6)', () => {
-  it('scales to at most 60% of dots and 120 px tall, centred on the paper width', () => {
+  it('scales to at most 40% of dots and 80 px tall, centred on the paper width', () => {
     const logo = prepareLogo(
       gray(1000, 1000, () => 0),
       576,
     );
     expect(logo.width).toBe(576);
-    expect(logo.height).toBe(120);
+    expect(logo.height).toBe(80);
     const wide = prepareLogo(
       gray(2000, 100, () => 0),
       384,
     );
     expect(wide.width).toBe(384);
-    // 60% of 384 = 230 px of logo → about 77 white columns each side.
+    // 40% of 384 = 153 px of logo → about 115 white columns each side.
     const row = [...wide.data.subarray(0, 384)];
     const firstBlack = row.indexOf(0);
     const lastBlack = row.lastIndexOf(0);
-    expect(lastBlack - firstBlack + 1).toBeLessThanOrEqual(230);
+    expect(lastBlack - firstBlack + 1).toBeLessThanOrEqual(153);
     expect(Math.abs(firstBlack - (383 - lastBlack))).toBeLessThanOrEqual(1);
   });
 

@@ -318,6 +318,7 @@ export function encodeEscPos(
     charsPerLine: options.charsPerLine,
     itemLayout:
       options.itemLayout ?? (options.charsPerLine < 40 ? 'stacked' : 'columns'),
+    proportional: (options.language ?? 'en') === 'ur',
   });
   return encodeCommands(commands, {
     dots: options.dots,

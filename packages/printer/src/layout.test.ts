@@ -381,6 +381,55 @@ describe('every supported width', () => {
     ]);
   });
 
+  it('fits an entry proportionally while keeping raw text wrapping', () => {
+    const block = {
+      t: 'entry' as const,
+      left: '13/11/26 - Payment - Cash with extra reference',
+      right: '-Rs 250',
+      size: 'small' as const,
+    };
+    const raw = layOut([block], {
+      charsPerLine: 32,
+      itemLayout: 'stacked',
+    });
+    expect(raw.length).toBeGreaterThan(1);
+    const proportional = layOut([block], {
+      charsPerLine: 32,
+      itemLayout: 'stacked',
+      proportional: true,
+    });
+    expect(proportional).toHaveLength(1);
+    expect(proportional[0]).toMatchObject({
+      kind: 'text',
+      cells: [
+        { text: '13/11/26 - Payment - Cash with extra reference' },
+        { text: '-Rs 250', align: 'end' },
+      ],
+    });
+  });
+
+  it('keeps cells on a one-line raw entry for raster fallback alignment', () => {
+    const laid = layOut(
+      [
+        {
+          t: 'entry',
+          left: '13/11/26 - ادائیگی',
+          right: '-Rs 250',
+          size: 'small',
+        },
+      ],
+      { charsPerLine: 32, itemLayout: 'stacked' },
+    );
+    expect(laid).toHaveLength(1);
+    expect(laid[0]).toMatchObject({
+      kind: 'text',
+      cells: [
+        { text: '13/11/26 - ادائیگی' },
+        { text: '-Rs 250', align: 'end' },
+      ],
+    });
+  });
+
   it('rejects bad feed counts and widths', () => {
     expect(() =>
       layOut([{ t: 'feed', lines: -1 }], {

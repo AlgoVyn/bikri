@@ -316,6 +316,7 @@ export function SupplierStatement({
       debit: t('office.suppliers.statement_debit'),
       credit: t('office.suppliers.statement_credit'),
       balance: t('office.suppliers.balance'),
+      amount: t('office.suppliers.amount'),
       opening: t('office.suppliers.entry_opening'),
       total: t('office.suppliers.total'),
       totalDebit: t('office.suppliers.total_debit'),

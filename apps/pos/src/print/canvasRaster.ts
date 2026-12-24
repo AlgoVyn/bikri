@@ -1,8 +1,9 @@
 /** Browser text rasteriser for thermal receipt lines (06 §6). */
-import type {
-  RasterRenderer,
-  RasterSource,
-  RenderLineOptions,
+import {
+  type RasterRenderer,
+  type RasterSource,
+  RECEIPT_FONT_WIDTH_FACTOR,
+  type RenderLineOptions,
 } from '@bikri/printer';
 import { cellBoxes } from './cellLayout.ts';
 
@@ -48,7 +49,10 @@ export function createCanvasRasterRenderer(
         o.charsPerLine ?? Math.max(1, Math.round(o.dots / (o.rtl ? 20 : 12)));
       const px = o.rtl
         ? PX[o.size]
-        : Math.max(8, Math.floor(o.dots / (columns * 0.6)));
+        : Math.max(
+            8,
+            Math.floor(o.dots / (columns * RECEIPT_FONT_WIDTH_FACTOR)),
+          );
       const tall = o.size === 'double-height' ? 2 : 1;
       const height = Math.ceil(px * (o.rtl ? 1.7 : 1.25)) * tall;
       const key = `${o.dots}x${height}`;
@@ -78,7 +82,7 @@ export function createCanvasRasterRenderer(
       ): void => {
         ctx.save();
         ctx.scale(1, tall);
-        ctx.font = `${o.bold ? 700 : 400} ${px}px ${
+        ctx.font = `${o.bold ? 700 : cellRtl ? 400 : 500} ${px}px ${
           cellRtl
             ? "'Noto Naskh Arabic UI', serif"
             : "'Inter', ui-sans-serif, system-ui, sans-serif"
@@ -96,7 +100,7 @@ export function createCanvasRasterRenderer(
           drawCell(cell.text, cell.x, cell.align, cell.rtl, cell.maxWidth);
         }
       } else {
-        ctx.font = `${o.bold ? 700 : 400} ${px}px ${
+        ctx.font = `${o.bold ? 700 : o.rtl ? 400 : 500} ${px}px ${
           o.rtl
             ? "'Noto Naskh Arabic UI', serif"
             : "'Inter', ui-sans-serif, system-ui, sans-serif"

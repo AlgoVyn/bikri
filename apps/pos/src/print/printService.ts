@@ -108,9 +108,9 @@ export function encodeFor(
 
 /** Sends blocks to the printer: bytes over USB / Serial, or HTML through the system dialog. */
 export type PrintBlockOptions = {
-  /** Limit the logo to this fraction of the print width. Default 0.6 (the receipt size). */
+  /** Limit the logo to this fraction of the print width. Default 0.4 (the receipt size). */
   logoWidthPct?: number;
-  /** Maximum logo height in dots. Default 120. */
+  /** Maximum logo height in dots. Default 80. */
   logoMaxHeight?: number;
 };
 
@@ -143,7 +143,7 @@ export async function printBlocks(
               paper.dots * Math.min(1, Math.max(0.1, options.logoWidthPct)),
             ),
           ),
-          options.logoMaxHeight ?? 120,
+          options.logoMaxHeight ?? 80,
         )
       : storedLogo;
   if (printer.transport === 'agent' && printer.agent?.mode === 'driver') {
@@ -185,7 +185,7 @@ export async function printBlocks(
     throw new PrintError('NO_PRINTER');
   if (printer.transport === 'system') {
     // The HTML renderer only sets max-width; pre-scale so the system dialog
-    // gets the same height cap (and the same 60% default width) as ESC/POS.
+    // gets the same height cap (and the same 40% default width) as ESC/POS.
     const systemLogo =
       logo && printer.print_logo !== false
         ? scaleToFitColor(
@@ -194,10 +194,10 @@ export async function printBlocks(
               1,
               Math.round(
                 paper.dots *
-                  Math.min(1, Math.max(0.1, options.logoWidthPct ?? 0.6)),
+                  Math.min(1, Math.max(0.1, options.logoWidthPct ?? 0.4)),
               ),
             ),
-            options.logoMaxHeight ?? 120,
+            options.logoMaxHeight ?? 80,
           )
         : null;
     const html = renderReceiptHtml(blocks, {

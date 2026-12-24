@@ -76,6 +76,13 @@ export type Block =
       size?: TextSize;
     }
   | {
+      t: 'entry';
+      left: string;
+      right: string;
+      bold?: boolean;
+      size?: TextSize;
+    }
+  | {
       t: 'item';
       name: string;
       qty: string;

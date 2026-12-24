@@ -486,15 +486,15 @@ export function centerOnWidth(
 }
 
 /**
- * Logo for the printer: at most 60% of `dots` wide and 120 px tall, centered
+ * Logo for the printer: at most 40% of `dots` wide and 80 px tall, centered
  * on the paper. Caller dithers the result.
  */
 export function prepareLogo(source: RasterSource, dots: number): RasterSource {
   if (!Number.isInteger(dots) || dots < 8) {
     throw new Error('dots must be an integer >= 8');
   }
-  const maxWidth = Math.max(1, Math.min(dots, Math.floor(dots * 0.6)));
-  const scaled = scaleToFit(source, maxWidth, 120);
+  const maxWidth = Math.max(1, Math.min(dots, Math.floor(dots * 0.4)));
+  const scaled = scaleToFit(source, maxWidth, 80);
   return centerOnWidth(scaled, dots);
 }
 
@@ -509,8 +509,8 @@ export function prepareLogoColor(
   if (!Number.isInteger(dots) || dots < 8) {
     throw new Error('dots must be an integer >= 8');
   }
-  const maxWidth = Math.max(1, Math.min(dots, Math.floor(dots * 0.6)));
-  const scaled = scaleToFitColor(source, maxWidth, 120);
+  const maxWidth = Math.max(1, Math.min(dots, Math.floor(dots * 0.4)));
+  const scaled = scaleToFitColor(source, maxWidth, 80);
   return centerOnWidth(scaled, dots);
 }
 

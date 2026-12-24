@@ -321,6 +321,7 @@ export function CustomerStatement({
       debit: t('office.udhaar.statement_debit'),
       credit: t('office.udhaar.statement_credit'),
       balance: t('office.udhaar.balance'),
+      amount: t('office.udhaar.amount'),
       opening: t('office.udhaar.entry_opening'),
       total: t('office.udhaar.total'),
       totalDebit: t('office.udhaar.total_debit'),

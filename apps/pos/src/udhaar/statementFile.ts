@@ -70,6 +70,7 @@ export type StatementFileMeta = {
     debit: string;
     credit: string;
     balance: string;
+    amount?: string;
     opening: string;
     total: string;
     totalDebit: string;

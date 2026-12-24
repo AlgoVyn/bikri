@@ -168,12 +168,29 @@ export function statementBlocks(
     { t: 'text', text: meta.labels.asOf, align: 'center', size: 'small' },
     { t: 'rule', char: '-' },
   );
+  // Narrow (58 mm) statements use the smaller Font B grid so entries fit on one
+  // line; wider paper keeps the normal row size.
+  const rowSize: 'small' | 'normal' = charsPerLine < 40 ? 'small' : 'normal';
+  const smallSize: { size?: 'small' } =
+    rowSize === 'small' ? { size: 'small' } : {};
+  blocks.push({
+    t: 'pair',
+    left: `${meta.labels.date} / ${meta.labels.description}`,
+    right: meta.labels.amount ?? 'Amount',
+    bold: true,
+    ...smallSize,
+  });
   for (const row of meta.rows) {
     const delta = row.debit - row.credit;
+    const amount = signed(delta);
+    const entry = `${row.dateShort ?? row.date} - ${row.descriptionShort ?? row.description}`;
+    // The entry layout keeps date/description and the amount on one line in
+    // proportional/raster output and wraps long descriptions underneath.
     blocks.push({
-      t: 'pair',
-      left: `${row.dateShort ?? row.date} - ${row.descriptionShort ?? row.description}`,
-      right: signed(delta),
+      t: 'entry',
+      left: entry,
+      right: amount,
+      ...smallSize,
     });
     const reference = String(row.reference ?? '').trim();
     if (reference) {
@@ -234,8 +251,8 @@ export async function statementPreviewPng(
       ? null
       : scaleToFitColor(
           storedLogo,
-          Math.max(1, Math.round(paper.dots * 0.3)),
-          96,
+          Math.max(1, Math.round(paper.dots * 0.25)),
+          64,
         );
   const { receiptPng } = await import('../print/receiptFiles.ts');
   return receiptPng({
@@ -261,6 +278,6 @@ export async function printCustomerStatement(
     undefined,
     undefined,
     // A statement is a summary document, not a receipt: keep the mark modest.
-    { logoWidthPct: 0.3, logoMaxHeight: 96 },
+    { logoWidthPct: 0.25, logoMaxHeight: 64 },
   );
 }
