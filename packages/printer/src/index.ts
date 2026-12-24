@@ -34,6 +34,7 @@ export {
   type RenderDpi,
 } from './labels/layout.ts';
 export {
+  columnHeaderCells,
   columnWidths,
   formatColumnHeader,
   formatItemLines,
@@ -69,6 +70,7 @@ export {
   prepareLogoColor,
   scaleToFit,
   scaleToFitColor,
+  solidRule,
 } from './raster.ts';
 export {
   type A4Labels,

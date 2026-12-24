@@ -32,6 +32,23 @@ describe('renderReceiptHtml (06 §5.3)', () => {
     });
   }
 
+  it('prints solid rules and uses Inter for thermal text', () => {
+    const html = renderReceiptHtml(
+      [
+        { t: 'rule', char: '-' },
+        { t: 'rule', char: '=' },
+        { t: 'text', text: 'Receipt' },
+      ],
+      { widthMm: 80, charsPerLine: 48, itemLayout: 'columns' },
+    );
+    expect(html).toContain(
+      "font: 2.500mm/1.35 'Inter', system-ui, sans-serif; font-variant-numeric: tabular-nums",
+    );
+    expect(html).toContain('<div class="rule"></div>');
+    expect(html).toContain('<div class="rule rule-double"></div>');
+    expect(html).not.toContain('<div class="l">----');
+  });
+
   it('escapes HTML, prints Urdu as RTL text and drops cut/drawer', () => {
     const html = renderReceiptHtml(
       [
@@ -107,7 +124,7 @@ describe('renderReceiptHtml (06 §5.3)', () => {
       itemLayout: 'columns',
     });
     expect(html).toContain(
-      '<div class="row" style="grid-template-columns:minmax(0,1fr) 5ch 15ch"><span>ITEM</span><span class="v">QTY</span><span class="v">AMOUNT</span></div>',
+      '<div class="row b" style="grid-template-columns:minmax(0,1fr) 5ch 15ch"><span>ITEM</span><span class="v">QTY</span><span class="v">AMOUNT</span></div>',
     );
     expect(html).not.toMatch(/<div class="l">ITEM {10,}/);
   });
@@ -150,6 +167,24 @@ describe('renderReceiptHtml (06 §5.3)', () => {
       '<div class="pair"><span>1</span><span class="v">Rs 40,000</span></div>',
     );
     expect(html).not.toContain('class="row"');
+  });
+
+  it('keeps the item-detail indent in stacked cells for preview/HTML', () => {
+    const html = renderReceiptHtml(
+      [
+        {
+          t: 'item',
+          name: 'Samsung A15',
+          qty: '1',
+          amount: 'Rs 40,000',
+          breakdown: '    1 x 42,000 -2,000',
+        },
+      ],
+      { widthMm: 58, charsPerLine: 32, itemLayout: 'stacked' },
+    );
+    expect(html).toContain(
+      '<div class="pair"><span>    1 x 42,000 -2,000</span><span class="v">Rs 40,000</span></div>',
+    );
   });
 
   it('sizes the page to the content height', () => {

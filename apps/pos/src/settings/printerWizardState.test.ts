@@ -165,6 +165,9 @@ describe('printer profile transitions', () => {
       printerName: 'Bixolon',
       mode: 'raw',
     });
+    expect(
+      savedPrinterProfile({ transport: 'usb', raster: false }, false).raster,
+    ).toBe(false);
   });
 
   it('keeps the saved A4 queue when switching to A4 without a compatible agent', () => {

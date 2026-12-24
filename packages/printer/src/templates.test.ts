@@ -50,6 +50,8 @@ describe('shop header', () => {
     );
     const name = lines.find((line) => line.text === 'Algovyn Mobiles');
     expect(name).toMatchObject({ align: 'center', bold: true });
+    const title = lines.find((line) => line.text === 'SALE RECEIPT');
+    expect(title).toMatchObject({ align: 'center', bold: true });
   });
 
   it('omits the logo when the shop hides it from receipts', () => {
@@ -67,6 +69,31 @@ describe('shop header', () => {
     const text = text80(buildSaleReceipt(input));
     expect(text).toContain('Remark: Deliver after 6 pm');
     expect(text.indexOf('Remark:')).toBeLessThan(text.indexOf(POWERED_BY));
+  });
+});
+
+describe('receipt item details', () => {
+  it('prints the qty x unit price line on 80 mm for every item', () => {
+    const t = text80(buildSaleReceipt(saleBasicInput()));
+    expect(t).toMatch(/^ {4}1 x 42,000 -2,000 *$/m);
+    expect(t).toMatch(/^ {4}1 x 3,500 *$/m);
+  });
+
+  it('prints bold table headers on 80 mm and 58 mm', () => {
+    const wide = receiptTextLines(
+      buildSaleReceipt(saleBasicInput()),
+      resolvePaper({ paperMm: 80 }),
+    );
+    expect(wide.find((line) => line.text.startsWith('ITEM '))).toMatchObject({
+      bold: true,
+    });
+    const narrow = receiptTextLines(
+      buildSaleReceipt(saleBasicInput(), { paperMm: 58 }),
+      resolvePaper({ paperMm: 58 }),
+    );
+    expect(narrow.find((line) => line.text.startsWith('ITEM '))).toMatchObject({
+      bold: true,
+    });
   });
 });
 
@@ -110,6 +137,17 @@ describe('bundle receipts (06 §4, v1.1)', () => {
     expect(t).toContain('Galaxy A15');
     expect(t).toContain('Charger');
     expect(t).toMatch(/^Starter Pack +2 +Rs 80,000$/m);
+    expect(t).toMatch(/^ {4}2 x 40,000 *$/m);
+    const lines = receiptTextLines(buildSaleReceipt(input), {
+      charsPerLine: 48,
+      itemLayout: 'columns',
+    });
+    expect(lines.find((line) => line.text.startsWith('ITEM '))).toMatchObject({
+      bold: true,
+    });
+    expect(
+      lines.find((line) => line.text.startsWith('Starter Pack')),
+    ).toMatchObject({ bold: true });
     // Components print names/quantities but no amount.
     expect(t).toMatch(/^ {2}Galaxy A15 +2 +$/m);
   });
@@ -190,6 +228,14 @@ describe('bundle receipts (06 §4, v1.1)', () => {
     });
     const wide = text80(buildSaleReceipt(input));
     expect(wide).toMatch(/^Starter Pack +2 +Rs 80,000$/m);
+    expect(wide).toMatch(/^ {4}2 x 40,000 *$/m);
+    const hiddenLines = receiptTextLines(buildSaleReceipt(input), {
+      charsPerLine: 48,
+      itemLayout: 'columns',
+    });
+    expect(
+      hiddenLines.find((line) => line.text.startsWith('Starter Pack')),
+    ).toMatchObject({ bold: false });
     expect(wide).not.toContain('Galaxy A15');
     expect(wide).not.toContain('Charger');
     expect(wide).not.toContain('Warranty');
@@ -199,6 +245,7 @@ describe('bundle receipts (06 §4, v1.1)', () => {
       itemLayout: 'stacked',
     });
     expect(narrow).toContain('Starter Pack');
+    expect(narrow).toMatch(/^ {4}2 x 40,000 +Rs 80,000$/m);
     expect(narrow).not.toContain('Galaxy A15');
     expect(narrow).not.toContain('Charger');
     expect(narrow).toContain('Rs 50,000');

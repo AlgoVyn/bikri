@@ -64,6 +64,8 @@ type Block =
   | { t: 'drawer' };
 ```
 
+Separator rules (`{ t: 'rule', char: '-' | '=' }`) are solid full-width lines in every output: ESC/POS prints a 2-dot (thin) or 4-dot (double) full-width `GS v 0` raster line plus a one-line feed, HTML/system print and the on-screen preview draw a CSS border, and shared images/PDFs draw a filled canvas line. Repeated ASCII dashes are never sent to a printer. Printers that answered **No** to the wizard's Urdu-raster question save `kv.printer.raster = false`; their rules fall back to PC437 horizontal box-drawing bytes (`0xC4` / `0xCD`) repeated to `chars_per_line`, so English text-mode receipts still print full lines without `GS v 0`.
+
 The same model feeds every output, and the Settings live preview renders it with `renderReceiptHtml` at the chosen width.
 
 ## 2. Paper widths
@@ -142,9 +144,9 @@ Customer                           Bilal Hussain
 ------------------------------------------------
 ITEM                          QTY         AMOUNT
 Samsung A15 4/128 Blue          1      Rs 40,000
-  Rs 42,000 each - less Rs 2,000
+    1 x 42,000 -2,000
 USB-C cable 1m                  2         Rs 900
-  Rs 450 each
+    2 x 450
 ------------------------------------------------
 Subtotal (3 items)                     Rs 40,900
 Discount                                 -Rs 500
@@ -175,7 +177,7 @@ Starter Pack               2      Rs 1,13,000
   Screen protector                 x 2
 ```
 
-- Header: the bundle name in the name columns, the number of bundles in the qty columns, `(bundle_price − bundle_discount) × bundle_qty` in the amount columns. The header is bold; this net price is the only price printed for the group, so it reconciles with `Subtotal = Σ line.net`. A manual per-pack bundle discount is reflected in this net header (and in "You saved" when enabled) rather than itemised as a separate row. Do not print the word `Bundle` on the receipt.
+- Header: the bundle name in the name columns, the number of bundles in the qty columns, `(bundle_price − bundle_discount) × bundle_qty` in the amount columns. Like an ordinary line, the thermal header also shows the per-bundle net price as `<qty> x <net bundle price>` (the 58 mm qty line or the indented 80 mm detail line for every item quantity), including when `show_bundle_items = 0`. The header is bold when its component rows are shown and normal weight when `show_bundle_items = 0`; this net price is the only price printed for the group, so it reconciles with `Subtotal = Σ line.net`. A manual per-pack bundle discount is reflected in this net header (and in "You saved" when enabled) rather than itemised as a separate row. Do not print the word `Bundle` on the receipt.
 - Component rows: two-space indent, component name, then the **total** component quantity (`per-bundle qty × bundle qty`) in the qty columns; the amount columns stay blank. No component prices. If a component has more than one per bundle, append `(n each)` only when it fits; otherwise the total qty is enough.
 - The bundle product itself is never printed as an item and never adds a separate amount. The totals block remains `Subtotal = Σ line.net`; the bundle header/component rows must not be summed again.
 - A bundle with zero tracked components still prints its component names when bundle items are shown; the stock warning is a UI concern, not a receipt line.
@@ -183,7 +185,7 @@ Starter Pack               2      Rs 1,13,000
 
 Conditional rows: `Sales tax 17%` after Discount when `tax_rate_bp > 0` and the sale is tax-exclusive; for a tax-inclusive sale (`sales.tax_inclusive = 1`) no tax row is added, instead `Includes Sales tax 17%   Rs 1,700` is printed right after `TOTAL`; `Rounding` when `rounding ≠ 0`; `Credit (on ledger)` plus `Ledger balance now` when the bill has an udhaar part (English wording, on thermal receipts and A4 invoices alike; Urdu keeps ادھار); `Remark: <text>` when the sale has a note; `Card`/`Bank/wallet` rows with reference when used; `Customer` row only when a customer is attached; payment rows are hidden when `show_payment_details = 0`.
 
-Column layout (48): item name cols 1–28 (wrap to further lines, max 2), qty cols 29–33 right-aligned, amount cols 34–48 right-aligned (the sample above follows it exactly; text before `<-` is the printed line, at most 48 columns). Detail line indented 2 spaces, max 46 chars. `pair` blocks: label left, value right, at least one space between; if too long, value on the next line right-aligned.
+Column layout (48): item name cols 1–28 (wrap to further lines, max 2), qty cols 29–33 right-aligned, amount cols 34–48 right-aligned (the sample above follows it exactly; text before `<-` is the printed line, at most 48 columns). The `ITEM / QTY / AMOUNT` header is bold, as is the stacked 58 mm `ITEM / AMOUNT` header. Every item's second line is the same `<qty> x <unit price>[ -<discount>]` breakdown used at 58 mm, indented one tab (4 spaces), max 44 chars. `pair` blocks: label left, value right, at least one space between; if too long, value on the next line right-aligned.
 
 ### 4.2 Sale receipt, 58 mm (32 columns)
 
@@ -199,10 +201,11 @@ Bill                  INV-A-1042
 Date            27-10-2026 14:05
 Cashier                    Adnan
 --------------------------------
+ITEM                      AMOUNT
 Samsung A15 4/128 Blue
- 1 x 42,000 -2,000     Rs 40,000
+    1 x 42,000 -2,000  Rs 40,000
 USB-C cable 1m
- 2 x 450                  Rs 900
+    2 x 450                Rs 900
 --------------------------------
 Subtotal (3)           Rs 40,900
 Discount                 -Rs 500
@@ -217,9 +220,9 @@ Change                    Rs 600
        Powered by AlgoVyn
 ```
 
-58 mm always uses the two-line item format: name line (wrap at 32), then ` <qty> x <unit price>[ -<discount>]` left and amount right.
+58 mm always uses the two-line item format: an `ITEM ... AMOUNT` header row, name line (wrap at 32), then a 4-space-indented `<qty> x <unit price>[ -<discount>]` left and amount right. The sale, quotation and refund tables on stacked paper all show the `ITEM`/`AMOUNT` header.
 
-A bundle at 58 mm uses the same block: the bundle name and its amount on the header line (or the amount on the next line right-aligned when the name wraps), then each component as `  <name> x <total qty>` without a price; when `show_bundle_items = 0`, keep only the header line. Wrap a long bundle name over two lines; do not split the amount across the component block. The component quantities are the total for the whole group, not the per-bundle quantity.
+A bundle at 58 mm uses the same block: the bundle name, then ` <bundle qty> x <net bundle price>` on the left and the group amount right-aligned on the next line (the amount moves to its own right-aligned line when the name wraps), then each component as `  <name> x <total qty>` without a price; when `show_bundle_items = 0`, keep only the header block. At 80 mm the same ` <bundle qty> x <net bundle price>` text is the indented detail line under the bundle header. Wrap a long bundle name over two lines; do not split the amount across the component block. The component quantities are the total for the whole group, not the per-bundle quantity.
 
 ### 4.3 Other documents
 
@@ -282,11 +285,12 @@ Baud choices: 9600 (default), 19200, 38400, 115200; flow control none (default) 
 
 - Render `renderReceiptHtml(model, { widthMm })` into a hidden iframe and call `iframe.contentWindow.print()` (i.e. `window.print()` of the receipt document). The iframe stays mounted until the window fires `afterprint` (or a 60 s fallback), because removing it immediately cancels the asynchronous print dialog on Safari/Firefox/mobile.
 - `logoUrl` accepts only a PNG/JPEG/WebP base64 data URL or a same-origin path; the iframe is same-origin, so `javascript:` and SVG data URLs are dropped.
-- CSS by paper width, embedded by `renderReceiptHtml` (`packages/printer/src/html.ts`); the font size is `body width ÷ (chars_per_line × 0.6)` so exactly `chars_per_line` monospace columns fit, and before printing the till appends `fitPageCss()` so the page is as long as the receipt (`80mm auto` is not valid CSS) (D-087):
+- CSS by paper width, embedded by `renderReceiptHtml` (`packages/printer/src/html.ts`); the font size is `body width ÷ (chars_per_line × 0.6)` and Latin text uses **Inter** with tabular numerals (Noto Naskh Arabic UI for Urdu), matching the receipt preview, shared image/PDF, and raster lines; before printing the till appends `fitPageCss()` so the page is as long as the receipt (`80mm auto` is not valid CSS) (D-087):
   ```css
-  /* 80 mm */ @page { size: 80mm 297mm; margin: 0 } body { width: 72mm; margin: 0 4mm; font: 2.5mm/1.35 'JetBrains Mono', monospace }  /* 72mm ÷ (48 × 0.6) */
-  /* 58 mm */ @page { size: 58mm 297mm; margin: 0 } body { width: 48mm; margin: 0 5mm; font: 2.5mm/1.35 'JetBrains Mono', monospace }  /* 48mm ÷ (32 × 0.6) */
+  /* 80 mm */ @page { size: 80mm 297mm; margin: 0 } body { width: 72mm; margin: 0 4mm; font: 2.5mm/1.35 'Inter', system-ui, sans-serif; font-variant-numeric: tabular-nums }  /* 72mm ÷ (48 × 0.6) */
+  /* 58 mm */ @page { size: 58mm 297mm; margin: 0 } body { width: 48mm; margin: 0 5mm; font: 2.5mm/1.35 'Inter', system-ui, sans-serif; font-variant-numeric: tabular-nums }  /* 48mm ÷ (32 × 0.6) */
   img.logo { max-width: 60%; } .urdu { font-family: 'Noto Naskh Arabic UI'; direction: rtl; line-height: 1.7 }
+  .rule { border-top: 1px solid #000; height: 0; margin: 1.2mm 0 } .rule.rule-double { border-top-width: 2px }
   ```
   Urdu prints as real text here (the OS driver rasterises it), so no bitmap step is needed. A4: the till's `kind = 'a4'` profile renders the Option B canvas (`apps/pos/src/print/a4Document.ts`) at A4 width, shows every page in a preview, and prints through the system/OS dialog with `@page { size: A4; margin: 0 }`; when a driver-mode agent is paired it sends each page as a 210 mm PNG instead.
 - For silent printing on the counter PC: launch Chrome with `--kiosk-printing` and set the thermal printer as the Windows default with paper size "80 × 297 mm" or "Receipt". Settings → Printer → System tab shows these steps.
@@ -301,7 +305,7 @@ v1 does not implement a Bluetooth transport. Android users use System printing w
 ## 6. Logo and Urdu raster rendering
 
 - Before drawing, `await document.fonts.load('24px "Noto Naskh Arabic UI"')` (and Inter); canvas text silently falls back to a system font if the web font is not loaded yet. Render on the main thread's `OffscreenCanvas` (fonts loaded in the document are available there; a worker would need its own `FontFace`).
-- `renderReceiptBitmap(model, { dots, font })` draws the receipt on an `OffscreenCanvas` `dots` wide: Inter for Latin, Noto Naskh Arabic UI for Urdu (line height 1.7), black on white, RTL text aligned right.
+- `renderReceiptBitmap(model, { dots, font })` draws the receipt on an `OffscreenCanvas` `dots` wide: Inter for Latin in the shared image/PDF, receipt preview, system HTML print and raster lines (JetBrains Mono is no longer used for thermal receipts), Noto Naskh Arabic UI for Urdu (line height 1.7), black on white, RTL text aligned right. Raw ESC/POS text-mode English lines still use the printer's own built-in font; rules are raster in both modes.
 - Logo (REQ-B03): uploaded in Settings → Receipt; on device it is cropped/resized to ≤ 576 px wide and stored as a colour RGBA bitmap on white (`kv.logo_bitmap`) with the colour PNG sent to `file_queue`/R2 and cached locally for repair. Thermal ESC/POS output scales the logo to max 60% of `dots` width and max 120 px height and Floyd–Steinberg dithers it to 1-bit at print time (the packed `GS v 0` bytes are cached in memory by logo pixels and dot width). A4 documents/statements, shared receipt images/PDFs and on-screen previews draw the colour logo; physical thermal printers remain monochrome. Legacy grey `kv.logo_bitmap` values are upgraded automatically from the cached/queued/R2 PNG when available; a missing bitmap is lazily repaired from the cached PNG without waiting on the network. The shop-level **Show logo on receipts** switch can hide it from every receipt without deleting the upload.
 - Text rasters use a simple threshold at 50% luminance (crisper than dithering). Opaque grayscale pixels (including the normal black/white Urdu canvas) use a single-channel fast path instead of the general alpha-blended luma path, and `GS v 0` bands are written straight into the ESC/POS buffer; both keep the bytes identical to the general path.
 - 1-bit conversion: each row packed MSB-first, 1 = black, row length = `dots/8` bytes. Sent as `GS v 0` bands of at most 255 rows.
@@ -322,7 +326,7 @@ Wizard steps:
 
 1. **Paper width:** 80 mm (recommended) or 58 mm, with a picture of each roll; sets chars/line 48/32 and dots 576/384.
 2. **Connection:** `Print service (recommended)` → local agent, OS print queue (raw ESC/POS or driver image); `USB (direct)` → WebUSB `requestDevice({ filters: [{ classCode: 7 }] })`, with "Show all USB devices" if nothing appears; `Serial / COM port` → `navigator.serial.requestPort()` + baud; `No direct connection` → System printing. Browsers without WebUSB/Web Serial (Firefox, Safari) see only System printing, with a note to use Chrome or Edge.
-3. **Test print:** sends the test page (§4.3): ruler `1234567890…` exactly `chars_per_line` wide, bold/double sample, logo, Urdu raster line, QR, cut, then drawer kick if enabled. The screen asks three yes/no questions: *Did the ruler fit on one line?* (no → offer 42 chars / 512 dots for 80 mm, or the 58 mm preset), *Is the Urdu line readable?* (no → raster unsupported: switch receipt language to English and note it), *Did the paper cut / drawer open?* (no → set cut to none / check drawer pin 2↔5).
+3. **Test print:** sends the test page (§4.3): ruler `1234567890…` exactly `chars_per_line` wide, bold/double sample, logo, Urdu raster line, QR, cut, then drawer kick if enabled. The screen asks three yes/no questions: *Did the ruler fit on one line?* (no → offer 42 chars / 512 dots for 80 mm, or the 58 mm preset), *Is the Urdu line readable?* (no → raster unsupported: switch receipt language to English; Save stores `raster: false` so rules use the PC437 text fallback), *Did the paper cut / drawer open?* (no → set cut to none / check drawer pin 2↔5).
 4. **Save:** stores `kv.printer = { kind: 'thermal'|'a4', transport: 'usb'|'serial'|'system'|'agent', thermal_transport?: 'usb'|'serial'|'system'|'agent', thermal_agent?: { printerName, mode: 'raw'|'driver' }, a4_agent?: { printerName, mode: 'raw'|'driver' }, paper_mm, chars_per_line, dots, usb?: {vendorId, productId, serialNumber}, serial?: {usbVendorId, usbProductId, baudRate, flowControl}, agent?: {url, token, agentId, printerName, mode: 'raw'|'driver'}, a4?: { amount_words?: boolean }, cut: 'partial'|'full'|'none', qr: boolean, drawer_pin: 2|5, status_query: boolean, auto_print: boolean, copies: 1|2|3, print_logo: boolean, print_day_close: boolean }`.
 
 A successful agent pairing stores its token in `kv.printer_agent_pending` immediately (before Save): the agent has already consumed the one-time pairing code, so the wizard recovers this token after a cancel or reload instead of leaving the shop locked out with `agent_already_paired`. Save clears the pending copy.

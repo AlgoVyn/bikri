@@ -121,7 +121,7 @@ function saleLines(
         rate:
           line.bundlePrice != null ? money(line.bundlePrice, shop) : undefined,
         amount: money(total, shop),
-        bold: true,
+        bold: shop.showBundleItems !== false,
         components:
           shop.showBundleItems === false
             ? undefined
@@ -486,7 +486,7 @@ export async function refundA4Document(
         ? String(line.bundle.quantity)
         : formatItemCount(line.qtyMilli),
       amount: money(line.amount, input.shop),
-      bold: Boolean(line.bundle),
+      bold: Boolean(line.bundle) && input.shop.showBundleItems !== false,
       components:
         input.shop.showBundleItems === false
           ? undefined

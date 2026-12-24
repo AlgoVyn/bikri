@@ -429,6 +429,9 @@ export type ItemFields = {
 
 type ItemParts = { lines: string[]; cells?: LaidCell[]; cellIndex: number };
 
+/** Sub-line under an item (qty x unit price) sits one tab in to show hierarchy. */
+const ITEM_DETAIL_INDENT = '    ';
+
 function itemParts(
   item: ItemFields,
   charsPerLine: number,
@@ -448,7 +451,9 @@ function itemParts(
   const pairCells = (pairLines: string[]): LaidCell[] | undefined =>
     pairLines.length === 1
       ? [
-          { text: (breakdown ?? qty).trimStart() },
+          // Keep the leading indent in `breakdown` so HTML/preview/raster cells
+          // show the hierarchy under the item name.
+          { text: breakdown ?? qty.trimStart() },
           { text: amount, align: 'end' },
         ]
       : undefined;
@@ -469,9 +474,9 @@ function itemParts(
     // `breakdown` already carries the unit price/discount; printing `detail` too
     // repeated the same price breakdown on narrow receipts.
     if (breakdown === undefined && detail !== undefined && detail.length > 0) {
-      const detailWidth = Math.max(1, charsPerLine - 2);
+      const detailWidth = Math.max(1, charsPerLine - ITEM_DETAIL_INDENT.length);
       for (const detailLine of wrapText(detail, detailWidth))
-        lines.push(`  ${detailLine}`);
+        lines.push(`${ITEM_DETAIL_INDENT}${detailLine}`);
     }
     return {
       lines,
@@ -497,9 +502,9 @@ function itemParts(
     }
   }
   if (detail !== undefined && detail.length > 0) {
-    const detailWidth = Math.max(1, charsPerLine - 2);
+    const detailWidth = Math.max(1, charsPerLine - ITEM_DETAIL_INDENT.length);
     for (const detailLine of wrapText(detail, detailWidth)) {
-      lines.push(`  ${detailLine}`);
+      lines.push(`${ITEM_DETAIL_INDENT}${detailLine}`);
     }
   }
   return {
@@ -541,6 +546,8 @@ export type LaidText = {
    * The plain string `text` stays the ESC/POS source of truth.
    */
   cells?: LaidCell[];
+  /** Set on horizontal rules: renderers draw a full solid line instead of dashes. */
+  rule?: '-' | '=';
 };
 
 /** One column of a laid text line; `end` means right-aligned (value column). */
@@ -684,6 +691,7 @@ function pushBlock(
         align: 'left',
         bold: false,
         size: 'normal',
+        rule: char as '-' | '=',
       });
       return;
     }

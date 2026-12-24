@@ -257,6 +257,8 @@ function ShopForm() {
       show_shop_name_on_receipt: form.show_shop_name_on_receipt,
       show_logo_on_receipt: form.show_logo_on_receipt,
       show_bundle_items: form.show_bundle_items,
+      show_you_saved: form.show_you_saved,
+      print_warranty: form.print_warranty,
     }),
     [form],
   );

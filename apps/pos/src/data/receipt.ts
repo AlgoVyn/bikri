@@ -81,6 +81,8 @@ export type PrinterKv = {
   copies?: number;
   /** Default on. */
   print_logo?: boolean;
+  /** Default true. False uses text-mode PC437 rules when the printer lacks GS v 0 raster. */
+  raster?: boolean;
   /** Print the day-close Z-report automatically. Default on. */
   print_day_close?: boolean;
   /** Open the drawer for sales with cash. Default on. */

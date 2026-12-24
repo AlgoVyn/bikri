@@ -120,7 +120,7 @@ export async function printHtmlViaSystem(
       fontStyle.textContent = fontRules;
       win.document.head.append(fontStyle);
     }
-    // Noto Naskh Arabic UI / JetBrains Mono must be ready before the driver rasterises.
+    // Noto Naskh Arabic UI / Inter must be ready before the driver rasterises.
     await fontsReady(win.document);
     // The A4 page is one image; printing before it decodes can produce a blank sheet.
     await imagesReady(win.document);

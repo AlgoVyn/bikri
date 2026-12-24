@@ -7,6 +7,28 @@ export type PackedBitmap = {
   data: Uint8Array;
 };
 
+/**
+ * Solid full-width horizontal rule for ESC/POS raster printing. `-` is two dots
+ * thick and `=` four dots thick; every row spans the whole print width so the
+ * line never looks dotted like repeated ASCII hyphens.
+ */
+export function solidRule(dots: number, char: '-' | '='): PackedBitmap {
+  assertSize(dots, 1);
+  const height = char === '=' ? 4 : 2;
+  const widthBytes = Math.ceil(dots / 8);
+  const data = new Uint8Array(widthBytes * height);
+  const fullBytes = Math.floor(dots / 8);
+  const remainder = dots % 8;
+  for (let row = 0; row < height; row += 1) {
+    const start = row * widthBytes;
+    data.fill(0xff, start, start + fullBytes);
+    if (remainder > 0) {
+      data[start + fullBytes] = (0xff << (8 - remainder)) & 0xff;
+    }
+  }
+  return { widthBytes, height, data };
+}
+
 const BLACK_BELOW = 128;
 
 /** Pixel storage accepted by `RasterSource`; both expose the same indexing. */

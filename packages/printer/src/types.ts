@@ -49,7 +49,7 @@ export interface RasterRenderer {
 /**
  * Ordered receipt blocks. The same list feeds ESC/POS, the text preview,
  * and (later) HTML / PNG. `breakdown` is the 58 mm qty line
- * (` 1 x 42,000 -2,000`); columns mode ignores it. `image` is an explicit
+ * (`    1 x 42,000 -2,000`); columns mode ignores it. `image` is an explicit
  * bitmap (tests and pre-rendered art).
  */
 export type Block =
@@ -80,7 +80,7 @@ export type Block =
       name: string;
       qty: string;
       amount: string;
-      /** Columns mode: indented line under the item (`Rs 450 each`). */
+      /** Columns mode: indented line under the item (`1 x 450`). */
       detail?: string;
       /** Stacked mode: left side of the qty line, leading space included. */
       breakdown?: string;

@@ -2,6 +2,13 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.61] — 2026-12-24
+
+### Thermal item lines, solid separators and Inter typography
+- **Thermal sale and quotation receipts:** every item now prints the same `<qty> x <unit price>[ -<discount>]` breakdown line on 58 mm and 80 mm, indented one tab (4 spaces) under the item name, and bundle headers use the same format with the net per-bundle price even when **Show bundle contents on customer documents** is off. The `SALE RECEIPT` title is bold, and the receipt preview sample follows the same format, including the 80 mm `ITEM / QTY / AMOUNT` table header and the 58 mm `ITEM / AMOUNT` header (also on stacked sale, quotation and refund tables).
+- **Solid separators and font:** receipt separator rules are full-width solid lines instead of dotted/dashed ASCII dashes in ESC/POS text and raster output, system HTML printing, the shared PNG/PDF, and the on-screen preview. Printers without raster support (`kv.printer.raster = false`, set when the wizard's Urdu raster answer is No) fall back to PC437 horizontal box-drawing rules. Thermal raster, system HTML, shared image/PDF, agent driver and preview text now use Inter (with tabular numerals in HTML) instead of JetBrains Mono; raw ESC/POS text-mode English lines keep the printer's built-in font.
+- **Settings preview and emphasis:** table headers are bold on both widths, the bundle header loses bold weight when bundle contents are hidden, and the live receipt preview now reflects the **You saved** and **Print warranty** switches. No database migration or schema change; schema version stays 12.
+
 ## [1.2.60] — 2026-12-24
 
 ### Show bundle contents on customer documents setting

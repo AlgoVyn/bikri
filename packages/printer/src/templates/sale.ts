@@ -117,7 +117,7 @@ export function buildSaleReceipt(
     settings.printLogo !== false,
   );
   blocks.push({ t: 'rule', char: '-' });
-  pushCenter(blocks, labels.saleTitle);
+  pushCenter(blocks, labels.saleTitle, { bold: true });
   if (sale.reprint === true) {
     pushCenter(blocks, labels.reprint);
   }

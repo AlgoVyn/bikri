@@ -85,19 +85,28 @@ export function buildRefundReceipt(
       text: formatColumnHeader(labels, paper.charsPerLine),
       nowrap: true,
       cells: columnHeaderCells(labels),
+      bold: true,
+    });
+  } else {
+    blocks.push({
+      t: 'pair',
+      left: labels.item,
+      right: labels.amount,
+      bold: true,
     });
   }
   for (const line of input.lines) {
     if (line.bundle) {
+      const showBundleItems = shop.showBundleItems !== false;
       blocks.push({
         t: 'item',
         name: line.bundle.name.trim(),
         qty: `${line.bundle.quantity}`,
         amount: money(line.amount),
         breakdown: ` ${line.bundle.quantity}`,
-        bold: true,
+        bold: showBundleItems,
       });
-      if (shop.showBundleItems !== false) {
+      if (showBundleItems) {
         for (const component of line.bundle.components) {
           pushBundleComponent(
             blocks,

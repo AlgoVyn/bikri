@@ -249,7 +249,7 @@ describe('item columns (06 §4.1)', () => {
     expect(lines).toHaveLength(3);
     expect(lines[1]?.endsWith('...')).toBe(true);
     expect(lines[1]?.length).toBeLessThanOrEqual(28);
-    expect(lines[2]).toBe('  Rs 42,000 each - less Rs 2,000');
+    expect(lines[2]).toBe('    Rs 42,000 each - less Rs 2,000');
   });
 
   it('truncates non-ASCII names and amounts without splitting surrogates', () => {
@@ -364,6 +364,20 @@ describe('every supported width', () => {
     expect(laid.map((c) => (c.kind === 'text' ? c.text : ''))).toEqual([
       'ABCDEFGHIJKLMNOP',
       'QRSTUVWXYZ',
+    ]);
+  });
+
+  it('marks horizontal rules for solid rendering while keeping the text snapshot', () => {
+    const laid = layOut(
+      [
+        { t: 'rule', char: '-' },
+        { t: 'rule', char: '=' },
+      ],
+      { charsPerLine: 8, itemLayout: 'columns' },
+    );
+    expect(laid).toMatchObject([
+      { kind: 'text', text: '--------', rule: '-' },
+      { kind: 'text', text: '========', rule: '=' },
     ]);
   });
 
