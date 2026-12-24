@@ -5,6 +5,7 @@ import {
   type LaidText,
   layOut,
   lineNeedsRtl,
+  RECEIPT_FONT_WIDTH_FACTOR,
 } from './layout.ts';
 import { POWERED_BY } from './templates/common.ts';
 import type { Block } from './types.ts';
@@ -16,7 +17,7 @@ export type HtmlOptions = {
   itemLayout: ItemLayout;
   /** Data URL or same-origin URL of the shop's logo; omitted when null. */
   logoUrl?: string | null;
-  /** Logo width as a fraction of the printable width. Default 0.6. */
+  /** Logo width as a fraction of the printable width. Default 0.4. */
   logoWidthPct?: number;
   /** Document title (shown in the print dialog). */
   title?: string;
@@ -29,13 +30,13 @@ const PAGE: Record<58 | 80, { body: number; margin: number }> = {
 };
 
 /**
- * Monospace glyphs are 0.6 em wide, so the font size is chosen to fit exactly
- * `charsPerLine` columns in the printable width (D-087: 06's fixed 12px / 10px overflow).
+ * Size Inter from the legacy column grid (`RECEIPT_FONT_WIDTH_FACTOR`) so the
+ * proportional receipt fits the printable width (D-087: 06's fixed 12px / 10px overflow).
  */
 function pageCss(widthMm: 58 | 80, charsPerLine: number): string {
   const { body, margin } = PAGE[widthMm];
-  const fontMm = (body / (charsPerLine * 0.6)).toFixed(3);
-  return `@page { size: ${widthMm}mm 297mm; margin: 0 } body { width: ${body}mm; margin: 0 ${margin}mm; font: ${fontMm}mm/1.35 'Inter', system-ui, sans-serif; font-variant-numeric: tabular-nums }`;
+  const fontMm = (body / (charsPerLine * RECEIPT_FONT_WIDTH_FACTOR)).toFixed(3);
+  return `@page { size: ${widthMm}mm 297mm; margin: 0 } body { width: ${body}mm; margin: 0 ${margin}mm; font: ${fontMm}mm/1.35 'Inter', system-ui, sans-serif; font-weight: 500; font-variant-numeric: tabular-nums }`;
 }
 
 const COMMON_CSS = [
@@ -47,7 +48,7 @@ const COMMON_CSS = [
   '.b { font-weight: 700 } .dw { font-size: 2em; line-height: 1.2 }',
   // Double height only (1D 21 01): stretch vertically, keep the column width.
   '.dh { transform: scaleY(2); transform-origin: top left; height: 2.7em }',
-  '.logo-wrap { text-align: center } img.logo { max-width: 60%; }',
+  '.logo-wrap { text-align: center } img.logo { max-width: 40%; }',
   ".urdu { font-family: 'Noto Naskh Arabic UI', 'Noto Naskh Arabic', serif; direction: rtl; line-height: 1.7; white-space: normal }",
   // Rows keep their columns even when a cell is Urdu: flex/grid spaces them, so
   // `.urdu`'s `white-space: normal` can never collapse the padding.
@@ -149,13 +150,14 @@ export function renderReceiptHtml(
   for (const command of layOut(blocks, {
     charsPerLine: options.charsPerLine,
     itemLayout: options.itemLayout,
+    proportional: true,
   })) {
     switch (command.kind) {
       case 'logo': {
         const logoUrl = options.logoUrl ? safeLogoUrl(options.logoUrl) : null;
         if (logoUrl) {
           const widthPct = Math.round(
-            Math.min(1, Math.max(0.1, options.logoWidthPct ?? 0.6)) * 100,
+            Math.min(1, Math.max(0.1, options.logoWidthPct ?? 0.4)) * 100,
           );
           body.push(
             `<div class="logo-wrap"><img class="logo" style="max-width:${widthPct}%" alt="" src="${escapeHtml(logoUrl)}"></div>`,

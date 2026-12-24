@@ -2,6 +2,12 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.62] — 2026-12-24
+
+### Narrow thermal statement wrapping and thermal typography
+- **Customer and supplier thermal statements:** added a bold `Date / Description` / `Amount` table header. On 58 mm paper the statement table uses the smaller Font B grid (42 character cells) and proportional outputs fit about 1.5× the legacy character cells per line, keeping entries and their signed amount on one line; only truly overlong descriptions wrap onto following left-aligned lines.
+- **Thermal typography and logo:** thermal font scale is `dots ÷ (chars × 0.75)` across raster lines, system HTML, shared PNG/PDF and the receipt preview, using Inter medium (500) weight for body text; the Settings preview uses 9 px text with real 0.75em small lines. Shop logos are smaller: default thermal/receipt/A4 logo cap is 40% width / 80 px height (was 60% / 120 px), and thermal statements use a 25% / 64 px logo. No database migration or schema change; schema version stays 12.
+
 ## [1.2.61] — 2026-12-24
 
 ### Thermal item lines, solid separators and Inter typography

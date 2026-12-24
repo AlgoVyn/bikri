@@ -66,6 +66,7 @@ describe('customer statement print blocks', () => {
         debit: 'Debit',
         credit: 'Credit',
         balance: 'Balance',
+        amount: 'Amount',
         opening: 'Opening',
         total: 'Total',
         totalDebit: 'Total gave',
@@ -81,6 +82,12 @@ describe('customer statement print blocks', () => {
     expect(blocks.at(-1)).toEqual({ t: 'cut' });
     expect(blocks).toContainEqual({
       t: 'pair',
+      left: 'Date / Description',
+      right: 'Amount',
+      bold: true,
+    });
+    expect(blocks).toContainEqual({
+      t: 'entry',
       left: '13/11/26 - Bill INV-1',
       right: '+Rs 1,500',
     });
@@ -125,7 +132,7 @@ describe('customer statement print blocks', () => {
       Math.floor((32 * 4) / 3),
     );
     expect(blocks).toContainEqual({
-      t: 'pair',
+      t: 'entry',
       left: '13/11/26 - Payment - Cash',
       right: '-Rs 250',
     });
@@ -169,6 +176,7 @@ const labels = {
   debit: 'Debit',
   credit: 'Credit',
   balance: 'Balance',
+  amount: 'Amount',
   opening: 'Opening',
   total: 'Total',
   totalDebit: 'Total gave',
@@ -295,7 +303,7 @@ describe('customer statement print details', () => {
     ).toHaveLength(1);
   });
 
-  it('keeps the normal row font for a supplier delivery row at 58 mm', () => {
+  it('keeps a concise statement row on one line at 58 mm in the small grid', () => {
     const blocks = statementBlocks(
       statementMeta({
         rows: [
@@ -312,10 +320,82 @@ describe('customer statement print details', () => {
       }),
       32,
     );
+    const text = renderReceiptText(blocks, {
+      charsPerLine: 32,
+      itemLayout: 'stacked',
+    });
+    expect(text).toMatch(/^21\/12\/26 - Delivery #K7M2Q9 +\+Rs 2,400$/m);
     expect(blocks).toContainEqual({
-      t: 'pair',
+      t: 'entry',
       left: '21/12/26 - Delivery #K7M2Q9',
       right: '+Rs 2,400',
+      size: 'small',
+    });
+  });
+
+  it('fits a longer description on the first line in proportional output', () => {
+    const blocks = statementBlocks(
+      statementMeta({
+        rows: [
+          {
+            date: '13 Nov 2026',
+            dateShort: '13/11/26',
+            description: 'Payment - Cash with extra reference',
+            descriptionShort: 'Payment - Cash with extra reference',
+            debit: 0,
+            credit: 25000,
+            balance: 125000,
+          },
+        ],
+      }),
+      32,
+    );
+    const text = renderReceiptText(blocks, {
+      charsPerLine: 32,
+      itemLayout: 'stacked',
+      proportional: true,
+    });
+    expect(text).toMatch(
+      /^13\/11\/26 - Payment - Cash with extra reference -Rs 250$/m,
+    );
+    expect(text).not.toMatch(/^extra reference\s*$/m);
+  });
+
+  it('keeps the amount on the first line and wraps an overlong entry at 58 mm', () => {
+    const blocks = statementBlocks(
+      statementMeta({
+        rows: [
+          {
+            date: '13 Nov 2026',
+            dateShort: '13/11/26',
+            description:
+              'Payment received - Cash with a very long reference note',
+            descriptionShort: 'Payment - Cash with a very long reference note',
+            debit: 0,
+            credit: 25000,
+            balance: 125000,
+          },
+        ],
+      }),
+      32,
+    );
+    const text = renderReceiptText(blocks, {
+      charsPerLine: 32,
+      itemLayout: 'stacked',
+    });
+    expect(text).toMatch(/^13\/11\/26 - Payment - Cash with.*-Rs 250$/m);
+    expect(text).toMatch(/^.*very long reference note\s*$/m);
+    expect(text).not.toMatch(/^ +-Rs 250$/m);
+  });
+
+  it('prints a small bold statement header on 58 mm', () => {
+    const blocks = statementBlocks(statementMeta(), 32);
+    expect(blocks).toContainEqual({
+      t: 'pair',
+      left: 'Date / Description',
+      right: 'Amount',
+      bold: true,
+      size: 'small',
     });
   });
 

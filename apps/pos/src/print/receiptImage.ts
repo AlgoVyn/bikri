@@ -12,6 +12,7 @@ import {
   lineNeedsRtl,
   prepareLogoColor,
   type RasterSource,
+  RECEIPT_FONT_WIDTH_FACTOR,
 } from '@bikri/printer';
 import { safeFilename } from '../lib/filename.ts';
 import { prepareRasterFonts } from './canvasRaster.ts';
@@ -54,12 +55,14 @@ type Row =
 
 /** Lines and heights in CSS pixels; exported for tests. */
 export function receiptRows(blocks: Block[], options: ImageOptions): Row[] {
-  const font = options.dots / (options.charsPerLine * 0.6);
+  const font =
+    options.dots / (options.charsPerLine * RECEIPT_FONT_WIDTH_FACTOR);
   const line = Math.round(font * 1.35);
   const rows: Row[] = [];
   for (const c of layOut(blocks, {
     charsPerLine: options.charsPerLine,
     itemLayout: options.itemLayout,
+    proportional: true,
   })) {
     switch (c.kind) {
       case 'text': {
@@ -160,7 +163,8 @@ export async function renderReceiptCanvas(
   await prepareRasterFonts(doc);
   await doc.fonts?.ready;
   const rows = receiptRows(blocks, options);
-  const font = options.dots / (options.charsPerLine * 0.6);
+  const font =
+    options.dots / (options.charsPerLine * RECEIPT_FONT_WIDTH_FACTOR);
   const pad = options.padding ?? PAD;
   const paperDots = Math.max(options.dots, options.paperDots ?? options.dots);
   const leftPad = pad + Math.floor((paperDots - options.dots) / 2);
@@ -227,7 +231,7 @@ export async function renderReceiptCanvas(
         maxWidth: number,
       ): void => {
         ctx.save();
-        ctx.font = `${row.bold ? 700 : 400} ${px}px ${cellRtl ? URDU : SANS}`;
+        ctx.font = `${row.bold ? 700 : cellRtl ? 400 : 500} ${px}px ${cellRtl ? URDU : SANS}`;
         ctx.direction = cellRtl ? 'rtl' : 'ltr';
         ctx.textAlign = cellAlign;
         if (row.size === 'double-height') {
@@ -256,7 +260,7 @@ export async function renderReceiptCanvas(
         }
       } else {
         ctx.save();
-        ctx.font = `${row.bold ? 700 : 400} ${px}px ${rtl ? URDU : SANS}`;
+        ctx.font = `${row.bold ? 700 : rtl ? 400 : 500} ${px}px ${rtl ? URDU : SANS}`;
         ctx.direction = rtl ? 'rtl' : 'ltr';
         ctx.textAlign =
           row.align === 'center'

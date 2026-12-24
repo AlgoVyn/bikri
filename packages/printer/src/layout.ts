@@ -429,6 +429,12 @@ export type ItemFields = {
 
 type ItemParts = { lines: string[]; cells?: LaidCell[]; cellIndex: number };
 
+/** Average Inter glyph advance as a fraction of em for the thermal column grid. */
+export const RECEIPT_FONT_WIDTH_FACTOR = 0.75;
+
+/** Proportional thermal renderers fit this many legacy character cells per line. */
+export const PROPORTIONAL_WIDTH_FACTOR = 1.5;
+
 /** Sub-line under an item (qty x unit price) sits one tab in to show hierarchy. */
 const ITEM_DETAIL_INDENT = '    ';
 
@@ -533,6 +539,8 @@ export function formatItemLines(
 export type LayoutOptions = {
   charsPerLine: number;
   itemLayout: ItemLayout;
+  /** True for proportional Inter outputs (HTML, PNG/PDF, previews, raster). */
+  proportional?: boolean;
 };
 
 export type LaidText = {
@@ -659,6 +667,50 @@ function pushBlock(
                 ]
               : undefined,
         });
+      }
+      return;
+    }
+    case 'entry': {
+      const size = block.size ?? 'normal';
+      const bold = block.bold ?? false;
+      const width = textColumns(size, options.charsPerLine);
+      const fitWidth = options.proportional
+        ? Math.max(width, Math.floor(width * PROPORTIONAL_WIDTH_FACTOR))
+        : width;
+      const right = sanitizeInline(block.right);
+      const rightWidth = textWidth(right);
+      const leftLimit = Math.max(1, fitWidth - rightWidth - 1);
+      const leftLines = wrapText(sanitizeInline(block.left), leftLimit);
+      const first = leftLines[0] ?? '';
+      if (options.proportional) {
+        out.push({
+          kind: 'text',
+          text: `${first} ${right}`,
+          align: 'left',
+          bold,
+          size,
+          cells: [{ text: first }, { text: right, align: 'end' }],
+        });
+      } else {
+        const lines = formatPair(first, right, width);
+        for (const [index, line] of lines.entries()) {
+          out.push({
+            kind: 'text',
+            text: line,
+            align: 'left',
+            bold,
+            size,
+            // Keep the pair cells when the raw row fits on one line so rasterized
+            // English/Roman-Urdu lines still align the amount at the right edge.
+            cells:
+              index === 0 && lines.length === 1
+                ? [{ text: first }, { text: right, align: 'end' }]
+                : undefined,
+          });
+        }
+      }
+      for (const line of leftLines.slice(1)) {
+        out.push({ kind: 'text', text: line, align: 'left', bold, size });
       }
       return;
     }

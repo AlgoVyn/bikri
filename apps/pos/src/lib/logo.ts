@@ -127,7 +127,7 @@ export async function processLogo(
   }
 }
 
-/** Color preview at the same 60%-wide, centred geometry used on receipts and A4 headers. */
+/** Color preview at the same 40%-wide, centred geometry used on receipts and A4 headers. */
 export function logoPreviewUrl(source: LogoData['bitmap'], dots = 576): string {
   const fitted = prepareLogoColor(source, dots);
   const [c, ctx] = canvas(fitted.width, fitted.height);

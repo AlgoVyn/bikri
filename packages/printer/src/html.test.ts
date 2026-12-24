@@ -42,7 +42,7 @@ describe('renderReceiptHtml (06 §5.3)', () => {
       { widthMm: 80, charsPerLine: 48, itemLayout: 'columns' },
     );
     expect(html).toContain(
-      "font: 2.500mm/1.35 'Inter', system-ui, sans-serif; font-variant-numeric: tabular-nums",
+      "font: 2.000mm/1.35 'Inter', system-ui, sans-serif; font-weight: 500; font-variant-numeric: tabular-nums",
     );
     expect(html).toContain('<div class="rule"></div>');
     expect(html).toContain('<div class="rule rule-double"></div>');
@@ -236,7 +236,7 @@ describe('renderReceiptHtml (06 §5.3)', () => {
     ])
       expect(render(unsafe)).not.toContain('<img');
     expect(render('brand/logo.png')).toContain(
-      '<img class="logo" style="max-width:60%" alt="" src="brand/logo.png">',
+      '<img class="logo" style="max-width:40%" alt="" src="brand/logo.png">',
     );
     expect(render('/bikri/brand/logo.png')).toContain(
       'src="/bikri/brand/logo.png"',
