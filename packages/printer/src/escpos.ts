@@ -5,6 +5,7 @@ import {
   type LaidText,
   layOut,
   lineNeedsRtl,
+  RECEIPT_LINE_HEIGHT,
   textColumns,
 } from './layout.ts';
 import {
@@ -197,6 +198,21 @@ export function qrModuleSizeFor(dots: number): number {
   return dots >= 512 ? 6 : 4;
 }
 
+/** ESC/POS Font A (12×24) and Font B (9×17) cell heights in print dots. */
+const FONT_A_CELL_DOTS = 24;
+const FONT_B_CELL_DOTS = 17;
+const LINE_SPACING_DOTS = Math.round(FONT_A_CELL_DOTS * RECEIPT_LINE_HEIGHT);
+const SMALL_LINE_SPACING_DOTS = Math.round(
+  FONT_B_CELL_DOTS * RECEIPT_LINE_HEIGHT,
+);
+
+function lineSpacingFor(size: TextSize, font: Style['font']): number {
+  if (size === 'double' || size === 'double-height') {
+    return LINE_SPACING_DOTS * 2;
+  }
+  return font === 'B' ? SMALL_LINE_SPACING_DOTS : LINE_SPACING_DOTS;
+}
+
 function pushFeed(buf: ByteBuf, lines: number): void {
   let left = lines;
   while (left > 0) {
@@ -354,7 +370,9 @@ function encodeCommands(
   state: EncodeState,
 ): Uint8Array {
   const buf = new ByteBuf(state.imageMode ? 65536 : 1024);
-  buf.push(0x1b, 0x40, 0x1b, 0x74, 0x00);
+  // ESC @, codepage PC437, then ESC 3 n: a 36-dot normal line pitch (1.5× the
+  // 24-dot Font A cell). Raw double-size headings switch to 72 dots in applyStyle.
+  buf.push(0x1b, 0x40, 0x1b, 0x74, 0x00, 0x1b, 0x33, LINE_SPACING_DOTS);
   // 06 §3: only override the printer's native geometry when the print area is
   // narrower than the paper. A true 58 mm profile and a full-width 80 mm
   // profile must keep the printer's own width/margin.
@@ -368,6 +386,7 @@ function encodeCommands(
     buf.push(0x1d, 0x57, state.dots & 0xff, (state.dots >> 8) & 0xff);
   }
   let style = { ...INITIAL_STYLE };
+  let lineSpacing = LINE_SPACING_DOTS;
 
   const applyFont = (next: Style): void => {
     if (style.font !== next.font) {
@@ -390,6 +409,12 @@ function encodeCommands(
     if (style.size !== next.size) {
       buf.push(0x1d, 0x21, sizeByte(next.size));
       style = { ...style, size: next.size };
+    }
+    const spacing = lineSpacingFor(next.size, next.font);
+    if (lineSpacing !== spacing) {
+      if (spacing > 255) throw new Error('line spacing must fit in one byte');
+      buf.push(0x1b, 0x33, spacing);
+      lineSpacing = spacing;
     }
     applyFont(next);
   };

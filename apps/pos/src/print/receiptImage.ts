@@ -14,6 +14,8 @@ import {
   prepareLogoColor,
   type RasterSource,
   RECEIPT_FONT_WIDTH_FACTOR,
+  RECEIPT_LINE_HEIGHT,
+  RECEIPT_RTL_LINE_HEIGHT,
 } from '@bikri/printer';
 import { safeFilename } from '../lib/filename.ts';
 import { prepareRasterFonts } from './canvasRaster.ts';
@@ -58,7 +60,7 @@ type Row =
 export function receiptRows(blocks: Block[], options: ImageOptions): Row[] {
   const font =
     options.dots / (options.charsPerLine * RECEIPT_FONT_WIDTH_FACTOR);
-  const line = Math.round(font * 1.35);
+  const line = Math.round(font * RECEIPT_LINE_HEIGHT);
   const rows: Row[] = [];
   for (const c of layOut(blocks, {
     charsPerLine: options.charsPerLine,
@@ -79,6 +81,7 @@ export function receiptRows(blocks: Block[], options: ImageOptions): Row[] {
         }
         const size = c.size ?? 'normal';
         const rtl = lineNeedsRtl(c.text);
+        const rowLine = rtl ? Math.round(font * RECEIPT_RTL_LINE_HEIGHT) : line;
         const scale =
           size === 'small'
             ? 0.75
@@ -95,7 +98,7 @@ export function receiptRows(blocks: Block[], options: ImageOptions): Row[] {
           align: c.align ?? 'left',
           bold: c.bold ?? false,
           size,
-          height: Math.round(line * scale * (rtl ? 1.4 : 1)),
+          height: Math.round(rowLine * scale),
           cells: c.cells,
         });
         break;

@@ -585,7 +585,7 @@ test.describe('typography and RTL identifiers', () => {
     await page.evaluate(() => window.__bikriTest?.navigate('/settings/shop'));
     await page.waitForTimeout(600);
 
-    // `text-receipt` is 9 px with a 1.25 line-height; the old universal Urdu rule
+    // `text-receipt` is 9 px with a 1.5 line-height; the old universal Urdu rule
     // forced 1.7 and made the printed-size preview too tall.
     const metrics = await page
       .locator('.text-receipt')
@@ -597,7 +597,7 @@ test.describe('typography and RTL identifiers', () => {
           lineHeight: Number.parseFloat(style.lineHeight),
         };
       });
-    expect(metrics.lineHeight / metrics.fontSize).toBeLessThan(1.4);
+    expect(metrics.lineHeight / metrics.fontSize).toBeCloseTo(1.5, 2);
 
     const phone = page.locator('input[type="tel"]').first();
     await expect(phone).toHaveAttribute('dir', 'ltr');

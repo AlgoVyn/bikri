@@ -198,12 +198,12 @@ describe('ESC/POS goldens', () => {
 describe('ESC/POS commands (06 §3)', () => {
   const sale80 = encodeSale(80);
 
-  it('starts with initialise, PC437, the centred margin and the configured width', () => {
-    expect(hex(sale80.subarray(0, 13))).toBe(
-      '1b 40 1b 74 00 1d 4c 00 00 1d 57 40 02',
+  it('starts with initialise, PC437, 1.5x line spacing, the centred margin and the configured width', () => {
+    expect(hex(sale80.subarray(0, 16))).toBe(
+      '1b 40 1b 74 00 1b 33 24 1d 4c 00 00 1d 57 40 02',
     );
-    expect(hex(encodeSale(58).subarray(0, 13))).toBe(
-      '1b 40 1b 74 00 1d 4c 00 00 1d 57 80 01',
+    expect(hex(encodeSale(58).subarray(0, 16))).toBe(
+      '1b 40 1b 74 00 1b 33 24 1d 4c 00 00 1d 57 80 01',
     );
   });
 
@@ -225,8 +225,8 @@ describe('ESC/POS commands (06 §3)', () => {
         renderer: createFakeRasterRenderer(),
       },
     );
-    expect(hex(bytes.subarray(0, 13))).toBe(
-      '1b 40 1b 74 00 1d 4c 60 00 1d 57 80 01',
+    expect(hex(bytes.subarray(0, 16))).toBe(
+      '1b 40 1b 74 00 1b 33 24 1d 4c 60 00 1d 57 80 01',
     );
   });
 
@@ -248,18 +248,17 @@ describe('ESC/POS commands (06 §3)', () => {
         renderer: createFakeRasterRenderer(),
       },
     );
-    expect(hex(bytes.subarray(0, 13))).toBe(
-      '1b 40 1b 74 00 1d 4c 90 00 1d 57 20 01',
+    expect(hex(bytes.subarray(0, 16))).toBe(
+      '1b 40 1b 74 00 1b 33 24 1d 4c 90 00 1d 57 20 01',
     );
   });
 
   it('prints "Powered by AlgoVyn" small (Font B), centred, last, then Font A and left (06 §4.4)', () => {
     for (const bytes of [sale80, encodeSale(58)]) {
       const text = [...'Powered by AlgoVyn'].map((c) => c.charCodeAt(0));
+      const before = [0x1b, 0x33, 0x1a, 0x1b, 0x4d, 0x01];
       const footer = [
-        0x1b,
-        0x4d,
-        0x01,
+        ...before,
         ...text,
         0x0a,
         0x1b,
@@ -268,6 +267,9 @@ describe('ESC/POS commands (06 §3)', () => {
         0x1b,
         0x61,
         0x00,
+        0x1b,
+        0x33,
+        0x24,
       ];
       const at = indexOf(bytes, footer);
       expect(at).toBeGreaterThan(0);
@@ -278,7 +280,7 @@ describe('ESC/POS commands (06 §3)', () => {
           align = bytes[i + 2] ?? -1;
       }
       expect(align).toBe(1);
-      // Nothing but the feed, cut and drawer follow.
+      // Font B uses 26-dot (1.5×17) spacing; only the 36-dot feed, cut and drawer follow.
       expect(
         hex(bytes.subarray(at + footer.length, at + footer.length + 3)),
       ).toBe('1b 64 03');
@@ -318,7 +320,7 @@ describe('ESC/POS commands (06 §3)', () => {
       { charsPerLine: 48, dots: 576, cut: 'none' },
     );
     const start = indexOf(bytes, [0x1d, 0x76, 0x30, 0x00, 72, 0, 2, 0]);
-    expect(start).toBe(13);
+    expect(start).toBe(16);
     // Two solid rows across all 72 bytes, then a one-line feed.
     expect(
       bytes.slice(start + 8, start + 8 + 144).every((b) => b === 0xff),
@@ -345,10 +347,10 @@ describe('ESC/POS commands (06 §3)', () => {
       { charsPerLine: 32, dots: 384, cut: 'none', raster: false },
     );
     expect(indexOf(bytes, [0x1d, 0x76, 0x30])).toBe(-1);
-    expect(hex(bytes.subarray(13, 13 + 33))).toBe(
+    expect(hex(bytes.subarray(16, 16 + 33))).toBe(
       `${Array.from({ length: 32 }, () => 'c4').join(' ')} 0a`,
     );
-    expect(hex(bytes.subarray(13 + 33, 13 + 66 + 1))).toBe(
+    expect(hex(bytes.subarray(16 + 33, 16 + 66 + 1))).toBe(
       `${Array.from({ length: 32 }, () => 'cd').join(' ')} 0a`,
     );
   });
@@ -366,8 +368,8 @@ describe('ESC/POS commands (06 §3)', () => {
       charsPerLine: 48,
       dots: 8,
     });
-    // 13 bytes of init/code-page/margin/width precede the raster.
-    expect([...bytes.subarray(13)]).toEqual([
+    // 16 bytes of init/code-page/line-spacing/margin/width precede the raster.
+    expect([...bytes.subarray(16)]).toEqual([
       ...encodeGsV0(packMono(source, 'threshold')),
     ]);
   });
@@ -398,7 +400,7 @@ describe('ESC/POS commands (06 §3)', () => {
       charsPerLine: 48,
       dots: 576,
     });
-    expect(hex(bytes.subarray(13))).toBe(
+    expect(hex(bytes.subarray(16))).toBe(
       [
         '1b 61 01',
         '1d 28 6b 04 00 31 41 32 00',
@@ -425,7 +427,7 @@ describe('ESC/POS commands (06 §3)', () => {
     ];
     const bytes = encodeEscPos(blocks, { charsPerLine: 48, dots: 576 });
     expect(hex(bytes)).toBe(
-      '1b 40 1b 74 00 1d 4c 00 00 1d 57 40 02 1b 61 01 1b 45 01 1d 21 11 41 0a 42 0a 1b 61 00 1b 45 00 1d 21 00 43 0a',
+      '1b 40 1b 74 00 1b 33 24 1d 4c 00 00 1d 57 40 02 1b 61 01 1b 45 01 1d 21 11 1b 33 48 41 0a 42 0a 1b 61 00 1b 45 00 1d 21 00 1b 33 24 43 0a',
     );
   });
 
@@ -439,7 +441,7 @@ describe('ESC/POS commands (06 §3)', () => {
       dots: 576,
       renderer: createFakeRasterRenderer(),
     });
-    expect(indexOf(bytes, [0x1d, 0x76, 0x30, 0x00, 72, 0, 8, 0])).toBe(13);
+    expect(indexOf(bytes, [0x1d, 0x76, 0x30, 0x00, 72, 0, 8, 0])).toBe(16);
   });
 
   it('builds a refund receipt without money-back rows when nothing is paid back', () => {

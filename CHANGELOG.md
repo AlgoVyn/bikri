@@ -2,6 +2,12 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.65] — 2026-12-25
+
+### More space between thermal receipt lines
+- **Thermal receipts and statements:** line spacing now uses a shared `RECEIPT_LINE_HEIGHT` of 1.5× across raw ESC/POS text mode (`ESC 3 36`, `26` for Font B small, doubled to 72 dots for double/double-height headings), non-RTL raster rows, system-print HTML/feeds, shared PNG/PDF rows and the Settings receipt preview (9 px with 1.5 line height). Naskh Urdu rows use `RECEIPT_RTL_LINE_HEIGHT = 2` across raster, HTML and shared image/PDF so Urdu receipts and statements also gain vertical space. Error/table rules and blank feeds scale with the same rhythm.
+- No database migration or schema/API/sync/money change; schema version stays 12.
+
 ## [1.2.64] — 2026-12-25
 
 ### Brand mark refinement (Option B, D-406)
