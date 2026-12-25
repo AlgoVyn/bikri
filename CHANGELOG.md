@@ -2,6 +2,13 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.68] — 2026-12-25
+
+### Fresh stylesheet URL for stale cached CSS
+- **Cache-busted stylesheet:** the built stylesheet now carries a fresh content hash so browsers and CDN edges holding a previously poisoned `index-C9NbQlF0.css` response (`200 text/html` cached as immutable before v1.2.66) fetch a new URL instead of replaying the bad MIME type. Once the new page loads, the stylesheet applies and the font preload is used normally.
+- **Deploy smoke check:** production verification now also asserts the entry JS/CSS responses carry JavaScript/CSS content types, not HTML. Existing cached pages may need one update prompt/reload or a site-data clear to switch to the new stylesheet URL.
+- No database migration or schema/API/sync/money change; schema version stays 12.
+
 ## [1.2.67] — 2026-12-25
 
 ### Title Case only for headings, labels and controls
