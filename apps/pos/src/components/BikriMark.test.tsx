@@ -13,7 +13,7 @@ describe('BikriMark (D-216)', () => {
     const [book, total] = Array.from(container.querySelectorAll('path'));
     expect(book?.getAttribute('class')).toBe('fill-brand-mark');
     expect(total?.getAttribute('class')).toBe('fill-accent');
-    // Two distinct shapes: the book (with the tick cut) and the total line beneath it.
+    // Two distinct shapes: the book (with compound-path line/bar cuts) and the total line beneath it.
     expect(book?.getAttribute('d')).toMatch(/^M[\d.]+ [\d.]+ /);
     expect(total?.getAttribute('d')).toMatch(/^M[\d.]+ [\d.]+ /);
     expect(book?.getAttribute('d')).not.toBe(total?.getAttribute('d'));
