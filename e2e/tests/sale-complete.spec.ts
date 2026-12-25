@@ -82,7 +82,7 @@ test.describe('Sale Complete (T-018)', () => {
     expect(change).toBe('Rs 3,000');
     await expect(page.getByTestId('done-change')).toContainText(change);
     await expect(page.getByTestId('sale-saved')).toHaveText(
-      'Sale Saved · A-A-1',
+      'Sale saved · A-A-1',
     );
     const axe = await new AxeBuilder({ page }).analyze();
     expect(
@@ -178,7 +178,7 @@ test.describe('Sale Complete (T-018)', () => {
     expect(png.readUInt32BE(16)).toBe(608);
     expect(png.readUInt32BE(20)).toBeGreaterThan(600);
     await expect(
-      page.getByText('File Saved. Attach It In WhatsApp.'),
+      page.getByText('File saved. Attach it in WhatsApp.'),
     ).toBeVisible();
 
     await page
@@ -209,7 +209,7 @@ test.describe('Sale Complete (T-018)', () => {
     await expect(page.getByTestId('thermal-preview')).toBeVisible();
     await page.getByTestId('thermal-preview-print').click();
     await expect(page.getByTestId('print-status')).toHaveText(
-      'Receipt Waiting For A Printer — Set One Up In Settings',
+      'Receipt waiting for a printer — set one up in Settings',
     );
     await expect(
       page.getByRole('button', { name: 'Print Queued' }),

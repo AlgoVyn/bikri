@@ -23,7 +23,7 @@ test.describe('Home and shell (T-013)', () => {
   }) => {
     await openWithSales(page);
     await expect(
-      page.getByRole('heading', { name: 'Welcome Back, Adnan' }),
+      page.getByRole('heading', { name: 'Welcome back, Adnan' }),
     ).toBeVisible();
     await expect(page.getByTestId('today-gross-sales')).toContainText('1,500');
     await expect(page.getByTestId('today-gross-sales')).toContainText(
@@ -128,7 +128,7 @@ test.describe('Home and shell (T-013)', () => {
     );
     await page.keyboard.press('Escape');
     await expect(
-      page.getByRole('heading', { name: 'Welcome Back, Adnan' }),
+      page.getByRole('heading', { name: 'Welcome back, Adnan' }),
     ).toBeVisible();
     await expectNoSeriousAxe(page);
 
@@ -207,7 +207,7 @@ test.describe('Home and shell (T-013)', () => {
     await expect(commands.getByText(/office\./u)).toHaveCount(0);
     await expectNoSeriousAxe(page);
     await commands
-      .getByLabel('Search Products, Customers, Bills Or Commands…')
+      .getByLabel('Search products, customers, bills or commands…')
       .fill('day close');
     await commands.getByRole('option', { name: /Day Close/ }).click();
     await expect(page).toHaveURL(/\/bikri\/day-close$/);
@@ -240,7 +240,7 @@ test.describe('Home and shell (T-013)', () => {
   test('an empty shop can load a starter catalogue', async ({ page }) => {
     await openReadyShop(page, '/bikri/');
     await page.getByRole('button', { name: 'Load Sample Products' }).click();
-    await expect(page.getByText('8 Sample Products Added.')).toBeVisible();
+    await expect(page.getByText('8 sample products added.')).toBeVisible();
     await expect(
       page.getByRole('heading', { name: 'Get Started' }),
     ).toBeVisible();
@@ -377,7 +377,7 @@ test.describe('Home and shell (T-013)', () => {
     await openWithSales(page);
     await page.evaluate(() => window.__bikriTest?.unlockAs('cashier', 'Sana'));
     await expect(
-      page.getByRole('heading', { name: 'Welcome Back, Sana' }),
+      page.getByRole('heading', { name: 'Welcome back, Sana' }),
     ).toBeVisible();
     await expect(page.getByTestId('today-profit')).toHaveCount(0);
     await expect(page.getByTestId('today-cash')).toHaveCount(0);
@@ -401,7 +401,7 @@ test.describe('Home and shell (T-013)', () => {
     await page.evaluate(() =>
       window.__bikriTest?.navigate('/settings/cashiers'),
     );
-    await expect(page.getByText("You Don't Have Access")).toBeVisible();
+    await expect(page.getByText("You don't have access")).toBeVisible();
     await page.evaluate(() => window.__bikriTest?.navigate('/labels'));
     await expect(page.getByTestId('permission-no-access')).toBeVisible();
   });
@@ -422,7 +422,7 @@ test.describe('Home and shell (T-013)', () => {
       });
     });
     await expect(page.getByTestId('banner-read-only')).toContainText(
-      'This Shop Is Read-Only.',
+      'This shop is read-only.',
     );
     await expect(page.getByTestId('banner-support')).toContainText(
       'Reason: Fix stock.',
@@ -442,7 +442,7 @@ test.describe('Home and shell (T-013)', () => {
     await page.evaluate(() => window.__bikriTest?.navigate('/'));
     await context.setOffline(true);
     await expect(page.getByTestId('banner-read-only')).toContainText(
-      'This Shop Is Read-Only.',
+      'This shop is read-only.',
     );
     await expect(page.getByTestId('banner-offline')).toHaveCount(0);
     await context.setOffline(false);

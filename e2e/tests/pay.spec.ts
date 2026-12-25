@@ -74,10 +74,10 @@ test.describe('Pay (T-017)', () => {
     await pay(page).getByTestId('pay-done').click();
     const done = page.getByRole('dialog', { name: 'Sale Complete' });
     await expect(done.getByTestId('sale-saved')).toHaveText(
-      'Sale Saved · A-A-1',
+      'Sale saved · A-A-1',
     );
     await expect(done.getByTestId('done-change')).toHaveText(
-      'Change To Give Rs 7,000',
+      'Change to give Rs 7,000',
     );
     const [sale] = await idbAll<Row>(page, 'sales');
     expect(sale).toMatchObject({
@@ -142,7 +142,7 @@ test.describe('Pay (T-017)', () => {
       .getByRole('radio', { name: /Credit/ })
       .click();
     await expect(
-      pay(page).getByText('Choose A Customer For Credit'),
+      pay(page).getByText('Choose a customer for credit'),
     ).toBeVisible();
     await expect(pay(page).getByTestId('pay-done')).toBeDisabled();
     await pay(page).getByRole('button', { name: 'Choose Customer' }).click();
@@ -151,17 +151,17 @@ test.describe('Pay (T-017)', () => {
       .getByRole('button', { name: /^Ali/ })
       .click();
     await expect(pay(page).getByTestId('pay-credit')).toContainText(
-      'Already Owes Rs 5,000 · After This Bill Rs 48,000 · Limit Rs 40,000',
+      'Already owes Rs 5,000 · After this bill Rs 48,000 · Limit Rs 40,000',
     );
     await expect(pay(page).getByTestId('pay-credit')).toContainText(
-      'Rs 8,000 Over The Limit Of Rs 40,000',
+      'Rs 8,000 over the limit of Rs 40,000',
     );
     await expect(pay(page).getByTestId('pay-done')).toHaveText(
       'Write Rs 43,000 To The Ledger',
     );
     await pay(page).getByTestId('pay-done').click();
     await expect(page.getByTestId('done-udhaar')).toHaveText(
-      "Rs 43,000 Written In Ali's Ledger · Now Owes Rs 48,000",
+      "Rs 43,000 written in Ali's ledger · now owes Rs 48,000",
     );
     await page.getByRole('button', { name: /New Sale/ }).click();
 
@@ -190,11 +190,11 @@ test.describe('Pay (T-017)', () => {
       'Confirm Payment',
     );
     await expect(pay(page).getByTestId('pay-done')).toHaveAccessibleDescription(
-      'Done — Rs 40,000 Paid, Rs 3,000 In The Ledger',
+      'Done — Rs 40,000 paid, Rs 3,000 in the ledger',
     );
     await pay(page).getByTestId('pay-done').click();
     await expect(page.getByTestId('done-udhaar')).toHaveText(
-      "Rs 3,000 Written In Ali's Ledger · Now Owes Rs 51,000",
+      "Rs 3,000 written in Ali's ledger · now owes Rs 51,000",
     );
     const balances = await idbAll<Row>(page, 'party_balances');
     expect(balances.map((b) => b.balance)).toEqual([5100000]);

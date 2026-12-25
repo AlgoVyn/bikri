@@ -130,7 +130,7 @@ test('two shops stay apart; a shop over its sync budget keeps selling (I-cases, 
   await expect(a.page.getByText('Cable of shop A')).toBeVisible();
   await expect(a.page.getByText('Cable of shop B')).toHaveCount(0);
 
-  // Quota (journey 22): shop A's budget drops to 0 → "Daily Sync Limit Reached", local writes go on.
+  // Quota (journey 22): shop A's budget drops to 0 → "Daily sync limit reached", local writes go on.
   const patch = await request.patch(`${API}/admin/tenants/${shopA.tenant.id}`, {
     headers: { origin: ORIGIN },
     data: { daily_write_budget: 0 },

@@ -269,7 +269,7 @@ describe('money and quantity fields', () => {
     await user.type(input, '1.5');
     fireEvent.blur(input);
     expect(input.value).toBe('1.5');
-    expect(screen.getByText('Enter A Valid Quantity.')).toBeTruthy();
+    expect(screen.getByText('Enter a valid quantity.')).toBeTruthy();
   });
 
   it('keeps money LTR inside bdi', () => {
@@ -346,7 +346,7 @@ describe('phone and search', () => {
     await user.type(field, '12');
     fireEvent.blur(field);
     expect(
-      screen.getByText('Enter A Valid Pakistan Phone Number.'),
+      screen.getByText('Enter a valid Pakistan phone number.'),
     ).toBeTruthy();
   });
 
@@ -361,7 +361,7 @@ describe('phone and search', () => {
     expect(screen.getByTestId('phone-value').textContent).toBe('+923001234567');
     expect(screen.getByTestId('phone-valid').textContent).toBe('false');
     expect(
-      screen.getByText('Enter A Valid Pakistan Phone Number.'),
+      screen.getByText('Enter a valid Pakistan phone number.'),
     ).toBeTruthy();
   });
 
@@ -431,12 +431,12 @@ describe('dialogs, export, toast, and key hints', () => {
     const pin = screen.getByLabelText('Manager PIN');
     await user.type(pin, '12');
     await user.click(screen.getByRole('button', { name: 'Approve' }));
-    expect(screen.getByText('Enter The PIN.')).toBeTruthy();
+    expect(screen.getByText('Enter the PIN.')).toBeTruthy();
     await user.clear(pin);
     await user.type(pin, '1234');
     await user.click(screen.getByRole('button', { name: 'Approve' }));
     expect(verify).toHaveBeenCalledWith('1234', expect.any(String));
-    expect(await screen.findByText('PIN Not Accepted.')).toBeTruthy();
+    expect(await screen.findByText('PIN not accepted.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Approve' }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -565,7 +565,7 @@ describe('dialogs, export, toast, and key hints', () => {
     const onAction = vi.fn();
     render(
       <EmptyState
-        message="Nothing Here Yet."
+        message="Nothing here yet."
         actionLabel="Add"
         onAction={onAction}
       />,

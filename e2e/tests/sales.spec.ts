@@ -208,7 +208,7 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
     await dialog.getByRole('button', { name: 'Faulty' }).click();
     await dialog.getByRole('button', { name: 'Refund Rs 3,500' }).click();
     await expect(dialog.getByTestId('refund-saved')).toHaveText(
-      'Refund Saved.',
+      'Refund saved.',
     );
     await expect(
       dialog.getByRole('button', { name: 'Print Refund Receipt' }),
@@ -261,7 +261,7 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
     });
     await page.reload();
     const failed = page.getByRole('button', {
-      name: 'Print Failed — Click To Reprint',
+      name: 'Print failed — click to reprint',
     });
     await expect(failed).toBeVisible();
     await failed.click();
@@ -269,7 +269,7 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
     await idbUpdate(page, 'print_jobs', 'job-fail', { status: 'done' });
     await page.reload();
     await expect(
-      page.getByRole('button', { name: 'Print Failed — Click To Reprint' }),
+      page.getByRole('button', { name: 'Print failed — click to reprint' }),
     ).toHaveCount(0);
   });
 });
@@ -373,8 +373,8 @@ test.describe('Void and reissue (T-042)', () => {
       .click();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     const voidDialog = page.getByRole('dialog', { name: 'Cancel This Bill?' });
-    await expect(voidDialog).toContainText('Return Rs 3,500 To The Customer');
-    await expect(voidDialog).toContainText('Put 1 Back In Stock');
+    await expect(voidDialog).toContainText('Return Rs 3,500 to the customer');
+    await expect(voidDialog).toContainText('Put 1 back in stock');
     await voidDialog
       .getByRole('button', { name: 'Customer Cancelled' })
       .click();

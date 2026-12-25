@@ -23,7 +23,7 @@ test('a sale after the sample day uses the next invoice number', async ({
     page.getByRole('dialog', { name: 'Sale Complete' }),
   ).toBeVisible();
   await expect(
-    page.getByText('The Sale Was Not Saved. Try Again.'),
+    page.getByText('The sale was not saved. Try again.'),
   ).toHaveCount(0);
   await expect(page.getByTestId('sale-saved')).toContainText('A-A-3');
 });

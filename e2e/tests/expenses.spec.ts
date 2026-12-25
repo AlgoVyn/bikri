@@ -111,7 +111,7 @@ test.describe('Expenses (T-046)', () => {
     await d.getByRole('button', { name: 'Rent' }).click();
     await d.getByLabel('Amount').fill('2500');
     await expect(
-      d.getByText('A Cashier Can Record Cash Expenses Up To Rs 2,000.'),
+      d.getByText('A cashier can record cash expenses up to Rs 2,000.'),
     ).toBeVisible();
     await expect(
       d.getByRole('button', { name: 'Ask A Manager' }),

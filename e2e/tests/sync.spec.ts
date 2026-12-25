@@ -121,7 +121,7 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
     .getByRole('button', { name: /Adnan/ })
     .click();
   await a.page.keyboard.type('1111');
-  await expect(a.page.getByRole('alert')).toContainText('4 Tries Left');
+  await expect(a.page.getByRole('alert')).toContainText('4 tries left');
   await a.page.keyboard.type('4826');
   await expect(a.page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   await syncNow(a.page);
@@ -138,10 +138,10 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
   await a.page.goto('/bikri/settings/devices');
   await unlock(a.page);
   const dialog = a.page.getByTestId('owner-signin');
-  await expect(dialog.getByText(/We Sent A 6-Digit Code To/)).toBeVisible();
+  await expect(dialog.getByText(/We sent a 6-digit code to/)).toBeVisible();
   await dialog.getByLabel('6-Digit Code').fill('000000');
   await dialog.getByRole('button', { name: 'Confirm' }).click();
-  await expect(dialog.getByText(/Not Right/)).toBeVisible();
+  await expect(dialog.getByText(/not right/)).toBeVisible();
   await dialog.getByLabel('6-Digit Code').fill(await lastCode(request, email));
   await dialog.getByRole('button', { name: 'Confirm' }).click();
   await expect(dialog).toBeHidden();
@@ -174,7 +174,7 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
   await c.page.getByRole('button', { name: 'Connect' }).click();
   await expect(
     c.page.getByText(
-      'That Code Is Wrong Or Expired. Ask The Owner For A New One.',
+      'That code is wrong or expired. Ask the owner for a new one.',
     ),
   ).toBeVisible();
   await c.ctx.close();
@@ -200,14 +200,14 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
   expect(serverText).toContain('"source": "server"');
   expect(serverText).toContain('"snapshot_seq"');
   await expect(
-    a.page.getByText(/Downloaded bikri-export-.* From The Server/u),
+    a.page.getByText(/Downloaded bikri-export-.* from the server/u),
   ).toBeVisible();
   await a.page.evaluate(() =>
     window.__bikriTest?.navigate('/settings/devices'),
   );
 
   await b.page.goto('/bikri/enrol');
-  await expect(b.page.getByText(/This Browser Is Connected To/)).toBeVisible();
+  await expect(b.page.getByText(/This browser is connected to/)).toBeVisible();
   // Leaving from /enrol is not a free action: it needs an owner PIN.
   await b.page.getByRole('button', { name: 'Leave That Shop' }).click();
   // The connected-shop confirmation is an inline card, not a dialog.
@@ -375,7 +375,7 @@ test('catalog syncs to a support till that is view-only; operator read-only bloc
     await dialog.getByRole('button', { name: 'Confirm' }).click();
     await banner.getByRole('button', { name: 'End Now' }).click();
   }
-  await expect(a.page.getByText('Support Access Ended.')).toBeVisible();
+  await expect(a.page.getByText('Support access ended.')).toBeVisible();
   await expect(banner).toBeHidden();
   await syncNow(s.page);
   await expect(
@@ -448,7 +448,7 @@ test('catalog syncs to a support till that is view-only; operator read-only bloc
     void window.__bikriTest?.seedProducts([{ name: 'Blocked', price: 100 }]);
   });
   await expect(
-    a.page.getByText("Read-Only Shop: This Can't Be Saved."),
+    a.page.getByText("Read-only shop: this can't be saved."),
   ).toBeVisible();
 
   // Reactivate → the till leaves read-only on its next sync.

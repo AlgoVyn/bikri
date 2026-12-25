@@ -35,7 +35,7 @@ describe('AboutPage update guard', () => {
     const summary = screen.getByText('Terms Of Use');
     const details = summary.closest('details');
     expect(details?.open).toBe(true);
-    expect(screen.getByText(/Who Runs Bikri\./u)).not.toBeNull();
+    expect(screen.getByText(/Who runs Bikri\./u)).not.toBeNull();
   });
 
   it('keeps Restart disabled until the open carts have loaded', async () => {
@@ -66,7 +66,7 @@ describe('AboutPage update guard', () => {
     });
     render(<AboutPage />);
     expect(
-      await screen.findByText('Finish The Current Sale Before Restarting.'),
+      await screen.findByText('Finish the current sale before restarting.'),
     ).not.toBeNull();
     expect(
       (

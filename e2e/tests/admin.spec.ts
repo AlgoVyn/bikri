@@ -46,14 +46,14 @@ test('operator console: overview, new shop with a one-time code, read-only and r
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Reason').fill('Payment overdue (e2e)');
   await dialog.getByRole('button', { name: 'Confirm' }).click();
-  await expect(page.getByText(/Read-Only Since/)).toBeVisible();
+  await expect(page.getByText(/Read-Only since/)).toBeVisible();
   await page.getByRole('button', { name: 'Reactivate' }).click();
   await page.getByRole('dialog').getByLabel('Reason').fill('Paid (e2e)');
   await page
     .getByRole('dialog')
     .getByRole('button', { name: 'Confirm' })
     .click();
-  await expect(page.getByText(/Active Since/)).toBeVisible();
+  await expect(page.getByText(/Active since/)).toBeVisible();
   await expect(page.getByText(/Payment overdue \(e2e\)/)).toBeVisible();
 });
 
@@ -132,7 +132,7 @@ test('operator console has no serious axe violations', async ({ page }) => {
   await page.goto('/bikri/admin');
   await expect(page.getByTestId('admin-operator-menu')).toHaveAttribute(
     'title',
-    'Signed In As operator@example.com',
+    'Signed in as operator@example.com',
   );
 });
 
@@ -145,6 +145,6 @@ test('tenant header pluralizes devices and the file pickers are localized', asyn
   await expect(page.getByText('0 Devices')).toBeVisible();
   await page.getByRole('tab', { name: 'Devices' }).click();
   await expect(page.getByRole('button', { name: 'Choose File' })).toBeVisible();
-  await expect(page.getByText('No File Chosen')).toBeVisible();
+  await expect(page.getByText('No file chosen')).toBeVisible();
   await expect(page.locator('input[type="file"]')).toHaveClass(/sr-only/u);
 });

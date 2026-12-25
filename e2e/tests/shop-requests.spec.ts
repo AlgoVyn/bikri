@@ -77,7 +77,7 @@ test.describe('operator request approval', () => {
     await expect(
       page.getByRole('heading', { name: 'Shop Requests' }),
     ).toBeVisible();
-    await page.getByPlaceholder('Shop, Owner, Email Or Phone').fill(email);
+    await page.getByPlaceholder('Shop, owner, email or phone').fill(email);
     await page.getByRole('link', { name: new RegExp(shop) }).click();
     await expect(page.getByRole('heading', { name: shop })).toBeVisible();
     await expectNoSeriousAxe(page);

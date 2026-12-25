@@ -131,7 +131,7 @@ test.describe('Price check (T-022)', () => {
     await field(page).press('Enter');
     await expect(dialog(page)).toHaveCount(0);
     await expect(
-      page.getByText('Type-C cable 1 m Added To The Bill'),
+      page.getByText('Type-C cable 1 m added to the bill'),
     ).toBeVisible();
     await page.evaluate(() => window.__bikriTest?.navigate('/sell'));
     await expect(page.getByTestId('cart-line')).toHaveCount(1);

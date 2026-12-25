@@ -60,7 +60,7 @@ describe('day close slip (screens/15 AC 7)', () => {
     expect(text).toContain('Paid To Suppliers (Cash)');
     expect(text).toContain('Expected In Drawer');
     expect(text).toContain('39,240');
-    expect(text).toContain('Drawer Is Correct');
+    expect(text).toContain('Drawer is correct');
     expect(text).toContain('Closed By');
     expect(text).toContain('Cash Counted');
     expect(text).toContain('Rs 5,000 x 2');

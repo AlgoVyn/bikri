@@ -249,17 +249,17 @@ describe('QuoteDetail product peek links', () => {
     const alertText = () => screen.queryByRole('alert')?.textContent ?? '';
 
     fireEvent.change(from, { target: { value: '' } });
-    expect(alertText()).toContain('Choose A Valid Date Range.');
+    expect(alertText()).toContain('Choose a valid date range.');
     fireEvent.change(from, { target: { value: initialFrom } });
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
 
     fireEvent.change(to, { target: { value: '' } });
-    expect(alertText()).toContain('Choose A Valid Date Range.');
+    expect(alertText()).toContain('Choose a valid date range.');
     fireEvent.change(to, { target: { value: initialTo } });
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
 
     fireEvent.change(from, { target: { value: '' } });
     fireEvent.change(to, { target: { value: '' } });
-    expect(alertText()).toContain('Choose A Valid Date Range.');
+    expect(alertText()).toContain('Choose a valid date range.');
   });
 });

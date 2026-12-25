@@ -102,7 +102,7 @@ test.describe('Day Close (T-047)', () => {
     ).toBeVisible();
     await counted(page, '750');
     await expect(page.getByTestId('day-close-difference')).toContainText(
-      'Drawer Is Correct',
+      'Drawer is correct',
     );
     await page.getByRole('button', { name: 'Close Day' }).click();
     await expect(page.getByTestId('day-closed')).toBeVisible();
@@ -127,7 +127,7 @@ test.describe('Day Close (T-047)', () => {
     await page.getByRole('button', { name: 'Print Z-Report' }).click();
     await expect(page.getByTestId('thermal-preview')).toBeVisible();
     await page.getByTestId('thermal-preview-print').click();
-    await expect(page.getByText('Z-Report Queued.')).toBeVisible();
+    await expect(page.getByText('Z-report queued.')).toBeVisible();
 
     const [csv] = await Promise.all([
       page.waitForEvent('download'),
@@ -190,7 +190,7 @@ test.describe('Day Close (T-047)', () => {
       'Less Cash Rs 250',
     );
     await expect(
-      page.getByText('Write A Note For A Difference Of Rs 100 Or More.'),
+      page.getByText('Write a note for a difference of Rs 100 or more.'),
     ).toBeVisible();
     await page.getByLabel('Note').fill('Short by Rs 250');
     await page.getByRole('button', { name: 'Close Day' }).click();
@@ -207,7 +207,7 @@ test.describe('Day Close (T-047)', () => {
 
     await page.reload();
     await expect(page.getByTestId('day-close-multi-day')).toBeVisible();
-    await expect(page.getByTestId('day-close-covers')).toContainText('2 Days');
+    await expect(page.getByTestId('day-close-covers')).toContainText('2 days');
     const breakdown = page.getByTestId('day-close-day-breakdown');
     await expect(breakdown.locator('tbody tr')).toHaveCount(2);
     await expect(breakdown).toContainText('Rs 1,000');
@@ -222,9 +222,9 @@ test.describe('Day Close (T-047)', () => {
     );
     await page.goto('/bikri/');
     const reminder = page.getByTestId('attn-day_not_closed');
-    await expect(reminder).toContainText('Was Not Closed On This Device');
+    await expect(reminder).toContainText('was not closed on this device');
     await expect(page.getByTestId('attn-post_close_sales')).toContainText(
-      'Post-Close Sales',
+      'Post-close sales',
     );
     await expectNoHorizontalScroll(page);
     await reminder.click();
