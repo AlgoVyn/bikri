@@ -4,6 +4,8 @@ import {
   type RasterRenderer,
   type RasterSource,
   RECEIPT_FONT_WIDTH_FACTOR,
+  RECEIPT_LINE_HEIGHT,
+  RECEIPT_RTL_LINE_HEIGHT,
   type RenderLineOptions,
 } from '@bikri/printer';
 import { cellBoxes } from './cellLayout.ts';
@@ -61,7 +63,9 @@ export function createCanvasRasterRenderer(
               (o.dots / (columns * RECEIPT_FONT_WIDTH_FACTOR)) * sizeScale,
             ),
           );
-      const height = Math.ceil(px * (o.rtl ? 1.7 : 1.25));
+      const height = Math.ceil(
+        px * (o.rtl ? RECEIPT_RTL_LINE_HEIGHT : RECEIPT_LINE_HEIGHT),
+      );
       const key = `${o.dots}x${height}`;
       let surface = surfaces.get(key);
       if (!surface) {

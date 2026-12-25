@@ -63,7 +63,7 @@ describe('renderReceiptHtml (06 §5.3)', () => {
       { widthMm: 80, charsPerLine: 48, itemLayout: 'columns' },
     );
     expect(html).toContain(
-      "font: 2.000mm/1.35 'Inter', system-ui, sans-serif; font-weight: 500; font-variant-numeric: tabular-nums",
+      "font: 2.000mm/1.5 'Inter', system-ui, sans-serif; font-weight: 500; font-variant-numeric: tabular-nums",
     );
     expect(html).toContain('<div class="rule"></div>');
     expect(html).toContain('<div class="rule rule-double"></div>');
@@ -109,7 +109,10 @@ describe('renderReceiptHtml (06 §5.3)', () => {
     );
     expect(html).toContain('class="l dw"');
     expect(html).toContain(
-      '.b { font-weight: 700 } .dw { font-size: 2em; line-height: 1.2 } .dh { font-size: 1.5em; line-height: 1.2 }',
+      '.b { font-weight: 700 } .dw { font-size: 2em; line-height: 1.5 } .dh { font-size: 1.5em; line-height: 1.5 }',
+    );
+    expect(html).toContain(
+      ".urdu { font-family: 'Noto Naskh Arabic UI', 'Noto Naskh Arabic', serif; direction: rtl; line-height: 2; white-space: normal }",
     );
     expect(html).not.toContain('scaleY(2)');
     expect(html).toContain('<title>Bill &quot;1&quot;</title>');

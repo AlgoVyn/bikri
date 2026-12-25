@@ -183,7 +183,20 @@ describe('receipt picture (screens/07 AC 2)', () => {
       ],
       { dots: 576, charsPerLine: 48, itemLayout: 'columns', logo: null },
     );
-    expect(rows.map((row) => row.height)).toEqual([22, 33, 44]);
+    expect(rows.map((row) => row.height)).toEqual([24, 36, 48]);
+  });
+
+  it('reserves 2x height for Urdu rows and applies heading scale', () => {
+    const rows = receiptRows(
+      [
+        { t: 'text', text: 'Normal' },
+        { t: 'text', text: 'رسید' },
+        { t: 'text', text: 'رسید', size: 'double-height' },
+        { t: 'text', text: 'رسید', size: 'double' },
+      ],
+      { dots: 576, charsPerLine: 48, itemLayout: 'columns', logo: null },
+    );
+    expect(rows.map((row) => row.height)).toEqual([24, 32, 48, 64]);
   });
 
   it('draws double-height headings at 1.5x proportional size instead of stretching', async () => {

@@ -438,6 +438,12 @@ export const PROPORTIONAL_WIDTH_FACTOR = 1.5;
 /** Natural glyph scale for proportional outputs of ESC/POS double-height lines. */
 export const PROPORTIONAL_DOUBLE_HEIGHT_SCALE = 1.5;
 
+/** Line box as a multiple of the font size for thermal receipt rows. */
+export const RECEIPT_LINE_HEIGHT = 1.5;
+
+/** Taller line box for Naskh Urdu rows in thermal outputs. */
+export const RECEIPT_RTL_LINE_HEIGHT = 2;
+
 /** Sub-line under an item (qty x unit price) sits one tab in to show hierarchy. */
 const ITEM_DETAIL_INDENT = '    ';
 

@@ -28,7 +28,7 @@
   --text-caption--line-height: 1.35;
   /* The receipt preview must stay at printed size; it must not follow the Urdu text size. */
   --text-receipt: 9px;
-  --text-receipt--line-height: 1.25;
+  --text-receipt--line-height: 1.5;
   --text-h1: calc(24 / 15 * 1rem);
   --text-h1--line-height: calc(30 / 24);
   --text-h2: calc(18 / 15 * 1rem);

@@ -56,6 +56,8 @@ export {
   PROPORTIONAL_WIDTH_FACTOR,
   paperRuler,
   RECEIPT_FONT_WIDTH_FACTOR,
+  RECEIPT_LINE_HEIGHT,
+  RECEIPT_RTL_LINE_HEIGHT,
   type ResolvedPaper,
   receiptTextLines,
   renderReceiptText,

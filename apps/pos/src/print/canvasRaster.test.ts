@@ -63,7 +63,7 @@ describe('canvas raster cells (PRT-M1)', () => {
       bold: true,
       rtl: false,
     });
-    expect(source.height).toBe(30);
+    expect(source.height).toBe(36);
     expect(calls[0]?.font).toContain("700 24px 'Inter'");
     const rtl = renderer.renderLine('کل', {
       ...options,
@@ -72,8 +72,27 @@ describe('canvas raster cells (PRT-M1)', () => {
       size: 'double-height',
       rtl: true,
     });
-    expect(rtl.height).toBe(62);
+    expect(rtl.height).toBe(72);
     expect(calls[1]?.font).toContain('36px');
+  });
+
+  it('gives Urdu rows a taller 2x line box than Latin rows', () => {
+    const { doc } = fakeCanvasDocument();
+    const renderer = createCanvasRasterRenderer(doc);
+    const latin = renderer.renderLine('TOTAL', {
+      ...options,
+      dots: 384,
+      charsPerLine: 32,
+      rtl: false,
+    });
+    const urdu = renderer.renderLine('کل', {
+      ...options,
+      dots: 384,
+      charsPerLine: 32,
+      rtl: true,
+    });
+    expect(latin.height).toBe(24);
+    expect(urdu.height).toBe(48);
   });
 
   it('draws the pair row in start/end order when the label is Urdu', () => {

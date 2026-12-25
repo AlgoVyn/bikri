@@ -252,7 +252,7 @@ export function ReceiptPreview({
         ) : null}
         <div
           data-testid="receipt-preview"
-          className="overflow-x-auto leading-tight [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {lines.map((line, index) =>
             line.rule !== undefined ? (

@@ -7,6 +7,8 @@ import {
   lineNeedsRtl,
   PROPORTIONAL_DOUBLE_HEIGHT_SCALE,
   RECEIPT_FONT_WIDTH_FACTOR,
+  RECEIPT_LINE_HEIGHT,
+  RECEIPT_RTL_LINE_HEIGHT,
 } from './layout.ts';
 import { POWERED_BY } from './templates/common.ts';
 import type { Block } from './types.ts';
@@ -37,7 +39,7 @@ const PAGE: Record<58 | 80, { body: number; margin: number }> = {
 function pageCss(widthMm: 58 | 80, charsPerLine: number): string {
   const { body, margin } = PAGE[widthMm];
   const fontMm = (body / (charsPerLine * RECEIPT_FONT_WIDTH_FACTOR)).toFixed(3);
-  return `@page { size: ${widthMm}mm 297mm; margin: 0 } body { width: ${body}mm; margin: 0 ${margin}mm; font: ${fontMm}mm/1.35 'Inter', system-ui, sans-serif; font-weight: 500; font-variant-numeric: tabular-nums }`;
+  return `@page { size: ${widthMm}mm 297mm; margin: 0 } body { width: ${body}mm; margin: 0 ${margin}mm; font: ${fontMm}mm/${RECEIPT_LINE_HEIGHT} 'Inter', system-ui, sans-serif; font-weight: 500; font-variant-numeric: tabular-nums }`;
 }
 
 const COMMON_CSS = [
@@ -51,9 +53,9 @@ const COMMON_CSS = [
   '.center { text-align: center } .left { text-align: left } .right { text-align: right }',
   // Double-height raw text mode (1D 21 01) keeps the column width. Proportional
   // HTML scales glyphs naturally instead of stretching them narrower than their height.
-  `.b { font-weight: 700 } .dw { font-size: 2em; line-height: 1.2 } .dh { font-size: ${PROPORTIONAL_DOUBLE_HEIGHT_SCALE}em; line-height: 1.2 }`,
+  `.b { font-weight: 700 } .dw { font-size: 2em; line-height: ${RECEIPT_LINE_HEIGHT} } .dh { font-size: ${PROPORTIONAL_DOUBLE_HEIGHT_SCALE}em; line-height: ${RECEIPT_LINE_HEIGHT} }`,
   '.logo-wrap { text-align: center } img.logo { max-width: 40%; }',
-  ".urdu { font-family: 'Noto Naskh Arabic UI', 'Noto Naskh Arabic', serif; direction: rtl; line-height: 1.7; white-space: normal }",
+  `.urdu { font-family: 'Noto Naskh Arabic UI', 'Noto Naskh Arabic', serif; direction: rtl; line-height: ${RECEIPT_RTL_LINE_HEIGHT}; white-space: normal }`,
   // Rows keep their columns even when a cell is Urdu: flex/grid spaces them, so
   // `.urdu`'s `white-space: normal` can never collapse the padding.
   '.pair { display: flex; justify-content: space-between; gap: 1ch; align-items: baseline }',
@@ -69,7 +71,7 @@ const COMMON_CSS = [
   // 06 §4.4: the Powered by line; other small (Font B) text is 3/4 of the body.
   '.powered-by { text-align: center; font-size: 8px; margin: 2mm 0 0 }',
   '.sm { font-size: 0.75em }',
-  '.feed { height: 1.35em }',
+  `.feed { height: ${RECEIPT_LINE_HEIGHT}em }`,
 ].join('\n');
 
 function escapeHtml(text: string): string {
