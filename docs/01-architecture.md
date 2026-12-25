@@ -200,7 +200,8 @@ bikri/
 | `/bikri/api/shop/*` | `deviceAuth`, `tenantGate`, `shopAdmin` | shop admin on admin devices ([05 §3](05-auth-and-roles.md#3-shop-admin-on-admin-devices)) |
 | `/bikri/api/admin/*` | `sameOrigin`, `accessAuth` | platform operator console (Cloudflare Access JWT) |
 | any other `/bikri/api/*` | — | `404 NOT_FOUND` JSON (never the SPA) |
-| everything else under `/bikri/` | — | static assets (SPA); the Worker script does not run (`run_worker_first` covers only the API) |
+| `/bikri/assets/*` | — | Worker first: serves the Assets binding, but missing hashed chunks return `404` `no-store` instead of the SPA HTML (`D-408`) |
+| everything else under `/bikri/` | — | static assets (SPA); the Worker script does not run (`run_worker_first` covers only the API and hashed assets) |
 
 The Hono app is created with `new Hono().basePath('/bikri/api')`, so route files declare `/health`, `/sync/push` etc. The Worker's default export is `{ fetch: app.fetch, scheduled }`; `scheduled()` runs the nightly prune ([03 §4.4](03-sync.md#44-retention-pruning-and-stale-tills)).
 
@@ -233,7 +234,7 @@ CPU budget: the free plan allows **10 ms CPU per request**. Rules: no bcrypt/scr
     "directory": "../pos/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/bikri/api/*"]
+    "run_worker_first": ["/bikri/api/*", "/bikri/assets/*"]
   },
   // Path routes on the existing algovyn.com zone (NOT a custom domain: that would take over the whole hostname)
   "routes": [
@@ -249,7 +250,7 @@ CPU budget: the free plan allows **10 ms CPU per request**. Rules: no bcrypt/scr
     { "binding": "BACKUPS", "bucket_name": "bikri-backups" }  // operator API only
   ],
   "vars": {
-    "APP_VERSION": "1.2.65",
+    "APP_VERSION": "1.2.66",
     "SCHEMA_VERSION": "12",
     "MIN_CLIENT_SCHEMA": "1",            // oldest till schema the push accepts (03 §4.1)
     "MAINTENANCE": "0",
@@ -321,7 +322,7 @@ API responses get them from a Hono middleware. Static assets get them from a Wor
 
 The post-build emits the same header block for the bare `/bikri` path as well: Cloudflare's `/*` wildcard does not match the prefix on its own.
 
-`_headers` rules apply in file order and a repeated `Cache-Control` is joined (RFC 9111 then keeps the first value), so the narrow asset rules **detach** the broad value before setting their own (D-231). Content-hashed files under `/assets/*` and the content-hashed Workbox runtime never change under the same URL, so they skip revalidation for a year; HTML, `sw.js` and `manifest.webmanifest` keep `max-age=0`. The root files detach `no-transform` so they are compressed. Icons, fonts and brand images keep stable filenames (`app-icon-192.png`, `inter-latin-wght-normal.woff2`, `bikri-pos-email.png`) because the manifest, `index.html`, installed PWAs and the server email template refer to them, so they revalidate daily instead of being `immutable` (D-237).
+`_headers` rules apply in file order and a repeated `Cache-Control` is joined (RFC 9111 then keeps the first value), so the narrow asset rules **detach** the broad value before setting their own (D-231). Content-hashed files under `/assets/*` and the content-hashed Workbox runtime never change under the same URL, so they skip revalidation for a year; HTML, `sw.js` and `manifest.webmanifest` keep `max-age=0`. Because `/bikri/assets/*` is immutable, the Worker runs first on that prefix: a missing hashed file is turned from the SPA's `200 text/html` fallback into a `404` with `Cache-Control: no-store`, so a stale-chunk URL can never poison a browser or edge cache for a year (D-408). The root files detach `no-transform` so they are compressed. Icons, fonts and brand images keep stable filenames (`app-icon-192.png`, `inter-latin-wght-normal.woff2`, `bikri-pos-email.png`) because the manifest, `index.html`, installed PWAs and the server email template refer to them, so they revalidate daily instead of being `immutable` (D-237).
 
 `'wasm-unsafe-eval'` is retained for the optional camera barcode fallback, which is **not** part of v1: the till uses a HID/keyboard scanner, and no POS dependency loads WebAssembly today. Do not add a wasm scanner without self-hosting the `.wasm` file (no CDN).
 

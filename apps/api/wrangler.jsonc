@@ -10,7 +10,7 @@
     "directory": "../pos/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/bikri/api/*"]
+    "run_worker_first": ["/bikri/api/*", "/bikri/assets/*"]
   },
   // Path routes on the existing algovyn.com zone (NOT a custom domain: that would take over the whole hostname)
   "routes": [
@@ -31,7 +31,7 @@
     { "binding": "BACKUPS", "bucket_name": "bikri-backups" } // admin API only
   ],
   "vars": {
-    "APP_VERSION": "1.2.65",
+    "APP_VERSION": "1.2.66",
     "SCHEMA_VERSION": "12",
     "MIN_CLIENT_SCHEMA": "1",
     "MAINTENANCE": "0",

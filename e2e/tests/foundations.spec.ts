@@ -22,6 +22,23 @@ test.describe('worker routing (T-002)', () => {
     });
   });
 
+  test('missing hashed assets return a non-cacheable 404, not cached SPA HTML', async ({
+    request,
+  }) => {
+    const missing = await request.get('/bikri/assets/deleted-chunk-ABC123.js');
+    expect(missing.status()).toBe(404);
+    expect(missing.headers()['content-type']).toContain('text/plain');
+    expect(missing.headers()['cache-control']).toBe('no-store');
+
+    const html = await (await request.get('/bikri/')).text();
+    const asset = /\/bikri\/assets\/index-[^"']+\.js/u.exec(html)?.[0];
+    expect(asset).toBeTruthy();
+    const existing = await request.get(asset ?? '');
+    expect(existing.status()).toBe(200);
+    expect(existing.headers()['content-type']).toContain('javascript');
+    expect(existing.headers()['cache-control']).toContain('immutable');
+  });
+
   test('/bikri redirects to /bikri/ and the HTML carries the CSP', async ({
     request,
   }) => {

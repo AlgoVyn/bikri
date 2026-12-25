@@ -2,6 +2,12 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.66] — 2026-12-25
+
+### Missing hashed assets return a no-store 404, not cached SPA HTML
+- **Worker asset routing:** `/bikri/assets/*` requests now run the Worker first. Existing content-hashed JS/CSS still come from the Assets binding with their normal MIME type and immutable cache headers, but a missing chunk returns a plain `404` with `Cache-Control: no-store` and the security headers instead of the SPA `index.html` response. Cloudflare's SPA fallback previously answered a deleted or not-yet-visible chunk with `200 text/html`, which `/bikri/assets/*` then cached for a year as `immutable`, producing module/CSS MIME failures that survived reloads.
+- Added unit coverage for asset path detection/missing-asset responses, an e2e routing test, and a deploy smoke-test assertion. No database migration, API payload, sync, money or tenancy change; schema version stays 12.
+
 ## [1.2.65] — 2026-12-25
 
 ### More space between thermal receipt lines
