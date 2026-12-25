@@ -169,4 +169,9 @@ jobs:
             headers="$(curl -fsSI -H 'Accept-Encoding: br, gzip' "https://algovyn.com$url")"
             printf '%s' "$headers" | grep -qiE '^content-encoding: (br|gzip)' || { echo "not compressed: $url"; exit 1; }
             printf '%s' "$headers" | grep -qi '^cache-control:.*immutable' || { echo "not immutable: $url"; exit 1; }
+            if [ "$url" = "$css" ]; then
+              printf '%s' "$headers" | grep -qi '^content-type: text/css' || { echo "styles asset has wrong MIME: $url"; exit 1; }
+            else
+              printf '%s' "$headers" | grep -qiE '^content-type:.*javascript' || { echo "script asset has wrong MIME: $url"; exit 1; }
+            fi
           done
