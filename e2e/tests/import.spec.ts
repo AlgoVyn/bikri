@@ -76,7 +76,7 @@ test.describe('Import Spreadsheet (T-023)', () => {
     ).toEqual([]);
     await page.getByRole('button', { name: 'Check Rows' }).click();
     await expect(page.getByTestId('import-summary')).toHaveText(
-      '1000 New, 0 Updates (Matched By SKU Or Barcode), 0 Errors',
+      '1000 new, 0 updates (matched by SKU or barcode), 0 errors',
     );
     await expect(page.getByTestId('import-row')).toHaveCount(200);
     await expectNoHorizontalScroll(page);
@@ -84,7 +84,7 @@ test.describe('Import Spreadsheet (T-023)', () => {
     const started = Date.now();
     await page.getByRole('button', { name: 'Import 1000 Rows' }).click();
     await expect(page.getByTestId('import-result')).toHaveText(
-      'Imported: 1000 New, 0 Updated, 0 Skipped',
+      'Imported: 1000 new, 0 updated, 0 skipped',
       {
         timeout: 10_000,
       },
@@ -125,16 +125,16 @@ test.describe('Import Spreadsheet (T-023)', () => {
     );
     await page.getByRole('button', { name: 'Check Rows' }).click();
     await expect(page.getByTestId('import-summary')).toHaveText(
-      '1 New, 1 Updates (Matched By SKU Or Barcode), 2 Errors',
+      '1 new, 1 updates (matched by SKU or barcode), 2 errors',
     );
     await expect(
       page.getByText('Stock And Cost Are Not Changed For Matched Products'),
     ).toBeVisible();
     await expect(page.getByTestId('import-row').nth(1)).toContainText(
-      'Price Is Missing',
+      'Price is missing',
     );
     await expect(page.getByTestId('import-row').nth(2)).toContainText(
-      'Barcode Already Used By Charger',
+      'Barcode already used by Charger',
     );
     const errors = await downloadText(page, () =>
       page
@@ -143,10 +143,10 @@ test.describe('Import Spreadsheet (T-023)', () => {
     );
     expect(errors.name).toBe('import-errors.csv');
     expect(errors.text).toContain('3,No price');
-    expect(errors.text).toContain('Barcode Already Used By Charger');
+    expect(errors.text).toContain('Barcode already used by Charger');
     await page.getByRole('button', { name: 'Import 2 Rows' }).click();
     await expect(page.getByTestId('import-result')).toHaveText(
-      'Imported: 1 New, 1 Updated, 2 Skipped',
+      'Imported: 1 new, 1 updated, 2 skipped',
     );
     const products = await idbAll<Row>(page, 'products');
     expect(products.map((p) => [p.name_en, p.price]).sort()).toEqual([
@@ -166,10 +166,10 @@ test.describe('Import Spreadsheet (T-023)', () => {
     await expect(page.getByText('products.xlsx: 2 rows')).toBeVisible();
     await page.getByRole('button', { name: 'Check Rows' }).click();
     await expect(page.getByTestId('import-summary')).toHaveText(
-      '2 New, 0 Updates (Matched By SKU Or Barcode), 0 Errors',
+      '2 new, 0 updates (matched by SKU or barcode), 0 errors',
     );
     await page.getByRole('button', { name: 'Import 2 Rows' }).click();
-    await expect(page.getByTestId('import-result')).toContainText('2 New');
+    await expect(page.getByTestId('import-result')).toContainText('2 new');
     const products = await idbAll<Row>(page, 'products');
     expect(products.map((p) => [p.name_en, p.price]).sort()).toEqual([
       ['Earbuds', 125000],
@@ -232,7 +232,7 @@ test.describe('Update Prices (T-023)', () => {
     await page.getByLabel('Rounding').selectOption({ label: 'To Rs 10' });
     await page.getByRole('button', { name: 'Preview' }).click();
     await expect(page.getByTestId('prices-summary')).toHaveText(
-      '2 Of 2 Products Change',
+      '2 of 2 products change',
     );
     const row = page.getByTestId('price-row').filter({ hasText: 'Headphones' });
     await expect(row).toContainText('Rs 1,499');
@@ -248,7 +248,7 @@ test.describe('Update Prices (T-023)', () => {
     ).toEqual([]);
     await expectNoHorizontalScroll(page);
     await page.getByRole('button', { name: 'Apply To 2 Products' }).click();
-    await expect(page.getByText('Prices Updated For 2 Products')).toBeVisible();
+    await expect(page.getByText('Prices updated for 2 products')).toBeVisible();
     const audit = await idbAll<{ action: string; entity_id: string }>(
       page,
       'audit_log',

@@ -258,7 +258,7 @@ test.describe('Suppliers And Deliveries (T-045)', () => {
       .click();
     const paymentDialog = page.getByRole('dialog', { name: 'Payment Details' });
     await expect(paymentDialog).toContainText(
-      'Payment Paid To Hall Road Traders',
+      'Payment paid to Hall Road Traders',
     );
     await expect(paymentDialog).toContainText('TX-42');
     await expect(paymentDialog).toContainText('Bank slip 42');
@@ -290,7 +290,7 @@ test.describe('Suppliers And Deliveries (T-045)', () => {
     await expect(page.getByText('Total Credit')).toBeVisible();
     await expect(page.getByText('Rs 2,400').first()).toBeVisible();
     await expect(
-      page.getByText(/The Supplier Owes You Rs 2,400/),
+      page.getByText(/The supplier owes you Rs 2,400/),
     ).toBeVisible();
     await expect(page.getByLabel('Money Received Now')).toHaveValue('2,400');
     await page.getByRole('button', { name: 'Save Return' }).click();
@@ -324,7 +324,7 @@ test.describe('Suppliers And Deliveries (T-045)', () => {
 
     if ((page.viewportSize()?.width ?? 0) >= 640) {
       const returnRow = page.getByRole('row', {
-        name: /Returned .* Items?/,
+        name: /Returned .* items?/,
       });
       await returnRow.getByRole('button', { name: /^Share · / }).click();
       const returnSend = page.getByRole('dialog', { name: 'Share' });
@@ -362,7 +362,7 @@ test.describe('Suppliers And Deliveries (T-045)', () => {
     );
     expect(statementText).toContain('TX-42');
     expect(statementText).toContain('Phone X × 5');
-    expect(statementText).toContain('Rs 1,200 Each — Rs 6,000');
+    expect(statementText).toContain('Rs 1,200 each — Rs 6,000');
 
     const [purchaseRow] = await idbAll<{ business_date: string }>(
       page,
@@ -371,7 +371,7 @@ test.describe('Suppliers And Deliveries (T-045)', () => {
     const after = new Date(`${purchaseRow?.business_date}T00:00:00Z`);
     after.setUTCDate(after.getUTCDate() + 1);
     await page.getByLabel('From').fill(after.toISOString().slice(0, 10));
-    await expect(page.getByText('No Entries Yet.')).toBeVisible();
+    await expect(page.getByText('No entries yet.')).toBeVisible();
     await page.getByRole('button', { name: 'All Time' }).click();
     await expect(page.getByText(/Delivery #SUP-552, 1 Item/)).toBeVisible();
 

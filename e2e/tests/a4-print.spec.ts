@@ -15,7 +15,7 @@ test.describe('A4 printing (D-330)', () => {
     await openReadyShop(page, '/bikri/settings/printer');
     await page.getByRole('button', { name: 'A4 Office Printer' }).click();
     await expect(page.getByTestId('printer-summary')).toContainText(
-      'A4 Invoice · System Print Dialog',
+      'A4 invoice · System print dialog',
     );
     await expect(
       page.getByRole('heading', { name: 'A4 Document Options' }),
@@ -27,7 +27,7 @@ test.describe('A4 printing (D-330)', () => {
     } else {
       // Agent setup is desktop-only; a phone A4 till uses the system dialog.
       await expect(
-        page.getByText(/Print-Agent Setup For A4 Is Available On A Desktop/),
+        page.getByText(/Print-agent setup for A4 is available on a desktop/),
       ).toBeVisible();
     }
     await page.getByRole('button', { name: 'Test A4 Invoice' }).first().click();
@@ -67,7 +67,7 @@ test.describe('A4 printing (D-330)', () => {
     await expect(page.getByTestId('printer-summary')).toContainText('Bixolon');
     await page.getByRole('button', { name: 'A4 Office Printer' }).click();
     await expect(page.getByTestId('printer-summary')).toContainText(
-      'A4 Invoice',
+      'A4 invoice',
     );
     await page.getByRole('button', { name: 'Thermal Receipt Printer' }).click();
     const kv = await idbAll<{ key: string; value: unknown }>(page, 'kv');
@@ -277,7 +277,7 @@ test.describe('A4 printing (D-330)', () => {
         ?.transport,
     ).toBeUndefined();
     await expect(page.getByTestId('printer-summary')).toContainText(
-      'No Printer',
+      'No printer set up on this device.',
     );
   });
 

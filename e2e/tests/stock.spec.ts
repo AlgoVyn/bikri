@@ -54,12 +54,12 @@ test.describe('Stock adjust (T-021)', () => {
     const [cable] = await shop(page);
     await go(page, `/products/${cable}`);
     await clickPageAction(page, 'Adjust Stock');
-    await expect(dialog(page)).toContainText('On Hand 12 Pc');
+    await expect(dialog(page)).toContainText('On hand 12 Pc');
     await dialog(page).getByRole('tab', { name: 'Stock Out' }).click();
     await dialog(page).getByLabel('Reason').selectOption('damaged');
     await dialog(page).getByLabel('Quantity', { exact: true }).fill('3');
     await expect(dialog(page).getByTestId('adjust-new')).toContainText(
-      'New On Hand: 9 Pc',
+      'New on hand: 9 Pc',
     );
     const axe = await new AxeBuilder({ page }).analyze();
     expect(
@@ -90,7 +90,7 @@ test.describe('Stock adjust (T-021)', () => {
       .fill('7');
     await dialog(page).getByRole('button', { name: 'Save' }).click();
     await expect(
-      page.getByText('Count Matches On Hand — Nothing To Change.'),
+      page.getByText('Count matches on hand — nothing to change.'),
     ).toBeVisible();
     expect((await moves(page, 'count')).map((m) => m.qty_delta_milli)).toEqual([
       -2000,
@@ -103,7 +103,7 @@ test.describe('Stock adjust (T-021)', () => {
     await dialog(page).getByLabel('Quantity', { exact: true }).fill('1');
     await dialog(page).getByRole('button', { name: 'Save' }).click();
     await expect(dialog(page).getByRole('alert')).toHaveText(
-      'Write A Note For This Reason (Up To 120 Characters).',
+      'Write a note for this reason (up to 120 characters).',
     );
     await dialog(page)
       .getByLabel('Note (Required)')
@@ -128,7 +128,7 @@ test.describe('Stock adjust (T-021)', () => {
     await dialog(page).getByLabel('Cost Per Item').fill('1200');
     await dialog(page).getByLabel('Quantity', { exact: true }).fill('5');
     await expect(dialog(page).getByTestId('adjust-new')).toContainText(
-      'New On Hand: 25 Pc',
+      'New on hand: 25 Pc',
     );
     await dialog(page).getByRole('button', { name: 'Save' }).click();
     await expect(page.getByTestId('detail-avg-cost')).toContainText('Rs 1,120');
@@ -188,7 +188,7 @@ test.describe('Stock adjust (T-021)', () => {
     await page.getByLabel('Counted Charger', { exact: true }).fill('20');
     await page.getByLabel('Counted Charger', { exact: true }).blur();
     await expect(page.getByTestId('count-progress')).toHaveText(
-      '2 Of 2 Counted',
+      '2 of 2 counted',
     );
     // The draft write is debounced; the screen keeps the tapped value immediately.
     await expect
@@ -204,7 +204,7 @@ test.describe('Stock adjust (T-021)', () => {
       .toBe(2000);
     await page.getByRole('button', { name: 'Finish Count' }).click();
     await expect(
-      page.getByText('Count Saved: 1 Product Changed.'),
+      page.getByText('Count saved: 1 product changed.'),
     ).toBeVisible();
     expect((await moves(page, 'count')).map((m) => m.qty_delta_milli)).toEqual([
       -10000,

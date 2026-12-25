@@ -593,9 +593,9 @@ describe('sale receipt conditional rows (06 §4.1)', () => {
     // Long warranty lines wrap at the paper width (the 06 §4.1 sample line is wider than 48).
     const joined = t.replace(/ *\n/g, ' ');
     expect(joined).toContain(
-      'Warranty: Samsung A15 4/128 Blue - 365 Days (Till 27-10-2027)',
+      'Warranty: Samsung A15 4/128 Blue - 365 days (till 27-10-2027)',
     );
-    expect(joined).toContain('Warranty: Earbuds - 1 Day (Till 28-10-2026)');
+    expect(joined).toContain('Warranty: Earbuds - 1 day (till 28-10-2026)');
     expect(t).toMatch(/^You Saved +Rs 2,500$/m);
     expect(t).toContain('NTN: 1234567-8');
     expect(t).toContain('STRN: 32-77-8761-123-45');

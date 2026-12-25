@@ -946,7 +946,7 @@ export function quoteShareText(
     rounding: 'Rounding',
     total: 'Total',
     terms: 'Terms',
-    quotationOnly: 'This Is A Quotation, Not A Tax Invoice.',
+    quotationOnly: 'This is a quotation, not a tax invoice.',
     ...options.labels,
   };
   const format = (paisa: number): string => formatMoney(paisa, numberGrouping);

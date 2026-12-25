@@ -34,7 +34,7 @@ test.describe('Products (T-014)', () => {
     page,
   }) => {
     await openReadyShop(page, '/bikri/products');
-    await expect(page.getByText('No Products Yet.')).toBeVisible();
+    await expect(page.getByText('No products yet.')).toBeVisible();
     await expectNoSeriousAxe(page);
     await addCable(page);
 
@@ -83,7 +83,7 @@ test.describe('Products (T-014)', () => {
     await expect(
       page.getByRole('heading', { name: 'Type-C cable 1 m black' }),
     ).toBeVisible();
-    await expect(page.getByText('No Stock Movements Yet.')).toBeVisible();
+    await expect(page.getByText('No stock movements yet.')).toBeVisible();
 
     // AC 2: the same barcode on another product is blocked with the owner's name.
     await page.goto('/bikri/products/new');
@@ -92,7 +92,7 @@ test.describe('Products (T-014)', () => {
     await page.getByLabel('Sale Price').fill('500');
     await page.getByRole('button', { name: /^Save/ }).last().click();
     await expect(
-      page.getByText('Already Used By Type-C cable 1 m white'),
+      page.getByText('Already used by Type-C cable 1 m white'),
     ).toBeVisible();
     await expect(page.getByLabel('Barcode 1')).toBeFocused();
     await page.keyboard.press('Escape');
@@ -179,7 +179,7 @@ test.describe('Products (T-014)', () => {
     await addCable(page);
     await clickPageAction(page, 'Edit');
     await page.getByRole('switch', { name: 'Track Stock' }).click();
-    await expect(page.getByText(/Stock Tracking Will Stop\./u)).toBeVisible();
+    await expect(page.getByText(/Stock tracking will stop\./u)).toBeVisible();
 
     // The save is blocked until the owner confirms the freeze.
     await page.getByRole('button', { name: /^Save/ }).last().click();
@@ -188,7 +188,7 @@ test.describe('Products (T-014)', () => {
         name: 'Stop Tracking Stock For Type-C cable 1 m white?',
       }),
     ).toBeVisible();
-    await expect(page.getByText(/Current Stock: 20 Pc\./u)).toBeVisible();
+    await expect(page.getByText(/Current stock: 20 Pc\./u)).toBeVisible();
     await page.getByRole('button', { name: 'Keep Tracking' }).click();
     await expect(
       page.getByRole('heading', {
@@ -296,7 +296,7 @@ test.describe('Products (T-014)', () => {
     await expect(page.getByTestId('detail-stock-value')).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Edit/ })).toHaveCount(0);
     await page.evaluate(() => window.__bikriTest?.navigate('/products/new'));
-    await expect(page.getByText("You Don't Have Access")).toBeVisible();
+    await expect(page.getByText("You don't have access")).toBeVisible();
     await expect(page).toHaveURL(/\/bikri\/products$/);
   });
 
@@ -347,7 +347,7 @@ test.describe('Products (T-014)', () => {
       .getByRole('dialog')
       .getByRole('button', { name: 'Delete Chargers' })
       .click();
-    await expect(page.getByText('Move 1 Product First')).toBeVisible();
+    await expect(page.getByText('Move 1 product first')).toBeVisible();
     await page.getByRole('button', { name: 'Delete Cables' }).click();
     await page
       .getByRole('dialog')

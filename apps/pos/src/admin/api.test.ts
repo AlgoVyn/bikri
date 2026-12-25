@@ -104,7 +104,7 @@ describe('admin api client', () => {
       name: 'AdminApiError',
       status: 502,
       message:
-        'The Server Is Unavailable. Check Your Connection And Try Again.',
+        'The server is unavailable. Check your connection and try again.',
     });
   });
 

@@ -2,6 +2,13 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.67] — 2026-12-25
+
+### Title Case only for headings, labels and controls
+- **English copy casing:** moved sentences back to sentence case across the root, office, admin and public catalogs, thermal/A4 labels and the quotation share text. Terms and conditions, privacy notice, update/check messages, hints, helper text, errors, empty states, toasts, confirmation bodies and dynamic detail lines now read as normal sentences (for example “Bikri checks for updates automatically when online.”, “No analytics, ads or tracking scripts.”, “This is a quotation, not a tax invoice.” and “Drawer is correct”).
+- **Title Case retained where it belongs:** page/section/dialog headings, tabs, navigation items, buttons, field labels, table headers, setting/option labels, short status chips, and the `Sales Tax` default label remain Title Case.
+- No database migration or schema/API/sync/money change; schema version stays 12.
+
 ## [1.2.66] — 2026-12-25
 
 ### Missing hashed assets return a no-store 404, not cached SPA HTML

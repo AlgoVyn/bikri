@@ -160,7 +160,7 @@ test('journey 7 + 15: two tills merge price edits and oversell the last unit; a 
     window.__bikriTest?.navigate('/settings/devices'),
   );
   await expect(
-    b.page.getByText('Only The Owner Can Manage Devices, On An Admin Device.'),
+    b.page.getByText('Only the owner can manage devices, on an admin device.'),
   ).toBeVisible();
 
   // Both offline: A changes the price, B the brand, and both sell the last unit.

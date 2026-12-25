@@ -87,7 +87,7 @@ test.describe('Sell (T-016)', () => {
     await scan(page, '8964999000111');
     const toast = page
       .getByRole('alert')
-      .filter({ hasText: 'No Product With Barcode 8964999000111' });
+      .filter({ hasText: 'No product with barcode 8964999000111' });
     await expect(toast).toBeVisible();
     await toast.getByRole('button', { name: 'Quick Sale' }).click();
 
@@ -180,13 +180,13 @@ test.describe('Sell (T-016)', () => {
     );
     await page.getByRole('button', { name: 'Sell', exact: true }).click();
     const override = page.getByRole('dialog', { name: 'Manager PIN Needed' });
-    await expect(override).toContainText('Below Cost');
+    await expect(override).toContainText('sells below cost');
     await expect(override.getByLabel('Manager', { exact: true })).toHaveValue(
       /.+/,
     );
     await override.getByLabel('Manager PIN').fill('1111');
     await override.getByRole('button', { name: 'Approve' }).click();
-    await expect(override.getByText('PIN Not Accepted.')).toBeVisible();
+    await expect(override.getByText('PIN not accepted.')).toBeVisible();
     await override.getByLabel('Manager PIN').fill('4826');
     await override.getByRole('button', { name: 'Approve' }).click();
     await expect(

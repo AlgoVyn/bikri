@@ -143,7 +143,7 @@ test.describe('Settings (T-050)', () => {
     await page.goto('/bikri/settings/activity');
     await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
     await expect(
-      page.getByRole('cell', { name: 'Shop Settings' }).first(),
+      page.getByRole('cell', { name: 'Shop settings' }).first(),
     ).toBeVisible();
     const [csv] = await Promise.all([
       page.waitForEvent('download'),
@@ -158,10 +158,10 @@ test.describe('Settings (T-050)', () => {
     await expect(
       page.getByRole('heading', { name: 'Terms Of Use' }),
     ).toBeVisible();
-    await expect(page.getByText(/Who Runs Bikri\./u)).toBeVisible();
+    await expect(page.getByText(/Who runs Bikri\./u)).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Privacy' })).toBeVisible();
     await expect(
-      page.getByText('No Analytics, Ads Or Tracking Scripts.'),
+      page.getByText(/No analytics, ads or tracking scripts\./u),
     ).toBeVisible();
   });
 
@@ -466,7 +466,7 @@ test.describe('Settings (T-050)', () => {
     // Scope to the page: the top-bar printer pill is also a link to Printer.
     const settings = page.getByRole('main');
     await expect(
-      settings.getByRole('link', { name: /Receipt Or A4 Printer/ }),
+      settings.getByRole('link', { name: /Receipt or A4 printer/ }),
     ).toBeVisible();
     await expect(
       settings.getByRole('link', { name: /Scanner & Display/ }),
@@ -502,7 +502,7 @@ test.describe('Settings (T-050)', () => {
     await page.evaluate(() => window.__bikriTest?.unlockAs('manager'));
     await navigate(page, '/settings/backup');
     await expect(
-      page.getByText('Only The Owner Can Download A Full Shop Copy.'),
+      page.getByText('Only the owner can download a full shop copy.'),
     ).toBeVisible();
   });
 
@@ -542,11 +542,11 @@ test.describe('Settings (T-050)', () => {
     const search = main.getByLabel('Search Settings');
     await search.fill('printer');
     await expect(
-      main.getByRole('link', { name: /Receipt Or A4 Printer/ }),
+      main.getByRole('link', { name: /Receipt or A4 printer/ }),
     ).toBeVisible();
     await expect(main.getByRole('link', { name: /Cashiers/ })).toHaveCount(0);
     await search.fill('zzzz');
-    await expect(main.getByText('No Settings Match.')).toBeVisible();
+    await expect(main.getByText('No settings match.')).toBeVisible();
   });
 
   test('desktop Settings is a centred index and a row opens that section', async ({
@@ -695,7 +695,7 @@ test.describe('Settings (T-050)', () => {
       await navigator.serviceWorker.ready;
     });
     await page.getByRole('button', { name: 'Check For Updates' }).click();
-    await expect(page.getByText("You're On The Latest Version.")).toBeVisible({
+    await expect(page.getByText("You're on the latest version.")).toBeVisible({
       timeout: 15_000,
     });
   });
@@ -855,14 +855,14 @@ test.describe('Settings (T-050)', () => {
     await shopName.fill('');
     await page.waitForTimeout(500);
     await shopName.blur();
-    await expect(page.getByText('Enter A Valid Name.')).toBeVisible();
+    await expect(page.getByText('Enter a valid name.')).toBeVisible();
 
     const prefix = page.getByLabel('Bill Prefix');
     await prefix.fill('M');
     await page.waitForTimeout(500);
     await prefix.blur();
     await expect(
-      page.getByText('Bill Prefix Must Be 2–6 Uppercase Letters.'),
+      page.getByText('Bill prefix must be 2–6 uppercase letters.'),
     ).toBeVisible();
   });
 });

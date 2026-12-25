@@ -46,7 +46,7 @@ async function visit(page: import('@playwright/test').Page, path: string) {
   await expect
     .poll(() => new URL(page.url()).pathname, { message: path })
     .toBe(expected);
-  await expect(page.getByText('This Page Is Not Available.')).toHaveCount(0);
+  await expect(page.getByText('This page is not available.')).toHaveCount(0);
   await expect(page.locator('main')).toBeVisible();
   await expect(page.locator('main')).not.toBeEmpty();
   // Let a Radix dialog from the previous route finish its aria-hidden cleanup
@@ -75,7 +75,7 @@ test.describe('accessibility sweep (T-063)', () => {
       ['Categories', '/products/categories'],
       ['Import', '/products/import'],
       ['Prices', '/products/prices'],
-      ['Stock Count', '/stock/count'],
+      ['Stock count', '/stock/count'],
       ['Sales', '/sales'],
       ['Bill detail', `/sales/${saleId}`],
       ['Refund', `/sales/${saleId}/refund`],
@@ -85,12 +85,12 @@ test.describe('accessibility sweep (T-063)', () => {
       ['Suppliers', '/suppliers'],
       ['Supplier', `/suppliers/${supplierId}`],
       ['Delivery', `/suppliers/${supplierId}/delivery/new`],
-      ['Return To Supplier', `/suppliers/${supplierId}/return/new`],
+      ['Return to supplier', `/suppliers/${supplierId}/return/new`],
       ['Expenses', '/expenses'],
       ['Day Close', '/day-close'],
       ['Reports', '/reports'],
       ['Settings', '/settings'],
-      ['Shop Settings', '/settings/shop'],
+      ['Shop settings', '/settings/shop'],
       ['Cashiers', '/settings/cashiers'],
       ['Activity', '/settings/activity'],
       ['Devices', '/settings/devices'],
@@ -151,7 +151,7 @@ test.describe('accessibility sweep (T-063)', () => {
       ['Day Close', '/day-close'],
       ['Reports', '/reports'],
       ['Settings', '/settings'],
-      ['Shop Settings', '/settings/shop'],
+      ['Shop settings', '/settings/shop'],
     ];
     for (const [name, path] of routes) {
       await visit(page, path);

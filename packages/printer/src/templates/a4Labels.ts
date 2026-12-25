@@ -61,9 +61,9 @@ export const englishA4Labels: A4Labels = {
   rate: 'Rate',
   line: 'Line',
   invoiceTerms:
-    'Warranty Claims Require This Invoice. Returns Within 7 Days In Original Packaging.',
+    'Warranty claims require this invoice. Returns within 7 days in original packaging.',
   warrantyUntil: 'Warranty Until {date}',
-  documentNote: 'This Is A Computer-Generated Document.',
+  documentNote: 'This is a computer-generated document.',
   taxInvoice: 'SALES TAX INVOICE',
   supplierReturnTitle: 'RETURN TO SUPPLIER',
   supplier: 'Supplier',

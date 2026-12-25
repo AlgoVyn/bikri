@@ -24,6 +24,28 @@ describe('@bikri/i18n catalogs', () => {
     expect(office.peek?.open_khata).toBe('Open Ledger');
   });
 
+  it('keeps sentences in sentence case while headings and labels stay Title Case', async () => {
+    const en = await loadCatalog('en');
+    const office = (await loadAreaCatalog('office', 'en')) as {
+      office: { about: Record<string, string> };
+    };
+    expect(en.tenant.readOnly.banner).toMatch(/^This shop is read-only\./u);
+    expect(en.shell.sync_outdated).toBe('Update the app to keep syncing');
+    expect(en.errors.pin_invalid).toBe('PIN not accepted.');
+    expect(office.office.about.built_note).toBe(
+      'Bikri checks for updates automatically when online.',
+    );
+    expect(office.office.about.privacy_note).toMatch(
+      /^No analytics, ads or tracking scripts\./u,
+    );
+    expect(office.office.about.terms_1).toMatch(/^Who runs Bikri\./u);
+    expect(office.office.about.terms_8).toContain('"Powered by AlgoVyn"');
+    expect(office.office.about.terms).toBe('Terms Of Use');
+    expect(office.office.about.privacy).toBe('Privacy');
+    expect(office.office.about.check_update).toBe('Check For Updates');
+    expect(office.office.about.restart).toBe('Restart To Update');
+  });
+
   it('keeps technical identifiers exact in English setup instructions', async () => {
     const office = (await loadAreaCatalog('office', 'en')) as {
       devices?: Record<string, string>;

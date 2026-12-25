@@ -30,7 +30,7 @@ export const englishDayCloseLabels: DayCloseLabels = {
   counted: 'Counted',
   difference: 'Difference',
   denominations: 'Cash Counted',
-  correct: 'Drawer Is Correct',
+  correct: 'Drawer is correct',
   short: 'Short',
   over: 'Over',
   card: 'Card Total',

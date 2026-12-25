@@ -1021,7 +1021,7 @@ describe('quotes (D-305)', () => {
     );
     expect(text).toContain('QTN-A-1');
     expect(text).toContain('Bilal Mobile');
-    expect(text).toContain('Not A Tax Invoice');
+    expect(text).toContain('not a tax invoice');
     expect(text).toContain('Customer: Ali');
     expect(text).toContain('Terms: Terms');
     const jobId = await queueQuotePrint(fx.db, quote.id, { now: NOW });

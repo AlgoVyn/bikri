@@ -277,10 +277,10 @@ test.describe('Credit (T-043, T-044)', () => {
     await expect(detail).toContainText('Reference: TX-99');
     await expect(detail).toContainText('Note: Paid by cash');
     await detail
-      .getByRole('button', { name: 'Payment Received · Cash', exact: true })
+      .getByRole('button', { name: 'Payment received · Cash', exact: true })
       .click();
     const paymentDialog = page.getByRole('dialog', { name: 'Payment Details' });
-    await expect(paymentDialog).toContainText('Payment Received From Ali');
+    await expect(paymentDialog).toContainText('Payment received from Ali');
     await expect(paymentDialog).toContainText('TX-99');
     await expect(paymentDialog).toContainText('Paid by cash');
     await paymentDialog
@@ -318,7 +318,7 @@ test.describe('Credit (T-043, T-044)', () => {
       exportStatement(page, 'udhaar-detail', 'CSV'),
     ]);
     const csv = await readFile((await file.path()) ?? '', 'utf8');
-    expect(csv).toContain('Charger × 1 · Rs 500 Each — Rs 500');
+    expect(csv).toContain('Charger × 1 · Rs 500 each — Rs 500');
   });
 
   test('AC 2/3/6: new customer with a limit and opening balance; no phone disables the reminder', async ({
@@ -371,7 +371,7 @@ test.describe('Credit (T-043, T-044)', () => {
       share.getByRole('button', { name: 'WhatsApp' }),
     ).toBeDisabled();
     await expect(
-      share.getByText('Add A Phone Number To Share On WhatsApp.'),
+      share.getByText('Add a phone number to share on WhatsApp.'),
     ).toBeVisible();
   });
 

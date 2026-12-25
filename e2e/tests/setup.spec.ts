@@ -94,13 +94,13 @@ test.describe('setup wizard (T-012)', () => {
     await page.getByLabel('Shop Name').fill('');
     await page.getByRole('button', { name: 'Next' }).click();
     await expect(
-      page.getByText('Enter The Shop Name (2 To 60 Letters).'),
+      page.getByText('Enter the shop name (2 to 60 letters).'),
     ).toBeVisible();
     await expect(
-      page.getByText('Enter A Valid Pakistan Phone Number.'),
+      page.getByText('Enter a valid Pakistan phone number.'),
     ).toBeVisible();
     await expect(
-      page.getByText('Enter The Address (5 To 120 Letters).'),
+      page.getByText('Enter the address (5 to 120 letters).'),
     ).toBeVisible();
     await expect(page.getByLabel('Shop Name')).toBeFocused();
 
@@ -116,13 +116,13 @@ test.describe('setup wizard (T-012)', () => {
     await typePin(page, 'PIN', '1234');
     await typePin(page, 'Confirm PIN', '1234');
     await page.getByRole('button', { name: 'Next' }).click();
-    await expect(page.getByText('Choose A Less Obvious PIN')).toBeVisible();
+    await expect(page.getByText('Choose a less obvious PIN')).toBeVisible();
     for (let i = 1; i <= 4; i += 1)
       await page.getByLabel(`PIN Digit ${i}`, { exact: true }).fill('');
     await typePin(page, 'PIN', '4826');
     await typePin(page, 'Confirm PIN', '4827');
     await page.getByRole('button', { name: 'Next' }).click();
-    await expect(page.getByText("PINs Don't Match")).toBeVisible();
+    await expect(page.getByText("PINs don't match")).toBeVisible();
     for (let i = 1; i <= 4; i += 1)
       await page.getByLabel(`Confirm PIN Digit ${i}`).fill('');
     await typePin(page, 'Confirm PIN', '4826');

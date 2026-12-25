@@ -51,7 +51,7 @@ describe('app shell', () => {
       // First render of the file loads the lazy routes: allow a slow CI runner.
       await screen.findByRole(
         'heading',
-        { name: 'Welcome Back, Adnan' },
+        { name: 'Welcome back, Adnan' },
         { timeout: 5000 },
       ),
     ).toBeTruthy();
@@ -89,7 +89,7 @@ describe('app shell', () => {
     await renderAt(`${BASE_PATH}/missing-page`);
     expect(
       await screen.findByRole('heading', {
-        name: 'This Page Is Not Available.',
+        name: 'This page is not available.',
       }),
     ).toBeTruthy();
   });
@@ -170,7 +170,7 @@ describe('app shell', () => {
   it('hides what a cashier cannot use and refuses it by URL (AC 2)', async () => {
     await unlockAs('cashier');
     await renderAt(`${BASE_PATH}/settings/cashiers`);
-    expect(await screen.findByText("You Don't Have Access")).toBeTruthy();
+    expect(await screen.findByText("You don't have access")).toBeTruthy();
     const rail = screen.getByRole('navigation', { name: 'Main' });
     // Suppliers is a party-edit surface, so a cashier may open the list but the
     // owner-only staff settings stay hidden.
@@ -393,7 +393,7 @@ describe('app shell', () => {
   it('opens Sell with N and focuses search with /', async () => {
     const user = userEvent.setup();
     await renderAt(`${BASE_PATH}/`);
-    await screen.findByRole('heading', { name: 'Welcome Back, Adnan' });
+    await screen.findByRole('heading', { name: 'Welcome back, Adnan' });
     await user.keyboard('/');
     await screen.findByRole('combobox', { name: /Search/ });
     await waitFor(() =>
@@ -501,7 +501,7 @@ describe('app shell', () => {
     const user = userEvent.setup();
     await seedTodaySales();
     const router = await renderAt(`${BASE_PATH}/`);
-    await screen.findByRole('heading', { name: 'Welcome Back, Adnan' });
+    await screen.findByRole('heading', { name: 'Welcome back, Adnan' });
     await user.keyboard('/');
     const input = await screen.findByRole('combobox', { name: /Search/ });
     await user.type(input, 'charger');
@@ -547,7 +547,7 @@ describe('app shell', () => {
     await renderAt(`${BASE_PATH}/`);
     expect(
       (await screen.findByTestId('banner-read-only')).textContent,
-    ).toContain('This Shop Is Read-Only');
+    ).toContain('This shop is read-only');
     expect((await screen.findByTestId('banner-support')).textContent).toContain(
       'Reason: Fix stock.',
     );
