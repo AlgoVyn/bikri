@@ -1,9 +1,9 @@
-// Rasterises the Bikri brand mark (ledger with a cut-out tick, D-216) into the PWA icons,
+// Rasterises the Bikri brand mark (ledger with entry lines and rising sales bars, D-216 / D-406) into the PWA icons,
 // favicons and Apple touch icon under public/. The vector masters live in scripts/brand/:
 //   app-icon.svg  rounded navy tile, for manifest purpose "any"
 //   maskable.svg  full-bleed tile with the book inside the 80% safe circle (also the Apple
 //                 touch icon, which iOS rounds itself)
-//   favicon.svg   small-size master: a wider tick cut and heavier total line for 16-48 px
+//   favicon.svg   favicon master: bolder 2-line / 3-bar cuts and heavier total line for 16-48 px
 // It also renders the horizontal Bikri POS lockup that the transactional emails reference.
 // Run with `node scripts/generate-icons.ts` from apps/pos after changing a master.
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';

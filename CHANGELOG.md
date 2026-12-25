@@ -2,6 +2,12 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.64] — 2026-12-25
+
+### Brand mark refinement (Option B, D-406)
+- **Ledger + sales bars mark:** replaced the centre-split checkmark cutout in the Bikri open-ledger mark with three perspective-aligned entry lines on the left page and three ascending sales bars on the right page, built as true compound vector paths (zero SVG masks) while keeping the open-ledger silhouette, turquoise total line and brand palette (`#182E55`, `#006BB3`, `#4BC2BF`, Graphite `#E8EEF6`).
+- **Tuned vector masters and assets:** updated `BikriMark.tsx` (small-size 24–40 px UI master), `apps/pos/scripts/brand/{app-icon,maskable,favicon}.svg` (with a 2-line / 3-bar favicon master tuned for 16 px legibility), and all seven `docs/brand/*.svg` lockups, and regenerated the PWA PNGs, Apple touch icon, `favicon.ico`, `favicon.svg` and `public/brand/bikri-pos-email.png`. No database migration or schema change; schema version stays 12.
+
 ## [1.2.63] — 2026-12-25
 
 ### Proportional double-height headings
