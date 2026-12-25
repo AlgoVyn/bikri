@@ -33,14 +33,14 @@ for (const lang of ['en', 'ur'] as const) {
 
 test('enrol page links new visitors to the request form', async ({ page }) => {
   await page.goto('/bikri/enrol');
-  const link = page.getByRole('link', { name: 'Request a shop' });
+  const link = page.getByRole('link', { name: 'Request A Shop' });
   await expect(link).toBeVisible();
   await link.click();
   await expect(
-    page.getByRole('heading', { name: 'Request a Bikri shop' }),
+    page.getByRole('heading', { name: 'Request A Bikri Shop' }),
   ).toBeVisible();
   await expect(
-    page.getByRole('link', { name: 'Connect this device' }),
+    page.getByRole('link', { name: 'Connect This Device' }),
   ).toBeVisible();
 });
 
@@ -75,9 +75,9 @@ test.describe('operator request approval', () => {
 
     await page.goto('/bikri/admin/requests');
     await expect(
-      page.getByRole('heading', { name: 'Shop requests' }),
+      page.getByRole('heading', { name: 'Shop Requests' }),
     ).toBeVisible();
-    await page.getByPlaceholder('Shop, owner, email or phone').fill(email);
+    await page.getByPlaceholder('Shop, Owner, Email Or Phone').fill(email);
     await page.getByRole('link', { name: new RegExp(shop) }).click();
     await expect(page.getByRole('heading', { name: shop })).toBeVisible();
     await expectNoSeriousAxe(page);
@@ -96,11 +96,11 @@ test.describe('operator request approval', () => {
     await page.getByTestId('request-approve').click();
     await page.getByTestId('request-approve-confirm').click();
     await expect(
-      page.getByRole('region', { name: 'Pairing code — shown once' }),
+      page.getByRole('region', { name: 'Pairing Code — Shown Once' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('region', { name: 'Pairing code — shown once' }),
+      page.getByRole('region', { name: 'Pairing Code — Shown Once' }),
     ).toContainText(/[A-Z0-9]{4}-[A-Z0-9]{4}/);
-    await expect(page.getByRole('link', { name: 'Open shop' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open Shop' })).toBeVisible();
   });
 });

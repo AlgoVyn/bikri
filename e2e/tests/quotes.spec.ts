@@ -75,7 +75,7 @@ async function createQuote(page: Page, locale: Locale): Promise<string> {
   await openCart(page);
   const banner = page.getByTestId('quote-banner');
   await expect(banner).toBeVisible();
-  await expect(banner).not.toContainText(/Valid until|درست تا/u);
+  await expect(banner).not.toContainText(/Valid Until|درست تا/u);
   await page.getByTestId('save-quote').click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByTestId('save-quote-dialog').click();
@@ -89,7 +89,7 @@ async function createQuote(page: Page, locale: Locale): Promise<string> {
 }
 
 test.describe('Quotations (v1.2)', () => {
-  test('A4 quotation preview renders from the saved quote', async ({
+  test('A4 Quotation preview renders from the saved quote', async ({
     page,
   }) => {
     await createQuote(page, 'en');
@@ -106,11 +106,11 @@ test.describe('Quotations (v1.2)', () => {
       }),
     );
     await detailAction(page, 'print-quote', /Print|پرنٹ/u);
-    const dialog = page.getByRole('dialog', { name: 'A4 quotation' });
+    const dialog = page.getByRole('dialog', { name: 'A4 Quotation' });
     await expect(
-      dialog.getByRole('img', { name: 'A4 quotation' }),
+      dialog.getByRole('img', { name: 'A4 Quotation' }),
     ).toBeVisible();
-    const preview = dialog.getByRole('img', { name: 'A4 quotation' });
+    const preview = dialog.getByRole('img', { name: 'A4 Quotation' });
     // Layout width is independent of the dialog's opening scale animation.
     await expect
       .poll(() =>
@@ -120,10 +120,10 @@ test.describe('Quotations (v1.2)', () => {
     const width = () =>
       preview.evaluate((img) => (img as HTMLImageElement).offsetWidth);
     const fit = await width();
-    await dialog.getByRole('button', { name: 'Zoom in' }).click();
+    await dialog.getByRole('button', { name: 'Zoom In' }).click();
     await expect.poll(width).toBeGreaterThan(fit);
     await expectNoHorizontalScroll(page);
-    await dialog.getByRole('button', { name: 'Fit page' }).click();
+    await dialog.getByRole('button', { name: 'Fit Page' }).click();
     await expect.poll(width).toBe(fit);
     await page.keyboard.press('Escape');
   });
@@ -214,7 +214,7 @@ test.describe('Quotations (v1.2)', () => {
       await pay.getByTestId('pay-done').click();
       const done = page.getByRole('dialog');
       await expect(done.getByTestId('sale-saved')).toBeVisible();
-      await done.getByRole('button', { name: /Open bill|بل کھولیں/u }).click();
+      await done.getByRole('button', { name: /Open Bill|بل کھولیں/u }).click();
       await expect(page.getByTestId('bill-status')).toBeVisible();
       await expect(page.getByTestId('bill-from-quote')).toBeVisible();
 
@@ -272,7 +272,7 @@ test.describe('Quotations (v1.2)', () => {
     }
   });
 
-  test('cancelling the Save quote dialog leaves the cart in normal sale mode', async ({
+  test('cancelling the Save Quote dialog leaves the cart in normal sale mode', async ({
     page,
   }) => {
     await openReadyShop(page, '/bikri/sell');

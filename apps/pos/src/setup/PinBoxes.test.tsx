@@ -22,22 +22,22 @@ describe('PinBoxes', () => {
   it('types across boxes, clears without shifting, and overwrites', async () => {
     const user = userEvent.setup();
     render(<Harness />);
-    await user.click(screen.getByLabelText('PIN digit 1'));
+    await user.click(screen.getByLabelText('PIN Digit 1'));
     await user.keyboard('1234');
     expect(last).toBe('1234');
     for (let i = 1; i <= 4; i += 1)
-      fireEvent.change(screen.getByLabelText(`PIN digit ${i}`), {
+      fireEvent.change(screen.getByLabelText(`PIN Digit ${i}`), {
         target: { value: '' },
       });
     expect(last).toBe('');
-    fireEvent.change(screen.getByLabelText('PIN digit 3'), {
+    fireEvent.change(screen.getByLabelText('PIN Digit 3'), {
       target: { value: '7' },
     });
     expect(last).toBe('  7');
-    await user.click(screen.getByLabelText('PIN digit 1'));
+    await user.click(screen.getByLabelText('PIN Digit 1'));
     await user.keyboard('4826');
     expect(last).toBe('4826');
-    await user.click(screen.getByLabelText('PIN digit 2'));
+    await user.click(screen.getByLabelText('PIN Digit 2'));
     await user.keyboard('9');
     expect(last).toBe('4926');
   });

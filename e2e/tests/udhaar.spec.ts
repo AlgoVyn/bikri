@@ -36,7 +36,7 @@ async function sendReminder(page: Page): Promise<void> {
   await clickPageAction(page, 'Share');
   const d = page.getByRole('dialog', { name: 'Share' });
   await d
-    .getByRole('button', { name: 'Payment reminder', exact: true })
+    .getByRole('button', { name: 'Payment Reminder', exact: true })
     .click();
   await d.getByRole('button', { name: 'WhatsApp' }).click();
 }
@@ -67,22 +67,22 @@ async function addPromise(page: Page, amount: string) {
     .getByRole('main')
     .getByRole('button', { name: 'More', exact: true })
     .click();
-  await page.getByRole('button', { name: 'Add promise' }).click();
-  const d = dialog(page, 'Add promise');
+  await page.getByRole('button', { name: 'Add Promise' }).click();
+  const d = dialog(page, 'Add Promise');
   const today = await d.getByLabel('Date').inputValue();
   const next = new Date(`${today}T00:00:00Z`);
   next.setUTCDate(next.getUTCDate() + 1);
   await d.getByLabel('Date').fill(next.toISOString().slice(0, 10));
-  await d.getByLabel('Amount (optional)').fill(amount);
-  await d.getByRole('button', { name: 'Save promise' }).click();
+  await d.getByLabel('Amount (Optional)').fill(amount);
+  await d.getByRole('button', { name: 'Save Promise' }).click();
   await expect(d).toHaveCount(0);
 }
 
 async function receive(page: Page, amount: string) {
-  await page.getByRole('button', { name: 'Receive money' }).click();
-  const d = dialog(page, 'Receive money');
+  await page.getByRole('button', { name: 'Receive Money' }).click();
+  const d = dialog(page, 'Receive Money');
   await d.getByLabel('Amount').fill(amount);
-  await d.getByRole('button', { name: 'Save payment' }).click();
+  await d.getByRole('button', { name: 'Save Payment' }).click();
   await expect(d).toHaveCount(0);
 }
 
@@ -130,8 +130,8 @@ test.describe('Credit (T-043, T-044)', () => {
     for (const column of [
       'Customer',
       'Balance',
-      'Oldest unpaid',
-      'Credit limit',
+      'Oldest Unpaid',
+      'Credit Limit',
       'Promise',
     ]) {
       await expect(
@@ -150,7 +150,7 @@ test.describe('Credit (T-043, T-044)', () => {
     await expect(balance).toHaveAttribute('data-sort-direction', 'desc');
     await expect(first).toContainText('Ali');
 
-    const limit = header.getByRole('button', { name: /^Credit limit/ });
+    const limit = header.getByRole('button', { name: /^Credit Limit/ });
     await limit.click();
     await expect(limit).toHaveAttribute('data-sort-direction', 'desc');
     await expect(first).toContainText('Ali');
@@ -177,12 +177,12 @@ test.describe('Credit (T-043, T-044)', () => {
 
     await page.getByRole('link', { name: /Ali/ }).click();
     await expect(page.getByTestId('statement-balance')).toContainText(
-      'Owes you Rs 3,000',
+      'Owes You Rs 3,000',
     );
     await addPromise(page, '2000');
     await receive(page, '2110');
     await expect(page.getByTestId('statement-balance')).toContainText(
-      'Owes you Rs 890',
+      'Owes You Rs 890',
     );
 
     const promises = await idbAll<{ status: string }>(page, 'promises');
@@ -210,7 +210,7 @@ test.describe('Credit (T-043, T-044)', () => {
       .getByRole('button', { name: 'Print', exact: true })
       .filter({ visible: true })
       .click();
-    const printPreview = page.getByRole('dialog', { name: 'Print preview' });
+    const printPreview = page.getByRole('dialog', { name: 'Print Preview' });
     await expect(printPreview.getByTestId('thermal-preview')).toBeVisible();
     await printPreview
       .getByRole('button', { name: 'Close', exact: true })
@@ -239,7 +239,7 @@ test.describe('Credit (T-043, T-044)', () => {
       'date,description,reference,debit,credit,balance',
     );
 
-    await clickRecordBack(page, 'Back to customers');
+    await clickRecordBack(page, 'Back To Customers');
     const [csv] = await Promise.all([
       page.waitForEvent('download'),
       clickPageAction(page, 'Export CSV'),
@@ -250,9 +250,9 @@ test.describe('Credit (T-043, T-044)', () => {
     );
     expect(text).toContain('Ali');
 
-    await clickPageAction(page, 'Chase list');
-    await expect(page.getByRole('heading', { name: '0–7 days' })).toBeVisible();
-    await expect(page.getByText('Total owed to you:')).toBeVisible();
+    await clickPageAction(page, 'Chase List');
+    await expect(page.getByRole('heading', { name: '0–7 Days' })).toBeVisible();
+    await expect(page.getByText('Total Owed To You:')).toBeVisible();
     await expect(page.getByTestId('chase-total')).toContainText('Rs 890');
     expect(ali).toBeTruthy();
   });
@@ -264,23 +264,23 @@ test.describe('Credit (T-043, T-044)', () => {
     const ali = await seedAli(page);
     await openAli(page, ali);
     await expect(page.getByTestId('statement-balance')).toContainText(
-      'Owes you Rs 3,000',
+      'Owes You Rs 3,000',
     );
-    await page.getByRole('button', { name: 'Receive money' }).click();
-    const d = dialog(page, 'Receive money');
+    await page.getByRole('button', { name: 'Receive Money' }).click();
+    const d = dialog(page, 'Receive Money');
     await d.getByLabel('Amount').fill('500');
-    await d.getByLabel('Reference (optional)').fill('TX-99');
+    await d.getByLabel('Reference (Optional)').fill('TX-99');
     await d.getByLabel('Note').fill('Paid by cash');
-    await d.getByRole('button', { name: 'Save payment' }).click();
+    await d.getByRole('button', { name: 'Save Payment' }).click();
     await expect(d).toHaveCount(0);
     const detail = page.getByTestId('udhaar-detail');
     await expect(detail).toContainText('Reference: TX-99');
     await expect(detail).toContainText('Note: Paid by cash');
     await detail
-      .getByRole('button', { name: 'Payment received · Cash', exact: true })
+      .getByRole('button', { name: 'Payment Received · Cash', exact: true })
       .click();
-    const paymentDialog = page.getByRole('dialog', { name: 'Payment details' });
-    await expect(paymentDialog).toContainText('Payment received from Ali');
+    const paymentDialog = page.getByRole('dialog', { name: 'Payment Details' });
+    await expect(paymentDialog).toContainText('Payment Received From Ali');
     await expect(paymentDialog).toContainText('TX-99');
     await expect(paymentDialog).toContainText('Paid by cash');
     await paymentDialog
@@ -318,19 +318,19 @@ test.describe('Credit (T-043, T-044)', () => {
       exportStatement(page, 'udhaar-detail', 'CSV'),
     ]);
     const csv = await readFile((await file.path()) ?? '', 'utf8');
-    expect(csv).toContain('Charger × 1 · Rs 500 each — Rs 500');
+    expect(csv).toContain('Charger × 1 · Rs 500 Each — Rs 500');
   });
 
   test('AC 2/3/6: new customer with a limit and opening balance; no phone disables the reminder', async ({
     page,
   }) => {
     await openReadyShop(page, '/bikri/udhaar');
-    await page.getByRole('button', { name: 'New customer' }).first().click();
-    const d = dialog(page, 'New customer');
+    await page.getByRole('button', { name: 'New Customer' }).first().click();
+    const d = dialog(page, 'New Customer');
     await d.getByLabel('Name').fill('Sana Traders');
-    await d.getByLabel('Contact person (optional)').fill('Raza');
-    await d.getByLabel('Credit limit').fill('1000');
-    await d.getByLabel('Opening balance').fill('500');
+    await d.getByLabel('Contact Person (Optional)').fill('Raza');
+    await d.getByLabel('Credit Limit').fill('1000');
+    await d.getByLabel('Opening Balance').fill('500');
     await d.getByRole('button', { name: 'Save' }).click();
     await expect(d).toHaveCount(0);
     const sanaRow = page.getByRole('link', { name: /Sana Traders/ });
@@ -365,13 +365,13 @@ test.describe('Credit (T-043, T-044)', () => {
     await clickPageAction(page, 'Share');
     const share = page.getByRole('dialog', { name: 'Share' });
     await share
-      .getByRole('button', { name: 'Payment reminder', exact: true })
+      .getByRole('button', { name: 'Payment Reminder', exact: true })
       .click();
     await expect(
       share.getByRole('button', { name: 'WhatsApp' }),
     ).toBeDisabled();
     await expect(
-      share.getByText('Add a phone number to share on WhatsApp.'),
+      share.getByText('Add A Phone Number To Share On WhatsApp.'),
     ).toBeVisible();
   });
 

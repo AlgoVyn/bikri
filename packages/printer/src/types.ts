@@ -4,7 +4,9 @@ export type Align = 'left' | 'center' | 'right';
 /**
  * `small` is Font B (`1B 4D 01`, 9×17 dots: 4/3 as many columns), used for the
  * "Powered by AlgoVyn" line (06 §4.4). `double` is width and height (`1D 21 11`).
- * `double-height` is height only (`1D 21 01`) so a full-width total still fits.
+ * `double-height` is height only (`1D 21 01`) in raw ESC/POS text mode so a
+ * full-width total still fits; proportional renderers enlarge it at 1.5× so
+ * Inter/Urdu glyphs keep their aspect ratio without dominating the receipt.
  */
 export type TextSize = 'small' | 'normal' | 'double' | 'double-height';
 

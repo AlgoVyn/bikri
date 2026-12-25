@@ -10,7 +10,7 @@ const shop = {
   receiptFooter: 'Thank you',
   showPaymentDetails: true,
   showCashierOnReceipt: true,
-  taxLabel: 'Sales tax',
+  taxLabel: 'Sales Tax',
   numberGrouping: 'intl' as const,
   ntn: '',
   strn: '',
@@ -69,7 +69,7 @@ describe('quotation receipt (screens/21 AC 5)', () => {
     expect(text).toContain('QUOTATION');
     expect(text).toContain('QTN-A-1');
     expect(text).toContain('Ali Traders');
-    expect(text).toContain('Valid until');
+    expect(text).toContain('Valid Until');
     expect(text).toContain('50% advance');
     expect(text).toContain('46,725');
     expect(text).not.toMatch(/\bCash\b/u);
@@ -94,7 +94,7 @@ describe('quotation receipt (screens/21 AC 5)', () => {
       charsPerLine: 48,
       itemLayout: 'columns',
     });
-    // Item discounts are already netted into Subtotal; a second row would
+    // Item Discounts are already netted into Subtotal; a second row would
     // subtract them twice (the 45,500 - 2,000 - 500 arithmetic bug).
     expect(text).not.toMatch(/^Discount +-Rs 2,000$/m);
   });

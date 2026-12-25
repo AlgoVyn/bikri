@@ -15,6 +15,7 @@ import {
 } from '@bikri/printer';
 import { useTranslation } from 'react-i18next';
 import { resolveReceiptLanguage } from '../data/receipt.ts';
+import { DEFAULT_TAX_LABEL, shopTaxLabel } from '../lib/taxLabel.ts';
 
 export type PreviewShop = {
   name: string;
@@ -56,9 +57,10 @@ export function previewBlocks(
     uiLanguage,
   );
   const labels = receiptLabelsFor(receiptLanguage);
-  const taxLabel =
-    shop.tax_label?.trim() ||
-    (receiptLanguage === 'ur' ? 'سیلز ٹیکس' : 'Sales tax');
+  const taxLabel = shopTaxLabel(
+    shop.tax_label?.trim(),
+    receiptLanguage === 'ur' ? 'سیلز ٹیکس' : DEFAULT_TAX_LABEL,
+  );
   const tax =
     shop.tax_rate_bp > 0 && !shop.inclusive
       ? mulDivRound(SAMPLE_PRICE, shop.tax_rate_bp, 10_000)
@@ -100,6 +102,7 @@ export function previewBlocks(
       bold: true,
     });
   }
+  blocks.push({ t: 'rule', char: '-' });
   const showBundleItems = shop.show_bundle_items !== false;
   blocks.push({
     t: 'item',

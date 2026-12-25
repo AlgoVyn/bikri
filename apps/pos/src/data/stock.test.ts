@@ -108,7 +108,7 @@ describe('stock adjust (screens/09)', () => {
     expect(await movements(db, 'count')).toHaveLength(1);
   });
 
-  it('AC 3 (C1): stock in 5 Bought locally @ 1,200 on 20 @ 1,100 → avg 1,120; last cost 1,200', async () => {
+  it('AC 3 (C1): stock in 5 Bought Locally @ 1,200 on 20 @ 1,100 → avg 1,120; last cost 1,200', async () => {
     const { db, ctx, p } = await shop('stkC1', 20000, 110000);
     await adjustStock(
       db,

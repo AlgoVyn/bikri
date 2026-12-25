@@ -5,6 +5,7 @@ import {
   type LaidText,
   layOut,
   lineNeedsRtl,
+  PROPORTIONAL_DOUBLE_HEIGHT_SCALE,
   RECEIPT_FONT_WIDTH_FACTOR,
 } from './layout.ts';
 import { POWERED_BY } from './templates/common.ts';
@@ -42,12 +43,15 @@ function pageCss(widthMm: 58 | 80, charsPerLine: number): string {
 const COMMON_CSS = [
   'html, body { background: #fff; color: #000 }',
   '.l { white-space: pre; overflow: hidden; text-align: left }',
+  // Proportional double-height headings keep their columns but may be wider than the
+  // paper at 1.5em (e.g. a long shop name on 58 mm); wrap them instead of clipping.
+  '.l.dh { white-space: pre-wrap; overflow-wrap: anywhere }',
   '.rule { border-top: 1px solid #000; height: 0; margin: 1.2mm 0 }',
   '.rule.rule-double { border-top-width: 2px }',
   '.center { text-align: center } .left { text-align: left } .right { text-align: right }',
-  '.b { font-weight: 700 } .dw { font-size: 2em; line-height: 1.2 }',
-  // Double height only (1D 21 01): stretch vertically, keep the column width.
-  '.dh { transform: scaleY(2); transform-origin: top left; height: 2.7em }',
+  // Double-height raw text mode (1D 21 01) keeps the column width. Proportional
+  // HTML scales glyphs naturally instead of stretching them narrower than their height.
+  `.b { font-weight: 700 } .dw { font-size: 2em; line-height: 1.2 } .dh { font-size: ${PROPORTIONAL_DOUBLE_HEIGHT_SCALE}em; line-height: 1.2 }`,
   '.logo-wrap { text-align: center } img.logo { max-width: 40%; }',
   ".urdu { font-family: 'Noto Naskh Arabic UI', 'Noto Naskh Arabic', serif; direction: rtl; line-height: 1.7; white-space: normal }",
   // Rows keep their columns even when a cell is Urdu: flex/grid spaces them, so

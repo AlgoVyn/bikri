@@ -285,6 +285,11 @@ export function SupplierStatement({
           to ? dateText(to, i18n.language, tz) : '…'
         }`
       : t('office.suppliers.all_time');
+  const asOfDate = dateText(
+    to || businessDate(Date.now(), tz),
+    i18n.language,
+    tz,
+  );
   const itemLabels = {
     line: t('office.udhaar.statement_item_line'),
     bundle: t('office.udhaar.statement_bundle_line'),
@@ -325,9 +330,9 @@ export function SupplierStatement({
       generatedBy: t('office.suppliers.generated_by'),
       pageOf: t('ui.a4_page_of', { page: '{page}', pages: '{pages}' }),
       item: itemLabels,
-      asOf: t('office.suppliers.as_of', {
-        date: dateText(to || businessDate(Date.now(), tz), i18n.language, tz),
-      }),
+      asOf: t('office.suppliers.as_of', { date: asOfDate }),
+      asOfLabel: t('office.suppliers.as_of_label'),
+      asOfValue: asOfDate,
     },
   });
   const mapExportRows = (list: ReturnType<typeof mapRows>) =>

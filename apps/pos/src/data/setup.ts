@@ -5,6 +5,7 @@ import {
   type MasterRow,
 } from '@bikri/db';
 import type { RasterSource } from '@bikri/printer';
+import { DEFAULT_TAX_LABEL } from '../lib/taxLabel.ts';
 import { putFile } from './fileCache.ts';
 import { getKv, setKv } from './kv.ts';
 import { defaultBranch, deviceInfo } from './localTenant.ts';
@@ -143,7 +144,7 @@ export async function finishSetup(
         receipt_header: input.receipt.header.trim(),
         receipt_footer: input.receipt.footer.trim(),
         tax_rate_bp: input.receipt.tax_rate_bp,
-        tax_label: 'Sales tax',
+        tax_label: DEFAULT_TAX_LABEL,
         tax_mode:
           input.receipt.tax_rate_bp > 0 && input.receipt.inclusive
             ? 'inclusive'

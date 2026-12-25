@@ -169,7 +169,7 @@ CREATE TABLE shop (
   show_cashier_on_receipt INTEGER NOT NULL DEFAULT 1 CHECK (show_cashier_on_receipt IN (0,1)),
   logo_key              TEXT,                         -- relative key 'shop/logo-<sha256>.png'; stored in R2 under 't/<tenant_id>/' (04 §3.5)
   tax_rate_bp           INTEGER NOT NULL DEFAULT 0 CHECK (tax_rate_bp BETWEEN 0 AND 5000),
-  tax_label             TEXT NOT NULL DEFAULT 'Sales tax',
+  tax_label             TEXT NOT NULL DEFAULT 'Sales Tax',
   tax_mode              TEXT NOT NULL DEFAULT 'exclusive' CHECK (tax_mode IN ('exclusive','inclusive')),  -- 'inclusive' = prices are MRP incl. tax; only offered when tax_rate_bp > 0 (07 §3)
   round_total_to        INTEGER NOT NULL DEFAULT 100 CHECK (round_total_to IN (1,100,500,1000)),  -- paisa
   cost_method           TEXT NOT NULL DEFAULT 'avg' CHECK (cost_method IN ('avg','last')),

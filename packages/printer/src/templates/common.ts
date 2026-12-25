@@ -210,6 +210,7 @@ export function pushReceiptItems(
       bold: true,
     });
   }
+  blocks.push({ t: 'rule', char: '-' });
   const money = (paisa: number): string =>
     formatReceiptMoney(paisa, shop.numberGrouping);
   // A bundle's component lines are printed as one group even if a later line

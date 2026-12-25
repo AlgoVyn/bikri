@@ -245,7 +245,7 @@ test.describe('design layout invariants', () => {
     await page.evaluate(() => window.__bikriTest?.navigate('/sell'));
     await page.waitForTimeout(300);
     await page.getByTestId('sell-tile').first().click();
-    await page.getByRole('button', { name: /View cart/ }).click();
+    await page.getByRole('button', { name: /View Cart/ }).click();
     await page.getByRole('button', { name: 'Sell', exact: true }).click();
     const done = page.getByTestId('pay-done');
     const box = await done.boundingBox();
@@ -297,7 +297,7 @@ test.describe('design layout invariants', () => {
       .getByRole('button', { name: 'Custom' })
       .boundingBox();
     expect(Math.abs((today?.y ?? 0) - (custom?.y ?? 1))).toBeLessThan(2);
-    const columns = await page.getByText('Average bill').evaluate((element) => {
+    const columns = await page.getByText('Average Bill').evaluate((element) => {
       const grid = element.parentElement?.parentElement;
       return grid
         ? getComputedStyle(grid).gridTemplateColumns.split(' ').length

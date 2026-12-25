@@ -55,8 +55,8 @@ describe('quotation receipt', () => {
     );
     expect(text).toContain('QUOTATION');
     expect(text).toContain('QTN-A-1');
-    expect(text).toContain('Valid until');
-    expect(text).toContain('not a tax invoice');
+    expect(text).toContain('Valid Until');
+    expect(text).toContain('Not A Tax Invoice');
     expect(text).not.toMatch(/^Cash\b/mu);
     expect(text).not.toContain('Change');
     expect(text).toContain('Powered by AlgoVyn');
@@ -186,7 +186,7 @@ describe('quotation receipt', () => {
           receiptFooter: '',
           showPaymentDetails: true,
           showCashierOnReceipt: true,
-          taxLabel: 'Sales tax',
+          taxLabel: 'Sales Tax',
           numberGrouping: 'intl',
           ntn: '',
           strn: '',

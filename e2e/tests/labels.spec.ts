@@ -18,11 +18,11 @@ test.describe('Barcode labels (T-052)', () => {
       ]),
     );
     await page.goto('/bikri/products');
-    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('button', { name: 'More Actions' }).click();
     await page.getByRole('button', { name: 'Select', exact: true }).click();
     await page.getByRole('button', { name: /Cable/ }).first().click();
-    await page.getByRole('button', { name: 'Print 1 label' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Print labels' });
+    await page.getByRole('button', { name: 'Print 1 Label' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Print Labels' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText('Cable', { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -40,9 +40,9 @@ test.describe('Barcode labels (T-052)', () => {
       )) ?? [];
     if (!productId) throw new Error('missing product');
     await page.goto(`/bikri/products/${productId}`);
-    await clickPageAction(page, /Print label/);
-    const dialog = page.getByRole('dialog', { name: 'Print labels' });
-    await dialog.getByRole('button', { name: 'Generate barcode' }).click();
+    await clickPageAction(page, /Print Label/);
+    const dialog = page.getByRole('dialog', { name: 'Print Labels' });
+    await dialog.getByRole('button', { name: 'Generate Barcode' }).click();
     await page.evaluate(() => {
       document.documentElement.dataset.theme = 'dark';
     });
@@ -57,7 +57,7 @@ test.describe('Barcode labels (T-052)', () => {
   test('Settings prints a test label', async ({ page }) => {
     await openReadyShop(page, '/bikri/');
     await page.goto('/bikri/settings/labels');
-    const button = page.getByRole('button', { name: 'Print test label' });
+    const button = page.getByRole('button', { name: 'Print Test Label' });
     await expect(button).toBeEnabled();
     await button.click();
     await expect
@@ -76,7 +76,7 @@ test.describe('Barcode labels (T-052)', () => {
       }
     }
     expect(await labelFrame.locator('.label .name').textContent()).toContain(
-      'Print test label',
+      'Print Test Label',
     );
   });
 
@@ -100,10 +100,10 @@ test.describe('Barcode labels (T-052)', () => {
       }),
     );
     await page.goto(`/bikri/products/${productId}`);
-    await clickPageAction(page, /Print label/);
-    const dialog = page.getByRole('dialog', { name: 'Print labels' });
-    await dialog.getByRole('button', { name: 'Generate barcode' }).click();
-    await dialog.getByRole('button', { name: /Print 1 label/ }).click();
+    await clickPageAction(page, /Print Label/);
+    const dialog = page.getByRole('dialog', { name: 'Print Labels' });
+    await dialog.getByRole('button', { name: 'Generate Barcode' }).click();
+    await dialog.getByRole('button', { name: /Print 1 Label/ }).click();
     await expect
       .poll(async () => {
         for (const frame of page.frames()) {
@@ -141,11 +141,11 @@ test.describe('Barcode labels (T-052)', () => {
       )) ?? [];
     if (!productId) throw new Error('missing product');
     await page.goto(`/bikri/products/${productId}`);
-    await clickPageAction(page, /Print label/);
-    const dialog = page.getByRole('dialog', { name: 'Print labels' });
+    await clickPageAction(page, /Print Label/);
+    const dialog = page.getByRole('dialog', { name: 'Print Labels' });
     await expect(dialog).toBeVisible();
 
-    await dialog.getByRole('button', { name: 'Generate barcode' }).click();
+    await dialog.getByRole('button', { name: 'Generate Barcode' }).click();
     const barcodes = await idbAll<{ barcode: string }>(
       page,
       'product_barcodes',
@@ -192,7 +192,7 @@ test.describe('Barcode labels (T-052)', () => {
     expect(decoded.some((result) => result.text === code)).toBe(true);
 
     await dialog.getByLabel('Copies Cable').fill('3');
-    await dialog.getByRole('button', { name: /Print 3 labels/ }).click();
+    await dialog.getByRole('button', { name: /Print 3 Labels/ }).click();
     await expect
       .poll(async () => {
         for (const frame of page.frames()) {

@@ -46,7 +46,7 @@ async function visit(page: import('@playwright/test').Page, path: string) {
   await expect
     .poll(() => new URL(page.url()).pathname, { message: path })
     .toBe(expected);
-  await expect(page.getByText('This page is not available.')).toHaveCount(0);
+  await expect(page.getByText('This Page Is Not Available.')).toHaveCount(0);
   await expect(page.locator('main')).toBeVisible();
   await expect(page.locator('main')).not.toBeEmpty();
   // Let a Radix dialog from the previous route finish its aria-hidden cleanup
@@ -75,7 +75,7 @@ test.describe('accessibility sweep (T-063)', () => {
       ['Categories', '/products/categories'],
       ['Import', '/products/import'],
       ['Prices', '/products/prices'],
-      ['Stock count', '/stock/count'],
+      ['Stock Count', '/stock/count'],
       ['Sales', '/sales'],
       ['Bill detail', `/sales/${saleId}`],
       ['Refund', `/sales/${saleId}/refund`],
@@ -85,12 +85,12 @@ test.describe('accessibility sweep (T-063)', () => {
       ['Suppliers', '/suppliers'],
       ['Supplier', `/suppliers/${supplierId}`],
       ['Delivery', `/suppliers/${supplierId}/delivery/new`],
-      ['Return to supplier', `/suppliers/${supplierId}/return/new`],
+      ['Return To Supplier', `/suppliers/${supplierId}/return/new`],
       ['Expenses', '/expenses'],
-      ['Day close', '/day-close'],
+      ['Day Close', '/day-close'],
       ['Reports', '/reports'],
       ['Settings', '/settings'],
-      ['Shop settings', '/settings/shop'],
+      ['Shop Settings', '/settings/shop'],
       ['Cashiers', '/settings/cashiers'],
       ['Activity', '/settings/activity'],
       ['Devices', '/settings/devices'],
@@ -109,7 +109,7 @@ test.describe('accessibility sweep (T-063)', () => {
 
     await page.evaluate(() => window.__bikriTest?.navigate('/labels'));
     await expect(
-      page.getByRole('dialog', { name: 'Print labels' }),
+      page.getByRole('dialog', { name: 'Print Labels' }),
     ).toBeVisible();
     await expectNoSeriousAxe(page);
   });
@@ -148,10 +148,10 @@ test.describe('accessibility sweep (T-063)', () => {
       ['Suppliers', '/suppliers'],
       ['Supplier', `/suppliers/${supplierId}`],
       ['Expenses', '/expenses'],
-      ['Day close', '/day-close'],
+      ['Day Close', '/day-close'],
       ['Reports', '/reports'],
       ['Settings', '/settings'],
-      ['Shop settings', '/settings/shop'],
+      ['Shop Settings', '/settings/shop'],
     ];
     for (const [name, path] of routes) {
       await visit(page, path);

@@ -92,7 +92,7 @@ test.describe('Price check (T-022)', () => {
     await expect(card).toContainText('ٹائپ سی کیبل');
     await expect(card.getByTestId('price-card-price')).toHaveText('Rs 450');
     await expect(card.getByTestId('price-card-stock')).toHaveText(
-      '12 pc in stock',
+      '12 Pc In Stock',
     );
     await expect(card.getByTestId('price-card-cost')).toContainText('Rs 300');
     await expect(card.getByTestId('price-card-cost')).toContainText('33.3%');
@@ -103,19 +103,19 @@ test.describe('Price check (T-022)', () => {
       ),
     ).toEqual([]);
 
-    // Scan another; out of stock; a name with several matches lists them.
-    await dialog(page).getByRole('button', { name: 'Scan another' }).click();
+    // Scan Another; out of stock; a name with several matches lists them.
+    await dialog(page).getByRole('button', { name: 'Scan Another' }).click();
     await expect(field(page)).toHaveValue('');
     await field(page).fill('8903333333333');
     await field(page).press('Enter');
     await expect(dialog(page).getByTestId('price-card-stock')).toHaveText(
-      'Out of stock',
+      'Out Of Stock',
     );
     await field(page).fill('e');
     await field(page).press('Enter');
     await expect(
       dialog(page)
-        .getByRole('list', { name: 'Matching products' })
+        .getByRole('list', { name: 'Matching Products' })
         .getByRole('button'),
     ).toHaveCount(2);
     await dialog(page)
@@ -131,7 +131,7 @@ test.describe('Price check (T-022)', () => {
     await field(page).press('Enter');
     await expect(dialog(page)).toHaveCount(0);
     await expect(
-      page.getByText('Type-C cable 1 m added to the bill'),
+      page.getByText('Type-C cable 1 m Added To The Bill'),
     ).toBeVisible();
     await page.evaluate(() => window.__bikriTest?.navigate('/sell'));
     await expect(page.getByTestId('cart-line')).toHaveCount(1);
@@ -140,7 +140,7 @@ test.describe('Price check (T-022)', () => {
     );
   });
 
-  test('Ctrl+Shift+P from a field; unknown barcode → Not found → Add product with the barcode', async ({
+  test('Ctrl+Shift+P from a field; unknown barcode → Not Found → Add Product with the barcode', async ({
     page,
   }) => {
     await shop(page, '/bikri/sell');
@@ -149,13 +149,13 @@ test.describe('Price check (T-022)', () => {
     await expect(dialog(page)).toBeVisible();
     await field(page).fill('8909999999999');
     await field(page).press('Enter');
-    await expect(dialog(page).getByText('Not found')).toBeVisible();
+    await expect(dialog(page).getByText('Not Found')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialog(page)).toHaveCount(0);
     await page.keyboard.press('Control+Shift+KeyP');
     await field(page).fill('8909999999999');
     await field(page).press('Enter');
-    await dialog(page).getByRole('link', { name: 'Add product' }).click();
+    await dialog(page).getByRole('link', { name: 'Add Product' }).click();
     await expect(page).toHaveURL(/\/products\/new\?barcode=/u);
     await expect(page.getByLabel('Barcode 1')).toHaveValue('8909999999999');
   });

@@ -14,6 +14,7 @@ import {
 import type { BikriDb, Cart, CartLine, MasterRow, SyncedRow } from '@bikri/db';
 import { csvCell, qtyCsv, rupeesCsv } from '../lib/csv.ts';
 import { formatBusinessDate } from '../lib/date.ts';
+import { shopTaxLabel } from '../lib/taxLabel.ts';
 import { addDays, isBusinessDate } from './backdate.ts';
 import {
   bundleNetPrice,
@@ -540,7 +541,7 @@ export async function startQuoteCart(
       Number(quote.tax_inclusive ?? 0) === 1
         ? ('inclusive' as const)
         : ('exclusive' as const),
-    tax_label: String(shop?.tax_label ?? 'Sales tax'),
+    tax_label: shopTaxLabel(shop?.tax_label),
     round_total_to: Number(quote.round_total_to ?? 1),
     cost_method:
       String(shop?.cost_method ?? 'avg') === 'last'
@@ -937,15 +938,15 @@ export function quoteShareText(
 ): string {
   const labels: Required<QuoteShareLabels> = {
     quotationTitle: 'QUOTATION',
-    validUntil: 'Valid until',
+    validUntil: 'Valid Until',
     customer: 'Customer',
     subtotal: 'Subtotal',
     discount: 'Discount',
-    tax: 'Sales tax',
+    tax: 'Sales Tax',
     rounding: 'Rounding',
     total: 'Total',
     terms: 'Terms',
-    quotationOnly: 'This is a quotation, not a tax invoice.',
+    quotationOnly: 'This Is A Quotation, Not A Tax Invoice.',
     ...options.labels,
   };
   const format = (paisa: number): string => formatMoney(paisa, numberGrouping);

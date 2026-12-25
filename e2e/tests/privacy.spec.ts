@@ -86,7 +86,7 @@ test.describe('Privacy mode (screens/04)', () => {
     await expect(page.getByTestId('report-sold')).toContainText('Rs 1,000');
   });
 
-  test('the Scanner & display switch controls the device-wide setting', async ({
+  test('the Scanner & Display switch controls the device-wide setting', async ({
     page,
   }) => {
     await openWithSales(page);

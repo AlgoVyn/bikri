@@ -30,13 +30,17 @@ function applyThrough(prefix: string): void {
   }
 }
 
-function insert(table: string, row: Row): void {
+function insertFor(tenantId: string, table: string, row: Row): void {
   const cols = Object.keys(row);
   db.prepare(
     `INSERT INTO ${table} (tenant_id, ${cols.join(', ')}) VALUES (?1, ${cols
       .map((_, i) => `?${i + 2}`)
       .join(', ')})`,
-  ).run('t1', ...Object.values(row));
+  ).run(tenantId, ...Object.values(row));
+}
+
+function insert(table: string, row: Row): void {
+  insertFor('t1', table, row);
 }
 
 function insertTenant(row: Row): void {
@@ -354,6 +358,41 @@ describe('incremental migration backfills (OPS-M1)', () => {
       result: 'applied',
       error_code: null,
     });
+    applyThrough('0054');
+    for (const [id, slug, displayName] of [
+      ['t2', 'legacy-tax-shop', 'Legacy Tax Shop'],
+      ['t3', 'custom-tax-shop', 'Custom Tax Shop'],
+    ] as const) {
+      insertTenant({
+        id,
+        slug,
+        display_name: displayName,
+        restore_epoch: String(T),
+        created_by_email: 'operator@example.com',
+        created_at: T,
+        updated_at: T,
+      });
+    }
+    insertFor('t2', 'shop', {
+      id: 'shop',
+      name: 'Legacy Tax Shop',
+      business_type: 'general',
+      phone: '+923001234567',
+      address: 'Hall Road, Lahore',
+      tax_label: 'Sales tax',
+      created_at: T,
+      updated_at: T,
+    });
+    insertFor('t3', 'shop', {
+      id: 'shop',
+      name: 'Custom Tax Shop',
+      business_type: 'general',
+      phone: '+923001234567',
+      address: 'Hall Road, Lahore',
+      tax_label: 'GST',
+      created_at: T,
+      updated_at: T,
+    });
     applyThrough('9999');
     expect(applied).toBe(FILES.length);
     expect(
@@ -423,6 +462,54 @@ describe('incremental migration backfills (OPS-M1)', () => {
       { id: 'p2', has_stock_movements: 0 },
       { id: 'p3', has_stock_movements: 1 },
     ]);
+
+    // 0001 default and 0055 rebuild/backfill: the schema default is Title Case,
+    // the legacy default row becomes Title Case and is published to tills, while
+    // custom labels and the existing fresh-default row stay put.
+    expect(
+      db
+        .prepare(
+          "SELECT dflt_value FROM pragma_table_info('shop') WHERE name = 'tax_label'",
+        )
+        .get(),
+    ).toEqual({ dflt_value: "'Sales Tax'" });
+    expect(
+      db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name IN ('shop_timezone_shape_insert','shop_timezone_shape_update') ORDER BY name",
+        )
+        .all(),
+    ).toEqual([
+      { name: 'shop_timezone_shape_insert' },
+      { name: 'shop_timezone_shape_update' },
+    ]);
+    const shops = db
+      .prepare('SELECT tenant_id, tax_label, rev FROM shop ORDER BY tenant_id')
+      .all();
+    expect(shops).toEqual([
+      { tenant_id: 't1', tax_label: 'Sales Tax', rev: 1 },
+      { tenant_id: 't2', tax_label: 'Sales Tax', rev: 2 },
+      { tenant_id: 't3', tax_label: 'GST', rev: 1 },
+    ]);
+    const legacyLog = db
+      .prepare(
+        "SELECT row_json, device_id FROM change_log WHERE tenant_id = 't2' AND tbl = 'shop'",
+      )
+      .all() as { row_json: string; device_id: string | null }[];
+    expect(legacyLog).toHaveLength(1);
+    expect(legacyLog[0]?.device_id).toBeNull();
+    const stored = db
+      .prepare("SELECT * FROM shop WHERE tenant_id = 't2'")
+      .get() as Record<string, unknown>;
+    delete stored.tenant_id;
+    expect(JSON.parse(legacyLog[0]?.row_json ?? '{}')).toEqual(stored);
+    expect(
+      db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM change_log WHERE tbl = 'shop' AND tenant_id IN ('t1','t3')",
+        )
+        .get(),
+    ).toEqual({ n: 0 });
     expect(
       db
         .prepare(

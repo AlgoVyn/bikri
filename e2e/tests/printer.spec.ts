@@ -42,7 +42,7 @@ async function go(page: Page, to: string) {
   await page.evaluate((path) => window.__bikriTest?.navigate(path), to);
 }
 
-/** Sells Galaxy A15 for cash and waits for Sale complete. */
+/** Sells Galaxy A15 for cash and waits for Sale Complete. */
 async function sell(page: Page) {
   await go(page, '/sell');
   await page.getByTestId('sell-tile').filter({ hasText: 'Galaxy A15' }).click();
@@ -53,32 +53,32 @@ async function sell(page: Page) {
 
 async function answerYes(page: Page) {
   for (const q of [
-    'Did the ruler fit on one line?',
-    'Is the Urdu line readable?',
-    'Did the paper cut and the drawer open?',
+    'Did The Ruler Fit On One Line?',
+    'Is The Urdu Line Readable?',
+    'Did The Paper Cut And The Drawer Open?',
   ])
     await page.getByRole('group', { name: q }).getByLabel('Yes').check();
 }
 
 test.describe('Printer (T-020)', () => {
-  test('wizard: 80 mm over USB, test page fits 48 characters; sales print with the drawer kick; reprint', async ({
+  test('wizard: 80 mm over USB, test page fits 48 Characters; sales print with the drawer kick; reprint', async ({
     page,
   }) => {
     await start(page);
     await expect(page.getByTestId('printer-summary')).toHaveText(
-      'No printer set up on this device.',
+      'No Printer Set Up On This Device.',
     );
-    await page.getByRole('button', { name: 'Set up printer' }).click();
-    await expect(page.getByLabel('80 mm (recommended)')).toBeChecked();
+    await page.getByRole('button', { name: 'Set Up Printer' }).click();
+    await expect(page.getByLabel('80 mm (Recommended)')).toBeChecked();
     await page.getByRole('button', { name: 'Next' }).click();
-    await page.getByRole('button', { name: 'Connect printer' }).click();
+    await page.getByRole('button', { name: 'Connect Printer' }).click();
     await expect(page.getByTestId('printer-device')).toHaveText(
       'Connected: POS-80',
     );
     await page.getByRole('button', { name: 'Next' }).click();
-    await page.getByRole('button', { name: 'Test print' }).click();
+    await page.getByRole('button', { name: 'Test Print' }).click();
     await expect(
-      page.getByText('Test page sent to the printer.'),
+      page.getByText('Test Page Sent To The Printer.'),
     ).toBeVisible();
     const test1 = await printedText(page, 'usb');
     expect(test1).toContain('BIKRI TEST PRINT');
@@ -90,9 +90,9 @@ test.describe('Printer (T-020)', () => {
       ),
     ).toEqual([]);
     await answerYes(page);
-    await page.getByRole('button', { name: 'Save printer' }).click();
+    await page.getByRole('button', { name: 'Save Printer' }).click();
     await expect(page.getByTestId('printer-summary')).toHaveText(
-      'POS-80 · 80 mm · 48 characters',
+      'POS-80 · 80 mm · 48 Characters',
     );
     await expectNoHorizontalScroll(page);
 
@@ -127,13 +127,13 @@ test.describe('Printer (T-020)', () => {
       .filter({ hasText: 'Galaxy A15' })
       .click();
     await page.keyboard.press('F8');
-    await page.getByLabel('Print receipt').uncheck();
+    await page.getByLabel('Print Receipt').uncheck();
     await page.getByTestId('pay-done').click();
     await expect.poll(() => printedText(page, 'usb')).toContain(DRAWER_PIN2);
     await page.evaluate(() => {
       (window as unknown as { __printed: unknown[] }).__printed.length = 0;
     });
-    await page.getByRole('button', { name: 'Print receipt' }).click();
+    await page.getByRole('button', { name: 'Print Receipt' }).click();
     await page.getByTestId('thermal-preview-print').click();
     await expect(page.getByTestId('print-status')).toHaveText('Printed');
     const receipt = await printedText(page, 'usb');
@@ -141,7 +141,7 @@ test.describe('Printer (T-020)', () => {
     expect(receipt).not.toContain('REPRINT');
     expect(receipt).not.toContain(DRAWER_PIN2);
     await expect(
-      page.getByRole('button', { name: 'Print again' }),
+      page.getByRole('button', { name: 'Print Again' }),
     ).toBeVisible();
   });
 
@@ -164,7 +164,7 @@ test.describe('Printer (T-020)', () => {
     );
     await sell(page);
     const print = page.getByRole('button', {
-      name: 'Print receipt',
+      name: 'Print Receipt',
       exact: true,
     });
     for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -179,7 +179,7 @@ test.describe('Printer (T-020)', () => {
         )
         .toBe(attempt);
       await expect(page.getByTestId('print-status')).toHaveText(
-        'Sent to print dialog',
+        'Sent To Print Dialog',
       );
     }
     const jobs = await idbAll<{
@@ -193,68 +193,68 @@ test.describe('Printer (T-020)', () => {
         completed_via: 'system_dialog',
         reprint: false,
       });
-    await expect(page.getByRole('button', { name: 'Print again' })).toHaveCount(
+    await expect(page.getByRole('button', { name: 'Print Again' })).toHaveCount(
       0,
     );
     await page.keyboard.press('Escape');
     await go(page, '/settings/printer');
     await expect(page.getByTestId('print-job').first()).toContainText(
-      'Sent to print dialog',
+      'Sent To Print Dialog',
     );
   });
 
-  test('wizard: 58 mm over Serial fits 32 characters; "ruler did not fit" offers 42 characters on 80 mm', async ({
+  test('wizard: 58 mm over Serial fits 32 characters; "ruler did not fit" offers 42 Characters on 80 mm', async ({
     page,
   }) => {
     await start(page);
-    await page.getByRole('button', { name: 'Set up printer' }).click();
+    await page.getByRole('button', { name: 'Set Up Printer' }).click();
     await page.getByLabel('58 mm').check();
     await page.getByRole('button', { name: 'Next' }).click();
-    await page.getByLabel('Serial / COM port').check();
-    await page.getByRole('button', { name: 'Choose port' }).click();
-    await expect(page.getByTestId('printer-device')).toHaveText('Port chosen');
+    await page.getByLabel('Serial / COM Port').check();
+    await page.getByRole('button', { name: 'Choose Port' }).click();
+    await expect(page.getByTestId('printer-device')).toHaveText('Port Chosen');
     await page.getByRole('button', { name: 'Next' }).click();
-    await page.getByRole('button', { name: 'Test print' }).click();
+    await page.getByRole('button', { name: 'Test Print' }).click();
     await expect(
-      page.getByText('Test page sent to the printer.'),
+      page.getByText('Test Page Sent To The Printer.'),
     ).toBeVisible();
     const text = await printedText(page, 'serial');
     expect(text).toContain(ruler(32));
     expect(text).not.toContain(ruler(33));
     await page
-      .getByRole('group', { name: 'Did the ruler fit on one line?' })
+      .getByRole('group', { name: 'Did The Ruler Fit On One Line?' })
       .getByLabel('No')
       .check();
     await expect(
-      page.getByRole('button', { name: /Use 42 characters/ }),
+      page.getByRole('button', { name: /Use 42 Characters/ }),
     ).toHaveCount(0);
     await answerYes(page);
-    await page.getByRole('button', { name: 'Save printer' }).click();
+    await page.getByRole('button', { name: 'Save Printer' }).click();
     await expect(page.getByTestId('printer-summary')).toHaveText(
-      'Serial / COM port · 58 mm · 32 characters',
+      'Serial / COM Port · 58 mm · 32 Characters',
     );
     await sell(page);
     await expect(page.getByTestId('print-status')).toHaveText('Printed');
     expect(await printedText(page, 'serial')).toContain('SALE RECEIPT');
 
-    // 80 mm: a ruler that wraps offers 42 characters / 512 dots.
+    // 80 mm: a ruler that wraps offers 42 Characters / 512 dots.
     await go(page, '/settings/printer');
-    await page.getByRole('button', { name: 'Set up printer' }).click();
-    await page.getByLabel('80 mm (recommended)').check();
+    await page.getByRole('button', { name: 'Set Up Printer' }).click();
+    await page.getByLabel('80 mm (Recommended)').check();
     await page.getByRole('button', { name: 'Next' }).click();
     await page.getByRole('button', { name: 'Next' }).click();
-    await page.getByRole('button', { name: 'Test print' }).click();
+    await page.getByRole('button', { name: 'Test Print' }).click();
     await page
-      .getByRole('group', { name: 'Did the ruler fit on one line?' })
+      .getByRole('group', { name: 'Did The Ruler Fit On One Line?' })
       .getByLabel('No')
       .check();
-    await page.getByRole('button', { name: /Use 42 characters/ }).click();
-    await page.getByRole('button', { name: 'Test print' }).click();
+    await page.getByRole('button', { name: /Use 42 Characters/ }).click();
+    await page.getByRole('button', { name: 'Test Print' }).click();
     await expect.poll(() => printedText(page, 'serial')).toContain(ruler(42));
     await answerYes(page);
-    await page.getByRole('button', { name: 'Save printer' }).click();
+    await page.getByRole('button', { name: 'Save Printer' }).click();
     await expect(page.getByTestId('printer-summary')).toHaveText(
-      'Serial / COM port · 80 mm · 42 characters',
+      'Serial / COM Port · 80 mm · 42 Characters',
     );
   });
 
@@ -262,26 +262,26 @@ test.describe('Printer (T-020)', () => {
     page,
   }) => {
     await start(page);
-    await page.getByRole('button', { name: 'Set up printer' }).click();
-    await page.getByLabel('80 mm (recommended)').check();
-    await page.getByLabel('32 characters (48 mm print)').check();
+    await page.getByRole('button', { name: 'Set Up Printer' }).click();
+    await page.getByLabel('80 mm (Recommended)').check();
+    await page.getByLabel('32 Characters (48 mm Print)').check();
     await expect(
       page.getByText(
-        'The printer is set narrower than the paper. Bikri will print 48 mm wide and centre it on the 80 mm paper.',
+        'The Printer Is Set Narrower Than The Paper. Bikri Will Print 48 mm Wide And Centre It On The 80 mm Paper.',
       ),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Next' }).click();
-    await page.getByRole('button', { name: 'Connect printer' }).click();
+    await page.getByRole('button', { name: 'Connect Printer' }).click();
     await page.getByRole('button', { name: 'Next' }).click();
-    await page.getByRole('button', { name: 'Test print' }).click();
+    await page.getByRole('button', { name: 'Test Print' }).click();
     await expect(
-      page.getByText('Test page sent to the printer.'),
+      page.getByText('Test Page Sent To The Printer.'),
     ).toBeVisible();
     await expect.poll(() => printedText(page, 'usb')).toContain(ruler(32));
     await answerYes(page);
-    await page.getByRole('button', { name: 'Save printer' }).click();
+    await page.getByRole('button', { name: 'Save Printer' }).click();
     await expect(page.getByTestId('printer-summary')).toHaveText(
-      'POS-80 · 80 mm paper · 48 mm print · 32 characters',
+      'POS-80 · 80 mm Paper · 48 mm Print · 32 Characters',
     );
   });
 
@@ -289,30 +289,30 @@ test.describe('Printer (T-020)', () => {
     page,
   }) => {
     await start(page);
-    await page.getByRole('button', { name: 'Set up printer' }).click();
-    await page.getByLabel('80 mm (recommended)').check();
-    await page.getByLabel('24 characters (36 mm print)').check();
+    await page.getByRole('button', { name: 'Set Up Printer' }).click();
+    await page.getByLabel('80 mm (Recommended)').check();
+    await page.getByLabel('24 Characters (36 mm Print)').check();
     await expect(
       page.getByText(
-        'The printer is set narrower than the paper. Bikri will print 36 mm wide and centre it on the 80 mm paper.',
+        'The Printer Is Set Narrower Than The Paper. Bikri Will Print 36 mm Wide And Centre It On The 80 mm Paper.',
       ),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Next' }).click();
-    await page.getByRole('button', { name: 'Connect printer' }).click();
+    await page.getByRole('button', { name: 'Connect Printer' }).click();
     await page.getByRole('button', { name: 'Next' }).click();
-    await page.getByRole('button', { name: 'Test print' }).click();
+    await page.getByRole('button', { name: 'Test Print' }).click();
     await expect(
-      page.getByText('Test page sent to the printer.'),
+      page.getByText('Test Page Sent To The Printer.'),
     ).toBeVisible();
     await expect.poll(() => printedText(page, 'usb')).toContain(ruler(24));
     await answerYes(page);
-    await page.getByRole('button', { name: 'Save printer' }).click();
+    await page.getByRole('button', { name: 'Save Printer' }).click();
     await expect(page.getByTestId('printer-summary')).toHaveText(
-      'POS-80 · 80 mm paper · 36 mm print · 24 characters',
+      'POS-80 · 80 mm Paper · 36 mm Print · 24 Characters',
     );
   });
 
-  test('screens/06 AC 6: cable pulled before Done — sale saved, "Print failed — Retry", job in Recent prints', async ({
+  test('screens/06 AC 6: cable pulled before Done — sale saved, "Print Failed — Retry", job in Recent Prints', async ({
     page,
   }) => {
     await start(page, '/bikri/sell');
@@ -325,13 +325,13 @@ test.describe('Printer (T-020)', () => {
     }, USB_PRINTER);
     await sell(page);
     await expect(page.getByTestId('sale-saved')).toHaveText(
-      'Sale saved · A-A-1',
+      'Sale Saved · A-A-1',
     );
     await expect(
-      page.getByText("Receipt didn't print — printer not connected"),
+      page.getByText("Receipt Didn't Print — Printer Not Connected"),
     ).toBeVisible();
     await expect(page.getByTestId('print-status')).toContainText(
-      'Print failed',
+      'Print Failed',
     );
     expect(await idbAll(page, 'sales')).toHaveLength(1);
     await page.evaluate(() => {
@@ -340,7 +340,7 @@ test.describe('Printer (T-020)', () => {
       ).__printerUnplugged = false;
     });
     await page
-      .getByRole('button', { name: 'Retry print', exact: true })
+      .getByRole('button', { name: 'Retry Print', exact: true })
       .click();
     await expect(page.getByTestId('print-status')).toHaveText('Printed');
     expect(await printedText(page)).toContain('SALE RECEIPT');
@@ -365,9 +365,9 @@ test.describe('Printer (T-020)', () => {
     await page.reload();
     const job = page.getByTestId('print-job').filter({ hasText: 'Waiting' });
     await expect(job).toHaveCount(1);
-    await job.getByRole('button', { name: 'Cancel print' }).click();
+    await job.getByRole('button', { name: 'Cancel Print' }).click();
     await expect(job).toHaveCount(0);
-    await expect(page.getByText('Print cancelled.')).toBeVisible();
+    await expect(page.getByText('Print Cancelled.')).toBeVisible();
   });
 
   test('failed print jobs can be cancelled from the queue', async ({
@@ -384,12 +384,12 @@ test.describe('Printer (T-020)', () => {
     await page.reload();
     const job = page
       .getByTestId('print-job')
-      .filter({ hasText: 'printer is out of paper' });
+      .filter({ hasText: 'Printer Is Out Of Paper' });
     await expect(job).toHaveCount(1);
     await expect(job.getByRole('button', { name: 'Retry' })).toBeVisible();
-    await job.getByRole('button', { name: 'Cancel print' }).click();
+    await job.getByRole('button', { name: 'Cancel Print' }).click();
     await expect(job).toHaveCount(0);
-    await expect(page.getByText('Print cancelled.')).toBeVisible();
+    await expect(page.getByText('Print Cancelled.')).toBeVisible();
     expect(await idbAll(page, 'print_jobs')).toHaveLength(0);
   });
 
@@ -402,22 +402,22 @@ test.describe('Printer (T-020)', () => {
       await window.__bikriTest?.setKv('printer', printer);
     }, USB_PRINTER);
     await page.keyboard.press('F9');
-    await expect(page.getByText('Drawer opened.')).toBeVisible();
+    await expect(page.getByText('Drawer Opened.')).toBeVisible();
     expect(await printedText(page)).toContain(DRAWER_PIN2);
     const audit = await idbAll<{ action: string }>(page, 'audit_log');
     expect(audit.filter((a) => a.action === 'drawer_open')).toHaveLength(1);
     await page.evaluate(() => window.__bikriTest?.unlockAs('cashier', 'Sana'));
     await page.keyboard.press('F9');
     await expect(
-      page.getByText("You don't have permission to open the drawer."),
+      page.getByText("You Don't Have Permission To Open The Drawer."),
     ).toBeVisible();
     // Cashiers see the printer but cannot change it.
     await go(page, '/settings/printer');
     await expect(
-      page.getByText('Ask the owner or a manager to change the printer.'),
+      page.getByText('Ask The Owner Or A Manager To Change The Printer.'),
     ).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Set up printer' }),
+      page.getByRole('button', { name: 'Set Up Printer' }),
     ).toHaveCount(0);
   });
 
@@ -500,24 +500,24 @@ test.describe('Print service agent (docs/14)', () => {
     });
 
     await openReadyShop(page, '/bikri/settings/printer');
-    await page.getByRole('button', { name: 'Set up printer' }).click();
-    await page.getByLabel('80 mm (recommended)').check();
+    await page.getByRole('button', { name: 'Set Up Printer' }).click();
+    await page.getByLabel('80 mm (Recommended)').check();
     await page.getByRole('button', { name: 'Next' }).click();
     await page
-      .getByRole('radio', { name: /Print service \(recommended\)/ })
+      .getByRole('radio', { name: /Print Service \(Recommended\)/ })
       .check();
-    await expect(page.getByLabel('Pairing code')).toHaveValue('123456');
+    await expect(page.getByLabel('Pairing Code')).toHaveValue('123456');
     await page.getByRole('button', { name: 'Pair', exact: true }).click();
     await expect(page.getByTestId('agent-printer')).toHaveValue(
       'BIXOLON SRP-350III',
     );
     await expect(
-      page.getByRole('radio', { name: /^POS \(drawer and cut\)/ }),
+      page.getByRole('radio', { name: /^POS \(Drawer And Cut\)/ }),
     ).toBeChecked();
     await page.getByRole('button', { name: 'Next' }).click();
-    await page.getByRole('button', { name: 'Test print' }).click();
+    await page.getByRole('button', { name: 'Test Print' }).click();
     await expect(
-      page.getByText('Test page sent to the printer.'),
+      page.getByText('Test Page Sent To The Printer.'),
     ).toBeVisible();
     expect(lastJob).toMatchObject({
       printer: 'BIXOLON SRP-350III',
@@ -527,9 +527,9 @@ test.describe('Print service agent (docs/14)', () => {
       copies: 1,
     });
     await answerYes(page);
-    await page.getByRole('button', { name: 'Save printer' }).click();
+    await page.getByRole('button', { name: 'Save Printer' }).click();
     await expect(page.getByTestId('printer-summary')).toHaveText(
-      'BIXOLON SRP-350III · 80 mm · 48 characters',
+      'BIXOLON SRP-350III · 80 mm · 48 Characters',
     );
   });
 });
@@ -589,22 +589,22 @@ test.describe('Print service agent compatibility mode (docs/14)', () => {
     });
 
     await openReadyShop(page, '/bikri/settings/printer');
-    await page.getByRole('button', { name: 'Set up printer' }).click();
-    await page.getByLabel('80 mm (recommended)').check();
+    await page.getByRole('button', { name: 'Set Up Printer' }).click();
+    await page.getByLabel('80 mm (Recommended)').check();
     await page.getByRole('button', { name: 'Next' }).click();
     await page
-      .getByRole('radio', { name: /Print service \(recommended\)/ })
+      .getByRole('radio', { name: /Print Service \(Recommended\)/ })
       .check();
-    await page.getByLabel('Pairing code').fill('123456');
+    await page.getByLabel('Pairing Code').fill('123456');
     await page.getByRole('button', { name: 'Pair', exact: true }).click();
     await expect(page.getByTestId('agent-printer')).toHaveValue(
       'BIXOLON SRP-350III',
     );
     await page.getByRole('radio', { name: /^Compatibility/ }).check();
     await page.getByRole('button', { name: 'Next' }).click();
-    await page.getByRole('button', { name: 'Test print' }).click();
+    await page.getByRole('button', { name: 'Test Print' }).click();
     await expect(
-      page.getByText('Test page sent to the printer.'),
+      page.getByText('Test Page Sent To The Printer.'),
     ).toBeVisible();
     const job = lastJob as Record<string, unknown> | null;
     expect(job?.printer).toBe('BIXOLON SRP-350III');
@@ -625,22 +625,22 @@ test.describe('Print service agent install links (docs/14)', () => {
     );
     await page.route('**/v1/**', (route) => route.abort());
     await openReadyShop(page, '/bikri/settings/printer');
-    await page.getByRole('button', { name: 'Set up printer' }).click();
+    await page.getByRole('button', { name: 'Set Up Printer' }).click();
     await page.getByRole('button', { name: 'Next' }).click();
     await page
-      .getByRole('radio', { name: /Print service \(recommended\)/ })
+      .getByRole('radio', { name: /Print Service \(Recommended\)/ })
       .check();
     await expect(
-      page.getByText('Print service not found on this computer.'),
+      page.getByText('Print Service Not Found On This Computer.'),
     ).toBeVisible();
     await expect(
-      page.getByRole('link', { name: 'Windows 10/11 (installer)' }),
+      page.getByRole('link', { name: 'Windows 10/11 (Installer)' }),
     ).toHaveAttribute(
       'href',
       'https://github.com/AlgoVyn/bikri/releases/download/print-agent-v0.1.14/bikri-print-agent-setup.exe',
     );
     await expect(
-      page.getByRole('link', { name: 'SHA-256 checksums' }),
+      page.getByRole('link', { name: 'SHA-256 Checksums' }),
     ).toBeVisible();
     await expectNoHorizontalScroll(page);
   });
@@ -706,19 +706,19 @@ test.describe('A4 print agent (D-331)', () => {
     });
 
     await openReadyShop(page, '/bikri/settings/printer');
-    await page.getByRole('button', { name: 'A4 office printer' }).click();
-    await page.getByRole('button', { name: 'Set up print agent' }).click();
-    await expect(page.getByLabel('Pairing code')).toHaveValue('123456');
+    await page.getByRole('button', { name: 'A4 Office Printer' }).click();
+    await page.getByRole('button', { name: 'Set Up Print Agent' }).click();
+    await expect(page.getByLabel('Pairing Code')).toHaveValue('123456');
     await page.getByRole('button', { name: 'Pair', exact: true }).click();
     await expect(page.getByTestId('agent-printer')).toHaveValue('Office A4');
-    await page.getByRole('button', { name: 'Save printer' }).click();
+    await page.getByRole('button', { name: 'Save Printer' }).click();
     await expect(page.getByTestId('printer-summary')).toHaveText(
-      'A4 invoice · Office A4',
+      'A4 Invoice · Office A4',
     );
-    await page.getByRole('button', { name: 'Test A4 invoice' }).click();
-    const preview = page.getByRole('dialog', { name: 'A4 invoice' });
+    await page.getByRole('button', { name: 'Test A4 Invoice' }).click();
+    const preview = page.getByRole('dialog', { name: 'A4 Invoice' });
     await expect(
-      preview.getByRole('img', { name: 'A4 invoice' }),
+      preview.getByRole('img', { name: 'A4 Invoice' }),
     ).toBeVisible();
     await preview.getByRole('button', { name: 'Print', exact: true }).click();
     await expect.poll(() => jobs.length).toBeGreaterThan(0);

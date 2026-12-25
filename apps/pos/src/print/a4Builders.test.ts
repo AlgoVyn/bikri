@@ -124,7 +124,7 @@ describe('Option B A4 builders', () => {
     await completeSale(fx.db, input, fx.ctx, NOW);
     const doc = await saleA4Document(fx.db, input.saleId);
     expect(doc?.box?.rows.map((row) => row.label)).toContain(
-      'Credit (on ledger)',
+      'Credit (On Ledger)',
     );
     expect(JSON.stringify(doc)).not.toContain('Udhaar (on khata)');
     expect(JSON.stringify(doc)).not.toContain('Khata balance');
@@ -269,14 +269,14 @@ describe('Option B A4 builders', () => {
     });
     expect(doc?.totals.map((row) => row.label)).toEqual([
       'Subtotal',
-      'Other charges',
+      'Other Charges',
     ]);
     expect(doc?.box?.rows.map((row) => row.value)).toEqual([
       'Rs 1,000',
       'Rs 3,500',
     ]);
 
-    // Linked returns appear under a bold heading and keep their refund amount.
+    // Linked Returns appear under a bold heading and keep their refund amount.
     await fx.db.supplier_returns.put({
       id: 'delivery-return-a4',
       supplier_id: supplier.id,
@@ -377,7 +377,7 @@ describe('Option B A4 builders', () => {
     expect(hidden?.lines[0]?.components).toBeUndefined();
   });
 
-  it('hides bundle components on A4 quotations and refunds when the shop turns them off', async () => {
+  it('hides bundle components on A4 Quotations and refunds when the shop turns them off', async () => {
     const fx = await shopWithStock('a4-bundle-hidden');
     await addShop(fx.db, { show_bundle_items: 0 });
     const ctx = await ledgerContext(fx.db, 'st-1');
@@ -510,7 +510,7 @@ describe('A4 logo-only header', () => {
         receiptFooter: '',
         showPaymentDetails: true,
         showCashierOnReceipt: true,
-        taxLabel: 'Sales tax',
+        taxLabel: 'Sales Tax',
         numberGrouping: 'intl',
         ntn: '',
         strn: '',
@@ -544,7 +544,7 @@ describe('A4 logo-only header', () => {
         receiptFooter: '',
         showPaymentDetails: true,
         showCashierOnReceipt: true,
-        taxLabel: 'Sales tax',
+        taxLabel: 'Sales Tax',
         numberGrouping: 'intl',
         ntn: '',
         strn: '',
@@ -570,7 +570,7 @@ describe('A4 header option matrix', () => {
     receiptFooter: '',
     showPaymentDetails: true,
     showCashierOnReceipt: true,
-    taxLabel: 'Sales tax',
+    taxLabel: 'Sales Tax',
     numberGrouping: 'intl' as const,
     ntn: '',
     strn: '',

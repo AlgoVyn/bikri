@@ -26,30 +26,30 @@ test('a bill line opens a product peek and returns to the bill', async ({
     }
     await expect(page.getByTestId('bill-status')).toBeVisible();
     await page
-      .getByRole('link', { name: /Open product:/u })
+      .getByRole('link', { name: /Open Product:/u })
       .first()
       .click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText('Product reference');
+    await expect(dialog).toContainText('Product Reference');
     await expect(dialog).toContainText('From Bill');
     return dialog;
   };
 
   let dialog = await openPeek();
   if (phone) {
-    await dialog.getByRole('button', { name: /Back to Bill A-A-/u }).click();
+    await dialog.getByRole('button', { name: /Back To Bill A-A-/u }).click();
   } else {
     await dialog.getByRole('button', { name: 'Close' }).click();
   }
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('bill-status')).toBeVisible();
   await expect(
-    page.getByRole('link', { name: /Open product:/u }).first(),
+    page.getByRole('link', { name: /Open Product:/u }).first(),
   ).toBeFocused();
 
   dialog = await openPeek();
-  await dialog.getByRole('button', { name: 'Open full product' }).click();
+  await dialog.getByRole('button', { name: 'Open Full Product' }).click();
   await expect(page).toHaveURL(/\/bikri\/products\/[^/?]+$/u);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
@@ -60,7 +60,7 @@ test('a bill line opens a product peek and returns to the bill', async ({
     await expect(page.getByTestId('topbar-back')).toContainText(/Bill A-A-/u);
   } else {
     await expect(
-      page.getByRole('link', { name: /Back to Bill A-A-/u }).first(),
+      page.getByRole('link', { name: /Back To Bill A-A-/u }).first(),
     ).toBeVisible();
   }
 
@@ -70,7 +70,7 @@ test('a bill line opens a product peek and returns to the bill', async ({
     await topbarBack.click();
   } else {
     await page
-      .getByRole('link', { name: /Back to Bill A-A-/u })
+      .getByRole('link', { name: /Back To Bill A-A-/u })
       .first()
       .click();
   }
@@ -97,9 +97,9 @@ test('a bill customer opens a customer peek, then the ledger', async ({
     .getByRole('link', { name: 'Bilal', exact: true });
   await customerLink.click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Customer reference');
+  await expect(dialog).toContainText('Customer Reference');
   await expect(dialog).toContainText('12-A Gulberg III, Lahore');
-  await dialog.getByRole('button', { name: 'Open ledger' }).click();
+  await dialog.getByRole('button', { name: 'Open Ledger' }).click();
 
   await expect(page).toHaveURL(/\/bikri\/udhaar\//u);
   if (phone) {
@@ -107,7 +107,7 @@ test('a bill customer opens a customer peek, then the ledger', async ({
     await page.getByTestId('topbar-back').click();
   } else {
     await page
-      .getByRole('link', { name: /Back to Bill A-A-/u })
+      .getByRole('link', { name: /Back To Bill A-A-/u })
       .first()
       .click();
   }
@@ -124,7 +124,7 @@ test('double-clicking a record link opens only one peek entry', async ({
   });
   await page.getByRole('link', { name: /A-A-/u }).first().click();
   await page
-    .getByRole('link', { name: /Open product:/u })
+    .getByRole('link', { name: /Open Product:/u })
     .first()
     .evaluate((element) => {
       if (element instanceof HTMLElement) {
@@ -136,7 +136,7 @@ test('double-clicking a record link opens only one peek entry', async ({
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   if (phone) {
-    await dialog.getByRole('button', { name: /Back to Bill A-A-/u }).click();
+    await dialog.getByRole('button', { name: /Back To Bill A-A-/u }).click();
   } else {
     await dialog.getByRole('button', { name: 'Close' }).click();
   }
@@ -144,7 +144,7 @@ test('double-clicking a record link opens only one peek entry', async ({
   await expect(page.getByTestId('bill-status')).toBeVisible();
 });
 
-test('product peek shows more than 3 stock history entries, sold price, and Show older in EN and UR', async ({
+test('product peek shows more than 3 stock history entries, sold price, and Show Older in EN and UR', async ({
   page,
 }) => {
   await openReadyShop(page, '/bikri/sales');
@@ -218,22 +218,22 @@ test('product peek shows more than 3 stock history entries, sold price, and Show
   await expect(page.getByTestId('bill-status')).toBeVisible();
   await page
     .getByTestId('sales-detail')
-    .getByRole('link', { name: /Open product:/u })
+    .getByRole('link', { name: /Open Product:/u })
     .first()
     .click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(`Bill ${firstBill.invoice_no}`);
-  await expect(dialog).toContainText(/Sold at Rs /u);
-  await expect(dialog.getByText('Fix entry', { exact: true })).toHaveCount(9);
+  await expect(dialog).toContainText(/Sold At Rs /u);
+  await expect(dialog.getByText('Fix Entry', { exact: true })).toHaveCount(9);
 
-  const showOlder = dialog.getByRole('button', { name: 'Show older' });
+  const showOlder = dialog.getByRole('button', { name: 'Show Older' });
   await expect(showOlder).toBeVisible();
   await expectNoSeriousAxe(page);
   await expectNoHorizontalScroll(page);
 
   await showOlder.click();
-  await expect(dialog.getByText('Fix entry', { exact: true })).toHaveCount(
+  await expect(dialog.getByText('Fix Entry', { exact: true })).toHaveCount(
     extraCount,
   );
   await expect(showOlder).toHaveCount(0);
@@ -244,7 +244,7 @@ test('product peek shows more than 3 stock history entries, sold price, and Show
   await setLanguage(page, 'ur');
   await page
     .getByTestId('sales-detail')
-    .getByRole('link', { name: /مصنوع کھولیں:|Open product:/u })
+    .getByRole('link', { name: /مصنوع کھولیں:|Open Product:/u })
     .first()
     .click();
   const urDialog = page.getByRole('dialog');

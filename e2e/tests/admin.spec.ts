@@ -15,45 +15,45 @@ test('operator console: overview, new shop with a one-time code, read-only and r
   await page.goto('/bikri/admin');
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
   await expect(page).toHaveTitle('Bikri Operator Console');
-  await expect(page.getByText('Platform operator')).toBeVisible();
+  await expect(page.getByText('Platform Operator')).toBeVisible();
   // The console never opens a shop database or the PIN lock.
   await expect(page.getByTestId('lock-screen')).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Shops' }).click();
   await expect(page.getByRole('heading', { name: 'Shops' })).toBeVisible();
-  await page.getByRole('link', { name: 'New shop' }).first().click();
-  await expect(page.getByText('What happens next')).toBeVisible();
+  await page.getByRole('link', { name: 'New Shop' }).first().click();
+  await expect(page.getByText('What Happens Next')).toBeVisible();
   const slug = `ui-${Date.now().toString(36)}`;
-  await page.getByLabel('Display name').fill(`Console ${slug}`);
+  await page.getByLabel('Display Name').fill(`Console ${slug}`);
   await page.getByLabel('Slug').fill(slug);
   await expect(page.getByText('Available.')).toBeVisible();
-  await page.getByLabel('Owner email').fill(`${slug}@e2e.test`);
+  await page.getByLabel('Owner Email').fill(`${slug}@e2e.test`);
   await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByText('Pairing code — shown once')).toBeVisible();
+  await expect(page.getByText('Pairing Code — Shown Once')).toBeVisible();
   await expect(
-    page.getByRole('region', { name: 'Pairing code — shown once' }),
+    page.getByRole('region', { name: 'Pairing Code — Shown Once' }),
   ).toContainText(/[A-Z0-9]{4}-[A-Z0-9]{4}/);
 
   // The shop's page: make it read-only with a reason, then reactivate.
   await page.goto('/bikri/admin/tenants');
-  await page.getByLabel('Search shops').fill(slug);
+  await page.getByLabel('Search Shops').fill(slug);
   await page.getByRole('link', { name: `Console ${slug}` }).click();
   await expect(
     page.getByRole('heading', { name: `Console ${slug}` }),
   ).toBeVisible();
   await expect(page).toHaveTitle(`Console ${slug} — Bikri Operator Console`);
-  await page.getByRole('button', { name: 'Make read-only' }).click();
+  await page.getByRole('button', { name: 'Make Read-Only' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Reason').fill('Payment overdue (e2e)');
   await dialog.getByRole('button', { name: 'Confirm' }).click();
-  await expect(page.getByText(/Read-only since/)).toBeVisible();
+  await expect(page.getByText(/Read-Only Since/)).toBeVisible();
   await page.getByRole('button', { name: 'Reactivate' }).click();
   await page.getByRole('dialog').getByLabel('Reason').fill('Paid (e2e)');
   await page
     .getByRole('dialog')
     .getByRole('button', { name: 'Confirm' })
     .click();
-  await expect(page.getByText(/Active since/)).toBeVisible();
+  await expect(page.getByText(/Active Since/)).toBeVisible();
   await expect(page.getByText(/Payment overdue \(e2e\)/)).toBeVisible();
 });
 
@@ -105,7 +105,7 @@ test('operator rail compacts from the brand; the operator menu holds the account
   await page.getByTestId('admin-operator-menu').click();
   const panel = page.getByTestId('admin-operator-panel');
   await expect(panel).toContainText('operator@example.com');
-  await expect(panel).toContainText('Protected by Cloudflare Access');
+  await expect(panel).toContainText('Protected By Cloudflare Access');
   await expect(panel.getByRole('radio', { name: 'English' })).toBeChecked();
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
@@ -132,7 +132,7 @@ test('operator console has no serious axe violations', async ({ page }) => {
   await page.goto('/bikri/admin');
   await expect(page.getByTestId('admin-operator-menu')).toHaveAttribute(
     'title',
-    'Signed in as operator@example.com',
+    'Signed In As operator@example.com',
   );
 });
 
@@ -142,9 +142,9 @@ test('tenant header pluralizes devices and the file pickers are localized', asyn
 }) => {
   const shop = await createShop(request, `files-${Date.now()}@e2e.test`);
   await page.goto(`/bikri/admin/tenants/${shop.tenant.id}`);
-  await expect(page.getByText('0 devices')).toBeVisible();
+  await expect(page.getByText('0 Devices')).toBeVisible();
   await page.getByRole('tab', { name: 'Devices' }).click();
-  await expect(page.getByRole('button', { name: 'Choose file' })).toBeVisible();
-  await expect(page.getByText('No file chosen')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Choose File' })).toBeVisible();
+  await expect(page.getByText('No File Chosen')).toBeVisible();
   await expect(page.locator('input[type="file"]')).toHaveClass(/sr-only/u);
 });

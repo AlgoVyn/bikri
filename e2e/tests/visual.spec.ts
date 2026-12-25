@@ -158,7 +158,7 @@ test.describe('deterministic visual snapshots', () => {
       await shot('home', [
         // Both the section label and the calendar date change with the run.
         page.locator('main header p'),
-        page.getByText(/Last bill/),
+        page.getByText(/Last Bill/),
         page.locator('section[aria-labelledby="recent-heading"] bdi'),
       ]);
 
@@ -168,7 +168,7 @@ test.describe('deterministic visual snapshots', () => {
 
       await page.locator('[data-testid="sell-tile"]').first().click();
       if (viewport.width === 390) {
-        await page.getByRole('button', { name: /View cart/ }).click();
+        await page.getByRole('button', { name: /View Cart/ }).click();
       }
       await page.getByRole('button', { name: 'Sell', exact: true }).click();
       await page.waitForTimeout(250);

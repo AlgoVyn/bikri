@@ -10,6 +10,7 @@ import {
   type ItemLayout,
   layOut,
   lineNeedsRtl,
+  PROPORTIONAL_DOUBLE_HEIGHT_SCALE,
   prepareLogoColor,
   type RasterSource,
   RECEIPT_FONT_WIDTH_FACTOR,
@@ -78,7 +79,14 @@ export function receiptRows(blocks: Block[], options: ImageOptions): Row[] {
         }
         const size = c.size ?? 'normal';
         const rtl = lineNeedsRtl(c.text);
-        const scale = size === 'small' ? 0.75 : size === 'normal' ? 1 : 2;
+        const scale =
+          size === 'small'
+            ? 0.75
+            : size === 'normal'
+              ? 1
+              : size === 'double'
+                ? 2
+                : PROPORTIONAL_DOUBLE_HEIGHT_SCALE;
         rows.push({
           kind: 'text',
           text: c.text,
@@ -222,7 +230,14 @@ export async function renderReceiptCanvas(
     } else if (row.kind === 'text') {
       const rtl = lineNeedsRtl(row.text);
       const px =
-        font * (row.size === 'small' ? 0.75 : row.size === 'double' ? 2 : 1);
+        font *
+        (row.size === 'small'
+          ? 0.75
+          : row.size === 'normal'
+            ? 1
+            : row.size === 'double'
+              ? 2
+              : PROPORTIONAL_DOUBLE_HEIGHT_SCALE);
       const drawCell = (
         value: string,
         cellX: number,
@@ -234,11 +249,7 @@ export async function renderReceiptCanvas(
         ctx.font = `${row.bold ? 700 : cellRtl ? 400 : 500} ${px}px ${cellRtl ? URDU : SANS}`;
         ctx.direction = cellRtl ? 'rtl' : 'ltr';
         ctx.textAlign = cellAlign;
-        if (row.size === 'double-height') {
-          ctx.translate(0, y);
-          ctx.scale(1, 2);
-          ctx.fillText(value, cellX, 0, maxWidth);
-        } else ctx.fillText(value, cellX, y, maxWidth);
+        ctx.fillText(value, cellX, y, maxWidth);
         ctx.restore();
       };
       if (row.cells !== undefined && row.cells.length > 0) {
@@ -276,11 +287,7 @@ export async function renderReceiptCanvas(
               : leftPad;
         // Keep deliberate indentation and let the canvas condense an over-wide
         // line instead of clipping it at the paper edge.
-        if (row.size === 'double-height') {
-          ctx.translate(0, y);
-          ctx.scale(1, 2);
-          ctx.fillText(row.text, x, 0, Math.max(1, options.dots));
-        } else ctx.fillText(row.text, x, y, Math.max(1, options.dots));
+        ctx.fillText(row.text, x, y, Math.max(1, options.dots));
         ctx.restore();
       }
     }

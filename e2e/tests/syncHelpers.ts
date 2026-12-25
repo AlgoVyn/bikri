@@ -49,11 +49,11 @@ export async function lastCode(
 export async function enrol(page: Page, code: string, name?: string) {
   await page.goto(`/bikri/enrol?code=${code}`);
   await expect(
-    page.getByRole('heading', { name: 'Connect this device to your shop' }),
+    page.getByRole('heading', { name: 'Connect This Device To Your Shop' }),
   ).toBeVisible();
   // ?code= pre-fills and is removed from the address bar (screens/02).
   await expect(page).not.toHaveURL(/code=/);
-  if (name) await page.getByLabel('Device name').fill(name);
+  if (name) await page.getByLabel('Device Name').fill(name);
   await page.getByRole('button', { name: 'Connect' }).click();
   // "Connected to <shop>" shows during the download, then the app reloads at the base path.
   await expect(page).not.toHaveURL(/\/enrol/, { timeout: 20_000 });

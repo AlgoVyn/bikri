@@ -16,7 +16,7 @@ export function saleBasicInput(): SaleReceiptInput {
       receiptFooter: 'Shukriya! Phir tashreef laiye.',
       showPaymentDetails: true,
       showCashierOnReceipt: true,
-      taxLabel: 'Sales tax',
+      taxLabel: 'Sales Tax',
       numberGrouping: 'intl',
       ntn: '',
       strn: '',

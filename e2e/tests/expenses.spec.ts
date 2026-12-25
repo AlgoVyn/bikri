@@ -23,16 +23,16 @@ async function addExpense(
   },
 ) {
   await page
-    .getByRole('button', { name: /New expense/ })
+    .getByRole('button', { name: /New Expense/ })
     .first()
     .click();
-  const d = dialog(page, 'New expense');
+  const d = dialog(page, 'New Expense');
   await d
     .getByRole('button', { name: input.category ?? 'Tea & snacks' })
     .click();
   await d.getByLabel('Amount').fill(input.amount);
-  if (input.payee) await d.getByLabel('Payee (optional)').fill(input.payee);
-  if (input.note) await d.getByLabel('Note (optional)').fill(input.note);
+  if (input.payee) await d.getByLabel('Payee (Optional)').fill(input.payee);
+  if (input.note) await d.getByLabel('Note (Optional)').fill(input.note);
   if (input.method) await d.getByRole('button', { name: input.method }).click();
   await d.getByRole('button', { name: 'Save' }).click();
   await expect(d).toHaveCount(0);
@@ -48,7 +48,7 @@ test.describe('Expenses (T-046)', () => {
       payee: 'Tea shop',
       note: 'Morning chai',
     });
-    await addExpense(page, { amount: '500', method: 'Bank/wallet' });
+    await addExpense(page, { amount: '500', method: 'Bank/Wallet' });
     await expect(
       page.getByTestId('expense-row').filter({ hasText: 'Tea shop' }),
     ).toContainText('Morning chai');
@@ -72,8 +72,8 @@ test.describe('Expenses (T-046)', () => {
     );
     expect(text).toContain('Tea shop');
 
-    await clickPageAction(page, 'Cash in / out');
-    const cash = dialog(page, 'Cash in / out');
+    await clickPageAction(page, 'Cash In / Out');
+    const cash = dialog(page, 'Cash In / Out');
     await cash.getByLabel('Amount').fill('500');
     await cash.getByLabel('Reason').fill('Change float from bank');
     await cash.getByRole('button', { name: 'Save' }).click();
@@ -91,7 +91,7 @@ test.describe('Expenses (T-046)', () => {
       .getByTestId('expense-row')
       .filter({ hasText: 'Tea shop' });
     await cashRow.getByRole('button', { name: 'Reverse' }).click();
-    const confirm = dialog(page, 'Reverse this expense?');
+    const confirm = dialog(page, 'Reverse This Expense?');
     await confirm.getByRole('button', { name: 'Reverse' }).click();
     await expect(page.getByText('Reversed').first()).toBeVisible();
     const all = await idbAll<{ reverses_id: string | null }>(page, 'expenses');
@@ -104,17 +104,17 @@ test.describe('Expenses (T-046)', () => {
     await openReadyShop(page, '/bikri/expenses');
     await page.evaluate(() => window.__bikriTest?.unlockAs('cashier'));
     await page
-      .getByRole('button', { name: /New expense/ })
+      .getByRole('button', { name: /New Expense/ })
       .first()
       .click();
-    const d = dialog(page, 'New expense');
+    const d = dialog(page, 'New Expense');
     await d.getByRole('button', { name: 'Rent' }).click();
     await d.getByLabel('Amount').fill('2500');
     await expect(
-      d.getByText('A cashier can record cash expenses up to Rs 2,000.'),
+      d.getByText('A Cashier Can Record Cash Expenses Up To Rs 2,000.'),
     ).toBeVisible();
     await expect(
-      d.getByRole('button', { name: 'Ask a manager' }),
+      d.getByRole('button', { name: 'Ask A Manager' }),
     ).toBeVisible();
     await expect(d.getByRole('button', { name: 'Save' })).toBeDisabled();
   });

@@ -15,13 +15,13 @@ async function addCable(page: Page): Promise<void> {
   await page.getByLabel('Name (English)').fill('Type-C cable 1 m white');
   await page.getByLabel('Brand').fill('Anker');
   await page.getByRole('button', { name: '+ New' }).click();
-  await page.getByLabel('New category name').fill('Cables');
+  await page.getByLabel('New Category Name').fill('Cables');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByLabel('Category', { exact: true })).toHaveValue(/.+/);
   await page.getByLabel('Barcode 1').fill('8901234567890');
-  await page.getByLabel('Sale price').fill('1499');
-  await page.getByLabel('Cost price').fill('1100');
-  await page.getByLabel('Opening stock').fill('20');
+  await page.getByLabel('Sale Price').fill('1499');
+  await page.getByLabel('Cost Price').fill('1100');
+  await page.getByLabel('Opening Stock').fill('20');
   await page.getByLabel('Warranty', { exact: true }).selectOption('30');
   await page.getByRole('button', { name: /^Save Ctrl\+S$|^Save$/ }).click();
   await expect(
@@ -34,12 +34,12 @@ test.describe('Products (T-014)', () => {
     page,
   }) => {
     await openReadyShop(page, '/bikri/products');
-    await expect(page.getByText('No products yet.')).toBeVisible();
+    await expect(page.getByText('No Products Yet.')).toBeVisible();
     await expectNoSeriousAxe(page);
     await addCable(page);
 
     // AC 1: on hand 20, avg = last = Rs 1,100.
-    await expect(page.getByTestId('detail-on-hand')).toContainText('20 pc');
+    await expect(page.getByTestId('detail-on-hand')).toContainText('20 Pc');
     await expect(page.getByTestId('detail-avg-cost')).toContainText('Rs 1,100');
     await expect(page.getByTestId('detail-last-cost')).toContainText(
       'Rs 1,100',
@@ -49,12 +49,12 @@ test.describe('Products (T-014)', () => {
     await expect(page.getByTestId('detail-stock-value')).toContainText(
       'Rs 22,000',
     );
-    // Stock history: balance after the latest row equals on hand.
+    // Stock History: balance after the latest row equals on hand.
     await expect(page.getByTestId('history-balance').first()).toHaveText('20');
     // The history is a table on desktop and a card list on phones.
     await expect(
       page
-        .getByText('Opening stock', { exact: true })
+        .getByText('Opening Stock', { exact: true })
         .filter({ visible: true }),
     ).toBeVisible();
     await expectNoSeriousAxe(page);
@@ -63,36 +63,36 @@ test.describe('Products (T-014)', () => {
     // AC 7: Duplicate keeps details, clears SKU, barcodes and opening stock.
     await page
       .getByTestId('product-actions')
-      .getByRole('button', { name: 'More actions' })
+      .getByRole('button', { name: 'More Actions' })
       .click();
     await page.getByRole('button', { name: 'Duplicate' }).click();
     const name = page.getByLabel('Name (English)');
     await expect(name).toHaveValue('Type-C cable 1 m white');
     await expect(name).toBeFocused();
     await expect(page.getByLabel('Brand')).toHaveValue('Anker');
-    await expect(page.getByLabel('Sale price')).toHaveValue('1,499');
-    await expect(page.getByLabel('Cost price')).toHaveValue('1,100');
+    await expect(page.getByLabel('Sale Price')).toHaveValue('1,499');
+    await expect(page.getByLabel('Cost Price')).toHaveValue('1,100');
     await expect(page.getByLabel('Warranty', { exact: true })).toHaveValue(
       '30',
     );
     await expect(page.getByLabel('SKU')).toHaveValue('');
     await expect(page.getByLabel('Barcode 1')).toHaveValue('');
-    await expect(page.getByLabel('Opening stock')).toHaveValue('');
+    await expect(page.getByLabel('Opening Stock')).toHaveValue('');
     await name.fill('Type-C cable 1 m black');
     await page.keyboard.press('Control+s');
     await expect(
       page.getByRole('heading', { name: 'Type-C cable 1 m black' }),
     ).toBeVisible();
-    await expect(page.getByText('No stock movements yet.')).toBeVisible();
+    await expect(page.getByText('No Stock Movements Yet.')).toBeVisible();
 
     // AC 2: the same barcode on another product is blocked with the owner's name.
     await page.goto('/bikri/products/new');
     await page.getByLabel('Name (English)').fill('Other cable');
     await page.getByLabel('Barcode 1').fill('8901234567890');
-    await page.getByLabel('Sale price').fill('500');
+    await page.getByLabel('Sale Price').fill('500');
     await page.getByRole('button', { name: /^Save/ }).last().click();
     await expect(
-      page.getByText('Already used by Type-C cable 1 m white'),
+      page.getByText('Already Used By Type-C cable 1 m white'),
     ).toBeVisible();
     await expect(page.getByLabel('Barcode 1')).toBeFocused();
     await page.keyboard.press('Escape');
@@ -100,11 +100,11 @@ test.describe('Products (T-014)', () => {
 
     // List: word search finds the variant; CSV has cost columns for the owner.
     await page.goto('/bikri/products');
-    await expect(page.getByText('2 products')).toBeVisible();
+    await expect(page.getByText('2 Products')).toBeVisible();
     await page
-      .getByLabel('Search products', { exact: true })
+      .getByLabel('Search Products', { exact: true })
       .fill('cable white');
-    await expect(page.getByText('1 product', { exact: true })).toBeVisible();
+    await expect(page.getByText('1 Product', { exact: true })).toBeVisible();
     const productRow = page.getByRole('link', {
       name: /Type-C cable 1 m white/,
     });
@@ -112,11 +112,11 @@ test.describe('Products (T-014)', () => {
     // The shared row body must keep the name, brand, price and stock cells.
     await expect(productRow).toContainText('Anker');
     await expect(productRow).toContainText('Rs 1,499');
-    await expect(productRow).toContainText('20 pc');
+    await expect(productRow).toContainText('20 Pc');
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       (async () => {
-        await page.getByRole('button', { name: 'More actions' }).click();
+        await page.getByRole('button', { name: 'More Actions' }).click();
         await page.getByRole('button', { name: 'Export CSV' }).click();
       })(),
     ]);
@@ -178,37 +178,37 @@ test.describe('Products (T-014)', () => {
     await openReadyShop(page, '/bikri/products');
     await addCable(page);
     await clickPageAction(page, 'Edit');
-    await page.getByRole('switch', { name: 'Track stock' }).click();
-    await expect(page.getByText(/Stock tracking will stop\./u)).toBeVisible();
+    await page.getByRole('switch', { name: 'Track Stock' }).click();
+    await expect(page.getByText(/Stock Tracking Will Stop\./u)).toBeVisible();
 
     // The save is blocked until the owner confirms the freeze.
     await page.getByRole('button', { name: /^Save/ }).last().click();
     await expect(
       page.getByRole('heading', {
-        name: 'Stop tracking stock for Type-C cable 1 m white?',
+        name: 'Stop Tracking Stock For Type-C cable 1 m white?',
       }),
     ).toBeVisible();
-    await expect(page.getByText(/Current stock: 20 pc\./u)).toBeVisible();
-    await page.getByRole('button', { name: 'Keep tracking' }).click();
+    await expect(page.getByText(/Current Stock: 20 Pc\./u)).toBeVisible();
+    await page.getByRole('button', { name: 'Keep Tracking' }).click();
     await expect(
       page.getByRole('heading', {
-        name: 'Stop tracking stock for Type-C cable 1 m white?',
+        name: 'Stop Tracking Stock For Type-C cable 1 m white?',
       }),
     ).toBeHidden();
     await expect(
-      page.getByRole('switch', { name: 'Track stock' }),
+      page.getByRole('switch', { name: 'Track Stock' }),
     ).toBeChecked();
 
-    await page.getByRole('switch', { name: 'Track stock' }).click();
+    await page.getByRole('switch', { name: 'Track Stock' }).click();
     await page.getByRole('button', { name: /^Save/ }).last().click();
-    await page.getByRole('button', { name: 'Turn off tracking' }).click();
+    await page.getByRole('button', { name: 'Turn Off Tracking' }).click();
     await expect(
       page.getByRole('heading', { name: 'Type-C cable 1 m white' }),
     ).toBeVisible();
     await expect(page.getByTestId('detail-on-hand')).toHaveCount(0);
     await expect(
       page
-        .getByText('Stock tracking turned off', { exact: true })
+        .getByText('Stock Tracking Turned Off', { exact: true })
         .filter({ visible: true }),
     ).toBeVisible();
     await expect(
@@ -280,13 +280,13 @@ test.describe('Products (T-014)', () => {
     await expect(
       page.getByRole('link', { name: /Type-C cable 1 m white/ }),
     ).toBeVisible();
-    await expect(page.getByText('Avg cost')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: /Add product/ })).toHaveCount(
+    await expect(page.getByText('Avg Cost')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Add Product/ })).toHaveCount(
       0,
     );
     // `export.data` is not a cashier permission; the whole actions menu is absent.
     await expect(
-      page.getByRole('button', { name: 'More actions' }),
+      page.getByRole('button', { name: 'More Actions' }),
     ).toHaveCount(0);
     await page.getByRole('link', { name: /Type-C cable 1 m white/ }).click();
     await expect(page.getByTestId('detail-price')).toContainText('Rs 1,499');
@@ -296,7 +296,7 @@ test.describe('Products (T-014)', () => {
     await expect(page.getByTestId('detail-stock-value')).toHaveCount(0);
     await expect(page.getByRole('link', { name: /Edit/ })).toHaveCount(0);
     await page.evaluate(() => window.__bikriTest?.navigate('/products/new'));
-    await expect(page.getByText("You don't have access")).toBeVisible();
+    await expect(page.getByText("You Don't Have Access")).toBeVisible();
     await expect(page).toHaveURL(/\/bikri\/products$/);
   });
 
@@ -305,25 +305,25 @@ test.describe('Products (T-014)', () => {
     context,
   }) => {
     await openReadyShop(page, '/bikri/products/categories');
-    await expect(page.getByText('No categories yet')).toBeVisible();
+    await expect(page.getByText('No Categories Yet')).toBeVisible();
     // Lazy route chunks come from the service-worker precache when offline.
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
     });
     await page.reload();
-    await expect(page.getByText('No categories yet')).toBeVisible();
+    await expect(page.getByText('No Categories Yet')).toBeVisible();
     await context.setOffline(true);
     for (const name of ['Chargers', 'Cables']) {
-      await page.getByLabel('New category').fill(name);
+      await page.getByLabel('New Category').fill(name);
       await page.getByRole('button', { name: 'Add', exact: true }).click();
-      await expect(page.getByLabel(`Name of ${name}`)).toBeVisible();
+      await expect(page.getByLabel(`Name Of ${name}`)).toBeVisible();
     }
-    await page.getByRole('button', { name: 'Move Cables up' }).click();
-    await expect(page.getByLabel('Name of Cables')).toBeVisible();
+    await page.getByRole('button', { name: 'Move Cables Up' }).click();
+    await expect(page.getByLabel('Name Of Cables')).toBeVisible();
     await expect
       .poll(() =>
         page
-          .locator('input[aria-label^="Name of"]')
+          .locator('input[aria-label^="Name Of"]')
           .evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value)),
       )
       .toEqual(['Cables', 'Chargers']);
@@ -334,7 +334,7 @@ test.describe('Products (T-014)', () => {
     await page
       .getByLabel('Category', { exact: true })
       .selectOption({ label: 'Chargers' });
-    await page.getByLabel('Sale price').fill('900');
+    await page.getByLabel('Sale Price').fill('900');
     await page.keyboard.press('Control+s');
     await expect(
       page.getByRole('heading', { name: 'Fast charger' }),
@@ -347,13 +347,13 @@ test.describe('Products (T-014)', () => {
       .getByRole('dialog')
       .getByRole('button', { name: 'Delete Chargers' })
       .click();
-    await expect(page.getByText('Move 1 product first')).toBeVisible();
+    await expect(page.getByText('Move 1 Product First')).toBeVisible();
     await page.getByRole('button', { name: 'Delete Cables' }).click();
     await page
       .getByRole('dialog')
       .getByRole('button', { name: 'Delete Cables' })
       .click();
-    await expect(page.getByLabel('Name of Cables')).toHaveCount(0);
+    await expect(page.getByLabel('Name Of Cables')).toHaveCount(0);
     await context.setOffline(false);
   });
 
@@ -369,8 +369,8 @@ test.describe('Products (T-014)', () => {
     const editUrl = page.url();
 
     await page.getByLabel('Name (English)').fill('Changed before leaving');
-    await page.getByRole('link', { name: 'Back to product' }).click();
-    const discard = page.getByRole('dialog', { name: 'Discard changes?' });
+    await page.getByRole('link', { name: 'Back To Product' }).click();
+    const discard = page.getByRole('dialog', { name: 'Discard Changes?' });
     await expect(discard).toBeVisible();
     await discard.getByRole('button', { name: 'Cancel' }).click();
     await expect(page).toHaveURL(editUrl);
@@ -378,7 +378,7 @@ test.describe('Products (T-014)', () => {
       'Changed before leaving',
     );
 
-    await page.getByRole('link', { name: 'Back to product' }).click();
+    await page.getByRole('link', { name: 'Back To Product' }).click();
     await discard.getByRole('button', { name: 'Discard' }).click();
     await expect(page).toHaveURL(detailUrl);
     await expect(
@@ -394,13 +394,13 @@ test.describe('Products (T-014)', () => {
     const detailUrl = page.url();
     await page
       .getByTestId('product-actions')
-      .getByRole('button', { name: 'More actions' })
+      .getByRole('button', { name: 'More Actions' })
       .click();
     await page.getByRole('button', { name: 'Duplicate' }).click();
     await expect(
-      page.getByRole('heading', { name: 'Add product' }),
+      page.getByRole('heading', { name: 'Add Product' }),
     ).toBeVisible();
-    await page.getByRole('link', { name: 'Back to product' }).click();
+    await page.getByRole('link', { name: 'Back To Product' }).click();
     await expect(page).toHaveURL(detailUrl);
   });
 
@@ -515,7 +515,7 @@ test.describe('Products (T-014)', () => {
       'Category',
       'Price',
       'Stock',
-      'Avg cost',
+      'Avg Cost',
       'Margin',
       'Sold',
     ]) {

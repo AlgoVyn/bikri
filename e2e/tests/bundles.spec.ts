@@ -135,7 +135,7 @@ async function takePayment(page: Page): Promise<void> {
 
 async function printReceipt(page: Page): Promise<string> {
   await page
-    .getByRole('button', { name: /Print receipt|رسید پرنٹ کریں/u })
+    .getByRole('button', { name: /Print Receipt|رسید پرنٹ کریں/u })
     .click();
   await expect(page.getByTestId('thermal-preview')).toBeVisible();
   await page.getByTestId('thermal-preview-print').click();
@@ -495,7 +495,7 @@ test.describe('Bundles (journeys 26–27)', () => {
         saleId,
       );
       await expect(page.getByTestId('bill-status')).toHaveText(
-        locale === 'ur' ? 'کچھ رقم واپس' : 'Part refunded',
+        locale === 'ur' ? 'کچھ رقم واپس' : 'Part Refunded',
       );
       const levelsAfterRefunds = new Map(
         (await idbAll<Row>(page, 'stock_levels')).map((level) => [

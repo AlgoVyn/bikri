@@ -112,7 +112,7 @@ describe('record a past sale (D-173)', () => {
     ).rejects.toBeInstanceOf(BackdateError);
   });
 
-  it('accepts a date older than 30 days (no cap)', async () => {
+  it('accepts a date older than 30 Days (no cap)', async () => {
     const { db } = await withCashier();
     const old = addDays(TODAY, -400);
     const { cartId } = await startBackdate(db, {

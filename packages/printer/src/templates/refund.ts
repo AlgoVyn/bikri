@@ -95,6 +95,7 @@ export function buildRefundReceipt(
       bold: true,
     });
   }
+  blocks.push({ t: 'rule', char: '-' });
   for (const line of input.lines) {
     if (line.bundle) {
       const showBundleItems = shop.showBundleItems !== false;

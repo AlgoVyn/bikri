@@ -17,10 +17,10 @@ async function openSuppliers(page: Page) {
 
 async function newSupplier(page: Page, name = 'Hall Road Traders') {
   await page
-    .getByRole('button', { name: /New supplier/ })
+    .getByRole('button', { name: /New Supplier/ })
     .first()
     .click();
-  const d = page.getByRole('dialog', { name: 'New supplier' });
+  const d = page.getByRole('dialog', { name: 'New Supplier' });
   await d.getByLabel('Name').fill(name);
   await d.getByLabel('Phone').fill('03001234567');
   await d.getByRole('button', { name: 'Save' }).click();
@@ -60,7 +60,7 @@ async function exportStatement(
   await action.filter({ visible: true }).click();
 }
 
-test.describe('Suppliers and deliveries (T-045)', () => {
+test.describe('Suppliers And Deliveries (T-045)', () => {
   test('every supplier column sorts in both directions', async ({
     page,
   }, testInfo) => {
@@ -78,7 +78,7 @@ test.describe('Suppliers and deliveries (T-045)', () => {
     });
     const header = page.getByTestId('suppliers-list-header');
     await expect(header).toBeVisible();
-    for (const column of ['Supplier', 'Balance', 'Last delivery']) {
+    for (const column of ['Supplier', 'Balance', 'Last Delivery']) {
       await expect(
         header.getByRole('button', { name: new RegExp(`^${column}`) }),
       ).toBeVisible();
@@ -117,14 +117,14 @@ test.describe('Suppliers and deliveries (T-045)', () => {
     await page.getByRole('link', { name: /Hall Road Traders/ }).click();
     await expect(page.getByTestId('supplier-balance')).toContainText('Settled');
 
-    await page.getByRole('link', { name: 'Record delivery' }).click();
-    await page.getByLabel('Supplier invoice no').fill('SUP-552');
-    await page.getByLabel('Add a product').fill('Phone X');
+    await page.getByRole('link', { name: 'Record Delivery' }).click();
+    await page.getByLabel('Supplier Invoice No').fill('SUP-552');
+    await page.getByLabel('Add A Product').fill('Phone X');
     await page
       .getByRole('button', { name: /Phone X/ })
       .first()
       .click();
-    await expect(page.getByTestId('delivery-line-count')).toHaveText('1 item');
+    await expect(page.getByTestId('delivery-line-count')).toHaveText('1 Item');
     await page.getByLabel('Qty').first().fill('5');
     await expect(
       page.getByTestId('delivery-line-qty').getByLabel('Qty'),
@@ -134,20 +134,20 @@ test.describe('Suppliers and deliveries (T-045)', () => {
       .getByLabel('Qty')
       .boundingBox();
     expect(qtyBox?.width ?? 0).toBeGreaterThan(45);
-    await page.getByLabel('Unit cost').first().fill('1200');
-    await page.getByLabel('Paid now').fill('5500');
+    await page.getByLabel('Unit Cost').first().fill('1200');
+    await page.getByLabel('Paid Now').fill('5500');
     await page.getByRole('button', { name: 'Cash' }).click();
-    await page.getByRole('button', { name: 'Save delivery' }).click();
+    await page.getByRole('button', { name: 'Save Delivery' }).click();
 
     // AC 5: the saved-delivery toast opens the label dialog with received copies.
-    await page.getByRole('button', { name: 'Print labels' }).click();
-    const labels = page.getByRole('dialog', { name: 'Print labels' });
+    await page.getByRole('button', { name: 'Print Labels' }).click();
+    const labels = page.getByRole('dialog', { name: 'Print Labels' });
     await expect(labels).toBeVisible();
     await expect(labels.getByLabel('Copies Phone X')).toHaveValue('5');
     await labels.getByRole('button', { name: 'Cancel' }).click();
 
     await page
-      .getByText(/Delivery #SUP-552, 1 item/)
+      .getByText(/Delivery #SUP-552, 1 Item/)
       .first()
       .click();
     const delivery = page.getByRole('dialog', { name: 'Delivery #SUP-552' });
@@ -156,7 +156,7 @@ test.describe('Suppliers and deliveries (T-045)', () => {
     await delivery.getByRole('button', { name: 'Share', exact: true }).click();
     const send = page.getByRole('dialog', { name: 'Share' });
     await expect(
-      send.getByRole('button', { name: 'Delivery slip PDF' }),
+      send.getByRole('button', { name: 'Delivery Slip PDF' }),
     ).toBeVisible();
     const [deliverySharePdf] = await Promise.all([
       page.waitForEvent('download'),
@@ -181,7 +181,7 @@ test.describe('Suppliers and deliveries (T-045)', () => {
       productId,
     );
     // The saved delivery already moved this till's stock; no sync round trip needed.
-    await expect(page.getByTestId('detail-on-hand')).toContainText('25 pc');
+    await expect(page.getByTestId('detail-on-hand')).toContainText('25 Pc');
     const deliveryLink = page
       .getByTestId('history-ref')
       .filter({ hasText: /^Delivery SUP-552/u })
@@ -189,9 +189,9 @@ test.describe('Suppliers and deliveries (T-045)', () => {
     await expect(deliveryLink).toBeVisible();
     await deliveryLink.click();
     const deliveryPeek = page.getByRole('dialog');
-    await expect(deliveryPeek).toContainText('Delivery reference');
+    await expect(deliveryPeek).toContainText('Delivery Reference');
     await expect(deliveryPeek).toContainText('SUP-552');
-    await deliveryPeek.getByRole('button', { name: 'Open delivery' }).click();
+    await deliveryPeek.getByRole('button', { name: 'Open Delivery' }).click();
     await expect(
       page.getByRole('dialog', { name: 'Delivery #SUP-552' }),
     ).toBeVisible();
@@ -201,7 +201,7 @@ test.describe('Suppliers and deliveries (T-045)', () => {
       .click();
 
     await expect(page.getByTestId('supplier-balance')).toContainText(
-      'You owe Rs 500',
+      'You Owe Rs 500',
     );
     const [product] = await idbAll<{
       id: string;
@@ -242,12 +242,12 @@ test.describe('Suppliers and deliveries (T-045)', () => {
       method: 'cash',
     });
 
-    await clickPageAction(page, 'Pay supplier');
-    const pay = page.getByRole('dialog', { name: 'Pay supplier' });
+    await clickPageAction(page, 'Pay Supplier');
+    const pay = page.getByRole('dialog', { name: 'Pay Supplier' });
     await expect(pay.getByLabel('Amount')).toHaveValue('500');
-    await pay.getByLabel('Reference (optional)').fill('TX-42');
+    await pay.getByLabel('Reference (Optional)').fill('TX-42');
     await pay.getByLabel('Note').fill('Bank slip 42');
-    await pay.getByRole('button', { name: 'Save payment' }).click();
+    await pay.getByRole('button', { name: 'Save Payment' }).click();
     await expect(pay).toHaveCount(0);
     await expect(page.getByTestId('supplier-balance')).toContainText('Settled');
     const detail = page.getByTestId('suppliers-detail');
@@ -256,9 +256,9 @@ test.describe('Suppliers and deliveries (T-045)', () => {
     await detail
       .getByRole('button', { name: 'Paid · Cash', exact: true })
       .click();
-    const paymentDialog = page.getByRole('dialog', { name: 'Payment details' });
+    const paymentDialog = page.getByRole('dialog', { name: 'Payment Details' });
     await expect(paymentDialog).toContainText(
-      'Payment paid to Hall Road Traders',
+      'Payment Paid To Hall Road Traders',
     );
     await expect(paymentDialog).toContainText('TX-42');
     await expect(paymentDialog).toContainText('Bank slip 42');
@@ -277,23 +277,23 @@ test.describe('Suppliers and deliveries (T-045)', () => {
       .getByRole('main')
       .getByRole('button', { name: 'More', exact: true })
       .click();
-    await page.getByRole('link', { name: 'Return to supplier' }).click();
+    await page.getByRole('link', { name: 'Return To Supplier' }).click();
     await expect(
-      page.getByRole('heading', { name: 'Return to supplier' }),
+      page.getByRole('heading', { name: 'Return To Supplier' }),
     ).toBeVisible();
-    await page.getByLabel('Linked delivery').selectOption({ index: 1 });
+    await page.getByLabel('Linked Delivery').selectOption({ index: 1 });
     const linkedQtyBox = await page
-      .getByLabel('Return qty Phone X')
+      .getByLabel('Return Qty Phone X')
       .boundingBox();
     expect(linkedQtyBox?.width ?? 0).toBeGreaterThan(120);
-    await page.getByLabel('Return qty Phone X').fill('2');
-    await expect(page.getByText('Total credit')).toBeVisible();
+    await page.getByLabel('Return Qty Phone X').fill('2');
+    await expect(page.getByText('Total Credit')).toBeVisible();
     await expect(page.getByText('Rs 2,400').first()).toBeVisible();
     await expect(
-      page.getByText(/The supplier owes you Rs 2,400/),
+      page.getByText(/The Supplier Owes You Rs 2,400/),
     ).toBeVisible();
-    await expect(page.getByLabel('Money received now')).toHaveValue('2,400');
-    await page.getByRole('button', { name: 'Save return' }).click();
+    await expect(page.getByLabel('Money Received Now')).toHaveValue('2,400');
+    await page.getByRole('button', { name: 'Save Return' }).click();
     await expect(page.getByTestId('supplier-balance')).toContainText('Settled');
     const returns = await idbAll<{ total: number; refund_received: number }>(
       page,
@@ -324,12 +324,12 @@ test.describe('Suppliers and deliveries (T-045)', () => {
 
     if ((page.viewportSize()?.width ?? 0) >= 640) {
       const returnRow = page.getByRole('row', {
-        name: /Returned .* items?/,
+        name: /Returned .* Items?/,
       });
       await returnRow.getByRole('button', { name: /^Share · / }).click();
       const returnSend = page.getByRole('dialog', { name: 'Share' });
       await expect(
-        returnSend.getByRole('button', { name: 'Supplier return PDF' }),
+        returnSend.getByRole('button', { name: 'Supplier Return PDF' }),
       ).toBeVisible();
       const [returnPdf] = await Promise.all([
         page.waitForEvent('download'),
@@ -362,7 +362,7 @@ test.describe('Suppliers and deliveries (T-045)', () => {
     );
     expect(statementText).toContain('TX-42');
     expect(statementText).toContain('Phone X × 5');
-    expect(statementText).toContain('Rs 1,200 each — Rs 6,000');
+    expect(statementText).toContain('Rs 1,200 Each — Rs 6,000');
 
     const [purchaseRow] = await idbAll<{ business_date: string }>(
       page,
@@ -371,12 +371,12 @@ test.describe('Suppliers and deliveries (T-045)', () => {
     const after = new Date(`${purchaseRow?.business_date}T00:00:00Z`);
     after.setUTCDate(after.getUTCDate() + 1);
     await page.getByLabel('From').fill(after.toISOString().slice(0, 10));
-    await expect(page.getByText('No entries yet.')).toBeVisible();
-    await page.getByRole('button', { name: 'All time' }).click();
-    await expect(page.getByText(/Delivery #SUP-552, 1 item/)).toBeVisible();
+    await expect(page.getByText('No Entries Yet.')).toBeVisible();
+    await page.getByRole('button', { name: 'All Time' }).click();
+    await expect(page.getByText(/Delivery #SUP-552, 1 Item/)).toBeVisible();
 
-    await clickRecordBack(page, 'Back to suppliers');
-    await expect(page.getByText('Total you owe suppliers')).toBeVisible();
+    await clickRecordBack(page, 'Back To Suppliers');
+    await expect(page.getByText('Total You Owe Suppliers')).toBeVisible();
     const [csv] = await Promise.all([
       page.waitForEvent('download'),
       clickPageAction(page, 'Export CSV'),
@@ -398,9 +398,9 @@ test.describe('Suppliers and deliveries (T-045)', () => {
     );
     await newSupplier(page, 'Freight Co');
     await page.getByRole('link', { name: /Freight Co/ }).click();
-    await page.getByRole('link', { name: 'Record delivery' }).click();
+    await page.getByRole('link', { name: 'Record Delivery' }).click();
     for (const name of ['A', 'B']) {
-      await page.getByLabel('Add a product').fill(name);
+      await page.getByLabel('Add A Product').fill(name);
       // Scope to the delivery search; the staff-menu avatar also starts with a name.
       await page
         .locator('search')
@@ -413,14 +413,14 @@ test.describe('Suppliers and deliveries (T-045)', () => {
     await expect(page.getByTestId('delivery-line').nth(1)).toContainText('A');
     await page.getByLabel('Qty').nth(0).fill('6');
     await page.getByLabel('Qty').nth(1).fill('3');
-    await page.getByLabel('Unit cost').nth(0).fill('1000');
-    await page.getByLabel('Unit cost').nth(1).fill('1000');
+    await page.getByLabel('Unit Cost').nth(0).fill('1000');
+    await page.getByLabel('Unit Cost').nth(1).fill('1000');
     await page
-      .getByLabel("Other charges (on the supplier's invoice)")
+      .getByLabel("Other Charges (On The Supplier's Invoice)")
       .fill('300');
-    await page.getByRole('button', { name: 'Save delivery' }).click();
+    await page.getByRole('button', { name: 'Save Delivery' }).click();
     await expect(page.getByTestId('supplier-balance')).toContainText(
-      'You owe Rs 9,300',
+      'You Owe Rs 9,300',
     );
     const [purchase] = await idbAll<{ supplier_invoice_no: string }>(
       page,

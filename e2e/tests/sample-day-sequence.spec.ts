@@ -20,10 +20,10 @@ test('a sale after the sample day uses the next invoice number', async ({
   await page.getByRole('button', { name: 'Sell', exact: true }).click();
   await page.getByTestId('pay-done').click();
   await expect(
-    page.getByRole('dialog', { name: 'Sale complete' }),
+    page.getByRole('dialog', { name: 'Sale Complete' }),
   ).toBeVisible();
   await expect(
-    page.getByText('The sale was not saved. Try again.'),
+    page.getByText('The Sale Was Not Saved. Try Again.'),
   ).toHaveCount(0);
   await expect(page.getByTestId('sale-saved')).toContainText('A-A-3');
 });

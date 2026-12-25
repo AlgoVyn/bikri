@@ -75,7 +75,7 @@ async function bigLogo(page: Page): Promise<Buffer> {
 }
 
 async function typePin(page: Page, label: string, pin: string) {
-  await page.getByLabel(`${label} digit 1`, { exact: true }).click();
+  await page.getByLabel(`${label} Digit 1`, { exact: true }).click();
   await page.keyboard.type(pin);
 }
 
@@ -86,71 +86,71 @@ test.describe('setup wizard (T-012)', () => {
     await page.goto('/bikri/');
     await expect(page).toHaveURL(/\/bikri\/setup$/);
     await expect(
-      page.getByRole('heading', { name: 'Welcome to Bikri' }),
+      page.getByRole('heading', { name: 'Welcome To Bikri' }),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Start' }).click();
 
     // AC2: all three required errors at once, focus on the first.
-    await page.getByLabel('Shop name').fill('');
+    await page.getByLabel('Shop Name').fill('');
     await page.getByRole('button', { name: 'Next' }).click();
     await expect(
-      page.getByText('Enter the shop name (2 to 60 letters).'),
+      page.getByText('Enter The Shop Name (2 To 60 Letters).'),
     ).toBeVisible();
     await expect(
-      page.getByText('Enter a valid Pakistan phone number.'),
+      page.getByText('Enter A Valid Pakistan Phone Number.'),
     ).toBeVisible();
     await expect(
-      page.getByText('Enter the address (5 to 120 letters).'),
+      page.getByText('Enter The Address (5 To 120 Letters).'),
     ).toBeVisible();
-    await expect(page.getByLabel('Shop name')).toBeFocused();
+    await expect(page.getByLabel('Shop Name')).toBeFocused();
 
-    await page.getByLabel('Shop name').fill('Algovyn Mobiles');
-    await page.getByRole('button', { name: 'Mobile shop' }).click();
+    await page.getByLabel('Shop Name').fill('Algovyn Mobiles');
+    await page.getByRole('button', { name: 'Mobile Shop' }).click();
     await page.getByLabel('Phone').fill('0300-1234567');
     await page.getByLabel('Address').fill('Shop 12, Hall Road, Lahore');
     await page.getByRole('button', { name: 'Next' }).click();
 
     // AC4: weak PIN and mismatch.
     await expect(page.getByRole('heading', { name: 'Owner' })).toBeVisible();
-    await page.getByLabel('Your name').fill('Adnan');
+    await page.getByLabel('Your Name').fill('Adnan');
     await typePin(page, 'PIN', '1234');
     await typePin(page, 'Confirm PIN', '1234');
     await page.getByRole('button', { name: 'Next' }).click();
-    await expect(page.getByText('Choose a less obvious PIN')).toBeVisible();
+    await expect(page.getByText('Choose A Less Obvious PIN')).toBeVisible();
     for (let i = 1; i <= 4; i += 1)
-      await page.getByLabel(`PIN digit ${i}`, { exact: true }).fill('');
+      await page.getByLabel(`PIN Digit ${i}`, { exact: true }).fill('');
     await typePin(page, 'PIN', '4826');
     await typePin(page, 'Confirm PIN', '4827');
     await page.getByRole('button', { name: 'Next' }).click();
-    await expect(page.getByText("PINs don't match")).toBeVisible();
+    await expect(page.getByText("PINs Don't Match")).toBeVisible();
     for (let i = 1; i <= 4; i += 1)
-      await page.getByLabel(`Confirm PIN digit ${i}`).fill('');
+      await page.getByLabel(`Confirm PIN Digit ${i}`).fill('');
     await typePin(page, 'Confirm PIN', '4826');
     await page.getByRole('button', { name: 'Next' }).click();
 
     // AC5 + AC6: tax 17 and a 3000 px logo.
     await expect(
-      page.getByRole('heading', { name: 'Receipt and tax' }),
+      page.getByRole('heading', { name: 'Receipt And Tax' }),
     ).toBeVisible();
-    await expect(page.getByLabel('Prices include tax')).toHaveCount(0);
-    await page.getByLabel('Sales tax %').fill('17');
+    await expect(page.getByLabel('Prices Include Tax')).toHaveCount(0);
+    await page.getByLabel('Sales Tax %').fill('17');
     await expect(page.getByTestId('receipt-preview')).toContainText(
-      'Sales tax 17%',
+      'Sales Tax 17%',
     );
     await expect(page.getByTestId('receipt-preview')).toContainText(
       'Powered by AlgoVyn',
     );
-    await expect(page.getByLabel('Prices include tax')).toBeVisible();
+    await expect(page.getByLabel('Prices Include Tax')).toBeVisible();
     await page.getByTestId('logo-input').setInputFiles({
       name: 'logo.png',
       mimeType: 'image/png',
       buffer: await bigLogo(page),
     });
     await expect(
-      page.getByRole('dialog', { name: 'Select logo area' }),
+      page.getByRole('dialog', { name: 'Select Logo Area' }),
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Use selected area' }).click();
-    const preview = page.getByAltText('Logo as the printer prints it');
+    await page.getByRole('button', { name: 'Use Selected Area' }).click();
+    const preview = page.getByAltText('Logo As The Printer Prints It');
     await expect(preview).toBeVisible();
     expect(
       await preview.evaluate((img: HTMLImageElement) => img.naturalWidth),
@@ -165,17 +165,17 @@ test.describe('setup wizard (T-012)', () => {
 
     // AC7: skip step 4.
     await expect(
-      page.getByRole('heading', { name: 'First products' }),
+      page.getByRole('heading', { name: 'First Products' }),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Skip' }).click();
     await expect(page).toHaveURL(/\/bikri\/$/);
     await expect(
-      page.getByRole('heading', { name: 'Your shop is ready' }),
+      page.getByRole('heading', { name: 'Your Shop Is Ready' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: 'Add your first products' }),
+      page.getByRole('heading', { name: 'Add Your First Products' }),
     ).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Add product' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Add Product' })).toBeVisible();
 
     // AC3, AC5, AC6 in storage.
     const shop = (await idbGet(page, 'shop', 'shop')) as Record<
@@ -270,23 +270,23 @@ test.describe('setup wizard fixes (manual run-through of M1)', () => {
     await page.getByRole('button', { name: 'Start' }).click();
 
     // Name, phone and address are required (screens/01) and say so before Next.
-    for (const label of ['Shop name', 'Phone', 'Address']) {
+    for (const label of ['Shop Name', 'Phone', 'Address']) {
       const field = page.locator('label', { hasText: label }).first();
       await expect(field).toContainText('*');
-      await expect(field).toContainText('(required)');
+      await expect(field).toContainText('(Required)');
     }
 
-    await page.getByLabel('Shop name').fill('Algovyn Mobiles');
+    await page.getByLabel('Shop Name').fill('Algovyn Mobiles');
     await page.getByLabel('Phone').fill('0300-1234567');
     await page.getByLabel('Address').fill('Shop 12, Hall Road, Lahore');
     await page.getByRole('button', { name: 'Next' }).click();
-    await page.getByLabel('Your name').fill('Adnan');
+    await page.getByLabel('Your Name').fill('Adnan');
     await typePin(page, 'PIN', '4826');
     await typePin(page, 'Confirm PIN', '4826');
     await page.getByRole('button', { name: 'Next' }).click();
 
     await expect(
-      page.getByRole('heading', { name: 'Receipt and tax' }),
+      page.getByRole('heading', { name: 'Receipt And Tax' }),
     ).toBeVisible();
     const preview = page.getByTestId('receipt-preview');
     await expect(preview).toContainText('Shop 12, Hall Road, Lahore');
@@ -296,12 +296,12 @@ test.describe('setup wizard fixes (manual run-through of M1)', () => {
     await page.getByRole('button', { name: 'Next' }).click();
 
     await expect(
-      page.getByRole('heading', { name: 'First products' }),
+      page.getByRole('heading', { name: 'First Products' }),
     ).toBeVisible();
-    await page.getByRole('button', { name: /Import a spreadsheet/ }).click();
+    await page.getByRole('button', { name: /Import A Spreadsheet/ }).click();
     await expect(page).toHaveURL(/\/bikri\/products\/import$/);
     await expect(
-      page.getByRole('heading', { name: 'Import spreadsheet' }),
+      page.getByRole('heading', { name: 'Import Spreadsheet' }),
     ).toBeVisible();
   });
 });

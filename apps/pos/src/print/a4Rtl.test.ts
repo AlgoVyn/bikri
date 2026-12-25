@@ -189,7 +189,7 @@ describe('A4 Urdu layout', () => {
     expect(urPartyHeading?.direction).toBe('rtl');
     expect(urPartyHeading?.font).toContain('Naskh');
 
-    // Amount in words flows directly under the totals on a short bill.
+    // Amount In Words flows directly under the totals on a short bill.
     const urWords = drawn(urDoc?.words);
     const urTotal = drawn(urDoc?.total);
     expect(urWords).toBeDefined();
@@ -247,7 +247,7 @@ describe('A4 continuation pages', () => {
         receiptFooter: '',
         showPaymentDetails: true,
         showCashierOnReceipt: true,
-        taxLabel: 'Sales tax',
+        taxLabel: 'Sales Tax',
         numberGrouping: 'intl',
         ntn: '',
         strn: '',

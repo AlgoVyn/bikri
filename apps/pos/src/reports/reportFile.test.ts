@@ -221,24 +221,24 @@ const LABELS_EN: ReportFileLabels = {
   title: 'Reports',
   range: 'Range',
   generated: 'Generated',
-  sold: 'Net sales',
+  sold: 'Net Sales',
   bills: 'Bills',
-  avgBill: 'Average bill',
+  avgBill: 'Average Bill',
   grossProfit: 'Profit',
   expenses: 'Expenses',
-  netProfit: 'Profit after expenses',
-  margin: 'Profit margin',
+  netProfit: 'Profit After Expenses',
+  margin: 'Profit Margin',
   tax: 'Tax',
-  paymentMix: 'How customers paid',
-  grossSold: 'Gross sales',
+  paymentMix: 'How Customers Paid',
+  grossSold: 'Gross Sales',
   refunded: 'Refunds',
   chartProfit: 'Profit',
-  udhaarGiven: 'Credit given',
-  udhaarReceived: 'Credit received',
+  udhaarGiven: 'Credit Given',
+  udhaarReceived: 'Credit Received',
   methods: {
     cash: 'Cash',
     card: 'Card',
-    bank_wallet: 'Bank/wallet',
+    bank_wallet: 'Bank/Wallet',
     udhaar: 'Credit',
   },
 };
@@ -314,7 +314,7 @@ describe('reportFile layout and RTL alignment', () => {
 
       const cashAmount = fake.texts.find((t) => t.text === 'Rs 700');
       const creditSummary = fake.texts.find((t) =>
-        t.text.includes('Credit given: Rs 300'),
+        t.text.includes('Credit Given: Rs 300'),
       );
       expect(cashAmount?.y).toBe(layout.methodValueY);
       expect(creditSummary?.y).toBe(layout.udhaarY);
@@ -342,12 +342,12 @@ describe('reportFile layout and RTL alignment', () => {
         expect(call.x).toBeLessThanOrEqual(1180);
       }
 
-      // First card ("Net sales" / "خالص فروخت") and its value stay inside card 0's box.
+      // First card ("Net Sales" / "خالص فروخت") and its value stay inside card 0's box.
       const cardRects = fake.rects.filter((r) => r.h === 72);
       expect(cardRects).toHaveLength(10);
       const firstCard = cardRects[0]!;
       const netSalesLabel = fake.texts.find((t) =>
-        t.text.includes(rtl ? 'خالص فروخت' : 'Net sales'),
+        t.text.includes(rtl ? 'خالص فروخت' : 'Net Sales'),
       );
       const netSalesValue = fake.texts.find((t) => t.text === 'Rs 1,000');
       expect(netSalesLabel).toBeDefined();

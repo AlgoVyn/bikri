@@ -18,7 +18,7 @@ async function openSell(page: Page, products: Seed = []): Promise<void> {
       products,
     );
   await expect(
-    page.getByRole('combobox', { name: /Search or scan|تلاش یا اسکین/ }),
+    page.getByRole('combobox', { name: /Search Or Scan|تلاش یا اسکین/ }),
   ).toBeFocused();
 }
 
@@ -32,7 +32,7 @@ async function showCart(page: Page): Promise<void> {
 async function showProducts(page: Page): Promise<void> {
   if (isPhone(page))
     await page
-      .getByRole('button', { name: /Back to products|پروڈکٹس پر واپس/ })
+      .getByRole('button', { name: /Back To Products|پروڈکٹس پر واپس/ })
       .click();
 }
 
@@ -46,7 +46,7 @@ const tile = (page: Page, name: string) =>
   page.getByTestId('sell-tile').filter({ hasText: name });
 
 test.describe('Sell (T-016)', () => {
-  test('Add items on an empty bill focuses the search', async ({
+  test('Add Items on an empty bill focuses the search', async ({
     page,
   }, testInfo) => {
     test.skip(
@@ -54,8 +54,8 @@ test.describe('Sell (T-016)', () => {
       'the cart panel is always visible on desktop',
     );
     await openSell(page, [{ name: 'Cable', price: 50000, stock: 5 }]);
-    const search = page.getByRole('combobox', { name: /Search or scan/ });
-    await page.getByRole('button', { name: 'Add items' }).click();
+    const search = page.getByRole('combobox', { name: /Search Or Scan/ });
+    await page.getByRole('button', { name: 'Add Items' }).click();
     await expect(search).toBeFocused();
   });
 
@@ -71,7 +71,7 @@ test.describe('Sell (T-016)', () => {
         stock: 20,
       },
     ]);
-    await expect(tile(page, 'Type-C cable')).toContainText('20 left');
+    await expect(tile(page, 'Type-C cable')).toContainText('20 Left');
     const before = await page.evaluate(() => window.__bikriTest?.beeps() ?? 0);
     for (let i = 0; i < 3; i += 1) await scan(page, '8964000111222');
     await expect
@@ -83,26 +83,26 @@ test.describe('Sell (T-016)', () => {
     await expect(page.getByTestId('total-to-pay')).toHaveText('Rs 4,497');
     await showProducts(page);
 
-    // Unknown barcode: toast with Add product and Quick sale.
+    // Unknown barcode: toast with Add Product and Quick Sale.
     await scan(page, '8964999000111');
     const toast = page
       .getByRole('alert')
-      .filter({ hasText: 'No product with barcode 8964999000111' });
+      .filter({ hasText: 'No Product With Barcode 8964999000111' });
     await expect(toast).toBeVisible();
-    await toast.getByRole('button', { name: 'Quick sale' }).click();
+    await toast.getByRole('button', { name: 'Quick Sale' }).click();
 
     // AC 8: quick sale "Repair labour" Rs 500.
-    const dialog = page.getByRole('dialog', { name: 'Quick sale' });
+    const dialog = page.getByRole('dialog', { name: 'Quick Sale' });
     await dialog.getByLabel('Description').fill('Repair labour');
     await dialog.getByLabel('Price').fill('500');
-    await dialog.getByRole('button', { name: 'Add to cart' }).click();
+    await dialog.getByRole('button', { name: 'Add To Cart' }).click();
     await showCart(page);
     await expect(page.getByTestId('line-name').first()).toHaveText(
       'Repair labour',
     );
     await expect(page.getByTestId('total-to-pay')).toHaveText('Rs 4,997');
     await expect(page.getByTestId('cart-totals')).toContainText(
-      'Subtotal (4 items)',
+      'Subtotal (4 Items)',
     );
     await expectNoHorizontalScroll(page);
     const axe = await new AxeBuilder({ page }).analyze();
@@ -130,7 +130,7 @@ test.describe('Sell (T-016)', () => {
     await page
       .getByTestId('cart-line')
       .filter({ hasText: 'Galaxy A15' })
-      .getByRole('button', { name: 'More options' })
+      .getByRole('button', { name: 'More Options' })
       .click();
     await page
       .getByTestId('cart-line')
@@ -138,12 +138,12 @@ test.describe('Sell (T-016)', () => {
       .getByLabel('Discount', { exact: true })
       .fill('2000');
     await page.keyboard.press('F3');
-    const dialog = page.getByRole('dialog', { name: 'Bill discount' });
+    const dialog = page.getByRole('dialog', { name: 'Bill Discount' });
     await dialog.getByLabel('Discount', { exact: true }).fill('500');
     await dialog.getByRole('button', { name: 'Apply' }).click();
     await expect(page.getByTestId('total-subtotal')).toHaveText('Rs 45,500');
     await expect(page.getByTestId('cart-totals')).toContainText(
-      'Subtotal (2 items)',
+      'Subtotal (2 Items)',
     );
     await expect(page.getByTestId('total-item-discounts')).toHaveText(
       '−Rs 2,000',
@@ -151,16 +151,16 @@ test.describe('Sell (T-016)', () => {
     await expect(page.getByTestId('total-discount')).toHaveText('−Rs 500');
     await expect(page.getByTestId('total-to-pay')).toHaveText('Rs 43,000');
     await expect(page.getByTestId('badge-discount')).toHaveText('−Rs 2,000');
-    // Once a discount is set, Add remarks moves to its own line below it.
+    // Once a discount is set, Add Remarks moves to its own line below it.
     const discountBox = await page.getByTestId('total-discount').boundingBox();
     const remarksBox = await page
-      .getByRole('button', { name: 'Add remarks' })
+      .getByRole('button', { name: 'Add Remarks' })
       .boundingBox();
     expect(remarksBox?.y ?? 0).toBeGreaterThan((discountBox?.y ?? 0) + 10);
 
     // AC 7 (badge part): 2 phones with 1 in stock.
     await page.getByLabel('Quantity of Galaxy A15').fill('2');
-    await expect(page.getByTestId('badge-stock')).toHaveText('Only 1 in stock');
+    await expect(page.getByTestId('badge-stock')).toHaveText('Only 1 In Stock');
     await expect(
       page.getByRole('button', { name: 'Sell', exact: true }),
     ).toBeEnabled();
@@ -176,21 +176,21 @@ test.describe('Sell (T-016)', () => {
     await tile(page, 'Charger 20W').click();
     await showCart(page);
     await expect(page.getByTestId('badge-below-cost')).toHaveText(
-      'Below cost!',
+      'Below Cost!',
     );
     await page.getByRole('button', { name: 'Sell', exact: true }).click();
-    const override = page.getByRole('dialog', { name: 'Manager PIN needed' });
-    await expect(override).toContainText('below cost');
+    const override = page.getByRole('dialog', { name: 'Manager PIN Needed' });
+    await expect(override).toContainText('Below Cost');
     await expect(override.getByLabel('Manager', { exact: true })).toHaveValue(
       /.+/,
     );
     await override.getByLabel('Manager PIN').fill('1111');
     await override.getByRole('button', { name: 'Approve' }).click();
-    await expect(override.getByText('PIN not accepted.')).toBeVisible();
+    await expect(override.getByText('PIN Not Accepted.')).toBeVisible();
     await override.getByLabel('Manager PIN').fill('4826');
     await override.getByRole('button', { name: 'Approve' }).click();
     await expect(
-      page.getByRole('dialog', { name: 'Take payment' }),
+      page.getByRole('dialog', { name: 'Take Payment' }),
     ).toBeVisible();
   });
 
@@ -223,32 +223,32 @@ test.describe('Sell (T-016)', () => {
     // Bill 3: add a customer and a line discount, then hold.
     await page.getByRole('button', { name: 'Change' }).click();
     const cust = page.getByRole('dialog', { name: 'Customer' });
-    await cust.getByRole('button', { name: '+ New customer' }).click();
-    await cust.getByLabel('Customer name').fill('Bilal');
-    await cust.getByLabel('Contact person (optional)').fill('Bilal Raza');
-    await cust.getByRole('button', { name: 'Save customer' }).click();
+    await cust.getByRole('button', { name: '+ New Customer' }).click();
+    await cust.getByLabel('Customer Name').fill('Bilal');
+    await cust.getByLabel('Contact Person (Optional)').fill('Bilal Raza');
+    await cust.getByRole('button', { name: 'Save Customer' }).click();
     await expect(page.getByTestId('cart-customer')).toHaveText('Bilal');
     await page
       .getByTestId('cart-line')
       .getByRole('button', { name: /^Glass/ })
       .click();
-    await page.getByRole('button', { name: 'More options' }).click();
+    await page.getByRole('button', { name: 'More Options' }).click();
     await page.getByLabel('Discount', { exact: true }).fill('50');
     await expect(page.getByTestId('total-to-pay')).toHaveText('Rs 250');
     await page.getByRole('button', { name: /^Hold/ }).click();
-    const hold = page.getByRole('dialog', { name: 'Hold this bill' });
+    const hold = page.getByRole('dialog', { name: 'Hold This Bill' });
     await expect(hold.getByLabel('Label')).toHaveValue('Bilal');
     await hold.getByRole('button', { name: 'Hold' }).click();
     await expect(page.getByTestId('cart-line')).toHaveCount(0);
     await expect(page.getByTestId('cart-customer')).toHaveText(
-      'Walk-in customer',
+      'Walk-In Customer',
     );
 
     await page
-      .getByRole('button', { name: /^Held bills \(1\)/ })
+      .getByRole('button', { name: /^Held Bills \(1\)/ })
       .first()
       .click();
-    const held = page.getByRole('dialog', { name: 'Held bills' });
+    const held = page.getByRole('dialog', { name: 'Held Bills' });
     await expect(held.getByTestId('held-bill')).toContainText('Bilal');
     await expect(held.getByTestId('held-bill')).toContainText('Rs 250');
     await held.getByRole('button', { name: 'Resume' }).click();
@@ -334,7 +334,7 @@ test.describe('Sell (T-016)', () => {
     const expectLines = async (count: number) => {
       if (isPhone(page)) {
         await expect(page.getByTestId('cart-bar')).toContainText(
-          `${count} item`,
+          `${count} Item`,
         );
       } else {
         await expect(page.getByTestId('cart-line')).toHaveCount(count);
@@ -474,7 +474,7 @@ test.describe('Sell (T-016)', () => {
         barcode: '8800000000203',
       },
     ]);
-    const search = page.getByRole('combobox', { name: /Search or scan/ });
+    const search = page.getByRole('combobox', { name: /Search Or Scan/ });
     await search.fill('Cable');
     await expect(page.getByTestId('sell-tile')).toHaveCount(2);
     await search.press('Enter');
@@ -496,7 +496,7 @@ test.describe('Sell (T-016)', () => {
     await expect(search).toHaveValue('');
   });
 
-  test('the active line edits price inline; More options holds the discount', async ({
+  test('the active line edits price inline; More Options holds the discount', async ({
     page,
   }) => {
     await openSell(page, [
@@ -507,18 +507,18 @@ test.describe('Sell (T-016)', () => {
     const line = page
       .getByTestId('cart-line')
       .filter({ hasText: 'Galaxy A15' });
-    await expect(line.getByLabel('Unit price')).toBeVisible();
+    await expect(line.getByLabel('Unit Price')).toBeVisible();
     await expect(line.getByLabel('Discount', { exact: true })).toHaveCount(0);
-    await line.getByLabel('Unit price').fill('43000');
+    await line.getByLabel('Unit Price').fill('43000');
     await page.keyboard.press('Tab');
     await expect(page.getByTestId('total-to-pay')).toHaveText('Rs 43,000');
-    await line.getByRole('button', { name: 'More options' }).click();
+    await line.getByRole('button', { name: 'More Options' }).click();
     await expect(line.getByLabel('Discount', { exact: true })).toBeVisible();
     await line.getByLabel('Discount', { exact: true }).fill('500');
     await expect(page.getByTestId('total-to-pay')).toHaveText('Rs 42,500');
     await expect(page.getByTestId('badge-discount')).toHaveText('−Rs 500');
     const percent = line.getByRole('button', {
-      name: /Discount in Rs or %/,
+      name: /Discount In Rs Or %/,
     });
     await percent.click();
     await expect(percent).toHaveAttribute('aria-pressed', 'true');

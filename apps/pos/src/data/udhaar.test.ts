@@ -1003,7 +1003,7 @@ describe('udhaar branch coverage', () => {
     );
     await voidSale(
       db,
-      { voidId: 'kinds-void', saleId: voidSaleId, reason: 'Wrong item' },
+      { voidId: 'kinds-void', saleId: voidSaleId, reason: 'Wrong Item' },
       ctx,
       NOW + 3000,
     );
@@ -1082,7 +1082,7 @@ describe('udhaar branch coverage', () => {
     );
     await voidSale(
       db,
-      { voidId: 'statement-void', saleId: voidedSale, reason: 'Wrong item' },
+      { voidId: 'statement-void', saleId: voidedSale, reason: 'Wrong Item' },
       ctx,
       NOW + 2000,
     );

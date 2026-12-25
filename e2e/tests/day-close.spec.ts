@@ -12,7 +12,7 @@ import {
 
 async function counted(page: Page, amount: string) {
   await page.getByRole('button', { name: 'Total', exact: true }).click();
-  await page.getByLabel('Total counted').fill(amount);
+  await page.getByLabel('Total Counted').fill(amount);
 }
 
 /** Seed a prior close two days ago plus sales/cash on that day and yesterday. */
@@ -82,7 +82,7 @@ async function seedMultiDay(page: Page): Promise<void> {
   });
 }
 
-test.describe('Day close (T-047)', () => {
+test.describe('Day Close (T-047)', () => {
   test('AC 1–7: sample day closes a correct drawer, queues the Z-report and starts a new period', async ({
     page,
   }) => {
@@ -98,13 +98,13 @@ test.describe('Day close (T-047)', () => {
     );
     await page.goto('/bikri/day-close');
     await expect(
-      page.getByText('Expected in drawer', { exact: true }),
+      page.getByText('Expected In Drawer', { exact: true }),
     ).toBeVisible();
     await counted(page, '750');
     await expect(page.getByTestId('day-close-difference')).toContainText(
-      'Drawer is correct',
+      'Drawer Is Correct',
     );
-    await page.getByRole('button', { name: 'Close day' }).click();
+    await page.getByRole('button', { name: 'Close Day' }).click();
     await expect(page.getByTestId('day-closed')).toBeVisible();
     const [close] = await idbAll<{
       expected_cash: number;
@@ -124,10 +124,10 @@ test.describe('Day close (T-047)', () => {
     expect(
       jobs.find((j) => j.kind === 'day_close')?.day_close_id,
     ).toBeDefined();
-    await page.getByRole('button', { name: 'Print Z-report' }).click();
+    await page.getByRole('button', { name: 'Print Z-Report' }).click();
     await expect(page.getByTestId('thermal-preview')).toBeVisible();
     await page.getByTestId('thermal-preview-print').click();
-    await expect(page.getByText('Z-report queued.')).toBeVisible();
+    await expect(page.getByText('Z-Report Queued.')).toBeVisible();
 
     const [csv] = await Promise.all([
       page.waitForEvent('download'),
@@ -155,12 +155,12 @@ test.describe('Day close (T-047)', () => {
     await page.evaluate(() => window.__bikriTest?.unlockAs('cashier'));
     await expect(page.getByRole('button', { name: 'Next' })).toBeVisible();
     await expect(
-      page.getByText('Expected in drawer', { exact: true }),
+      page.getByText('Expected In Drawer', { exact: true }),
     ).toHaveCount(0);
     await counted(page, '750');
     await page.getByRole('button', { name: 'Next' }).click();
     await expect(
-      page.getByText('Expected in drawer', { exact: true }),
+      page.getByText('Expected In Drawer', { exact: true }),
     ).toBeVisible();
   });
 
@@ -171,13 +171,13 @@ test.describe('Day close (T-047)', () => {
     await page.evaluate(() => window.__bikriTest?.seedTodaySales());
     await page.goto('/bikri/day-close');
     const difference = page.getByTestId('day-close-difference');
-    await expect(difference).toHaveText('Not counted yet');
+    await expect(difference).toHaveText('Not Counted Yet');
     await expect(
-      page.getByRole('button', { name: 'Close day' }),
+      page.getByRole('button', { name: 'Close Day' }),
     ).toBeDisabled();
-    await expect(page.getByText(/Less cash/)).toHaveCount(0);
-    await page.getByRole('button', { name: 'Drawer is empty' }).click();
-    await expect(difference).toHaveText('Less cash Rs 750');
+    await expect(page.getByText(/Less Cash/)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Drawer Is Empty' }).click();
+    await expect(difference).toHaveText('Less Cash Rs 750');
     await expect(page.getByLabel('Note')).toBeInViewport();
   });
 
@@ -187,13 +187,13 @@ test.describe('Day close (T-047)', () => {
     await page.goto('/bikri/day-close');
     await counted(page, '500');
     await expect(page.getByTestId('day-close-difference')).toContainText(
-      'Less cash Rs 250',
+      'Less Cash Rs 250',
     );
     await expect(
-      page.getByText('Write a note for a difference of Rs 100 or more.'),
+      page.getByText('Write A Note For A Difference Of Rs 100 Or More.'),
     ).toBeVisible();
     await page.getByLabel('Note').fill('Short by Rs 250');
-    await page.getByRole('button', { name: 'Close day' }).click();
+    await page.getByRole('button', { name: 'Close Day' }).click();
     await expect(page.getByTestId('day-closed')).toBeVisible();
     const audit = await idbAll<{ action: string }>(page, 'audit_log');
     expect(audit.some((a) => a.action === 'day_close_difference')).toBe(true);
@@ -207,7 +207,7 @@ test.describe('Day close (T-047)', () => {
 
     await page.reload();
     await expect(page.getByTestId('day-close-multi-day')).toBeVisible();
-    await expect(page.getByTestId('day-close-covers')).toContainText('2 days');
+    await expect(page.getByTestId('day-close-covers')).toContainText('2 Days');
     const breakdown = page.getByTestId('day-close-day-breakdown');
     await expect(breakdown.locator('tbody tr')).toHaveCount(2);
     await expect(breakdown).toContainText('Rs 1,000');
@@ -222,23 +222,23 @@ test.describe('Day close (T-047)', () => {
     );
     await page.goto('/bikri/');
     const reminder = page.getByTestId('attn-day_not_closed');
-    await expect(reminder).toContainText('was not closed on this device');
+    await expect(reminder).toContainText('Was Not Closed On This Device');
     await expect(page.getByTestId('attn-post_close_sales')).toContainText(
-      'Post-close sales',
+      'Post-Close Sales',
     );
     await expectNoHorizontalScroll(page);
     await reminder.click();
     await expect(page).toHaveURL(/\/bikri\/day-close$/);
 
     await counted(page, '3000');
-    await page.getByRole('button', { name: 'Close day' }).click();
+    await page.getByRole('button', { name: 'Close Day' }).click();
     const confirm = page.getByRole('dialog', {
-      name: 'Close 2 days together?',
+      name: 'Close 2 Days Together?',
     });
     await expect(confirm).toBeVisible();
-    await expect(confirm).toContainText('2 days');
+    await expect(confirm).toContainText('2 Days');
     await confirm
-      .getByRole('button', { name: 'Close 2 days together' })
+      .getByRole('button', { name: 'Close 2 Days Together' })
       .click();
     await expect(page.getByTestId('day-closed')).toBeVisible();
     const closes = await idbAll<{
@@ -319,7 +319,7 @@ test.describe('Day close (T-047)', () => {
     await page.reload();
     await expect(page.getByTestId('day-close-multi-day')).toHaveCount(0);
     await counted(page, '1000');
-    await page.getByRole('button', { name: 'Close day' }).click();
+    await page.getByRole('button', { name: 'Close Day' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByTestId('day-closed')).toBeVisible();
   });

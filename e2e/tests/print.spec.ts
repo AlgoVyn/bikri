@@ -109,6 +109,44 @@ for (const mm of [80, 58] as const) {
   });
 }
 
+test('long double-height shop names wrap instead of clipping on 58 mm', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'desktop', 'one viewport is enough');
+  const input = saleBasicInput();
+  input.shop = { ...input.shop, name: 'KARACHI ELECTRONICS AND MOBILES' };
+  const paper = resolvePaper({ paperMm: 58 });
+  await page.setContent(
+    renderReceiptHtml(buildSaleReceipt(input, { paperMm: 58 }), {
+      widthMm: 58,
+      charsPerLine: paper.charsPerLine,
+      itemLayout: paper.itemLayout,
+      title: 'INV-A-1042',
+    }),
+  );
+  const metrics = await page.evaluate(() => {
+    const title = document.querySelector<HTMLElement>('.l.dh');
+    if (!title) return null;
+    const style = getComputedStyle(title);
+    return {
+      text: title.textContent,
+      scrollWidth: title.scrollWidth,
+      clientWidth: title.clientWidth,
+      height: title.getBoundingClientRect().height,
+      lineHeight: Number.parseFloat(style.lineHeight),
+      whiteSpace: style.whiteSpace,
+    };
+  });
+  expect(metrics?.text).toBe('KARACHI ELECTRONICS AND MOBILES');
+  expect(metrics?.scrollWidth ?? 1).toBeLessThanOrEqual(
+    (metrics?.clientWidth ?? 0) + 1,
+  );
+  expect(metrics?.whiteSpace).toBe('pre-wrap');
+  expect(metrics?.height ?? 0).toBeGreaterThan(
+    (metrics?.lineHeight ?? 0) * 1.5,
+  );
+});
+
 test('the receipt prints from a hidden iframe, not the till page', async ({
   page,
 }, info) => {

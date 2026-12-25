@@ -51,11 +51,11 @@ describe('app shell', () => {
       // First render of the file loads the lazy routes: allow a slow CI runner.
       await screen.findByRole(
         'heading',
-        { name: 'Welcome back, Adnan' },
+        { name: 'Welcome Back, Adnan' },
         { timeout: 5000 },
       ),
     ).toBeTruthy();
-    expect(await screen.findByText('Add your first products')).toBeTruthy();
+    expect(await screen.findByText('Add Your First Products')).toBeTruthy();
     await user.click(screen.getByTestId('staff-menu'));
     await user.click(screen.getByTestId('staff-menu-language'));
     await user.click(screen.getByRole('radio', { name: 'اردو' }));
@@ -65,7 +65,7 @@ describe('app shell', () => {
     expect(document.documentElement.dir).toBe('rtl');
     expect(document.documentElement.lang).toBe('ur');
     expect(screen.getByText('اپنی پہلی مصنوعات شامل کریں')).toBeTruthy();
-    expect(screen.queryByText('Add your first products')).toBeNull();
+    expect(screen.queryByText('Add Your First Products')).toBeNull();
   });
 
   it('loads Roman Urdu instead of raw keys', async () => {
@@ -89,7 +89,7 @@ describe('app shell', () => {
     await renderAt(`${BASE_PATH}/missing-page`);
     expect(
       await screen.findByRole('heading', {
-        name: 'This page is not available.',
+        name: 'This Page Is Not Available.',
       }),
     ).toBeTruthy();
   });
@@ -100,9 +100,9 @@ describe('app shell', () => {
     setUpdateReady(true, apply);
     await renderAt(`${BASE_PATH}/`);
     expect(apply).not.toHaveBeenCalled();
-    const button = await screen.findByRole('button', { name: 'Update ready' });
+    const button = await screen.findByRole('button', { name: 'Update Ready' });
     expect(button.textContent).toBe('Update');
-    expect(button.getAttribute('title')).toBe('Update ready');
+    expect(button.getAttribute('title')).toBe('Update Ready');
     await user.click(button);
     expect(apply).toHaveBeenCalledOnce();
   });
@@ -163,14 +163,14 @@ describe('app shell', () => {
     await user.click(screen.getByTestId('account-status'));
     expect(screen.getByTestId('sync-status')).toBeTruthy();
     expect(screen.getByTestId('printer-status').textContent).toContain(
-      'No printer',
+      'No Printer',
     );
   });
 
   it('hides what a cashier cannot use and refuses it by URL (AC 2)', async () => {
     await unlockAs('cashier');
     await renderAt(`${BASE_PATH}/settings/cashiers`);
-    expect(await screen.findByText("You don't have access")).toBeTruthy();
+    expect(await screen.findByText("You Don't Have Access")).toBeTruthy();
     const rail = screen.getByRole('navigation', { name: 'Main' });
     // Suppliers is a party-edit surface, so a cashier may open the list but the
     // owner-only staff settings stay hidden.
@@ -185,17 +185,17 @@ describe('app shell', () => {
       (await screen.findByTestId('today-gross-sales')).textContent,
     ).toContain('1,500');
     expect(screen.getByTestId('today-gross-sales').textContent).toContain(
-      '2 bills',
+      '2 Bills',
     );
     expect(screen.getByTestId('today-refunds').textContent).toContain('500');
     expect(screen.getByTestId('today-refunds').textContent).toContain(
-      '1 refund',
+      '1 Refund',
     );
     expect(screen.getByTestId('today-refunds').textContent).not.toContain(
-      '1 refunds',
+      '1 Refunds',
     );
     expect(screen.getByTestId('today-sold').textContent).not.toContain('1,000');
-    expect(screen.queryByText('Net sales')).toBeNull();
+    expect(screen.queryByText('Net Sales')).toBeNull();
     expect(screen.queryByTestId('today-profit')).toBeNull();
     expect((await screen.findByTestId('today-cash')).textContent).toContain(
       '750',
@@ -275,7 +275,7 @@ describe('app shell', () => {
       id: 'refund-t1',
       sale_id: 'sale-y1',
       kind: 'whole',
-      reason: 'Changed mind',
+      reason: 'Changed Mind',
       method: 'cash',
       exact_amount: 100_000,
       udhaar_part: 0,
@@ -296,18 +296,18 @@ describe('app shell', () => {
     );
     expect(screen.getByTestId('today-refunds').textContent).toContain('1,000');
     expect(screen.getByTestId('today-refunds').textContent).toContain(
-      '1 refund',
+      '1 Refund',
     );
     expect(screen.getByTestId('today-refunds').textContent).not.toContain(
-      '1 refunds',
+      '1 Refunds',
     );
     expect(screen.getByTestId('today-sold').textContent).not.toContain(
       '−Rs 1,000',
     );
-    expect(screen.queryByText('Net sales')).toBeNull();
+    expect(screen.queryByText('Net Sales')).toBeNull();
   });
 
-  it('hides Net sales and mutes zero refunds when a day has sales and no refunds', async () => {
+  it('hides Net Sales and mutes zero refunds when a day has sales and no refunds', async () => {
     const db = getDb();
     const now = Date.now();
     const today = businessDate(now);
@@ -372,13 +372,13 @@ describe('app shell', () => {
       (await screen.findByTestId('today-gross-sales')).textContent,
     ).toContain('1,000');
     expect(screen.getByTestId('today-gross-sales').textContent).toContain(
-      '1 bill',
+      '1 Bill',
     );
     expect(screen.getByTestId('today-refunds').textContent).toContain('Rs 0');
     expect(screen.getByTestId('today-refunds').textContent).not.toContain(
       'refund',
     );
-    expect(screen.queryByText('Net sales')).toBeNull();
+    expect(screen.queryByText('Net Sales')).toBeNull();
   });
 
   it('cashier Home has no drawer cash card and no profit', async () => {
@@ -393,7 +393,7 @@ describe('app shell', () => {
   it('opens Sell with N and focuses search with /', async () => {
     const user = userEvent.setup();
     await renderAt(`${BASE_PATH}/`);
-    await screen.findByRole('heading', { name: 'Welcome back, Adnan' });
+    await screen.findByRole('heading', { name: 'Welcome Back, Adnan' });
     await user.keyboard('/');
     await screen.findByRole('combobox', { name: /Search/ });
     await waitFor(() =>
@@ -454,7 +454,7 @@ describe('app shell', () => {
     );
     await renderAt(`${BASE_PATH}/settings/sync`);
     const button = await screen.findByRole('button', {
-      name: 'Recover sales and closes',
+      name: 'Recover Sales And Closes',
     });
     await user.click(button);
     const dialog = await screen.findByRole('dialog');
@@ -464,7 +464,7 @@ describe('app shell', () => {
     await user.click(button);
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', {
-        name: 'Approve and retry',
+        name: 'Approve And Retry',
       }),
     );
     await waitFor(async () => {
@@ -474,7 +474,7 @@ describe('app shell', () => {
     });
   });
 
-  it('shows the owner Rebuild local data action on Sync and records cache_rebuilt (POS-L1)', async () => {
+  it('shows the owner Rebuild Local Data action on Sync and records cache_rebuilt (POS-L1)', async () => {
     const user = userEvent.setup();
     await unlockAs('owner', 'Adnan');
     await renderAt(`${BASE_PATH}/settings/sync`);
@@ -483,11 +483,11 @@ describe('app shell', () => {
       {},
       { timeout: 5000 },
     );
-    expect(button.textContent).toContain('Rebuild local data');
+    expect(button.textContent).toContain('Rebuild Local Data');
     await user.click(button);
     const dialog = await screen.findByRole('dialog');
     await user.click(
-      within(dialog).getByRole('button', { name: 'Rebuild local data' }),
+      within(dialog).getByRole('button', { name: 'Rebuild Local Data' }),
     );
     await waitFor(async () => {
       const audits = await getDb()
@@ -501,7 +501,7 @@ describe('app shell', () => {
     const user = userEvent.setup();
     await seedTodaySales();
     const router = await renderAt(`${BASE_PATH}/`);
-    await screen.findByRole('heading', { name: 'Welcome back, Adnan' });
+    await screen.findByRole('heading', { name: 'Welcome Back, Adnan' });
     await user.keyboard('/');
     const input = await screen.findByRole('combobox', { name: /Search/ });
     await user.type(input, 'charger');
@@ -523,7 +523,7 @@ describe('app shell', () => {
     ).toBeTruthy();
     // The tenant-status live query resolves after the first paint.
     await waitFor(() =>
-      expect(screen.queryByRole('link', { name: 'Add product' })).toBeNull(),
+      expect(screen.queryByRole('link', { name: 'Add Product' })).toBeNull(),
     );
     const rail = screen.getByRole('navigation', { name: 'Main' });
     await waitFor(() =>
@@ -547,7 +547,7 @@ describe('app shell', () => {
     await renderAt(`${BASE_PATH}/`);
     expect(
       (await screen.findByTestId('banner-read-only')).textContent,
-    ).toContain('This shop is read-only');
+    ).toContain('This Shop Is Read-Only');
     expect((await screen.findByTestId('banner-support')).textContent).toContain(
       'Reason: Fix stock.',
     );
@@ -579,7 +579,7 @@ describe('app shell', () => {
     await waitFor(() =>
       expect(avatar.getAttribute('data-sync-state')).toBe('pending'),
     );
-    expect(avatar.getAttribute('aria-label')).toContain('Waiting to sync');
+    expect(avatar.getAttribute('aria-label')).toContain('Waiting To Sync');
     // A fresh op is normal (the 5 s debounce); only a stale backlog turns amber.
     expect(avatar.getAttribute('data-sync-stale')).toBe('false');
     const db = getDb();
@@ -623,10 +623,10 @@ describe('app shell', () => {
 
     await user.keyboard('/');
     const input = await screen.findByRole('combobox', { name: /Search/ });
-    // Read-only hides Sell & Close day; cashier hides Shop/Staff settings.
+    // Read-Only hides Sell & Close Day; cashier hides Shop/Staff Settings.
     expect(screen.queryByRole('option', { name: /Sell/ })).toBeNull();
-    expect(screen.queryByRole('option', { name: /Close day/ })).toBeNull();
-    expect(screen.queryByRole('option', { name: /Shop details/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Close Day/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Shop Details/ })).toBeNull();
 
     // Without payment.receive, customer search hits are hidden.
     await user.type(input, 'Bilal');

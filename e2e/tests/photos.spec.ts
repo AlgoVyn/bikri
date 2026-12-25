@@ -27,7 +27,7 @@ function expectOnCorner(
   expect(Math.abs(handle.y - corner.y)).toBeLessThanOrEqual(2);
 }
 
-test.describe('Product photos (T-015)', () => {
+test.describe('Product Photos (T-015)', () => {
   test('a photo taken while offline shows on the product immediately and after an offline reload', async ({
     page,
     context,
@@ -43,7 +43,7 @@ test.describe('Product photos (T-015)', () => {
 
     await page.evaluate(() => window.__bikriTest?.navigate('/products/new'));
     await page.getByLabel('Name (English)').fill('Earbuds Pro');
-    await page.getByLabel('Sale price').fill('2500');
+    await page.getByLabel('Sale Price').fill('2500');
     await page.getByTestId('photo-choose').setInputFiles({
       name: 'earbuds.png',
       mimeType: 'image/png',
@@ -211,7 +211,7 @@ test.describe('Product photos (T-015)', () => {
       buffer: png,
     });
     await expect(
-      page.getByRole('dialog', { name: 'Crop product photo' }),
+      page.getByRole('dialog', { name: 'Crop Product Photo' }),
     ).toBeVisible();
     await page.evaluate(async () => {
       await Promise.all(
@@ -237,7 +237,7 @@ test.describe('Product photos (T-015)', () => {
 
     const image = await page
       .getByRole('img', {
-        name: 'Product photo to crop',
+        name: 'Product Photo To Crop',
       })
       .boundingBox();
     expect(image).not.toBeNull();
@@ -312,7 +312,7 @@ test.describe('Product photos (T-015)', () => {
       buffer: png,
     });
     await expect(
-      page.getByRole('dialog', { name: 'Crop product photo' }),
+      page.getByRole('dialog', { name: 'Crop Product Photo' }),
     ).toBeVisible();
     await expect(page.getByTestId('crop-size')).toHaveText('100 × 100 px');
     await expect(page.getByTestId('crop-use')).toBeEnabled();

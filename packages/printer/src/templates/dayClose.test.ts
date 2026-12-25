@@ -11,7 +11,7 @@ const shop = {
   receiptFooter: '',
   showPaymentDetails: true,
   showCashierOnReceipt: true,
-  taxLabel: 'Sales tax',
+  taxLabel: 'Sales Tax',
   numberGrouping: 'intl' as const,
   ntn: '',
   strn: '',
@@ -56,13 +56,13 @@ describe('day close slip (screens/15 AC 7)', () => {
     });
     expect(text).toContain('DAY CLOSE');
     expect(text).toContain('Counter 1');
-    expect(text).toContain('Opening cash');
-    expect(text).toContain('Paid to suppliers (cash)');
-    expect(text).toContain('Expected in drawer');
+    expect(text).toContain('Opening Cash');
+    expect(text).toContain('Paid To Suppliers (Cash)');
+    expect(text).toContain('Expected In Drawer');
     expect(text).toContain('39,240');
-    expect(text).toContain('Drawer is correct');
-    expect(text).toContain('Closed by');
-    expect(text).toContain('Cash counted');
+    expect(text).toContain('Drawer Is Correct');
+    expect(text).toContain('Closed By');
+    expect(text).toContain('Cash Counted');
     expect(text).toContain('Rs 5,000 x 2');
     expect(text).not.toContain('Powered by AlgoVyn');
     for (const line of text.split('\n'))

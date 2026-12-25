@@ -32,6 +32,27 @@ describe('renderReceiptHtml (06 §5.3)', () => {
     });
   }
 
+  it('wraps long proportional double-height headings instead of clipping them', () => {
+    const html = renderReceiptHtml(
+      [
+        {
+          t: 'text',
+          text: 'KARACHI ELECTRONICS AND MOBILES',
+          align: 'center',
+          bold: true,
+          size: 'double-height',
+        },
+      ],
+      { widthMm: 58, charsPerLine: 32, itemLayout: 'stacked' },
+    );
+    expect(html).toContain(
+      '<div class="l center b dh">KARACHI ELECTRONICS AND MOBILES</div>',
+    );
+    expect(html).toContain(
+      '.l.dh { white-space: pre-wrap; overflow-wrap: anywhere }',
+    );
+  });
+
   it('prints solid rules and uses Inter for thermal text', () => {
     const html = renderReceiptHtml(
       [
@@ -87,6 +108,10 @@ describe('renderReceiptHtml (06 §5.3)', () => {
       '<div class="l right b dh urdu" dir="rtl" lang="ur">شکریہ</div>',
     );
     expect(html).toContain('class="l dw"');
+    expect(html).toContain(
+      '.b { font-weight: 700 } .dw { font-size: 2em; line-height: 1.2 } .dh { font-size: 1.5em; line-height: 1.2 }',
+    );
+    expect(html).not.toContain('scaleY(2)');
     expect(html).toContain('<title>Bill &quot;1&quot;</title>');
     expect(html).not.toContain('<img');
     expect(html.match(/class="feed"/g)).toHaveLength(2);

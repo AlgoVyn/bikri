@@ -17,14 +17,14 @@ const DEFAULTS: SupplierReturnLabels = {
   supplier: 'Supplier',
   delivery: 'Delivery',
   date: 'Date',
-  total: 'Total credit',
-  received: 'Money received',
+  total: 'Total Credit',
+  received: 'Money Received',
   reason: 'Reason',
   note: 'Note',
-  balance: 'You owe now',
-  advance: 'Advance with supplier',
+  balance: 'You Owe Now',
+  advance: 'Advance With Supplier',
   methodCash: 'Cash',
-  methodBank: 'Bank/wallet',
+  methodBank: 'Bank/Wallet',
 };
 
 /** Return-to-supplier slip (screens/13); no customer-receipt branding. */

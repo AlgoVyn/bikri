@@ -1096,7 +1096,7 @@ describe('report bundle (screens/16 ACs 1–3, 6)', () => {
     await db.sale_voids.add({
       id: 'void-cov',
       sale_id: 'missing-sale',
-      reason: 'Wrong item',
+      reason: 'Wrong Item',
       replacement_sale_id: null,
       device_id: 'dev-1',
       staff_id: 'st-2',
@@ -1601,7 +1601,7 @@ describe('report tabs (screens/16)', () => {
     await db.sale_voids.add({
       id: 'void-1',
       sale_id: 'missing-sale',
-      reason: 'Wrong item',
+      reason: 'Wrong Item',
       replacement_sale_id: null,
       device_id: 'dev-1',
       staff_id: 'st-1',

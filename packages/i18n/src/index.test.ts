@@ -14,14 +14,33 @@ describe('@bikri/i18n catalogs', () => {
 
   it('uses the singular English refund count for one refund', async () => {
     const en = await loadCatalog('en');
-    expect(en.home.refunds_count_one).toBe('{{count}} refund');
+    expect(en.home.refunds_count_one).toBe('{{count}} Refund');
   });
 
   it('uses English ledger wording in the customer peek action', async () => {
     const office = (await loadAreaCatalog('office', 'en')) as {
       peek?: { open_khata?: string };
     };
-    expect(office.peek?.open_khata).toBe('Open ledger');
+    expect(office.peek?.open_khata).toBe('Open Ledger');
+  });
+
+  it('keeps technical identifiers exact in English setup instructions', async () => {
+    const office = (await loadAreaCatalog('office', 'en')) as {
+      devices?: Record<string, string>;
+      printer?: Record<string, string>;
+      import?: Record<string, string>;
+    };
+    const admin = (await loadAreaCatalog('admin', 'en')) as {
+      admin?: Record<string, string>;
+    };
+    expect(office.printer?.system_help).toContain('--kiosk-printing');
+    expect(office.printer?.driver_help).toContain('udev');
+    expect(office.printer?.driver_help).toContain('usblp');
+    expect(office.printer?.agent_download_linux).toBe('Linux (x64)');
+    expect(office.import?.download_errors).toContain('import-errors.csv');
+    expect(office.devices?.import_help).toContain('bikri-unsynced');
+    expect(admin.admin?.import_bad).toContain('bikri-unsynced');
+    expect(admin.admin?.import_hint).toContain('bikri-unsynced');
   });
 
   it('detects duplicate keys that JSON.parse would silently drop', () => {

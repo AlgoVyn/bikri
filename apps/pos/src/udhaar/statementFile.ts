@@ -78,6 +78,8 @@ export type StatementFileMeta = {
     closing: string;
     generatedBy: string;
     asOf: string;
+    asOfLabel?: string;
+    asOfValue?: string;
     pageOf?: string;
     reference: string;
     /** Localized item-line templates. */

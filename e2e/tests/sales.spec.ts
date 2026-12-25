@@ -28,12 +28,12 @@ async function sellOne(page: Page, name = 'Earbuds', price = 350000) {
   );
   await tile(page, name).click();
   await page.keyboard.press('F8');
-  const pay = page.getByRole('dialog', { name: 'Take payment' });
+  const pay = page.getByRole('dialog', { name: 'Take Payment' });
   await expect(pay).toBeVisible();
   await pay.getByTestId('pay-done').click();
-  const done = page.getByRole('dialog', { name: 'Sale complete' });
+  const done = page.getByRole('dialog', { name: 'Sale Complete' });
   await expect(done.getByTestId('sale-saved')).toBeVisible();
-  await done.getByRole('button', { name: 'Open bill' }).click();
+  await done.getByRole('button', { name: 'Open Bill' }).click();
   await expect(page.getByTestId('bill-status')).toBeVisible();
 }
 
@@ -50,16 +50,16 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
     await expect(page.getByRole('heading', { name: 'Today' })).toBeVisible();
 
     await page.getByRole('link', { name: /A-A-1/ }).click();
-    await expect(page.getByTestId('bill-status')).toHaveText('Part refunded');
+    await expect(page.getByTestId('bill-status')).toHaveText('Part Refunded');
     await expect(page.getByTestId('bill-record-header')).toBeVisible();
     const billRecord = page.getByTestId('bill-record');
     await expect(billRecord).toBeVisible();
     await expect(billRecord.locator('thead')).toHaveClass(/bg-table-head/);
     const line = page.getByRole('row').filter({ hasText: 'Charger' });
     await expect(line).toContainText('Refunded: 1');
-    await expect(line).toContainText('On bill: 1');
+    await expect(line).toContainText('On Bill: 1');
 
-    await clickRecordBack(page, 'Back to sales');
+    await clickRecordBack(page, 'Back To Sales');
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       clickPageAction(page, 'Export CSV'),
@@ -94,20 +94,20 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
     await expect(page.getByTestId('bill-line-note')).toContainText('SN-12345');
     const productLink = page
       .getByTestId('sales-detail')
-      .getByRole('link', { name: /Open product: Earbuds/u });
+      .getByRole('link', { name: /Open Product: Earbuds/u });
     await expect(productLink).toBeVisible();
     await productLink.click();
     const productPeek = page.getByRole('dialog');
-    await expect(productPeek).toContainText('Product reference');
+    await expect(productPeek).toContainText('Product Reference');
     await productPeek
-      .getByRole('button', { name: 'Open full product' })
+      .getByRole('button', { name: 'Open Full Product' })
       .click();
 
     await expect(
       page.getByRole('heading', { name: 'Earbuds', level: 1 }),
     ).toBeVisible();
     await expect(page.getByTestId('history-sold-price').first()).toContainText(
-      /Sold at Rs /u,
+      /Sold At Rs /u,
     );
     const historyRef = page
       .getByTestId('history-ref')
@@ -116,8 +116,8 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
     await expect(historyRef).toBeVisible();
     await historyRef.click();
     const billPeek = page.getByRole('dialog');
-    await expect(billPeek).toContainText('Bill reference');
-    await billPeek.getByRole('button', { name: 'Open full bill' }).click();
+    await expect(billPeek).toContainText('Bill Reference');
+    await billPeek.getByRole('button', { name: 'Open Full Bill' }).click();
     await expect(page.getByTestId('bill-status')).toBeVisible();
     await expect(page.getByTestId('bill-remark')).toContainText(
       'Deliver after 6 pm',
@@ -208,10 +208,10 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
     await dialog.getByRole('button', { name: 'Faulty' }).click();
     await dialog.getByRole('button', { name: 'Refund Rs 3,500' }).click();
     await expect(dialog.getByTestId('refund-saved')).toHaveText(
-      'Refund saved.',
+      'Refund Saved.',
     );
     await expect(
-      dialog.getByRole('button', { name: 'Print refund receipt' }),
+      dialog.getByRole('button', { name: 'Print Refund Receipt' }),
     ).toBeVisible();
     const jobsAfterRefund = await idbAll<Row>(page, 'print_jobs');
     expect(jobsAfterRefund.filter((j) => j.kind === 'refund')).toHaveLength(0);
@@ -248,7 +248,7 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
       1,
     );
 
-    await clickRecordBack(page, 'Back to sales');
+    await clickRecordBack(page, 'Back To Sales');
     const [sale] = await idbAll<{ id: string }>(page, 'sales');
     expect(sale).toBeDefined();
     await idbPut(page, 'print_jobs', {
@@ -261,7 +261,7 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
     });
     await page.reload();
     const failed = page.getByRole('button', {
-      name: 'Print failed — click to reprint',
+      name: 'Print Failed — Click To Reprint',
     });
     await expect(failed).toBeVisible();
     await failed.click();
@@ -269,7 +269,7 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
     await idbUpdate(page, 'print_jobs', 'job-fail', { status: 'done' });
     await page.reload();
     await expect(
-      page.getByRole('button', { name: 'Print failed — click to reprint' }),
+      page.getByRole('button', { name: 'Print Failed — Click To Reprint' }),
     ).toHaveCount(0);
   });
 });
@@ -295,30 +295,30 @@ test.describe('Void and reissue (T-042)', () => {
       .getByTestId('sales-detail')
       .getByTestId('page-actions-more')
       .click();
-    await page.getByRole('button', { name: 'Cancel & reissue' }).click();
-    const reissue = page.getByRole('dialog', { name: 'Cancel & reissue' });
-    await reissue.getByRole('button', { name: 'Wrong price' }).click();
+    await page.getByRole('button', { name: 'Cancel & Reissue' }).click();
+    const reissue = page.getByRole('dialog', { name: 'Cancel & Reissue' });
+    await reissue.getByRole('button', { name: 'Wrong Price' }).click();
     await reissue.getByRole('button', { name: 'Open Sell' }).click();
     await expect(page.getByTestId('reissue-banner')).toContainText(
-      `Reissue of ${original ?? ''}`,
+      `Reissue Of ${original ?? ''}`,
     );
     await expect(page.getByTestId('cart-line')).toContainText('Earbuds');
     await page.keyboard.press('F8');
-    const pay = page.getByRole('dialog', { name: 'Take payment' });
+    const pay = page.getByRole('dialog', { name: 'Take Payment' });
     await expect(
-      pay.getByRole('checkbox', { name: 'Print receipt' }),
+      pay.getByRole('checkbox', { name: 'Print Receipt' }),
     ).not.toBeChecked();
     await pay.getByTestId('pay-done').click();
-    const done = page.getByRole('dialog', { name: 'Sale complete' });
+    const done = page.getByRole('dialog', { name: 'Sale Complete' });
     await expect(done.getByTestId('sale-saved')).toBeVisible();
-    await done.getByRole('button', { name: 'Open bill' }).click();
+    await done.getByRole('button', { name: 'Open Bill' }).click();
     await expect(page.getByTestId('bill-status')).toHaveText('Completed');
 
     await page.evaluate(() => window.__bikriTest?.navigate('/sales'));
     await expect(page.getByRole('link', { name: /A-A-1/ })).toBeVisible();
     await page.getByRole('link', { name: /A-A-1/ }).click();
     await expect(page.getByTestId('bill-status')).toHaveText('Cancelled');
-    await expect(page.getByText('Replaced by A-A-2')).toBeVisible();
+    await expect(page.getByText('Replaced By A-A-2')).toBeVisible();
     await expect(
       page.getByTestId('sales-detail').getByRole('link', { name: 'A-A-2' }),
     ).toBeVisible();
@@ -327,7 +327,7 @@ test.describe('Void and reissue (T-042)', () => {
     const voidBanner = page.getByTestId('bill-void-banner');
     const replacedLink = voidBanner.getByRole('link', { name: 'A-A-2' });
     const noticeButton = voidBanner.getByRole('button', {
-      name: 'Print cancellation notice',
+      name: 'Print Cancellation Notice',
     });
     await expect(noticeButton).toBeVisible();
     const [bannerBox, linkBox, buttonBox] = await Promise.all([
@@ -361,33 +361,33 @@ test.describe('Void and reissue (T-042)', () => {
     await tile(page, 'Earbuds').click();
     await page.keyboard.press('F8');
     await page
-      .getByRole('dialog', { name: 'Take payment' })
+      .getByRole('dialog', { name: 'Take Payment' })
       .getByTestId('pay-done')
       .click();
-    const done2 = page.getByRole('dialog', { name: 'Sale complete' });
-    await done2.getByRole('button', { name: 'Open bill' }).click();
+    const done2 = page.getByRole('dialog', { name: 'Sale Complete' });
+    await done2.getByRole('button', { name: 'Open Bill' }).click();
     await expect(page.getByTestId('bill-status')).toHaveText('Completed');
     await page
       .getByTestId('sales-detail')
       .getByTestId('page-actions-more')
       .click();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    const voidDialog = page.getByRole('dialog', { name: 'Cancel this bill?' });
-    await expect(voidDialog).toContainText('Return Rs 3,500 to the customer');
-    await expect(voidDialog).toContainText('Put 1 back in stock');
+    const voidDialog = page.getByRole('dialog', { name: 'Cancel This Bill?' });
+    await expect(voidDialog).toContainText('Return Rs 3,500 To The Customer');
+    await expect(voidDialog).toContainText('Put 1 Back In Stock');
     await voidDialog
-      .getByRole('button', { name: 'Customer cancelled' })
+      .getByRole('button', { name: 'Customer Cancelled' })
       .click();
-    await voidDialog.getByRole('button', { name: 'Yes, cancel bill' }).click();
+    await voidDialog.getByRole('button', { name: 'Yes, Cancel Bill' }).click();
     await expect(page.getByTestId('bill-status')).toHaveText('Cancelled');
     const jobsAfterVoid = await idbAll<Row>(page, 'print_jobs');
     expect(jobsAfterVoid.filter((j) => j.kind === 'void')).toHaveLength(0);
     const notice = page.getByRole('button', {
-      name: 'Print cancellation notice',
+      name: 'Print Cancellation Notice',
     });
     await expect(notice).toBeVisible();
     await notice.click();
-    const preview = page.getByRole('dialog', { name: 'Print preview' });
+    const preview = page.getByRole('dialog', { name: 'Print Preview' });
     await expect(preview.getByTestId('thermal-preview')).toBeVisible();
     await preview.getByRole('button', { name: 'Close', exact: true }).click();
     const jobsAfterClose = await idbAll<Row>(page, 'print_jobs');

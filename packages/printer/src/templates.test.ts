@@ -517,7 +517,7 @@ describe('sale receipt conditional rows (06 §4.1)', () => {
         }),
       ),
     );
-    expect(t).toMatch(/^Sales tax 17% +Rs 7,310$/m);
+    expect(t).toMatch(/^Sales Tax 17% +Rs 7,310$/m);
   });
 
   it('prints "Includes … tax" after TOTAL for tax-inclusive sales and no tax row (T9)', () => {
@@ -530,8 +530,8 @@ describe('sale receipt conditional rows (06 §4.1)', () => {
         }),
       ),
     );
-    expect(t).toMatch(/^Includes Sales tax 17%: +Rs 1,700$/m);
-    expect(t).not.toMatch(/^Sales tax/m);
+    expect(t).toMatch(/^Includes Sales Tax 17%: +Rs 1,700$/m);
+    expect(t).not.toMatch(/^Sales Tax/m);
     expect(t.indexOf('Includes')).toBeGreaterThan(t.indexOf('TOTAL'));
   });
 
@@ -551,12 +551,12 @@ describe('sale receipt conditional rows (06 §4.1)', () => {
       ),
     );
     expect(t).toMatch(/^Rounding +-Rs 0\.50$/m);
-    expect(t).toMatch(/^Credit \(on ledger\) +Rs 10,000$/m);
-    expect(t).toMatch(/^Ledger balance now +Rs 25,000$/m);
+    expect(t).toMatch(/^Credit \(On Ledger\) +Rs 10,000$/m);
+    expect(t).toMatch(/^Ledger Balance Now +Rs 25,000$/m);
     expect(t).toMatch(/^Customer +Bilal Hussain$/m);
     expect(t).toMatch(/^Card 4421 +Rs 20,000$/m);
-    expect(t).toMatch(/^Bank\/wallet JazzCash +Rs 12,999\.50$/m);
-    expect(t).not.toContain('Amount tendered');
+    expect(t).toMatch(/^Bank\/Wallet JazzCash +Rs 12,999\.50$/m);
+    expect(t).not.toContain('Amount Tendered');
   });
 
   it('hides payment rows and the cashier when the shop turns them off', () => {
@@ -573,8 +573,8 @@ describe('sale receipt conditional rows (06 §4.1)', () => {
     expect(t).not.toMatch(/^Cash /m);
     expect(t).not.toContain('Cashier');
     // Udhaar is part of the bill's trust, not a payment-detail row.
-    expect(t).toMatch(/^Credit \(on ledger\) +Rs 500$/m);
-    expect(t).toMatch(/^Ledger balance now +Rs 2,500$/m);
+    expect(t).toMatch(/^Credit \(On Ledger\) +Rs 500$/m);
+    expect(t).toMatch(/^Ledger Balance Now +Rs 2,500$/m);
   });
 
   it('prints warranty lines, you saved, NTN/STRN, header, REPRINT and the QR when enabled', () => {
@@ -593,10 +593,10 @@ describe('sale receipt conditional rows (06 §4.1)', () => {
     // Long warranty lines wrap at the paper width (the 06 §4.1 sample line is wider than 48).
     const joined = t.replace(/ *\n/g, ' ');
     expect(joined).toContain(
-      'Warranty: Samsung A15 4/128 Blue - 365 days (till 27-10-2027)',
+      'Warranty: Samsung A15 4/128 Blue - 365 Days (Till 27-10-2027)',
     );
-    expect(joined).toContain('Warranty: Earbuds - 1 day (till 28-10-2026)');
-    expect(t).toMatch(/^You saved +Rs 2,500$/m);
+    expect(joined).toContain('Warranty: Earbuds - 1 Day (Till 28-10-2026)');
+    expect(t).toMatch(/^You Saved +Rs 2,500$/m);
     expect(t).toContain('NTN: 1234567-8');
     expect(t).toContain('STRN: 32-77-8761-123-45');
     expect(t).toContain('Open daily 11am to 10pm');
@@ -624,7 +624,7 @@ describe('sale receipt conditional rows (06 §4.1)', () => {
     expect(blocks).toContainEqual(
       expect.objectContaining({ t: 'text', size: 'double-height', bold: true }),
     );
-    expect(text80(blocks)).toMatch(/^Subtotal \(2 items\) +Rs 43,500$/m);
+    expect(text80(blocks)).toMatch(/^Subtotal \(2 Items\) +Rs 43,500$/m);
   });
 
   it('takes branding only from the shop passed in (multi-tenant, 06 §4)', () => {
@@ -653,7 +653,7 @@ describe('sale receipt conditional rows (06 §4.1)', () => {
         }),
       ),
     );
-    expect(t).toContain('Subtotal (1 item)');
+    expect(t).toContain('Subtotal (1 Item)');
     expect(t).toContain('BILL');
   });
 });
@@ -724,7 +724,7 @@ describe('refund receipt (06 §4.3)', () => {
     const blocks = buildRefundReceipt(base());
     const t = text80(blocks);
     expect(t).toContain('REFUND RECEIPT');
-    expect(t).toMatch(/^Original bill +INV-A-1042$/m);
+    expect(t).toMatch(/^Original Bill +INV-A-1042$/m);
     expect(t).toMatch(/^Exact +Rs 3,499\.50$/m);
     expect(t).toMatch(/^Rounding +Rs 0\.50$/m);
     expect(t).toMatch(/^Cash +Rs 3,500$/m);
@@ -737,7 +737,7 @@ describe('refund receipt (06 §4.3)', () => {
       const blocks = buildRefundReceipt({ ...base(), method }, { paperMm: 58 });
       expect(blocks.some((b) => b.t === 'drawer')).toBe(false);
       const t = renderReceiptText(blocks, resolvePaper({ paperMm: 58 }));
-      expect(t).toMatch(method === 'card' ? /^Card /m : /^Bank\/wallet /m);
+      expect(t).toMatch(method === 'card' ? /^Card /m : /^Bank\/Wallet /m);
     }
   });
 });
@@ -774,7 +774,7 @@ describe('void notice (06 §4.3)', () => {
         originalInvoiceNo: 'INV-A-7',
         originalCreatedAt: Date.parse('2026-10-27T10:00:00Z'),
         voidCreatedAt: Date.parse('2026-10-27T11:00:00Z'),
-        reason: 'Wrong item',
+        reason: 'Wrong Item',
         replacementInvoiceNo: 'INV-A-8',
       },
       { paperMm: 80 },
@@ -782,7 +782,7 @@ describe('void notice (06 §4.3)', () => {
     const text = renderReceiptText(blocks, resolvePaper({ paperMm: 80 }));
     expect(text).toContain('BILL CANCELLED');
     expect(text).toContain('INV-A-7');
-    expect(text).toContain('Wrong item');
+    expect(text).toContain('Wrong Item');
     expect(text).toContain('INV-A-8');
     expect(text).toContain(POWERED_BY);
   });
