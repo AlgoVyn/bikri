@@ -60,7 +60,7 @@ describe('ImageCropDialog', () => {
         onClose={onClose}
       />,
     );
-    const img1 = screen.getByAltText('Logo image to crop');
+    const img1 = screen.getByAltText('Logo Image To Crop');
     mockImageRect(img1);
     fireEvent.load(img1);
 
@@ -109,7 +109,7 @@ describe('ImageCropDialog', () => {
         onClose={onClose}
       />,
     );
-    const img2 = screen.getByAltText('Logo image to crop');
+    const img2 = screen.getByAltText('Logo Image To Crop');
     mockImageRect(img2);
     fireEvent.load(img2);
     const cropButton2 = img2.closest('button')!;
@@ -135,13 +135,13 @@ describe('ImageCropDialog', () => {
         onClose={onClose}
       />,
     );
-    const img = screen.getByAltText('Product photo to crop');
+    const img = screen.getByAltText('Product Photo To Crop');
     mockImageRect(img);
     fireEvent.load(img);
     const cropButton = img.closest('button')!;
     fireEvent.keyDown(cropButton, { key: 'ArrowRight', shiftKey: true });
     fireEvent.click(
-      screen.getByRole('button', { name: 'Select largest square' }),
+      screen.getByRole('button', { name: 'Select Largest Square' }),
     );
     expect(screen.getByTestId('crop-size').textContent).toBe('400 × 400 px');
 

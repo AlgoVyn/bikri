@@ -509,7 +509,7 @@ describe('day close (T-047)', () => {
     expect(
       await db.print_jobs.filter((j) => j.day_close_id === 'no-z').count(),
     ).toBe(0);
-    // The manual Print Z-report action still queues it.
+    // The manual Print Z-Report action still queues it.
     await queueDayClosePrint(db, String(row.id), { now: NOW + 2000 });
     expect(
       await db.print_jobs.filter((j) => j.day_close_id === 'no-z').count(),

@@ -31,9 +31,9 @@ test('an unpaired device does not claim server backup coverage', async ({
   page,
 }) => {
   await openReadyShop(page, '/bikri/settings');
-  await expect(page.getByText('On this device only')).toBeVisible();
-  await expect(page.getByText('No server backup')).toBeVisible();
-  await expect(page.getByText('Server backups scheduled nightly')).toHaveCount(
+  await expect(page.getByText('On This Device Only')).toBeVisible();
+  await expect(page.getByText('No Server Backup')).toBeVisible();
+  await expect(page.getByText('Server Backups Scheduled Nightly')).toHaveCount(
     0,
   );
 });
@@ -75,7 +75,7 @@ for (const locale of ['en', 'ur'] as const) {
     const review = page.getByRole('button', {
       name:
         locale === 'en'
-          ? 'Recover sales and closes'
+          ? 'Recover Sales And Closes'
           : 'فروخت اور دن کی بندش بحال کریں',
     });
     await expect(review).toBeVisible();
@@ -88,7 +88,7 @@ for (const locale of ['en', 'ur'] as const) {
       .getByRole('button', {
         name:
           locale === 'en'
-            ? 'Approve and retry'
+            ? 'Approve And Retry'
             : 'منظور کر کے دوبارہ کوشش کریں',
       })
       .click();
@@ -115,17 +115,17 @@ test.describe('Settings (T-050)', () => {
   }) => {
     await openReadyShop(page, '/bikri/settings/shop');
     await expect(
-      page.getByRole('heading', { name: 'Shop profile & receipt' }),
+      page.getByRole('heading', { name: 'Shop Profile & Receipt' }),
     ).toBeVisible();
-    await expect(page.getByLabel('Prices include tax')).toHaveCount(0);
-    await page.getByLabel('Sales tax %').fill('17');
-    await expect(page.getByLabel('Prices include tax')).toBeVisible();
-    await page.getByLabel('Prices include tax').check();
+    await expect(page.getByLabel('Prices Include Tax')).toHaveCount(0);
+    await page.getByLabel('Sales Tax %').fill('17');
+    await expect(page.getByLabel('Prices Include Tax')).toBeVisible();
+    await page.getByLabel('Prices Include Tax').check();
     await expect(page.getByTestId('receipt-preview')).toContainText(
-      'Sales tax 17%',
+      'Sales Tax 17%',
     );
     await expect(page.getByTestId('receipt-preview')).toContainText(
-      'Includes Sales tax 17%',
+      'Includes Sales Tax 17%',
     );
     await expect(
       page.getByRole('button', { name: 'Save', exact: true }),
@@ -143,7 +143,7 @@ test.describe('Settings (T-050)', () => {
     await page.goto('/bikri/settings/activity');
     await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
     await expect(
-      page.getByRole('cell', { name: 'Shop settings' }).first(),
+      page.getByRole('cell', { name: 'Shop Settings' }).first(),
     ).toBeVisible();
     const [csv] = await Promise.all([
       page.waitForEvent('download'),
@@ -156,25 +156,25 @@ test.describe('Settings (T-050)', () => {
     await page.goto('/bikri/settings/about');
     await expect(page.getByRole('heading', { name: 'About' })).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: 'Terms of use' }),
+      page.getByRole('heading', { name: 'Terms Of Use' }),
     ).toBeVisible();
-    await expect(page.getByText(/Who runs Bikri\./u)).toBeVisible();
+    await expect(page.getByText(/Who Runs Bikri\./u)).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Privacy' })).toBeVisible();
     await expect(
-      page.getByText('No analytics, ads or tracking scripts.'),
+      page.getByText('No Analytics, Ads Or Tracking Scripts.'),
     ).toBeVisible();
   });
 
   test('a logo crop selects only the dragged area', async ({ page }) => {
     await openReadyShop(page, '/bikri/settings/shop');
-    const image = page.getByAltText('Logo image to crop');
+    const image = page.getByAltText('Logo Image To Crop');
     await page.getByTestId('logo-input').setInputFiles({
       name: 'logo.png',
       mimeType: 'image/png',
       buffer: await logoPng(page),
     });
     await expect(
-      page.getByRole('dialog', { name: 'Select logo area' }),
+      page.getByRole('dialog', { name: 'Select Logo Area' }),
     ).toBeVisible();
     const box = await image.boundingBox();
     expect(box).not.toBeNull();
@@ -184,7 +184,7 @@ test.describe('Settings (T-050)', () => {
       await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.8);
       await page.mouse.up();
     }
-    await page.getByRole('button', { name: 'Use selected area' }).click();
+    await page.getByRole('button', { name: 'Use Selected Area' }).click();
     await expect
       .poll(async () => {
         const row = (
@@ -215,12 +215,12 @@ test.describe('Settings (T-050)', () => {
       mimeType: 'image/png',
       buffer: await logoPng(page),
     });
-    const area = page.getByRole('button', { name: 'Logo crop area' });
+    const area = page.getByRole('button', { name: 'Logo Crop Area' });
     await expect(area).toBeVisible();
     await area.focus();
     for (let step = 0; step < 10; step += 1)
       await page.keyboard.press('Shift+ArrowLeft');
-    await page.getByRole('button', { name: 'Use selected area' }).click();
+    await page.getByRole('button', { name: 'Use Selected Area' }).click();
     await expect
       .poll(async () => {
         const row = (
@@ -257,14 +257,14 @@ test.describe('Settings (T-050)', () => {
       buffer: await logoPng(page),
     });
     await expect(
-      page.getByRole('dialog', { name: 'Select logo area' }),
+      page.getByRole('dialog', { name: 'Select Logo Area' }),
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Use selected area' }).click();
+    await page.getByRole('button', { name: 'Use Selected Area' }).click();
     const logoPreview = page.getByTestId('logo-preview');
     await expect(logoPreview).toBeVisible();
     const receiptLogo = page
       .getByTestId('receipt-preview-card')
-      .getByAltText('Logo as the printer prints it');
+      .getByAltText('Logo As The Printer Prints It');
     await expect(receiptLogo).toBeVisible();
     expect(
       await receiptLogo.evaluate((img: HTMLImageElement) => img.naturalWidth),
@@ -308,7 +308,7 @@ test.describe('Settings (T-050)', () => {
     ).toBe(576);
 
     // The logo stays uploaded but can be hidden from printed receipts.
-    await page.getByLabel('Show logo on receipts').uncheck();
+    await page.getByLabel('Show Logo On Receipts').uncheck();
     await expect(receiptLogo).toHaveCount(0);
     await expect
       .poll(async () => {
@@ -321,13 +321,13 @@ test.describe('Settings (T-050)', () => {
       .toBe(0);
     await page.goto('/bikri/settings/activity');
     await page.goto('/bikri/settings/shop');
-    await expect(page.getByLabel('Show logo on receipts')).not.toBeChecked();
+    await expect(page.getByLabel('Show Logo On Receipts')).not.toBeChecked();
     await expect(logoPreview).toBeVisible();
     await expect(receiptLogo).toHaveCount(0);
-    await page.getByLabel('Show logo on receipts').check();
+    await page.getByLabel('Show Logo On Receipts').check();
 
     // Removing the logo is saved immediately too.
-    await page.getByRole('button', { name: 'Remove logo' }).click();
+    await page.getByRole('button', { name: 'Remove Logo' }).click();
     await expect(logoPreview).toHaveCount(0);
     await expect
       .poll(async () => {
@@ -353,7 +353,7 @@ test.describe('Settings (T-050)', () => {
     await expect(shopName).toBeVisible();
     await expect(shopName).toHaveCSS('font-weight', '700');
 
-    await page.getByLabel('Show shop name on receipts').uncheck();
+    await page.getByLabel('Show Shop Name On Receipts').uncheck();
     await expect(shopName).toHaveCount(0);
     await expect(preview).toContainText('Hall Road');
 
@@ -368,7 +368,7 @@ test.describe('Settings (T-050)', () => {
       .toBe(0);
     await page.goto('/bikri/settings/shop');
     await expect(
-      page.getByLabel('Show shop name on receipts'),
+      page.getByLabel('Show Shop Name On Receipts'),
     ).not.toBeChecked();
     await expect(
       page.getByTestId('receipt-preview').getByText('ALGOVYN MOBILES', {
@@ -378,7 +378,7 @@ test.describe('Settings (T-050)', () => {
   });
 
   for (const [locale, label] of [
-    ['en', 'Show bundle contents on customer documents'],
+    ['en', 'Show Bundle Contents On Customer Documents'],
     ['ur', 'گاہک کی دستاویزات پر بنڈل کی اشیاء دکھائیں'],
   ] as const) {
     test(`bundle contents switch saves per shop and updates the preview (${locale})`, async ({
@@ -433,16 +433,16 @@ test.describe('Settings (T-050)', () => {
       .getByRole('button', { name: /Adnan/ })
       .first()
       .click();
-    const ownerDialog = page.getByRole('dialog', { name: 'Edit cashier' });
-    await expect(ownerDialog.getByText('Last owner')).toBeVisible();
+    const ownerDialog = page.getByRole('dialog', { name: 'Edit Cashier' });
+    await expect(ownerDialog.getByText('Last Owner')).toBeVisible();
     await expect(ownerDialog.getByLabel('Active')).toBeDisabled();
     await expect(ownerDialog.getByLabel('Role')).toBeDisabled();
     await ownerDialog.getByRole('button', { name: 'Cancel' }).click();
 
-    await page.getByRole('button', { name: 'Add cashier' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Add cashier' });
+    await page.getByRole('button', { name: 'Add Cashier' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add Cashier' });
     await dialog.getByLabel('Name').fill('Sana');
-    await dialog.getByLabel('PIN (4–6 digits)').fill('2580');
+    await dialog.getByLabel('PIN (4–6 Digits)').fill('2580');
     await dialog.getByLabel('Repeat PIN').fill('2580');
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect(dialog).toHaveCount(0);
@@ -466,10 +466,10 @@ test.describe('Settings (T-050)', () => {
     // Scope to the page: the top-bar printer pill is also a link to Printer.
     const settings = page.getByRole('main');
     await expect(
-      settings.getByRole('link', { name: /Receipt or A4 printer/ }),
+      settings.getByRole('link', { name: /Receipt Or A4 Printer/ }),
     ).toBeVisible();
     await expect(
-      settings.getByRole('link', { name: /Scanner & display/ }),
+      settings.getByRole('link', { name: /Scanner & Display/ }),
     ).toBeVisible();
     await expect(settings.getByRole('link', { name: /Language/ })).toHaveCount(
       0,
@@ -483,7 +483,7 @@ test.describe('Settings (T-050)', () => {
       0,
     );
     await expect(
-      settings.getByRole('link', { name: /Shop profile/ }),
+      settings.getByRole('link', { name: /Shop Profile/ }),
     ).toHaveCount(0);
     for (const path of [
       '/settings/shop',
@@ -502,7 +502,7 @@ test.describe('Settings (T-050)', () => {
     await page.evaluate(() => window.__bikriTest?.unlockAs('manager'));
     await navigate(page, '/settings/backup');
     await expect(
-      page.getByText('Only the owner can download a full shop copy.'),
+      page.getByText('Only The Owner Can Download A Full Shop Copy.'),
     ).toBeVisible();
   });
 
@@ -513,7 +513,7 @@ test.describe('Settings (T-050)', () => {
     await page.evaluate(() =>
       window.__bikriTest?.navigate('/settings/devices'),
     );
-    const dialog = page.getByRole('dialog', { name: "Confirm it's you" });
+    const dialog = page.getByRole('dialog', { name: "Confirm It's You" });
     await dialog
       .waitFor({ state: 'visible', timeout: 2_000 })
       .catch(() => undefined);
@@ -524,7 +524,7 @@ test.describe('Settings (T-050)', () => {
     // The dev shop is not enrolled: importing ops needs a device token and is hidden
     // rather than offering a picker that cannot be used (UI-L7).
     await expect(
-      page.getByRole('heading', { name: 'Import unsynced ops' }),
+      page.getByRole('heading', { name: 'Import Unsynced Ops' }),
     ).toHaveCount(0);
 
     await page.goto('/bikri/settings/shop');
@@ -533,20 +533,20 @@ test.describe('Settings (T-050)', () => {
     expect(box?.width ?? 0).toBeLessThan(400);
   });
 
-  test('Data safety is visible and settings can be searched', async ({
+  test('Data Safety is visible and settings can be searched', async ({
     page,
   }) => {
     await openReadyShop(page, '/bikri/settings');
     const main = page.getByRole('main');
-    await expect(main.getByText('Data safety')).toBeVisible();
-    const search = main.getByLabel('Search settings');
+    await expect(main.getByText('Data Safety')).toBeVisible();
+    const search = main.getByLabel('Search Settings');
     await search.fill('printer');
     await expect(
-      main.getByRole('link', { name: /Receipt or A4 printer/ }),
+      main.getByRole('link', { name: /Receipt Or A4 Printer/ }),
     ).toBeVisible();
     await expect(main.getByRole('link', { name: /Cashiers/ })).toHaveCount(0);
     await search.fill('zzzz');
-    await expect(main.getByText('No settings match.')).toBeVisible();
+    await expect(main.getByText('No Settings Match.')).toBeVisible();
   });
 
   test('desktop Settings is a centred index and a row opens that section', async ({
@@ -560,9 +560,9 @@ test.describe('Settings (T-050)', () => {
     await expect(
       settings.getByRole('heading', { level: 1, name: 'Settings' }),
     ).toBeVisible();
-    await expect(settings.getByText('Choose a setting')).toHaveCount(0);
+    await expect(settings.getByText('Choose A Setting')).toHaveCount(0);
     await expect(
-      settings.getByRole('heading', { name: 'Shop profile & receipt' }),
+      settings.getByRole('heading', { name: 'Shop Profile & Receipt' }),
     ).toHaveCount(0);
     await expect(settings.locator('a[aria-current="page"]')).toHaveCount(0);
 
@@ -585,13 +585,13 @@ test.describe('Settings (T-050)', () => {
     ).toBeLessThan(2);
 
     await settings
-      .getByRole('link', { name: /Shop profile & receipt/ })
+      .getByRole('link', { name: /Shop Profile & Receipt/ })
       .click();
     await expect(page).toHaveURL(/\/settings\/shop$/u);
     await expect(
       settings.getByRole('heading', {
         level: 1,
-        name: 'Shop profile & receipt',
+        name: 'Shop Profile & Receipt',
       }),
     ).toBeVisible();
     await expect(settings.getByTestId('settings-index')).toBeVisible();
@@ -611,7 +611,7 @@ test.describe('Settings (T-050)', () => {
     await expect(settings.getByTestId('settings-index')).toBeVisible();
     await expect(settings.locator('a[aria-current="page"]')).toHaveCount(0);
     await expect(
-      settings.getByRole('heading', { name: 'Shop profile & receipt' }),
+      settings.getByRole('heading', { name: 'Shop Profile & Receipt' }),
     ).toHaveCount(0);
   });
 
@@ -647,7 +647,7 @@ test.describe('Settings (T-050)', () => {
 
     for (const path of ['/settings/devices', '/settings/backup']) {
       await page.goto(`/bikri${path}`);
-      const dialog = page.getByRole('dialog', { name: "Confirm it's you" });
+      const dialog = page.getByRole('dialog', { name: "Confirm It's You" });
       await dialog
         .waitFor({ state: 'visible', timeout: 2_000 })
         .catch(() => undefined);
@@ -683,19 +683,19 @@ test.describe('Settings (T-050)', () => {
     );
     await expect(page.getByRole('link', { name: 'Licence' })).toHaveCount(0);
     await expect(
-      page.getByRole('heading', { name: 'Terms of use' }),
+      page.getByRole('heading', { name: 'Terms Of Use' }),
     ).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Privacy' })).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: 'Keyboard shortcuts' }),
+      page.getByRole('heading', { name: 'Keyboard Shortcuts' }),
     ).toHaveCount(0);
 
     // The manual check now reports the real result instead of a blanket "checked".
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
     });
-    await page.getByRole('button', { name: 'Check for updates' }).click();
-    await expect(page.getByText("You're on the latest version.")).toBeVisible({
+    await page.getByRole('button', { name: 'Check For Updates' }).click();
+    await expect(page.getByText("You're On The Latest Version.")).toBeVisible({
       timeout: 15_000,
     });
   });
@@ -710,12 +710,12 @@ test.describe('Settings (T-050)', () => {
       .click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await page
-      .getByRole('group', { name: 'Text size' })
+      .getByRole('group', { name: 'Text Size' })
       .getByRole('button', { name: '130%' })
       .click();
     await expect(page.locator('html')).toHaveCSS('font-size', '19.5px');
     await page
-      .getByRole('group', { name: 'Lock-screen keypad' })
+      .getByRole('group', { name: 'Lock-Screen Keypad' })
       .getByRole('button', { name: /Computer/ })
       .click();
     await expect(
@@ -733,7 +733,7 @@ test.describe('Settings (T-050)', () => {
     await page.reload();
     await expect(
       page
-        .getByRole('group', { name: 'Lock-screen keypad' })
+        .getByRole('group', { name: 'Lock-Screen Keypad' })
         .getByRole('button', { name: /Computer/ }),
     ).toHaveAttribute('aria-pressed', 'true');
     await page
@@ -751,8 +751,8 @@ test.describe('Settings (T-050)', () => {
     await expect(
       page.getByRole('button', { name: 'Save', exact: true }),
     ).toHaveCount(0);
-    await page.getByLabel('Show shop name').check();
-    await page.getByLabel('Label size').selectOption('40x30');
+    await page.getByLabel('Show Shop Name').check();
+    await page.getByLabel('Label Size').selectOption('40x30');
     await expect
       .poll(async () => {
         const rows = await idbAll<{
@@ -764,8 +764,8 @@ test.describe('Settings (T-050)', () => {
       })
       .toBe('true:40x30');
     await page.reload();
-    await expect(page.getByLabel('Show shop name')).toBeChecked();
-    await expect(page.getByLabel('Label size')).toHaveValue('40x30');
+    await expect(page.getByLabel('Show Shop Name')).toBeChecked();
+    await expect(page.getByLabel('Label Size')).toHaveValue('40x30');
   });
 
   test('the shop card saves its details automatically', async ({ page }) => {
@@ -773,7 +773,7 @@ test.describe('Settings (T-050)', () => {
     await expect(
       page.getByRole('button', { name: 'Save', exact: true }),
     ).toHaveCount(0);
-    await page.getByLabel('Shop name', { exact: true }).fill('Saved Shop');
+    await page.getByLabel('Shop Name', { exact: true }).fill('Saved Shop');
     await expect
       .poll(async () => {
         const [shop] = await idbAll<{ name: string }>(page, 'shop');
@@ -789,8 +789,8 @@ test.describe('Settings (T-050)', () => {
     await expect(
       page.getByRole('button', { name: 'Save', exact: true }),
     ).toHaveCount(0);
-    await page.getByLabel('Branch name').fill('Main Branch');
-    await page.getByLabel('Bill prefix').fill('MN');
+    await page.getByLabel('Branch Name').fill('Main Branch');
+    await page.getByLabel('Bill Prefix').fill('MN');
     await expect
       .poll(async () => {
         const [branch] = await idbAll<{
@@ -806,8 +806,8 @@ test.describe('Settings (T-050)', () => {
     page,
   }) => {
     await openReadyShop(page, '/bikri/settings/shop');
-    await page.getByLabel('Branch name').fill('Main Branch');
-    await page.getByLabel('Bill prefix').fill('MN');
+    await page.getByLabel('Branch Name').fill('Main Branch');
+    await page.getByLabel('Bill Prefix').fill('MN');
     await navigate(page, '/settings');
     await expect
       .poll(async () => {
@@ -821,8 +821,8 @@ test.describe('Settings (T-050)', () => {
     page,
   }) => {
     await openReadyShop(page, '/bikri/settings/shop');
-    const prefix = page.getByLabel('Bill prefix');
-    const branchName = page.getByLabel('Branch name');
+    const prefix = page.getByLabel('Bill Prefix');
+    const branchName = page.getByLabel('Branch Name');
     await prefix.fill('M');
     await branchName.fill('New counter');
     await expect
@@ -851,18 +851,18 @@ test.describe('Settings (T-050)', () => {
     page,
   }) => {
     await openReadyShop(page, '/bikri/settings/shop');
-    const shopName = page.getByLabel('Shop name', { exact: true });
+    const shopName = page.getByLabel('Shop Name', { exact: true });
     await shopName.fill('');
     await page.waitForTimeout(500);
     await shopName.blur();
-    await expect(page.getByText('Enter a valid name.')).toBeVisible();
+    await expect(page.getByText('Enter A Valid Name.')).toBeVisible();
 
-    const prefix = page.getByLabel('Bill prefix');
+    const prefix = page.getByLabel('Bill Prefix');
     await prefix.fill('M');
     await page.waitForTimeout(500);
     await prefix.blur();
     await expect(
-      page.getByText('Bill prefix must be 2–6 uppercase letters.'),
+      page.getByText('Bill Prefix Must Be 2–6 Uppercase Letters.'),
     ).toBeVisible();
   });
 });

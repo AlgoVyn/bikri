@@ -27,7 +27,7 @@ async function t2(page: Page): Promise<void> {
   await tile(page, 'Galaxy A15').click();
   await tile(page, 'Earbuds').click();
   await page.keyboard.press('F3');
-  const d = page.getByRole('dialog', { name: 'Bill discount' });
+  const d = page.getByRole('dialog', { name: 'Bill Discount' });
   await d.getByLabel('Discount', { exact: true }).fill('2500');
   await d.getByRole('button', { name: 'Apply' }).click();
   await expect(
@@ -35,7 +35,7 @@ async function t2(page: Page): Promise<void> {
   ).toContainText('43,000');
 }
 
-const pay = (page: Page) => page.getByRole('dialog', { name: 'Take payment' });
+const pay = (page: Page) => page.getByRole('dialog', { name: 'Take Payment' });
 
 test.describe('Pay (T-017)', () => {
   test('the close button leaves the pay sheet without saving', async ({
@@ -44,7 +44,7 @@ test.describe('Pay (T-017)', () => {
     await t2(page);
     await page.keyboard.press('F8');
     await expect(pay(page)).toBeVisible();
-    await pay(page).getByRole('button', { name: 'Close dialog' }).click();
+    await pay(page).getByRole('button', { name: 'Close Dialog' }).click();
     await expect(pay(page)).toHaveCount(0);
     expect(await idbAll(page, 'sales')).toEqual([]);
   });
@@ -72,12 +72,12 @@ test.describe('Pay (T-017)', () => {
     await expect(pay(page).getByTestId('pay-done')).toBeDisabled();
     await pay(page).getByLabel('Received').fill('50000');
     await pay(page).getByTestId('pay-done').click();
-    const done = page.getByRole('dialog', { name: 'Sale complete' });
+    const done = page.getByRole('dialog', { name: 'Sale Complete' });
     await expect(done.getByTestId('sale-saved')).toHaveText(
-      'Sale saved · A-A-1',
+      'Sale Saved · A-A-1',
     );
     await expect(done.getByTestId('done-change')).toHaveText(
-      'Change to give Rs 7,000',
+      'Change To Give Rs 7,000',
     );
     const [sale] = await idbAll<Row>(page, 'sales');
     expect(sale).toMatchObject({
@@ -103,10 +103,10 @@ test.describe('Pay (T-017)', () => {
     await pay(page).getByLabel('Received').fill('30000');
     await page.keyboard.press('Control+Enter');
     await pay(page)
-      .getByRole('radio', { name: /Bank\/wallet/ })
+      .getByRole('radio', { name: /Bank\/Wallet/ })
       .click();
     await pay(page).getByRole('button', { name: 'JazzCash' }).click();
-    await pay(page).getByLabel('Reference (optional)').fill('TX123');
+    await pay(page).getByLabel('Reference (Optional)').fill('TX123');
     await expect(pay(page).getByLabel('Amount')).toHaveValue('13,000');
     await expect(pay(page).getByTestId('pay-row')).toHaveCount(2);
     await expect(pay(page).getByTestId('pay-running')).toHaveText(
@@ -142,34 +142,34 @@ test.describe('Pay (T-017)', () => {
       .getByRole('radio', { name: /Credit/ })
       .click();
     await expect(
-      pay(page).getByText('Choose a customer for credit'),
+      pay(page).getByText('Choose A Customer For Credit'),
     ).toBeVisible();
     await expect(pay(page).getByTestId('pay-done')).toBeDisabled();
-    await pay(page).getByRole('button', { name: 'Choose customer' }).click();
+    await pay(page).getByRole('button', { name: 'Choose Customer' }).click();
     await page
       .getByRole('dialog', { name: 'Customer' })
       .getByRole('button', { name: /^Ali/ })
       .click();
     await expect(pay(page).getByTestId('pay-credit')).toContainText(
-      'Already owes Rs 5,000 · After this bill Rs 48,000 · Limit Rs 40,000',
+      'Already Owes Rs 5,000 · After This Bill Rs 48,000 · Limit Rs 40,000',
     );
     await expect(pay(page).getByTestId('pay-credit')).toContainText(
-      'Rs 8,000 over the limit of Rs 40,000',
+      'Rs 8,000 Over The Limit Of Rs 40,000',
     );
     await expect(pay(page).getByTestId('pay-done')).toHaveText(
-      'Write Rs 43,000 to the ledger',
+      'Write Rs 43,000 To The Ledger',
     );
     await pay(page).getByTestId('pay-done').click();
     await expect(page.getByTestId('done-udhaar')).toHaveText(
-      "Rs 43,000 written in Ali's ledger · now owes Rs 48,000",
+      "Rs 43,000 Written In Ali's Ledger · Now Owes Rs 48,000",
     );
-    await page.getByRole('button', { name: /New sale/ }).click();
+    await page.getByRole('button', { name: /New Sale/ }).click();
 
     // AC 4: Rs 40,000 cash + Rs 3,000 udhaar.
     await tile(page, 'Galaxy A15').click();
     await tile(page, 'Earbuds').click();
     await page.keyboard.press('F3');
-    const d = page.getByRole('dialog', { name: 'Bill discount' });
+    const d = page.getByRole('dialog', { name: 'Bill Discount' });
     await d.getByLabel('Discount', { exact: true }).fill('2500');
     await d.getByRole('button', { name: 'Apply' }).click();
     await page.keyboard.press('F8');
@@ -178,7 +178,7 @@ test.describe('Pay (T-017)', () => {
     await pay(page)
       .getByRole('radio', { name: /Credit/ })
       .click();
-    await pay(page).getByRole('button', { name: 'Choose customer' }).click();
+    await pay(page).getByRole('button', { name: 'Choose Customer' }).click();
     await page
       .getByRole('dialog', { name: 'Customer' })
       .getByRole('button', { name: /^Ali/ })
@@ -187,14 +187,14 @@ test.describe('Pay (T-017)', () => {
     await expect(split.locator('dd')).toHaveText(['Rs 40,000', 'Rs 3,000']);
     await expect(split).toBeInViewport({ ratio: 1 });
     await expect(pay(page).getByTestId('pay-done')).toHaveText(
-      'Confirm payment',
+      'Confirm Payment',
     );
     await expect(pay(page).getByTestId('pay-done')).toHaveAccessibleDescription(
-      'Done — Rs 40,000 paid, Rs 3,000 in the ledger',
+      'Done — Rs 40,000 Paid, Rs 3,000 In The Ledger',
     );
     await pay(page).getByTestId('pay-done').click();
     await expect(page.getByTestId('done-udhaar')).toHaveText(
-      "Rs 3,000 written in Ali's ledger · now owes Rs 51,000",
+      "Rs 3,000 Written In Ali's Ledger · Now Owes Rs 51,000",
     );
     const balances = await idbAll<Row>(page, 'party_balances');
     expect(balances.map((b) => b.balance)).toEqual([5100000]);

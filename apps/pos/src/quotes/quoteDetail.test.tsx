@@ -173,19 +173,19 @@ describe('QuoteDetail product peek links', () => {
 
     const liveLink = await screen.findByRole(
       'link',
-      { name: 'Open product: Anker Cable' },
+      { name: 'Open Product: Anker Cable' },
       { timeout: 5000 },
     );
     expect(liveLink).toBeTruthy();
 
     expect(await screen.findByText('Old Charger')).toBeTruthy();
     expect(
-      screen.queryByRole('link', { name: 'Open product: Old Charger' }),
+      screen.queryByRole('link', { name: 'Open Product: Old Charger' }),
     ).toBeNull();
 
     expect(await screen.findByText('Custom Adapter')).toBeTruthy();
     expect(
-      screen.queryByRole('link', { name: 'Open product: Custom Adapter' }),
+      screen.queryByRole('link', { name: 'Open Product: Custom Adapter' }),
     ).toBeNull();
 
     await user.click(liveLink);
@@ -193,7 +193,7 @@ describe('QuoteDetail product peek links', () => {
     expect(
       await screen.findByRole(
         'button',
-        { name: 'Open full product' },
+        { name: 'Open Full Product' },
         { timeout: 5000 },
       ),
     ).toBeTruthy();
@@ -249,17 +249,17 @@ describe('QuoteDetail product peek links', () => {
     const alertText = () => screen.queryByRole('alert')?.textContent ?? '';
 
     fireEvent.change(from, { target: { value: '' } });
-    expect(alertText()).toContain('Choose a valid date range.');
+    expect(alertText()).toContain('Choose A Valid Date Range.');
     fireEvent.change(from, { target: { value: initialFrom } });
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
 
     fireEvent.change(to, { target: { value: '' } });
-    expect(alertText()).toContain('Choose a valid date range.');
+    expect(alertText()).toContain('Choose A Valid Date Range.');
     fireEvent.change(to, { target: { value: initialTo } });
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
 
     fireEvent.change(from, { target: { value: '' } });
     fireEvent.change(to, { target: { value: '' } });
-    expect(alertText()).toContain('Choose a valid date range.');
+    expect(alertText()).toContain('Choose A Valid Date Range.');
   });
 });

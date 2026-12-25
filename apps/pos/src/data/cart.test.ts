@@ -79,7 +79,7 @@ describe('bundle cart groups (v1.1)', () => {
     { product: b, qty_milli: 1000 },
   ];
 
-  it('snapshots Urdu names for simple and bundle lines', () => {
+  it('snapshots Urdu Names for simple and bundle lines', () => {
     const urdu = product('urdu', 10000, { name_ur: 'اردو' });
     const simple = addProduct(emptyCart('c1'), urdu, 1000, 'avg');
     expect(simple.lines[0]?.name_ur).toBe('اردو');
@@ -611,7 +611,7 @@ describe('carts, codes and held bills in Dexie', () => {
     );
   });
 
-  it('held bills expire after 7 days; delete removes one', async () => {
+  it('held bills expire after 7 Days; delete removes one', async () => {
     const db = await readyDb('cart');
     const cart = addProduct(emptyCart('c1'), product('a', 100), 1000, 'avg');
     const old = await holdCart(db, cart, {

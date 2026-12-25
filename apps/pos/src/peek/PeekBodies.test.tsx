@@ -83,17 +83,17 @@ describe('ProductPeekBody stock history', () => {
     // Sale and refund rows both name bill A-A-1 and show what that bill charged
     // (Rs 1,200), not the current catalogue price (Rs 1,499) in the figure above.
     expect(text).toContain('Bill A-A-1');
-    expect(text).toContain('Sold at');
+    expect(text).toContain('Sold At');
     expect(text).toContain('1,200');
     expect(screen.queryByText('Sale', { exact: true })).toBeNull();
     // The refund row keeps its reason next to the same bill.
-    expect(text).toContain('Refund return');
+    expect(text).toContain('Refund Return');
     // Rows without a bill keep their reason.
-    expect(text).toContain('Opening stock');
-    expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
+    expect(text).toContain('Opening Stock');
+    expect(screen.queryByRole('button', { name: 'Show Older' })).toBeNull();
   });
 
-  it('shows Show older when more stock history exists', () => {
+  it('shows Show Older when more stock history exists', () => {
     const onShowMoreHistory = vi.fn();
     render(
       <ProductPeekBody
@@ -104,7 +104,7 @@ describe('ProductPeekBody stock history', () => {
         onShowMoreHistory={onShowMoreHistory}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Show older' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show Older' }));
     expect(onShowMoreHistory).toHaveBeenCalledTimes(1);
   });
 });

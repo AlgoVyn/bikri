@@ -2,6 +2,7 @@ import type { BikriDb } from '@bikri/db';
 import {
   type Block,
   formatReceiptMoney,
+  formatReceiptPhone,
   hasNonAscii,
   scaleToFitColor,
   shopNameSize,
@@ -143,43 +144,56 @@ export function statementBlocks(
       bold: true,
       size: shopNameSize(shopName, charsPerLine),
     });
+  const shopAddress = meta.shopAddress.trim();
+  if (shopAddress.length > 0) {
+    blocks.push({ t: 'text', text: shopAddress, align: 'center' });
+  }
+  const shopPhone = formatReceiptPhone(meta.shopPhone);
+  if (shopPhone.length > 0) {
+    blocks.push({
+      t: 'text',
+      text: `${meta.labels.phone}: ${shopPhone}`,
+      align: 'center',
+    });
+  }
   blocks.push(
-    { t: 'text', text: meta.labels.title, align: 'center' },
-    {
-      t: 'text',
-      text: [meta.customerName, meta.contactName, meta.phone]
-        .filter(Boolean)
-        .join(' - '),
-      align: 'center',
-      size: 'small',
-    },
-    {
-      t: 'text',
-      text: `${meta.labels.period}: ${meta.labels.periodValue}`,
-      align: 'center',
-      size: 'small',
-    },
-    {
-      t: 'pair',
-      left: meta.labels.balance,
-      right: money(closingBalance),
-      bold: true,
-    },
-    { t: 'text', text: meta.labels.asOf, align: 'center', size: 'small' },
+    { t: 'rule', char: '-' },
+    { t: 'text', text: meta.labels.title, align: 'center', bold: true },
     { t: 'rule', char: '-' },
   );
-  // Narrow (58 mm) statements use the smaller Font B grid so entries fit on one
-  // line; wider paper keeps the normal row size.
-  const rowSize: 'small' | 'normal' = charsPerLine < 40 ? 'small' : 'normal';
-  const smallSize: { size?: 'small' } =
-    rowSize === 'small' ? { size: 'small' } : {};
+  const party = [meta.customerName, meta.contactName]
+    .map((value) => value?.trim() ?? '')
+    .filter((value) => value.length > 0)
+    .join(' - ');
+  if (party.length > 0) {
+    blocks.push({ t: 'pair', left: meta.labels.customer, right: party });
+  }
+  const phone = meta.phone.trim();
+  if (phone.length > 0) {
+    blocks.push({ t: 'pair', left: meta.labels.phone, right: phone });
+  }
+  blocks.push({
+    t: 'pair',
+    left: meta.labels.period,
+    right: meta.labels.periodValue,
+  });
+  if (meta.labels.asOfValue) {
+    blocks.push({
+      t: 'pair',
+      left: meta.labels.asOfLabel ?? meta.labels.date,
+      right: meta.labels.asOfValue,
+    });
+  } else {
+    blocks.push({ t: 'text', text: meta.labels.asOf, align: 'left' });
+  }
+  blocks.push({ t: 'rule', char: '-' });
   blocks.push({
     t: 'pair',
     left: `${meta.labels.date} / ${meta.labels.description}`,
     right: meta.labels.amount ?? 'Amount',
     bold: true,
-    ...smallSize,
   });
+  blocks.push({ t: 'rule', char: '-' });
   for (const row of meta.rows) {
     const delta = row.debit - row.credit;
     const amount = signed(delta);
@@ -190,7 +204,6 @@ export function statementBlocks(
       t: 'entry',
       left: entry,
       right: amount,
-      ...smallSize,
     });
     const reference = String(row.reference ?? '').trim();
     if (reference) {

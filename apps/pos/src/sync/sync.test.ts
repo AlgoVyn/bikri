@@ -2059,7 +2059,7 @@ describe('pull (03 §4.2)', () => {
       ...base,
       id: 'void-1',
       sale_id: 'orig',
-      reason: 'Wrong item',
+      reason: 'Wrong Item',
       replacement_sale_id: 'replacement',
     } as never);
     await db.payments.bulkAdd([
@@ -2159,7 +2159,7 @@ describe('pull (03 §4.2)', () => {
     await db.customers.bulkAdd([
       {
         id: 'c-new',
-        name: 'New customer',
+        name: 'New Customer',
         phone: '',
         created_at: later,
         updated_at: later,

@@ -7,6 +7,7 @@ import {
 import type { BikriDb, FileQueueEntry, MasterRow, SyncedRow } from '@bikri/db';
 import { csvCell } from '../lib/csv.ts';
 import { parseJsonObject } from '../lib/jsonObject.ts';
+import { shopTaxLabel } from '../lib/taxLabel.ts';
 import { isBusinessDate } from './dates.ts';
 import { putFile } from './fileCache.ts';
 import { deviceInfo } from './localTenant.ts';
@@ -144,7 +145,7 @@ function shopValues(row: SyncedRow | undefined): ShopSettings {
     receipt_footer: String(row?.receipt_footer ?? ''),
     tax_rate_bp: n(row?.tax_rate_bp),
     tax_mode: row?.tax_mode === 'inclusive' ? 'inclusive' : 'exclusive',
-    tax_label: String(row?.tax_label ?? 'Sales tax'),
+    tax_label: row?.tax_label === '' ? '' : shopTaxLabel(row?.tax_label),
     round_total_to: (n(row?.round_total_to) || 100) as 1 | 100 | 500 | 1000,
     refund_rounding:
       row?.refund_rounding === 'down' || row?.refund_rounding === 'none'

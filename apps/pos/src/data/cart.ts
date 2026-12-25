@@ -22,6 +22,7 @@ import type {
   HeldBill,
   MasterRow,
 } from '@bikri/db';
+import { shopTaxLabel } from '../lib/taxLabel.ts';
 
 /** Open carts on one till (screens/05: Customer 1/2/3). */
 export const CART_IDS = ['c1', 'c2', 'c3'] as const;
@@ -69,7 +70,7 @@ export function shopMoney(shop: MasterRow | null | undefined): ShopMoney {
     round_total_to: Number(shop?.round_total_to ?? 100),
     cost_method: shop?.cost_method === 'last' ? 'last' : 'avg',
     show_cost_on_till: Number(shop?.show_cost_on_till ?? 0) === 1,
-    tax_label: String(shop?.tax_label ?? 'Sales tax'),
+    tax_label: shopTaxLabel(shop?.tax_label),
   };
 }
 

@@ -51,7 +51,7 @@ async function setUpTill(
   );
 }
 
-/** Rows left in an old tenant database after "Leave this shop" (the name may remain). */
+/** Rows left in an old tenant database after "Leave This Shop" (the name may remain). */
 async function oldDbProductCount(
   page: Page,
   tenantId: string,
@@ -130,7 +130,7 @@ test('two shops stay apart; a shop over its sync budget keeps selling (I-cases, 
   await expect(a.page.getByText('Cable of shop A')).toBeVisible();
   await expect(a.page.getByText('Cable of shop B')).toHaveCount(0);
 
-  // Quota (journey 22): shop A's budget drops to 0 → "Daily sync limit reached", local writes go on.
+  // Quota (journey 22): shop A's budget drops to 0 → "Daily Sync Limit Reached", local writes go on.
   const patch = await request.patch(`${API}/admin/tenants/${shopA.tenant.id}`, {
     headers: { origin: ORIGIN },
     data: { daily_write_budget: 0 },
@@ -150,7 +150,7 @@ test('two shops stay apart; a shop over its sync budget keeps selling (I-cases, 
   // The avatar dot is a summary: the reason lives in the accessible name and menu.
   await expect(a.page.getByTestId('staff-menu')).toHaveAttribute(
     'aria-label',
-    /Daily sync limit reached/,
+    /Daily Sync Limit Reached/,
   );
   // Shop B keeps syncing.
   await b.page.evaluate(() =>
@@ -183,13 +183,13 @@ test('two shops stay apart; a shop over its sync budget keeps selling (I-cases, 
   // A browser that leaves shop B and joins shop A loses B's database (journey 21, I-case).
   await b.page.goto('/bikri/settings');
   await unlock(b.page);
-  await b.page.getByRole('button', { name: 'Leave this shop' }).click();
+  await b.page.getByRole('button', { name: 'Leave This Shop' }).click();
   await b.page
-    .getByRole('dialog', { name: 'Leave that shop' })
-    .getByRole('button', { name: 'Leave this shop' })
+    .getByRole('dialog', { name: 'Leave That Shop' })
+    .getByRole('button', { name: 'Leave This Shop' })
     .click();
   await expect(
-    b.page.getByRole('heading', { name: 'Connect this device to your shop' }),
+    b.page.getByRole('heading', { name: 'Connect This Device To Your Shop' }),
   ).toBeVisible();
   const code = await request.post(
     `${API}/admin/tenants/${shopA.tenant.id}/enrolment-codes`,

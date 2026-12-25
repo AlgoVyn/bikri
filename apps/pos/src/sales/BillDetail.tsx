@@ -60,6 +60,7 @@ import {
   statusTone,
   VOID_REASONS,
 } from '../lib/salesFormat.ts';
+import { shopTaxLabel } from '../lib/taxLabel.ts';
 import { useRecordBack } from '../peek/recordBack.ts';
 import { useOpenPeek } from '../peek/usePeekNavigation.ts';
 import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
@@ -147,7 +148,7 @@ export function BillDetail({
         : null,
       timeZone,
       today: businessDate(Date.now(), timeZone),
-      taxLabel: String(shop?.tax_label ?? '') || t('office.bill.tax_label'),
+      taxLabel: shopTaxLabel(shop?.tax_label, t('office.bill.tax_label')),
     };
   }, [saleId, i18n.language]);
 

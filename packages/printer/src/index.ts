@@ -52,6 +52,7 @@ export {
   PAPER_PRESETS,
   type PaperMm,
   type PaperPreset,
+  PROPORTIONAL_DOUBLE_HEIGHT_SCALE,
   PROPORTIONAL_WIDTH_FACTOR,
   paperRuler,
   RECEIPT_FONT_WIDTH_FACTOR,

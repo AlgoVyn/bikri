@@ -34,9 +34,9 @@ async function ownerTill(page: Page, code: string) {
 async function sellOne(page: Page, name: string) {
   await page.getByTestId('sell-tile').filter({ hasText: name }).click();
   await page.keyboard.press('F8');
-  const pay = page.getByRole('dialog', { name: 'Take payment' });
+  const pay = page.getByRole('dialog', { name: 'Take Payment' });
   await pay.getByTestId('pay-done').click();
-  const done = page.getByRole('dialog', { name: 'Sale complete' });
+  const done = page.getByRole('dialog', { name: 'Sale Complete' });
   await expect(done.getByTestId('sale-saved')).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(done).toHaveCount(0);
@@ -160,7 +160,7 @@ test('journey 7 + 15: two tills merge price edits and oversell the last unit; a 
     window.__bikriTest?.navigate('/settings/devices'),
   );
   await expect(
-    b.page.getByText('Only the owner can manage devices, on an admin device.'),
+    b.page.getByText('Only The Owner Can Manage Devices, On An Admin Device.'),
   ).toBeVisible();
 
   // Both offline: A changes the price, B the brand, and both sell the last unit.
@@ -176,7 +176,7 @@ test('journey 7 + 15: two tills merge price edits and oversell the last unit; a 
     (id) => window.__bikriTest?.navigate(`/products/${id}/edit`),
     productId,
   );
-  await a.page.getByLabel('Sale price').fill('52000');
+  await a.page.getByLabel('Sale Price').fill('52000');
   await a.page.keyboard.press('Control+s');
   await expect(
     a.page.getByRole('heading', { name: 'Last phone' }),

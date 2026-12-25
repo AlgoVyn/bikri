@@ -17,16 +17,16 @@ async function seriousViolations(): Promise<axe.Result[]> {
   );
 }
 
-describe('UI kit accessibility', () => {
+describe('UI Kit accessibility', () => {
   it('has no serious or critical axe violations, including open dialogs', async () => {
     const user = userEvent.setup();
     render(<UiKitPage />);
-    expect(screen.getByRole('heading', { name: 'UI kit' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'UI Kit' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Urdu' })).toBeTruthy();
     let violations = await seriousViolations();
     expect(violations, JSON.stringify(violations, null, 2)).toEqual([]);
-    const confirms = screen.getAllByRole('button', { name: 'Open confirm' });
-    const overrides = screen.getAllByRole('button', { name: 'Open override' });
+    const confirms = screen.getAllByRole('button', { name: 'Open Confirm' });
+    const overrides = screen.getAllByRole('button', { name: 'Open Override' });
     const confirm = confirms[0];
     const override = overrides[0];
     if (confirm === undefined || override === undefined) {

@@ -24,7 +24,7 @@ import {
 } from './syncHelpers.ts';
 
 // M2 journeys (10-testing §6/§8): operator creates a shop, owner enrols an admin till, confirms by
-// email, adds a second till; data syncs between them; revoke and Leave this shop.
+// email, adds a second till; data syncs between them; revoke and Leave This Shop.
 
 /** Raise the tenant's prune floor in the local D1 so the next pull is stale (journey 20). */
 function raiseChangeLogFloor(tenantId: string): number {
@@ -121,7 +121,7 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
     .getByRole('button', { name: /Adnan/ })
     .click();
   await a.page.keyboard.type('1111');
-  await expect(a.page.getByRole('alert')).toContainText('4 tries left');
+  await expect(a.page.getByRole('alert')).toContainText('4 Tries Left');
   await a.page.keyboard.type('4826');
   await expect(a.page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   await syncNow(a.page);
@@ -134,28 +134,28 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
   const ls = await a.page.evaluate(() => JSON.stringify({ ...localStorage }));
   expect(ls).not.toMatch(/[A-Za-z0-9_-]{40,}/);
 
-  // Settings → Devices asks "Confirm it's you" and mails a code.
+  // Settings → Devices asks "Confirm It's You" and mails a code.
   await a.page.goto('/bikri/settings/devices');
   await unlock(a.page);
   const dialog = a.page.getByTestId('owner-signin');
-  await expect(dialog.getByText(/We sent a 6-digit code to/)).toBeVisible();
-  await dialog.getByLabel('6-digit code').fill('000000');
+  await expect(dialog.getByText(/We Sent A 6-Digit Code To/)).toBeVisible();
+  await dialog.getByLabel('6-Digit Code').fill('000000');
   await dialog.getByRole('button', { name: 'Confirm' }).click();
-  await expect(dialog.getByText(/not right/)).toBeVisible();
-  await dialog.getByLabel('6-digit code').fill(await lastCode(request, email));
+  await expect(dialog.getByText(/Not Right/)).toBeVisible();
+  await dialog.getByLabel('6-Digit Code').fill(await lastCode(request, email));
   await dialog.getByRole('button', { name: 'Confirm' }).click();
   await expect(dialog).toBeHidden();
   await expect(a.page.getByTestId('device-list')).toContainText('Counter 1');
 
-  await a.page.getByLabel('Device name').fill('Counter 2');
-  await a.page.getByRole('button', { name: 'Get a code' }).click();
+  await a.page.getByLabel('Device Name').fill('Counter 2');
+  await a.page.getByRole('button', { name: 'Get A Code' }).click();
   const tillCode = (
     (await a.page.getByTestId('new-code').locator('p').first().textContent()) ??
     ''
   ).trim();
   expect(tillCode).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
   await expect(
-    a.page.getByRole('img', { name: 'QR code to connect the new till' }),
+    a.page.getByRole('img', { name: 'QR Code To Connect The New Till' }),
   ).toBeVisible();
 
   // Till B: lowercase dashed code works (AC 3); shop already set up → straight into the app.
@@ -170,11 +170,11 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
   // The code is single use (AC 2).
   const c = await newTill(browser);
   await c.page.goto('/bikri/enrol');
-  await c.page.getByLabel('Pairing code').fill(tillCode);
+  await c.page.getByLabel('Pairing Code').fill(tillCode);
   await c.page.getByRole('button', { name: 'Connect' }).click();
   await expect(
     c.page.getByText(
-      'That code is wrong or expired. Ask the owner for a new one.',
+      'That Code Is Wrong Or Expired. Ask The Owner For A New One.',
     ),
   ).toBeVisible();
   await c.ctx.close();
@@ -186,11 +186,11 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
   // Owner server export (journey 24, T-053): paged from the server and zipped in the browser.
   await a.page.evaluate(() => window.__bikriTest?.navigate('/settings/backup'));
   await expect(
-    a.page.getByRole('heading', { name: 'Backup & export' }),
+    a.page.getByRole('heading', { name: 'Backup & Export' }),
   ).toBeVisible();
   const [serverZip] = await Promise.all([
     a.page.waitForEvent('download'),
-    a.page.getByRole('button', { name: 'Download from server' }).click(),
+    a.page.getByRole('button', { name: 'Download From Server' }).click(),
   ]);
   const serverBytes = await readFile((await serverZip.path()) ?? '');
   expect(serverBytes.subarray(0, 2).toString('latin1')).toBe('PK');
@@ -200,20 +200,20 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
   expect(serverText).toContain('"source": "server"');
   expect(serverText).toContain('"snapshot_seq"');
   await expect(
-    a.page.getByText(/Downloaded bikri-export-.* from the server/u),
+    a.page.getByText(/Downloaded bikri-export-.* From The Server/u),
   ).toBeVisible();
   await a.page.evaluate(() =>
     window.__bikriTest?.navigate('/settings/devices'),
   );
 
   await b.page.goto('/bikri/enrol');
-  await expect(b.page.getByText(/This browser is connected to/)).toBeVisible();
+  await expect(b.page.getByText(/This Browser Is Connected To/)).toBeVisible();
   // Leaving from /enrol is not a free action: it needs an owner PIN.
-  await b.page.getByRole('button', { name: 'Leave that shop' }).click();
+  await b.page.getByRole('button', { name: 'Leave That Shop' }).click();
   // The connected-shop confirmation is an inline card, not a dialog.
-  await b.page.getByRole('button', { name: 'Leave that shop' }).last().click();
+  await b.page.getByRole('button', { name: 'Leave That Shop' }).last().click();
   const leavePin = b.page.getByRole('dialog', {
-    name: 'Owner PIN needed',
+    name: 'Owner PIN Needed',
   });
   await expect(leavePin).toBeVisible();
   await leavePin.getByRole('button', { name: 'Cancel' }).click();
@@ -239,17 +239,17 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
   await b.page.goto('/bikri/');
   await syncNow(b.page);
   await expect(
-    b.page.getByText('This device was disconnected by the owner.', {
+    b.page.getByText('This Device Was Disconnected By The Owner.', {
       exact: false,
     }),
   ).toBeVisible();
   const download = b.page.waitForEvent('download');
-  await b.page.getByRole('button', { name: 'Export unsynced data' }).click();
+  await b.page.getByRole('button', { name: 'Export Unsynced Data' }).click();
   expect((await download).suggestedFilename()).toMatch(
     /^bikri-unsynced-.+\.json$/,
   );
 
-  // Leave this shop on A removes its database (AC 7).
+  // Leave This Shop on A removes its database (AC 7).
   await a.page.goto('/bikri/settings');
   await unlock(a.page);
   // The leave action is intentionally blocked while the outbox has ops. Make the test wait
@@ -265,13 +265,13 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
       { timeout: 30_000 },
     )
     .toBe(0);
-  await a.page.getByRole('button', { name: 'Leave this shop' }).click();
+  await a.page.getByRole('button', { name: 'Leave This Shop' }).click();
   await a.page
-    .getByRole('dialog', { name: 'Leave that shop' })
-    .getByRole('button', { name: 'Leave this shop' })
+    .getByRole('dialog', { name: 'Leave That Shop' })
+    .getByRole('button', { name: 'Leave This Shop' })
     .click();
   await expect(
-    a.page.getByRole('heading', { name: 'Connect this device to your shop' }),
+    a.page.getByRole('heading', { name: 'Connect This Device To Your Shop' }),
   ).toBeVisible();
   // The database name may remain after Leave (clear, not delete, so a second tab can
   // never block the handover); no shop rows may remain readable.
@@ -307,7 +307,7 @@ test('catalog syncs to a support till that is view-only; operator read-only bloc
   const png = await makePng(a.page, 800, 800);
   await a.page.evaluate(() => window.__bikriTest?.navigate('/products/new'));
   await a.page.getByLabel('Name (English)').fill('Earbuds Pro');
-  await a.page.getByLabel('Sale price').fill('2500');
+  await a.page.getByLabel('Sale Price').fill('2500');
   await a.page
     .getByTestId('photo-choose')
     .setInputFiles({ name: 'earbuds.png', mimeType: 'image/png', buffer: png });
@@ -334,7 +334,7 @@ test('catalog syncs to a support till that is view-only; operator read-only bloc
   await enrol(s.page, supportCode);
   const lock = s.page.getByTestId('lock-screen');
   await expect(lock).toBeVisible({ timeout: 20_000 });
-  await lock.getByRole('button', { name: 'Algovyn support' }).click();
+  await lock.getByRole('button', { name: 'Algovyn Support' }).click();
   await expect(s.page.getByTestId('banner-support')).toContainText(
     'Owner asked for help with prices',
   );
@@ -342,7 +342,7 @@ test('catalog syncs to a support till that is view-only; operator read-only bloc
   await s.page.goto('/bikri/products');
   await s.page
     .getByTestId('lock-screen')
-    .getByRole('button', { name: 'Algovyn support' })
+    .getByRole('button', { name: 'Algovyn Support' })
     .click();
   await expect(s.page.getByText('Type-C cable 1 m')).toBeVisible();
   await s.page.getByText('Earbuds Pro').click();
@@ -366,20 +366,20 @@ test('catalog syncs to a support till that is view-only; operator read-only bloc
   await syncNow(a.page);
   const banner = a.page.getByTestId('banner-support');
   await expect(banner).toBeVisible();
-  await banner.getByRole('button', { name: 'End now' }).click();
+  await banner.getByRole('button', { name: 'End Now' }).click();
   const dialog = a.page.getByTestId('owner-signin');
   if (await dialog.isVisible().catch(() => false)) {
     await dialog
-      .getByLabel('6-digit code')
+      .getByLabel('6-Digit Code')
       .fill(await lastCode(request, email));
     await dialog.getByRole('button', { name: 'Confirm' }).click();
-    await banner.getByRole('button', { name: 'End now' }).click();
+    await banner.getByRole('button', { name: 'End Now' }).click();
   }
-  await expect(a.page.getByText('Support access ended.')).toBeVisible();
+  await expect(a.page.getByText('Support Access Ended.')).toBeVisible();
   await expect(banner).toBeHidden();
   await syncNow(s.page);
   await expect(
-    s.page.getByRole('heading', { name: 'Connect this device to your shop' }),
+    s.page.getByRole('heading', { name: 'Connect This Device To Your Shop' }),
   ).toBeVisible();
   await s.ctx.close();
 
@@ -402,7 +402,7 @@ test('catalog syncs to a support till that is view-only; operator read-only bloc
     await a.page.getByTestId('pay-done').click();
     await expect(a.page.getByTestId('sale-saved')).toBeVisible();
     // The completion screen is an overlay; close it before ringing the next sale.
-    await a.page.getByRole('button', { name: 'New sale' }).click();
+    await a.page.getByRole('button', { name: 'New Sale' }).click();
     await expect(a.page.getByTestId('sale-saved')).toBeHidden();
   }
   await a.ctx.setOffline(false);
@@ -420,7 +420,7 @@ test('catalog syncs to a support till that is view-only; operator read-only bloc
     ['/sales', 'Sales'],
     ['/reports', 'Reports'],
     ['/settings/activity', 'Activity'],
-    ['/settings/backup', 'Backup & export'],
+    ['/settings/backup', 'Backup & Export'],
   ] as const) {
     await a.page.evaluate((to) => window.__bikriTest?.navigate(to), path);
     await expect(
@@ -433,7 +433,7 @@ test('catalog syncs to a support till that is view-only; operator read-only bloc
     if (path === '/settings/backup') {
       const [download] = await Promise.all([
         a.page.waitForEvent('download'),
-        a.page.getByRole('button', { name: 'Download full export' }).click(),
+        a.page.getByRole('button', { name: 'Download Full Export' }).click(),
       ]);
       expect(download.suggestedFilename()).toMatch(/\.zip$/u);
     }
@@ -448,7 +448,7 @@ test('catalog syncs to a support till that is view-only; operator read-only bloc
     void window.__bikriTest?.seedProducts([{ name: 'Blocked', price: 100 }]);
   });
   await expect(
-    a.page.getByText("Read-only shop: this can't be saved."),
+    a.page.getByText("Read-Only Shop: This Can't Be Saved."),
   ).toBeVisible();
 
   // Reactivate → the till leaves read-only on its next sync.

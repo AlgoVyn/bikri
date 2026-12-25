@@ -16,7 +16,7 @@ function Harness({
     onPrint,
     onError,
     onClose,
-    title: 'Receipt preview',
+    title: 'Receipt Preview',
   });
   if (!action.open && !action.printing) {
     return (

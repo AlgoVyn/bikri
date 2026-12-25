@@ -875,29 +875,29 @@ describe('products (screens/08)', () => {
     const partial = [
       row('No price', 0, 0, 1, 0, null),
       row('Zero price', 0, 0, 1, 0, null),
-      row('No category', 100, 50, 1, 0, null),
+      row('No Category', 100, 50, 1, 0, null),
       row('Phones', 100, 50, 1, 0, 'Phones'),
     ];
     expect(names(partial, 'category', 'asc')).toEqual([
       'Phones',
-      'No category',
+      'No Category',
       'No price',
       'Zero price',
     ]);
     expect(names(partial, 'category', 'desc')).toEqual([
       'Phones',
-      'No category',
+      'No Category',
       'No price',
       'Zero price',
     ]);
     expect(names(partial, 'margin', 'asc')).toEqual([
-      'No category',
+      'No Category',
       'Phones',
       'No price',
       'Zero price',
     ]);
     expect(names(partial, 'margin', 'desc')).toEqual([
-      'No category',
+      'No Category',
       'Phones',
       'No price',
       'Zero price',

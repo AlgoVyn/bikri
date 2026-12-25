@@ -174,6 +174,59 @@ describe('receipt picture (screens/07 AC 2)', () => {
     expect(calls[1]?.font).toContain('Inter');
   });
 
+  it('reserves 1.5x height for double-height rows and 2x for double rows', () => {
+    const rows = receiptRows(
+      [
+        { t: 'text', text: 'Normal' },
+        { t: 'text', text: 'Tall', size: 'double-height' },
+        { t: 'text', text: 'Double', size: 'double' },
+      ],
+      { dots: 576, charsPerLine: 48, itemLayout: 'columns', logo: null },
+    );
+    expect(rows.map((row) => row.height)).toEqual([22, 33, 44]);
+  });
+
+  it('draws double-height headings at 1.5x proportional size instead of stretching', async () => {
+    const { doc, calls } = fakeCanvasDocument();
+    const blocks: Block[] = [
+      {
+        t: 'text',
+        text: 'Supreme Electronics',
+        align: 'center',
+        bold: true,
+        size: 'double-height',
+      },
+      {
+        t: 'pair',
+        left: 'TOTAL',
+        right: 'Rs 800',
+        bold: true,
+        size: 'double-height',
+      },
+    ];
+    await renderReceiptCanvas(
+      blocks,
+      {
+        dots: 384,
+        charsPerLine: 32,
+        itemLayout: 'stacked',
+        logo: null,
+        padding: 0,
+      },
+      doc,
+    );
+    expect(calls.map((call) => call.font)).toEqual([
+      expect.stringContaining("700 24px 'Inter'"),
+      expect.stringContaining("700 24px 'Inter'"),
+      expect.stringContaining("700 24px 'Inter'"),
+    ]);
+    expect(calls.map((call) => call.text)).toEqual([
+      'Supreme Electronics',
+      'TOTAL',
+      'Rs 800',
+    ]);
+  });
+
   it('draws the Urdu 80 mm header in name/qty/amount columns', async () => {
     const input = saleBasicInput();
     input.labels = urduReceiptLabels;

@@ -465,8 +465,8 @@ describe('ESC/POS commands (06 §3)', () => {
     );
     const text = renderReceiptText(blocks, resolvePaper({ paperMm: 80 }));
     expect(text).toContain('REFUND RECEIPT');
-    expect(text).toContain('Taken off ledger');
-    expect(text).not.toContain('Paid back');
+    expect(text).toContain('Taken Off Ledger');
+    expect(text).not.toContain('Paid Back');
     expect(blocks.some((b) => b.t === 'drawer')).toBe(false);
   });
 });

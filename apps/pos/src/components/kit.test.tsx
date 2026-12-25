@@ -97,7 +97,7 @@ function PastDateHarness() {
   const [value, setValue] = useState('2026-10-27');
   return (
     <PastDatePicker
-      label="Sale date"
+      label="Sale Date"
       value={value}
       today="2026-10-27"
       onChange={setValue}
@@ -221,11 +221,11 @@ describe('money and quantity fields', () => {
   it('steps quantity in whole units', async () => {
     const user = userEvent.setup();
     render(<QtyHarness />);
-    await user.click(screen.getByRole('button', { name: 'Increase quantity' }));
+    await user.click(screen.getByRole('button', { name: 'Increase Quantity' }));
     expect((screen.getByLabelText('Quantity') as HTMLInputElement).value).toBe(
       '1',
     );
-    await user.click(screen.getByRole('button', { name: 'Decrease quantity' }));
+    await user.click(screen.getByRole('button', { name: 'Decrease Quantity' }));
     expect((screen.getByLabelText('Quantity') as HTMLInputElement).value).toBe(
       '0',
     );
@@ -269,7 +269,7 @@ describe('money and quantity fields', () => {
     await user.type(input, '1.5');
     fireEvent.blur(input);
     expect(input.value).toBe('1.5');
-    expect(screen.getByText('Enter a valid quantity.')).toBeTruthy();
+    expect(screen.getByText('Enter A Valid Quantity.')).toBeTruthy();
   });
 
   it('keeps money LTR inside bdi', () => {
@@ -346,7 +346,7 @@ describe('phone and search', () => {
     await user.type(field, '12');
     fireEvent.blur(field);
     expect(
-      screen.getByText('Enter a valid Pakistan phone number.'),
+      screen.getByText('Enter A Valid Pakistan Phone Number.'),
     ).toBeTruthy();
   });
 
@@ -361,7 +361,7 @@ describe('phone and search', () => {
     expect(screen.getByTestId('phone-value').textContent).toBe('+923001234567');
     expect(screen.getByTestId('phone-valid').textContent).toBe('false');
     expect(
-      screen.getByText('Enter a valid Pakistan phone number.'),
+      screen.getByText('Enter A Valid Pakistan Phone Number.'),
     ).toBeTruthy();
   });
 
@@ -431,12 +431,12 @@ describe('dialogs, export, toast, and key hints', () => {
     const pin = screen.getByLabelText('Manager PIN');
     await user.type(pin, '12');
     await user.click(screen.getByRole('button', { name: 'Approve' }));
-    expect(screen.getByText('Enter the PIN.')).toBeTruthy();
+    expect(screen.getByText('Enter The PIN.')).toBeTruthy();
     await user.clear(pin);
     await user.type(pin, '1234');
     await user.click(screen.getByRole('button', { name: 'Approve' }));
     expect(verify).toHaveBeenCalledWith('1234', expect.any(String));
-    expect(await screen.findByText('PIN not accepted.')).toBeTruthy();
+    expect(await screen.findByText('PIN Not Accepted.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Approve' }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -510,7 +510,7 @@ describe('dialogs, export, toast, and key hints', () => {
     expect(screen.queryByText('Missing 7812185234621')).toBeNull();
     expect(screen.queryByText('Missing 7812185234622')).toBeNull();
 
-    const more = screen.getByRole('button', { name: '+2 more' });
+    const more = screen.getByRole('button', { name: '+2 More' });
     expect(more.getAttribute('aria-expanded')).toBe('false');
     await user.click(more);
 
@@ -519,7 +519,7 @@ describe('dialogs, export, toast, and key hints', () => {
     expect(screen.getByText('Missing 7812185234622')).toBeTruthy();
     expect(screen.getByText('Missing 7812185234623')).toBeTruthy();
 
-    const less = screen.getByRole('button', { name: 'Show less' });
+    const less = screen.getByRole('button', { name: 'Show Less' });
     expect(less.getAttribute('aria-expanded')).toBe('true');
     await user.click(less);
 
@@ -530,9 +530,9 @@ describe('dialogs, export, toast, and key hints', () => {
     await user.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.getByText('Missing 7812185234622')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '+1 more' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '+1 More' })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: '+1 more' }));
+    await user.click(screen.getByRole('button', { name: '+1 More' }));
     await user.click(
       screen.getByRole('button', { name: 'Quick 7812185234621' }),
     );
@@ -565,7 +565,7 @@ describe('dialogs, export, toast, and key hints', () => {
     const onAction = vi.fn();
     render(
       <EmptyState
-        message="Nothing here yet."
+        message="Nothing Here Yet."
         actionLabel="Add"
         onAction={onAction}
       />,

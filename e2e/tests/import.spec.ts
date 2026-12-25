@@ -27,7 +27,7 @@ async function chooseFile(
   page: Page,
   file: Parameters<Page['setInputFiles']>[1],
 ) {
-  await page.getByLabel('Choose a file').setInputFiles(file);
+  await page.getByLabel('Choose A File').setInputFiles(file);
 }
 
 async function downloadText(page: Page, click: () => Promise<void>) {
@@ -42,19 +42,19 @@ async function downloadText(page: Page, click: () => Promise<void>) {
 
 type Row = { name_en: string; price: number; reason_code?: string };
 
-test.describe('Import spreadsheet (T-023)', () => {
+test.describe('Import Spreadsheet (T-023)', () => {
   test('template download; AC 5: 1,000 template rows import offline in < 10 s with 1,000 opening movements', async ({
     page,
   }) => {
     test.setTimeout(60_000);
     await openReadyShop(page, '/bikri/products');
-    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('button', { name: 'More Actions' }).click();
     await page.getByRole('link', { name: 'Import', exact: true }).click();
     await expect(
-      page.getByRole('heading', { name: 'Import spreadsheet' }),
+      page.getByRole('heading', { name: 'Import Spreadsheet' }),
     ).toBeVisible();
     const template = await downloadText(page, () =>
-      page.getByRole('button', { name: 'Download template' }).click(),
+      page.getByRole('button', { name: 'Download Template' }).click(),
     );
     expect(template.name).toBe('bikri-products-template.csv');
     expect(template.text.replace(/^\uFEFF/u, '').split('\r\n')[0]).toBe(HEAD);
@@ -74,17 +74,17 @@ test.describe('Import spreadsheet (T-023)', () => {
         (v) => v.impact === 'serious' || v.impact === 'critical',
       ),
     ).toEqual([]);
-    await page.getByRole('button', { name: 'Check rows' }).click();
+    await page.getByRole('button', { name: 'Check Rows' }).click();
     await expect(page.getByTestId('import-summary')).toHaveText(
-      '1000 new, 0 updates (matched by SKU or barcode), 0 errors',
+      '1000 New, 0 Updates (Matched By SKU Or Barcode), 0 Errors',
     );
     await expect(page.getByTestId('import-row')).toHaveCount(200);
     await expectNoHorizontalScroll(page);
     await page.context().setOffline(true);
     const started = Date.now();
-    await page.getByRole('button', { name: 'Import 1000 rows' }).click();
+    await page.getByRole('button', { name: 'Import 1000 Rows' }).click();
     await expect(page.getByTestId('import-result')).toHaveText(
-      'Imported: 1000 new, 0 updated, 0 skipped',
+      'Imported: 1000 New, 0 Updated, 0 Skipped',
       {
         timeout: 10_000,
       },
@@ -123,30 +123,30 @@ test.describe('Import spreadsheet (T-023)', () => {
         'Earbuds,,,,8908888888888,,1250.50,900,3,pc,,',
       ]),
     );
-    await page.getByRole('button', { name: 'Check rows' }).click();
+    await page.getByRole('button', { name: 'Check Rows' }).click();
     await expect(page.getByTestId('import-summary')).toHaveText(
-      '1 new, 1 updates (matched by SKU or barcode), 2 errors',
+      '1 New, 1 Updates (Matched By SKU Or Barcode), 2 Errors',
     );
     await expect(
-      page.getByText('Stock and cost are not changed for matched products'),
+      page.getByText('Stock And Cost Are Not Changed For Matched Products'),
     ).toBeVisible();
     await expect(page.getByTestId('import-row').nth(1)).toContainText(
-      'Price is missing',
+      'Price Is Missing',
     );
     await expect(page.getByTestId('import-row').nth(2)).toContainText(
-      'Barcode already used by Charger',
+      'Barcode Already Used By Charger',
     );
     const errors = await downloadText(page, () =>
       page
-        .getByRole('button', { name: 'Download errors (import-errors.csv)' })
+        .getByRole('button', { name: 'Download Errors (import-errors.csv)' })
         .click(),
     );
     expect(errors.name).toBe('import-errors.csv');
     expect(errors.text).toContain('3,No price');
-    expect(errors.text).toContain('Barcode already used by Charger');
-    await page.getByRole('button', { name: 'Import 2 rows' }).click();
+    expect(errors.text).toContain('Barcode Already Used By Charger');
+    await page.getByRole('button', { name: 'Import 2 Rows' }).click();
     await expect(page.getByTestId('import-result')).toHaveText(
-      'Imported: 1 new, 1 updated, 2 skipped',
+      'Imported: 1 New, 1 Updated, 2 Skipped',
     );
     const products = await idbAll<Row>(page, 'products');
     expect(products.map((p) => [p.name_en, p.price]).sort()).toEqual([
@@ -164,12 +164,12 @@ test.describe('Import spreadsheet (T-023)', () => {
     await openReadyShop(page, '/bikri/products/import');
     await chooseFile(page, XLSX);
     await expect(page.getByText('products.xlsx: 2 rows')).toBeVisible();
-    await page.getByRole('button', { name: 'Check rows' }).click();
+    await page.getByRole('button', { name: 'Check Rows' }).click();
     await expect(page.getByTestId('import-summary')).toHaveText(
-      '2 new, 0 updates (matched by SKU or barcode), 0 errors',
+      '2 New, 0 Updates (Matched By SKU Or Barcode), 0 Errors',
     );
-    await page.getByRole('button', { name: 'Import 2 rows' }).click();
-    await expect(page.getByTestId('import-result')).toContainText('2 new');
+    await page.getByRole('button', { name: 'Import 2 Rows' }).click();
+    await expect(page.getByTestId('import-result')).toContainText('2 New');
     const products = await idbAll<Row>(page, 'products');
     expect(products.map((p) => [p.name_en, p.price]).sort()).toEqual([
       ['Earbuds', 125000],
@@ -181,7 +181,7 @@ test.describe('Import spreadsheet (T-023)', () => {
     page,
   }) => {
     await openReadyShop(page);
-    await page.getByRole('link', { name: 'Import spreadsheet' }).click();
+    await page.getByRole('link', { name: 'Import Spreadsheet' }).click();
     await expect(page).toHaveURL(/\/products\/import$/u);
     await page.evaluate(() => window.__bikriTest?.unlockAs('cashier', 'Sana'));
     await page.evaluate(() => window.__bikriTest?.navigate('/products'));
@@ -191,7 +191,7 @@ test.describe('Import spreadsheet (T-023)', () => {
     await expect(
       page.getByRole('link', { name: 'Import', exact: true }),
     ).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Update prices' })).toHaveCount(
+    await expect(page.getByRole('link', { name: 'Update Prices' })).toHaveCount(
       0,
     );
     for (const to of ['/products/import', '/products/prices']) {
@@ -215,7 +215,7 @@ test.describe('Import spreadsheet (T-023)', () => {
   });
 });
 
-test.describe('Update prices (T-023)', () => {
+test.describe('Update Prices (T-023)', () => {
   test('AC 6: +10% with Rs 10 rounding turns Rs 1,499 into Rs 1,650', async ({
     page,
   }) => {
@@ -226,13 +226,13 @@ test.describe('Update prices (T-023)', () => {
         { name: 'Cover', price: 50000 },
       ]),
     )) as string[];
-    await page.getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('link', { name: 'Update prices' }).click();
-    await page.getByLabel('Percent (e.g. 10 or -5)').fill('10');
+    await page.getByRole('button', { name: 'More Actions' }).click();
+    await page.getByRole('link', { name: 'Update Prices' }).click();
+    await page.getByLabel('Percent (e.g. 10 Or -5)').fill('10');
     await page.getByLabel('Rounding').selectOption({ label: 'To Rs 10' });
     await page.getByRole('button', { name: 'Preview' }).click();
     await expect(page.getByTestId('prices-summary')).toHaveText(
-      '2 of 2 products change',
+      '2 Of 2 Products Change',
     );
     const row = page.getByTestId('price-row').filter({ hasText: 'Headphones' });
     await expect(row).toContainText('Rs 1,499');
@@ -247,8 +247,8 @@ test.describe('Update prices (T-023)', () => {
       ),
     ).toEqual([]);
     await expectNoHorizontalScroll(page);
-    await page.getByRole('button', { name: 'Apply to 2 products' }).click();
-    await expect(page.getByText('Prices updated for 2 products')).toBeVisible();
+    await page.getByRole('button', { name: 'Apply To 2 Products' }).click();
+    await expect(page.getByText('Prices Updated For 2 Products')).toBeVisible();
     const audit = await idbAll<{ action: string; entity_id: string }>(
       page,
       'audit_log',

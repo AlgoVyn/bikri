@@ -36,11 +36,11 @@ test.describe('Reports (T-048)', () => {
   }) => {
     await seedReports(page);
     const sales = page.getByTestId('report-sold');
-    await expect(sales).toContainText('Net sales');
+    await expect(sales).toContainText('Net Sales');
     await expect(sales).toContainText('Rs 1,000');
-    await expect(sales).not.toContainText('Gross sales');
+    await expect(sales).not.toContainText('Gross Sales');
     await expect(page.getByTestId('report-gross-sales')).toContainText(
-      'Gross sales',
+      'Gross Sales',
     );
     await expect(page.getByTestId('report-gross-sales')).toContainText(
       'Rs 1,500',
@@ -53,7 +53,7 @@ test.describe('Reports (T-048)', () => {
     await expect(page.getByTestId('report-profit')).toContainText('Rs 400');
     await expect(page.getByTestId('report-expenses-total')).toHaveCount(0);
     await expect(page.getByTestId('report-chart')).toContainText(
-      'One active hour so far',
+      'One Active Hour So Far',
     );
     await expectNoHorizontalScroll(page);
 
@@ -152,8 +152,8 @@ test.describe('Reports (T-048)', () => {
     await selectSection(page, 'Staff');
     const staff = page.getByTestId('report-staff');
     await expect(staff).toContainText('Adnan');
-    await expect(staff).toContainText('Gross sales');
-    await expect(staff).toContainText('Net sales');
+    await expect(staff).toContainText('Gross Sales');
+    await expect(staff).toContainText('Net Sales');
     if ((page.viewportSize()?.width ?? 0) < 768) {
       await expect(staff.getByRole('cell').last()).toBeInViewport();
       expect(
@@ -168,8 +168,8 @@ test.describe('Reports (T-048)', () => {
     );
     await expect(page.getByTestId('report-expenses')).toContainText('Rs 50');
     await expect(page.getByTestId('report-expense-entries')).toBeVisible();
-    await selectSection(page, 'Day closes');
-    await expect(page.getByText('No day closes in this range.')).toBeVisible();
+    await selectSection(page, 'Day Closes');
+    await expect(page.getByText('No Day Closes In This Range.')).toBeVisible();
   });
 
   test('custom ranges before the shop history clamp and warn above two years', async ({
@@ -183,9 +183,9 @@ test.describe('Reports (T-048)', () => {
     await expect(page.getByTestId('reports-page')).toBeVisible();
     // The shop's first business day is 2025-12-31, so the 2024 start clamps to it.
     await expect(page.getByTestId('report-range')).toContainText('2025');
-    await expect(page.getByText(/over two years/)).toBeVisible();
+    await expect(page.getByText(/Over Two Years/)).toBeVisible();
     await expect(page.getByTestId('report-sold')).toBeVisible();
-    await expect(page.getByText('Choose a valid date range.')).toHaveCount(0);
+    await expect(page.getByText('Choose A Valid Date Range.')).toHaveCount(0);
   });
 
   test('AC 5: stock value, low stock and slow movers', async ({ page }) => {
@@ -321,7 +321,7 @@ test.describe('Reports (T-048)', () => {
 
     // A desktop selection is still visible and selectable in the mobile picker.
     await page.setViewportSize({ width: 1280, height: 800 });
-    await selectSection(page, 'Day closes');
+    await selectSection(page, 'Day Closes');
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByTestId('report-section-select')).toHaveValue(
       'day_closes',

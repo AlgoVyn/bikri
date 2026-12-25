@@ -624,7 +624,7 @@ describe('catalogue price changes (POS-H2)', () => {
     const reissueCart = await startReissue(db, {
       saleId: 'sale-old',
       cartId: 'c2',
-      reason: 'Wrong item',
+      reason: 'Wrong Item',
       now: NOW + 2,
     });
     expect(reissueCart.lines[0]?.unit_price).toBe(4_200_000);
@@ -664,7 +664,7 @@ describe('catalogue price changes (POS-H2)', () => {
     const reissueCart = await startReissue(db, {
       saleId: 'sale-old',
       cartId: 'c2',
-      reason: 'Wrong item',
+      reason: 'Wrong Item',
       now: NOW + 2,
     });
     const changed = updateLine(reissueCart, String(reissueCart.lines[0]?.key), {

@@ -23,21 +23,21 @@ test.describe('Home and shell (T-013)', () => {
   }) => {
     await openWithSales(page);
     await expect(
-      page.getByRole('heading', { name: 'Welcome back, Adnan' }),
+      page.getByRole('heading', { name: 'Welcome Back, Adnan' }),
     ).toBeVisible();
     await expect(page.getByTestId('today-gross-sales')).toContainText('1,500');
     await expect(page.getByTestId('today-gross-sales')).toContainText(
-      '2 bills',
+      '2 Bills',
     );
     await expect(page.getByTestId('today-refunds')).toContainText('500');
     await expect(
       page.getByTestId('today-refunds').getByText('Refunds', { exact: true }),
     ).toBeVisible();
-    await expect(page.getByTestId('today-refunds')).toContainText('1 refund');
+    await expect(page.getByTestId('today-refunds')).toContainText('1 Refund');
     await expect(page.getByTestId('today-refunds')).not.toContainText(
-      '1 refunds',
+      '1 Refunds',
     );
-    await expect(page.getByTestId('today-sold')).not.toContainText('Net sales');
+    await expect(page.getByTestId('today-sold')).not.toContainText('Net Sales');
     await expect(page.getByTestId('today-sold')).not.toContainText('Rs 1,000');
     await expect(page.getByTestId('today-profit')).toHaveCount(0);
     await expect(page.getByTestId('today-cash')).toContainText('750');
@@ -53,12 +53,12 @@ test.describe('Home and shell (T-013)', () => {
     await expect(page.getByTestId('today-credit-bills')).not.toContainText(
       'of 2',
     );
-    const recent = page.getByRole('region', { name: 'Recent bills' });
+    const recent = page.getByRole('region', { name: 'Recent Bills' });
     await expect(
       recent.getByRole('link').filter({ hasText: 'A-A-2' }).first(),
     ).toContainText('A-A-2');
     await expect(
-      page.getByRole('heading', { name: 'Needs attention' }),
+      page.getByRole('heading', { name: 'Needs Attention' }),
     ).toHaveCount(0);
     await expect(page.getByTestId('staff-menu')).toHaveAttribute(
       'data-sync-state',
@@ -70,7 +70,7 @@ test.describe('Home and shell (T-013)', () => {
     );
     await expect(page.getByTestId('staff-menu')).toHaveAttribute(
       'aria-label',
-      /No printer/,
+      /No Printer/,
     );
 
     const nav = page.getByRole('navigation', { name: 'Main' });
@@ -128,7 +128,7 @@ test.describe('Home and shell (T-013)', () => {
     );
     await page.keyboard.press('Escape');
     await expect(
-      page.getByRole('heading', { name: 'Welcome back, Adnan' }),
+      page.getByRole('heading', { name: 'Welcome Back, Adnan' }),
     ).toBeVisible();
     await expectNoSeriousAxe(page);
 
@@ -207,15 +207,15 @@ test.describe('Home and shell (T-013)', () => {
     await expect(commands.getByText(/office\./u)).toHaveCount(0);
     await expectNoSeriousAxe(page);
     await commands
-      .getByLabel('Search products, customers, bills or commands…')
+      .getByLabel('Search Products, Customers, Bills Or Commands…')
       .fill('day close');
-    await commands.getByRole('option', { name: /Day close/ }).click();
+    await commands.getByRole('option', { name: /Day Close/ }).click();
     await expect(page).toHaveURL(/\/bikri\/day-close$/);
     await page.keyboard.press('Control+k');
     await expect(page.getByText('Recent')).toBeVisible();
     await page.keyboard.press('Escape');
     await page.keyboard.press('?');
-    const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    const sheet = page.getByRole('dialog', { name: 'Keyboard Shortcuts' });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByText(/office\./u)).toHaveCount(0);
   });
@@ -239,10 +239,10 @@ test.describe('Home and shell (T-013)', () => {
 
   test('an empty shop can load a starter catalogue', async ({ page }) => {
     await openReadyShop(page, '/bikri/');
-    await page.getByRole('button', { name: 'Load sample products' }).click();
-    await expect(page.getByText('8 sample products added.')).toBeVisible();
+    await page.getByRole('button', { name: 'Load Sample Products' }).click();
+    await expect(page.getByText('8 Sample Products Added.')).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: 'Get started' }),
+      page.getByRole('heading', { name: 'Get Started' }),
     ).toBeVisible();
   });
 
@@ -304,7 +304,7 @@ test.describe('Home and shell (T-013)', () => {
     expect(box?.y ?? 0).toBeGreaterThan(0);
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(848);
     await expect(
-      page.getByRole('button', { name: 'Close dialog' }),
+      page.getByRole('button', { name: 'Close Dialog' }),
     ).toBeVisible();
   });
 
@@ -353,7 +353,7 @@ test.describe('Home and shell (T-013)', () => {
     await page.getByTestId('staff-menu').click();
     await expectNoSeriousAxe(page);
     await expect(page.getByTestId('account-status')).toContainText(
-      'No printer',
+      'No Printer',
     );
     const describedBy = await page
       .getByTestId('account-status')
@@ -365,7 +365,7 @@ test.describe('Home and shell (T-013)', () => {
     await page.getByTestId('account-status').click();
     await expect(page.getByTestId('sync-status')).toBeVisible();
     await expect(page.getByTestId('printer-status')).toContainText(
-      'No printer',
+      'No Printer',
     );
     await page.getByTestId('sync-status').click();
     await expect(page).toHaveURL(/\/bikri\/settings\/sync$/);
@@ -377,13 +377,13 @@ test.describe('Home and shell (T-013)', () => {
     await openWithSales(page);
     await page.evaluate(() => window.__bikriTest?.unlockAs('cashier', 'Sana'));
     await expect(
-      page.getByRole('heading', { name: 'Welcome back, Sana' }),
+      page.getByRole('heading', { name: 'Welcome Back, Sana' }),
     ).toBeVisible();
     await expect(page.getByTestId('today-profit')).toHaveCount(0);
     await expect(page.getByTestId('today-cash')).toHaveCount(0);
     await expect(page.getByTestId('today-gross-sales')).toContainText('1,500');
     await expect(page.getByTestId('today-refunds')).toContainText('500');
-    await expect(page.getByTestId('today-sold')).not.toContainText('Net sales');
+    await expect(page.getByTestId('today-sold')).not.toContainText('Net Sales');
     const nav = page.getByRole('navigation', { name: 'Main' });
     // `party.edit` lets a cashier view the supplier list; deliveries remain purchase.create.
     if (isPhone(page)) {
@@ -401,7 +401,7 @@ test.describe('Home and shell (T-013)', () => {
     await page.evaluate(() =>
       window.__bikriTest?.navigate('/settings/cashiers'),
     );
-    await expect(page.getByText("You don't have access")).toBeVisible();
+    await expect(page.getByText("You Don't Have Access")).toBeVisible();
     await page.evaluate(() => window.__bikriTest?.navigate('/labels'));
     await expect(page.getByTestId('permission-no-access')).toBeVisible();
   });
@@ -422,27 +422,27 @@ test.describe('Home and shell (T-013)', () => {
       });
     });
     await expect(page.getByTestId('banner-read-only')).toContainText(
-      'This shop is read-only.',
+      'This Shop Is Read-Only.',
     );
     await expect(page.getByTestId('banner-support')).toContainText(
       'Reason: Fix stock.',
     );
     await page.evaluate(() => window.__bikriTest?.navigate('/udhaar'));
     await expect(
-      page.getByRole('button', { name: /New customer/ }).first(),
+      page.getByRole('button', { name: /New Customer/ }).first(),
     ).toBeDisabled();
     await page.evaluate(() => window.__bikriTest?.navigate('/expenses'));
     await expect(
-      page.getByRole('button', { name: /New expense/ }).first(),
+      page.getByRole('button', { name: /New Expense/ }).first(),
     ).toBeDisabled();
     await page.evaluate(() => window.__bikriTest?.navigate('/day-close'));
     await expect(
-      page.getByRole('button', { name: /Close day/ }).first(),
+      page.getByRole('button', { name: /Close Day/ }).first(),
     ).toBeDisabled();
     await page.evaluate(() => window.__bikriTest?.navigate('/'));
     await context.setOffline(true);
     await expect(page.getByTestId('banner-read-only')).toContainText(
-      'This shop is read-only.',
+      'This Shop Is Read-Only.',
     );
     await expect(page.getByTestId('banner-offline')).toHaveCount(0);
     await context.setOffline(false);
@@ -474,15 +474,15 @@ test.describe('Home and shell (T-013)', () => {
     );
     await expect(page.getByTestId('staff-menu')).toHaveAttribute(
       'aria-label',
-      /Printer ready/,
+      /Printer Ready/,
     );
     await page.getByTestId('staff-menu').click();
     await expect(page.getByTestId('account-status')).toContainText(
-      'Printer ready',
+      'Printer Ready',
     );
     await page.getByTestId('account-status').click();
     await expect(page.getByTestId('printer-status')).toContainText(
-      'Printer ready',
+      'Printer Ready',
     );
   });
 

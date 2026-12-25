@@ -101,6 +101,47 @@ describe('80 mm column headers (PRT-M2)', () => {
         cells: columnHeaderCells(englishReceiptLabels),
         bold: true,
       });
+      if (!header) throw new Error('missing header');
+      const index = blocks.indexOf(header);
+      expect(blocks[index + 1]).toEqual({ t: 'rule', char: '-' });
+    }
+  });
+
+  it('separates the 58 mm stacked header from the first item', () => {
+    for (const blocks of [
+      buildSaleReceipt(saleBasicInput(), { paperMm: 58 }),
+      buildRefundReceipt(
+        {
+          shop: saleBasicInput().shop,
+          staffName: null,
+          customerName: null,
+          originalInvoiceNo: 'INV-1',
+          originalCreatedAt: 0,
+          refundCreatedAt: 0,
+          lines: [{ name: 'Galaxy A15', qtyMilli: 1000, amount: 100000 }],
+          exactAmount: 100000,
+          rounding: 0,
+          amount: 100000,
+          method: 'cash',
+          udhaarPart: 0,
+          khataBalancePaisa: null,
+          reason: 'Faulty',
+        },
+        { paperMm: 58 },
+      ),
+    ]) {
+      const header = blocks.find(
+        (block) =>
+          block.t === 'pair' &&
+          block.left === 'ITEM' &&
+          block.right === 'AMOUNT',
+      );
+      expect(header).toBeDefined();
+      if (!header) throw new Error('missing header');
+      expect(blocks[blocks.indexOf(header) + 1]).toEqual({
+        t: 'rule',
+        char: '-',
+      });
     }
   });
 

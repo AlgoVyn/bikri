@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import { idbAll, openReadyShop, setLanguage } from './helpers.ts';
 
-// T-018: Sale complete + share (screens/07 ACs 1–4).
+// T-018: Sale Complete + share (screens/07 ACs 1–4).
 
 type Row = Record<string, unknown>;
 
@@ -37,7 +37,7 @@ const tile = (page: Page, name: string) =>
   page.getByTestId('sell-tile').filter({ hasText: name });
 const modal = (page: Page) => page.getByRole('dialog').first();
 
-/** Galaxy A15 for Rs 42,000, cash Rs 45,000 → Sale complete. Returns the pay step's change text. */
+/** Galaxy A15 for Rs 42,000, cash Rs 45,000 → Sale Complete. Returns the pay step's change text. */
 async function sellGalaxy(page: Page, received = '45000'): Promise<string> {
   await tile(page, 'Galaxy A15').click();
   await page.keyboard.press('F8');
@@ -73,7 +73,7 @@ async function expectNewCartWithBuds(page: Page): Promise<void> {
     .toEqual(['Earbuds']);
 }
 
-test.describe('Sale complete (T-018)', () => {
+test.describe('Sale Complete (T-018)', () => {
   test('AC 4 + AC 1: change matches the pay step; a scan closes the screen and starts the next sale', async ({
     page,
   }) => {
@@ -82,7 +82,7 @@ test.describe('Sale complete (T-018)', () => {
     expect(change).toBe('Rs 3,000');
     await expect(page.getByTestId('done-change')).toContainText(change);
     await expect(page.getByTestId('sale-saved')).toHaveText(
-      'Sale saved · A-A-1',
+      'Sale Saved · A-A-1',
     );
     const axe = await new AxeBuilder({ page }).analyze();
     expect(
@@ -90,7 +90,7 @@ test.describe('Sale complete (T-018)', () => {
         (v) => v.impact === 'serious' || v.impact === 'critical',
       ),
     ).toEqual([]);
-    // No printer set up: nothing queued, so no status line.
+    // No Printer set up: nothing queued, so no status line.
     await expect(page.getByTestId('print-status')).toHaveCount(0);
     await scan(page, BUDS);
     await expectNewCartWithBuds(page);
@@ -102,7 +102,7 @@ test.describe('Sale complete (T-018)', () => {
     await tile(page, 'Galaxy A15').click();
     if ((page.viewportSize()?.width ?? 0) < 1024)
       await page.getByTestId('cart-bar').click();
-    await page.getByRole('button', { name: 'Add remarks' }).click();
+    await page.getByRole('button', { name: 'Add Remarks' }).click();
     const remarks = page.getByRole('dialog', { name: 'Remarks' });
     await remarks
       .getByLabel('Remarks', { exact: true })
@@ -118,7 +118,7 @@ test.describe('Sale complete (T-018)', () => {
     expect(saved?.note).toBe('Customer pickup after 6 pm');
   });
 
-  test('AC 2: Share makes a receipt PNG or A4 invoice and opens wa.me for a customer with a phone', async ({
+  test('AC 2: Share makes a receipt PNG or A4 Invoice and opens wa.me for a customer with a phone', async ({
     page,
   }) => {
     await page
@@ -146,7 +146,7 @@ test.describe('Sale complete (T-018)', () => {
     await modal(page)
       .getByRole('radio', { name: /Credit/ })
       .click();
-    await modal(page).getByRole('button', { name: 'Choose customer' }).click();
+    await modal(page).getByRole('button', { name: 'Choose Customer' }).click();
     await page
       .getByRole('dialog', { name: 'Customer' })
       .getByRole('button', { name: /^Ali/ })
@@ -178,7 +178,7 @@ test.describe('Sale complete (T-018)', () => {
     expect(png.readUInt32BE(16)).toBe(608);
     expect(png.readUInt32BE(20)).toBeGreaterThan(600);
     await expect(
-      page.getByText('File saved. Attach it in WhatsApp.'),
+      page.getByText('File Saved. Attach It In WhatsApp.'),
     ).toBeVisible();
 
     await page
@@ -186,7 +186,7 @@ test.describe('Sale complete (T-018)', () => {
       .getByRole('button', { name: 'Share', exact: true })
       .click();
     await page
-      .getByRole('button', { name: 'A4 invoice PDF', exact: true })
+      .getByRole('button', { name: 'A4 Invoice PDF', exact: true })
       .click();
     const [pdf] = await Promise.all([
       page.waitForEvent('download'),
@@ -203,16 +203,16 @@ test.describe('Sale complete (T-018)', () => {
     await shop(page);
     await sellGalaxy(page);
     await expect(
-      page.getByRole('button', { name: 'Print receipt' }),
+      page.getByRole('button', { name: 'Print Receipt' }),
     ).toBeVisible();
     await page.keyboard.press('p');
     await expect(page.getByTestId('thermal-preview')).toBeVisible();
     await page.getByTestId('thermal-preview-print').click();
     await expect(page.getByTestId('print-status')).toHaveText(
-      'Receipt waiting for a printer — set one up in Settings',
+      'Receipt Waiting For A Printer — Set One Up In Settings',
     );
     await expect(
-      page.getByRole('button', { name: 'Print queued' }),
+      page.getByRole('button', { name: 'Print Queued' }),
     ).toBeDisabled();
     const [job] = await idbAll<Row>(page, 'print_jobs');
     expect(job).toMatchObject({
@@ -226,7 +226,7 @@ test.describe('Sale complete (T-018)', () => {
     );
     expect(text).toContain('SALE RECEIPT');
     expect(text).not.toContain('REPRINT');
-    await page.getByRole('button', { name: 'Open bill' }).click();
+    await page.getByRole('button', { name: 'Open Bill' }).click();
     await expect(page).toHaveURL(/\/bikri\/sales\/[A-Z0-9]+$/u);
   });
 

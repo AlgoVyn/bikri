@@ -12,7 +12,7 @@ function setup(over: Partial<Parameters<typeof SendDialog>[0]> = {}) {
       title="Share"
       options={[
         { id: 'receipt', label: 'Receipt' },
-        { id: 'a4', label: 'A4 invoice' },
+        { id: 'a4', label: 'A4 Invoice' },
       ]}
       selected="a4"
       onSelect={() => undefined}

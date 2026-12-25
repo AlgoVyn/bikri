@@ -288,6 +288,7 @@ export function CustomerStatement({
           to ? dateText(to, i18n.language, tz) : '…'
         }`
       : t('office.udhaar.all_time');
+  const asOfDate = dateText(to || today, i18n.language, tz);
   const itemLabels = {
     line: t('office.udhaar.statement_item_line'),
     bundle: t('office.udhaar.statement_bundle_line'),
@@ -330,9 +331,9 @@ export function CustomerStatement({
       generatedBy: t('office.udhaar.generated_by'),
       pageOf: t('ui.a4_page_of', { page: '{page}', pages: '{pages}' }),
       item: itemLabels,
-      asOf: t('office.udhaar.as_of', {
-        date: dateText(to || today, i18n.language, tz),
-      }),
+      asOf: t('office.udhaar.as_of', { date: asOfDate }),
+      asOfLabel: t('office.udhaar.as_of_label'),
+      asOfValue: asOfDate,
     },
   });
   // Every export carries the bill's item lines and leaves out voided bills and

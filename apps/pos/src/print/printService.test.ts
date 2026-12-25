@@ -525,7 +525,7 @@ describe('transports (06 §10)', () => {
       total: 4300000,
     });
     expect(await db.payments.where('sale_id').equals(saleId).count()).toBe(1);
-    // no device granted / no WebUSB at all / no printer set up
+    // no device granted / no WebUSB at all / No Printer Set Up
     const none = { ...fakeUsb(), getDevices: async () => [] };
     expect(await runJob(db, job, { usb: none, serial: null })).toMatchObject({
       error: 'DISCONNECTED',

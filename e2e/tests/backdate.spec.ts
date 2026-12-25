@@ -101,7 +101,7 @@ async function recordPastSale(page: Page, lang: 'en' | 'ur') {
   });
 }
 
-test.describe('Record a past sale (D-173)', () => {
+test.describe('Record A Past Sale (D-173)', () => {
   test('English: owner records a missed sale on its real date and attributes the cashier', async ({
     page,
   }) => {

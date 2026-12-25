@@ -169,10 +169,10 @@ test('Pay modal opens under the 4× budget', async ({ page }, testInfo) => {
   // Warm the dialog; the budget is the steady-state open, not first module parse.
   await page.keyboard.press('F8');
   await expect(
-    page.getByRole('dialog', { name: 'Take payment' }),
+    page.getByRole('dialog', { name: 'Take Payment' }),
   ).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Take payment' })).toHaveCount(
+  await expect(page.getByRole('dialog', { name: 'Take Payment' })).toHaveCount(
     0,
   );
 
@@ -251,7 +251,7 @@ test('Done saves the bill under the 4× budget', async ({ page }, testInfo) => {
   await page.getByTestId('sell-tile').first().click();
   await page.keyboard.press('F8');
   await expect(
-    page.getByRole('dialog', { name: 'Take payment' }),
+    page.getByRole('dialog', { name: 'Take Payment' }),
   ).toBeVisible();
   await throttle(page);
   // Warm the sale transaction; the budget is steady-state, not the first Dexie write.
@@ -262,7 +262,7 @@ test('Done saves the bill under the 4× budget', async ({ page }, testInfo) => {
   await page.getByTestId('sell-tile').first().click();
   await page.keyboard.press('F8');
   await expect(
-    page.getByRole('dialog', { name: 'Take payment' }),
+    page.getByRole('dialog', { name: 'Take Payment' }),
   ).toBeVisible();
 
   const timing = await page.evaluate(

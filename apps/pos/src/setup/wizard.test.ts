@@ -37,10 +37,10 @@ describe('setup step 3 helpers', () => {
       inclusive: false,
     };
     const text = (s: typeof base) => JSON.stringify(previewBlocks(s));
-    expect(text(base)).not.toContain('Sales tax');
-    expect(text({ ...base, tax_rate_bp: 1700 })).toContain('Sales tax 17%');
+    expect(text(base)).not.toContain('Sales Tax');
+    expect(text({ ...base, tax_rate_bp: 1700 })).toContain('Sales Tax 17%');
     expect(text({ ...base, tax_rate_bp: 1700, inclusive: true })).toContain(
-      'Includes Sales tax 17%',
+      'Includes Sales Tax 17%',
     );
     expect(previewBlocks(base).at(-1)).toEqual({
       t: 'text',
@@ -63,13 +63,13 @@ describe('setup step 3 helpers', () => {
     const shown = JSON.stringify(previewBlocks(base));
     expect(shown).toContain('Starter Pack');
     expect(shown).toContain('Samsung A15 4/128');
-    expect(shown).toContain('Subtotal (1 item)');
+    expect(shown).toContain('Subtotal (1 Item)');
     const hidden = JSON.stringify(
       previewBlocks({ ...base, show_bundle_items: false }),
     );
     expect(hidden).toContain('Starter Pack');
     expect(hidden).not.toContain('Samsung A15 4/128');
-    expect(hidden).toContain('Subtotal (1 item)');
+    expect(hidden).toContain('Subtotal (1 Item)');
   });
 
   it('includes the table header in both 80 mm and 58 mm previews', () => {
@@ -83,25 +83,36 @@ describe('setup step 3 helpers', () => {
       inclusive: false,
     };
     const wide = previewBlocks(base);
-    expect(
-      wide.find((block) => block.t === 'text' && block.cells?.length === 3),
-    ).toMatchObject({
+    const wideHeader = wide.find(
+      (block) => block.t === 'text' && block.cells?.length === 3,
+    );
+    expect(wideHeader).toMatchObject({
       cells: [
         { text: 'ITEM' },
         { text: 'QTY', align: 'end' },
         { text: 'AMOUNT', align: 'end' },
       ],
     });
+    expect(wide[wide.indexOf(wideHeader as (typeof wide)[number]) + 1]).toEqual(
+      { t: 'rule', char: '-' },
+    );
     const narrow = previewBlocks(base, 'en', 'stacked', 32);
-    expect(narrow).toContainEqual({
+    const narrowHeader = narrow.find(
+      (block) =>
+        block.t === 'pair' && block.left === 'ITEM' && block.right === 'AMOUNT',
+    );
+    expect(narrowHeader).toEqual({
       t: 'pair',
       left: 'ITEM',
       right: 'AMOUNT',
       bold: true,
     });
+    expect(
+      narrow[narrow.indexOf(narrowHeader as (typeof narrow)[number]) + 1],
+    ).toEqual({ t: 'rule', char: '-' });
   });
 
-  it('shows You saved and warranty in the preview only when enabled', () => {
+  it('shows You Saved and warranty in the preview only when enabled', () => {
     const base = {
       name: 'Shop',
       address: 'Hall Road',
@@ -116,7 +127,7 @@ describe('setup step 3 helpers', () => {
     const shown = previewBlocks(base);
     expect(shown).toContainEqual({
       t: 'pair',
-      left: 'You saved',
+      left: 'You Saved',
       right: 'Rs 2,000',
     });
     expect(
@@ -130,7 +141,7 @@ describe('setup step 3 helpers', () => {
       print_warranty: false,
     });
     expect(
-      hidden.some((block) => block.t === 'pair' && block.left === 'You saved'),
+      hidden.some((block) => block.t === 'pair' && block.left === 'You Saved'),
     ).toBe(false);
     expect(
       hidden.some(

@@ -22,6 +22,7 @@ import {
   type SaleReceiptInput,
 } from '@bikri/printer';
 import { readStoredLanguage } from '../i18n/i18n.ts';
+import { DEFAULT_TAX_LABEL, shopTaxLabel } from '../lib/taxLabel.ts';
 import { customerBalance } from './customers.ts';
 import { auditLog, writeAction, writeScope } from './write.ts';
 
@@ -296,9 +297,10 @@ export async function receiptShop(
       receiptFooter: text(row?.receipt_footer),
       showPaymentDetails: Number(row?.show_payment_details ?? 1) !== 0,
       showCashierOnReceipt: Number(row?.show_cashier_on_receipt ?? 1) !== 0,
-      taxLabel:
-        text(row?.tax_label) ||
-        (receiptLanguage === 'ur' ? 'سیلز ٹیکس' : 'Sales tax'),
+      taxLabel: shopTaxLabel(
+        text(row?.tax_label),
+        receiptLanguage === 'ur' ? 'سیلز ٹیکس' : DEFAULT_TAX_LABEL,
+      ),
       numberGrouping: row?.number_grouping === 'lakh' ? 'lakh' : 'intl',
       ntn: text(row?.ntn),
       strn: text(row?.strn),

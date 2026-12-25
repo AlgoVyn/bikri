@@ -313,7 +313,7 @@ describe('refund receipt data', () => {
         refundId: 'refund-khata',
         saleId,
         lines: [{ saleLineId: buds?.id ?? '', qtyMilli: 1000, restock: false }],
-        reason: 'Changed mind',
+        reason: 'Changed Mind',
         method: null,
       },
       fx.ctx,

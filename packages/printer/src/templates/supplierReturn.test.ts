@@ -10,7 +10,7 @@ const shop = {
   receiptFooter: '',
   showPaymentDetails: true,
   showCashierOnReceipt: true,
-  taxLabel: 'Sales tax',
+  taxLabel: 'Sales Tax',
   numberGrouping: 'intl' as const,
   ntn: '',
   strn: '',
@@ -42,9 +42,9 @@ describe('supplier return slip (screens/13 AC 6–8)', () => {
     expect(text).toContain('RETURN TO SUPPLIER');
     expect(text).toContain('Ali Traders');
     expect(text).toContain('SUP-552');
-    expect(text).toContain('Total credit');
+    expect(text).toContain('Total Credit');
     expect(text).toContain('2,400');
-    expect(text).toContain('Money received');
+    expect(text).toContain('Money Received');
     expect(text).toContain('550');
     expect(text).toContain('Reason: Faulty');
     expect(text).not.toContain('Powered by AlgoVyn');

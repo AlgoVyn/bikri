@@ -13,19 +13,19 @@ test.describe('Exports (T-049)', () => {
     await page.evaluate(() => window.__bikriTest?.seedTodaySales());
     await page.goto('/bikri/settings/backup');
     await expect(
-      page.getByRole('heading', { name: 'Backup & export' }),
+      page.getByRole('heading', { name: 'Backup & Export' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Download from server' }),
+      page.getByRole('button', { name: 'Download From Server' }),
     ).toBeDisabled();
     await expect(
-      page.getByText(/restore is handled by Algovyn support/i),
+      page.getByText(/restore is handled by Algovyn Support/i),
     ).toBeVisible();
 
     await context.setOffline(true);
     const [download] = await Promise.all([
       page.waitForEvent('download'),
-      page.getByRole('button', { name: 'Download full export' }).click(),
+      page.getByRole('button', { name: 'Download Full Export' }).click(),
     ]);
     await context.setOffline(false);
     const bytes = await readFile((await download.path()) ?? '');

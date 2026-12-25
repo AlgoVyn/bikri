@@ -626,6 +626,23 @@ describe('D1 migrations (T-008, multi-tenant)', () => {
     ]);
   });
 
+  it('defaults shop.tax_label to Title Case Sales Tax on inserted shops', async () => {
+    const column = await db
+      .prepare(
+        "SELECT dflt_value FROM pragma_table_info('shop') WHERE name = 'tax_label'",
+      )
+      .first<{ dflt_value: string }>();
+    expect(column?.dflt_value).toBe("'Sales Tax'");
+    await insertTenants();
+    const rows = await db
+      .prepare('SELECT tenant_id, tax_label FROM shop ORDER BY tenant_id')
+      .all<{ tenant_id: string; tax_label: string }>();
+    expect(rows.results.map((row) => [row.tenant_id, row.tax_label])).toEqual([
+      [A.id, 'Sales Tax'],
+      [B.id, 'Sales Tax'],
+    ]);
+  });
+
   it('accepts one valid row per tenant table in two tenants with colliding ids, SKUs, barcodes, prefixes and invoice numbers', async () => {
     await insertTenants();
     for (const tbl of TENANT_TABLES) {

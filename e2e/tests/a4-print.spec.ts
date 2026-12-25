@@ -13,26 +13,26 @@ test.describe('A4 printing (D-330)', () => {
     page,
   }, testInfo) => {
     await openReadyShop(page, '/bikri/settings/printer');
-    await page.getByRole('button', { name: 'A4 office printer' }).click();
+    await page.getByRole('button', { name: 'A4 Office Printer' }).click();
     await expect(page.getByTestId('printer-summary')).toContainText(
-      'A4 invoice · System print dialog',
+      'A4 Invoice · System Print Dialog',
     );
     await expect(
-      page.getByRole('heading', { name: 'A4 document options' }),
+      page.getByRole('heading', { name: 'A4 Document Options' }),
     ).toBeVisible();
     if (testInfo.project.name === 'desktop') {
       await expect(
-        page.getByRole('button', { name: 'Set up print agent' }),
+        page.getByRole('button', { name: 'Set Up Print Agent' }),
       ).toBeVisible();
     } else {
       // Agent setup is desktop-only; a phone A4 till uses the system dialog.
       await expect(
-        page.getByText(/Print-agent setup for A4 is available on a desktop/),
+        page.getByText(/Print-Agent Setup For A4 Is Available On A Desktop/),
       ).toBeVisible();
     }
-    await page.getByRole('button', { name: 'Test A4 invoice' }).first().click();
-    const dialog = page.getByRole('dialog', { name: 'A4 invoice' });
-    const image = dialog.getByRole('img', { name: 'A4 invoice' });
+    await page.getByRole('button', { name: 'Test A4 Invoice' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'A4 Invoice' });
+    const image = dialog.getByRole('img', { name: 'A4 Invoice' });
     await expect(image).toBeVisible();
     const imageBox = await image.boundingBox();
     expect(imageBox?.width ?? 0).toBeLessThanOrEqual(
@@ -65,11 +65,11 @@ test.describe('A4 printing (D-330)', () => {
       }),
     );
     await expect(page.getByTestId('printer-summary')).toContainText('Bixolon');
-    await page.getByRole('button', { name: 'A4 office printer' }).click();
+    await page.getByRole('button', { name: 'A4 Office Printer' }).click();
     await expect(page.getByTestId('printer-summary')).toContainText(
-      'A4 invoice',
+      'A4 Invoice',
     );
-    await page.getByRole('button', { name: 'Thermal receipt printer' }).click();
+    await page.getByRole('button', { name: 'Thermal Receipt Printer' }).click();
     const kv = await idbAll<{ key: string; value: unknown }>(page, 'kv');
     expect(kv.find((row) => row.key === 'printer')?.value).toMatchObject({
       kind: 'thermal',
@@ -79,9 +79,9 @@ test.describe('A4 printing (D-330)', () => {
     });
   });
 
-  test('Urdu A4 invoice preview renders the RTL document', async ({ page }) => {
+  test('Urdu A4 Invoice preview renders the RTL document', async ({ page }) => {
     await openReadyShop(page, '/bikri/settings/printer');
-    await page.getByRole('button', { name: 'A4 office printer' }).click();
+    await page.getByRole('button', { name: 'A4 Office Printer' }).click();
     await setLanguage(page, 'ur');
     await page
       .getByRole('button', { name: 'A4 انوائس ٹیسٹ کریں' })
@@ -115,8 +115,8 @@ test.describe('A4 printing (D-330)', () => {
       page.getByRole('button', { name: 'Print', exact: true }),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Print', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'A4 invoice' });
-    const image = dialog.getByRole('img', { name: 'A4 invoice' });
+    const dialog = page.getByRole('dialog', { name: 'A4 Invoice' });
+    const image = dialog.getByRole('img', { name: 'A4 Invoice' });
     await expect(image).toBeVisible();
     const imageBox = await image.boundingBox();
     expect(imageBox?.width ?? 0).toBeLessThanOrEqual(
@@ -127,9 +127,9 @@ test.describe('A4 printing (D-330)', () => {
     await page.getByRole('button', { name: 'Share', exact: true }).click();
     const send = page.getByRole('dialog', { name: 'Share' });
     await expect(
-      send.getByRole('button', { name: 'Receipt image' }),
+      send.getByRole('button', { name: 'Receipt Image' }),
     ).toBeVisible();
-    await send.getByRole('button', { name: 'A4 invoice PDF' }).click();
+    await send.getByRole('button', { name: 'A4 Invoice PDF' }).click();
     await expect(
       send.getByRole('button', { name: 'Download', exact: true }),
     ).toBeVisible();
@@ -155,8 +155,8 @@ test.describe('A4 printing (D-330)', () => {
     await page.getByTestId('sell-tile').filter({ hasText: 'Earbuds' }).click();
     await page.keyboard.press('F8');
     await page.getByTestId('pay-done').click();
-    const done = page.getByRole('dialog', { name: 'Sale complete' });
-    await done.getByRole('button', { name: 'Open bill' }).click();
+    const done = page.getByRole('dialog', { name: 'Sale Complete' });
+    await done.getByRole('button', { name: 'Open Bill' }).click();
     const detail = page.getByTestId('sales-detail');
     await detail.getByTestId('page-actions-more').click();
     await page.getByRole('button', { name: /^Refund\b/ }).click();
@@ -164,10 +164,10 @@ test.describe('A4 printing (D-330)', () => {
     await refund.getByRole('button', { name: 'Faulty' }).click();
     await refund.getByRole('button', { name: 'Refund Rs 3,500' }).click();
     await expect(refund.getByTestId('refund-saved')).toBeVisible();
-    await refund.getByRole('button', { name: 'Print refund receipt' }).click();
-    const preview = page.getByRole('dialog', { name: 'A4 refund receipt' });
+    await refund.getByRole('button', { name: 'Print Refund Receipt' }).click();
+    const preview = page.getByRole('dialog', { name: 'A4 Refund Receipt' });
     await expect(
-      preview.getByRole('img', { name: 'A4 refund receipt' }),
+      preview.getByRole('img', { name: 'A4 Refund Receipt' }),
     ).toBeVisible();
   });
 
@@ -224,27 +224,27 @@ test.describe('A4 printing (D-330)', () => {
     });
     expect(supplierId).toBeTruthy();
     await page.goto(`/bikri/suppliers/${supplierId}/return/new`);
-    await page.getByLabel('Add a product').fill('Earbuds');
+    await page.getByLabel('Add A Product').fill('Earbuds');
     await page
       .getByRole('button', { name: /Earbuds/ })
       .last()
       .click();
     const addedQtyBox = await page
-      .getByLabel('Return qty Earbuds')
+      .getByLabel('Return Qty Earbuds')
       .boundingBox();
     expect(addedQtyBox?.width ?? 0).toBeGreaterThan(120);
-    await page.getByLabel('Return qty Earbuds').fill('1');
-    await page.getByRole('button', { name: 'Save return' }).click();
+    await page.getByLabel('Return Qty Earbuds').fill('1');
+    await page.getByRole('button', { name: 'Save Return' }).click();
     const preview = page.getByRole('dialog', {
-      name: 'A4 supplier return',
+      name: 'A4 Supplier Return',
     });
     await expect(
-      preview.getByRole('img', { name: 'A4 supplier return' }),
+      preview.getByRole('img', { name: 'A4 Supplier Return' }),
     ).toBeVisible();
     await preview.getByRole('button', { name: 'Share', exact: true }).click();
     const send = page.getByRole('dialog', { name: 'Share' });
     await expect(
-      send.getByRole('button', { name: 'Supplier return PDF' }),
+      send.getByRole('button', { name: 'Supplier Return PDF' }),
     ).toBeVisible();
     const [download] = await Promise.all([
       page.waitForEvent('download'),
@@ -256,9 +256,9 @@ test.describe('A4 printing (D-330)', () => {
     await expect(page.getByTestId('supplier-balance')).toBeVisible();
 
     await page.getByRole('button', { name: 'Print', exact: true }).click();
-    const statement = page.getByRole('dialog', { name: 'A4 statement' });
+    const statement = page.getByRole('dialog', { name: 'A4 Statement' });
     await expect(
-      statement.getByRole('img', { name: 'A4 statement' }),
+      statement.getByRole('img', { name: 'A4 Statement' }),
     ).toBeVisible();
   });
 
@@ -266,8 +266,8 @@ test.describe('A4 printing (D-330)', () => {
     page,
   }) => {
     await openReadyShop(page, '/bikri/settings/printer');
-    await page.getByRole('button', { name: 'A4 office printer' }).click();
-    await page.getByRole('button', { name: 'Thermal receipt printer' }).click();
+    await page.getByRole('button', { name: 'A4 Office Printer' }).click();
+    await page.getByRole('button', { name: 'Thermal Receipt Printer' }).click();
     const kv = await idbAll<{ key: string; value: unknown }>(page, 'kv');
     expect(kv.find((row) => row.key === 'printer')?.value).toMatchObject({
       kind: 'thermal',
@@ -277,11 +277,11 @@ test.describe('A4 printing (D-330)', () => {
         ?.transport,
     ).toBeUndefined();
     await expect(page.getByTestId('printer-summary')).toContainText(
-      'No printer',
+      'No Printer',
     );
   });
 
-  test('A4 cancellation notice opens for a voided bill', async ({ page }) => {
+  test('A4 Cancellation Notice opens for a voided bill', async ({ page }) => {
     await openReadyShop(page, '/bikri/sell');
     await page.evaluate(async () => {
       await window.__bikriTest?.seedProducts([
@@ -297,32 +297,32 @@ test.describe('A4 printing (D-330)', () => {
     await page.getByTestId('sell-tile').filter({ hasText: 'Earbuds' }).click();
     await page.keyboard.press('F8');
     await page
-      .getByRole('dialog', { name: 'Take payment' })
+      .getByRole('dialog', { name: 'Take Payment' })
       .getByTestId('pay-done')
       .click();
-    const done = page.getByRole('dialog', { name: 'Sale complete' });
-    await done.getByRole('button', { name: 'Open bill' }).click();
+    const done = page.getByRole('dialog', { name: 'Sale Complete' });
+    await done.getByRole('button', { name: 'Open Bill' }).click();
     await page
       .getByTestId('sales-detail')
       .getByTestId('page-actions-more')
       .click();
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-    const confirm = page.getByRole('dialog', { name: 'Cancel this bill?' });
-    await confirm.getByRole('button', { name: 'Customer cancelled' }).click();
-    await confirm.getByRole('button', { name: 'Yes, cancel bill' }).click();
+    const confirm = page.getByRole('dialog', { name: 'Cancel This Bill?' });
+    await confirm.getByRole('button', { name: 'Customer Cancelled' }).click();
+    await confirm.getByRole('button', { name: 'Yes, Cancel Bill' }).click();
     await page
-      .getByRole('button', { name: 'Print cancellation notice' })
+      .getByRole('button', { name: 'Print Cancellation Notice' })
       .click();
     const preview = page.getByRole('dialog', {
-      name: 'A4 cancellation notice',
+      name: 'A4 Cancellation Notice',
     });
     await expect(
-      preview.getByRole('img', { name: 'A4 cancellation notice' }),
+      preview.getByRole('img', { name: 'A4 Cancellation Notice' }),
     ).toBeVisible();
     await page.keyboard.press('Escape');
   });
 
-  test('A4 Z-report preview opens after a day close', async ({ page }) => {
+  test('A4 Z-Report preview opens after a day close', async ({ page }) => {
     await openReadyShop(page, '/bikri/');
     await page.evaluate(() => window.__bikriTest?.seedTodaySales());
     await page.evaluate(() =>
@@ -335,13 +335,13 @@ test.describe('A4 printing (D-330)', () => {
     );
     await page.goto('/bikri/day-close');
     await page.getByRole('button', { name: 'Total', exact: true }).click();
-    await page.getByLabel('Total counted').fill('750');
-    await page.getByRole('button', { name: 'Close day' }).click();
+    await page.getByLabel('Total Counted').fill('750');
+    await page.getByRole('button', { name: 'Close Day' }).click();
     await expect(page.getByTestId('day-closed')).toBeVisible();
-    await page.getByRole('button', { name: 'Print Z-report' }).click();
-    const preview = page.getByRole('dialog', { name: 'A4 Z-report' });
+    await page.getByRole('button', { name: 'Print Z-Report' }).click();
+    const preview = page.getByRole('dialog', { name: 'A4 Z-Report' });
     await expect(
-      preview.getByRole('img', { name: 'A4 Z-report' }),
+      preview.getByRole('img', { name: 'A4 Z-Report' }),
     ).toBeVisible();
     await page.keyboard.press('Escape');
   });
@@ -365,7 +365,7 @@ test.describe('A4 printing (D-330)', () => {
     try {
       await clickPageAction(page, /^Share$/);
       const send = page.getByRole('dialog', { name: 'Share' });
-      await send.getByRole('button', { name: 'A4 invoice PDF' }).click();
+      await send.getByRole('button', { name: 'A4 Invoice PDF' }).click();
       const downloadPromise = page.waitForEvent('download');
       await send.getByRole('button', { name: 'Download', exact: true }).click();
       const download = await downloadPromise;

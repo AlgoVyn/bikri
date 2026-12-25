@@ -24,7 +24,7 @@ describe('privacy mode', () => {
       </PrivacyProvider>,
     );
     expect(screen.getByText('Rs ••••')).toBeTruthy();
-    expect(screen.getByText('Amount hidden')).toBeTruthy();
+    expect(screen.getByText('Amount Hidden')).toBeTruthy();
     expect(screen.queryByText(/1,234/u)).toBeNull();
   });
 

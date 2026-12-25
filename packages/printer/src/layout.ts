@@ -435,6 +435,9 @@ export const RECEIPT_FONT_WIDTH_FACTOR = 0.75;
 /** Proportional thermal renderers fit this many legacy character cells per line. */
 export const PROPORTIONAL_WIDTH_FACTOR = 1.5;
 
+/** Natural glyph scale for proportional outputs of ESC/POS double-height lines. */
+export const PROPORTIONAL_DOUBLE_HEIGHT_SCALE = 1.5;
+
 /** Sub-line under an item (qty x unit price) sits one tab in to show hierarchy. */
 const ITEM_DETAIL_INDENT = '    ';
 

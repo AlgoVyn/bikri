@@ -139,9 +139,9 @@ test('label copies and the preview retain all digits independently of the name',
     .locator('bdi')
     .filter({ hasText: amount });
   await expectPrice(price);
-  await page.getByLabel('Show price').uncheck();
+  await page.getByLabel('Show Price').uncheck();
   await expect(price).toHaveCount(0);
-  await page.getByLabel('Show price').check();
+  await page.getByLabel('Show Price').check();
   await setLanguage(page, 'ur');
   await expectPrice(price);
   await expectInputFits(copies.first());
@@ -171,7 +171,7 @@ test('two-line bundle keeps its stock and quotes an extended amount without a ph
     .getByTestId('sell-tile')
     .filter({ hasText: 'Starter Pack' });
   await tile.scrollIntoViewIfNeeded();
-  await expect(tile).toContainText('2 left');
+  await expect(tile).toContainText('2 Left');
   await expect
     .poll(() =>
       tile.evaluate((el) => {
@@ -208,14 +208,14 @@ test('two-line bundle keeps its stock and quotes an extended amount without a ph
   await page.keyboard.press('F8');
   await page.getByTestId('pay-done').click();
   await expect(page.getByTestId('sale-saved')).toBeVisible();
-  await page.getByRole('button', { name: 'Open bill' }).click();
+  await page.getByRole('button', { name: 'Open Bill' }).click();
   await expect(page.getByTestId('bill-status')).toBeVisible();
   await expect(page.getByTestId('sales-detail')).not.toContainText(
-    'Item discounts',
+    'Item Discounts',
   );
   await page.getByRole('button', { name: 'Audit' }).click();
   const audit = page.getByRole('dialog', { name: 'Audit' });
-  await expect(audit).toContainText('Bundle rounding');
+  await expect(audit).toContainText('Bundle Rounding');
   await expect(audit).toContainText('Rs 0.02');
 });
 
@@ -263,7 +263,7 @@ test('repeated unknown barcode warnings collapse so the phone cart stays visible
     expect(lineBox?.y ?? 999).toBeLessThan(toastBox?.y ?? 0);
 
     // Expanding shows all 3 barcodes inside a bounded scrollable container.
-    await page.getByRole('button', { name: /\+2 more|مزید 2/u }).click();
+    await page.getByRole('button', { name: /\+2 More|مزید 2/u }).click();
     await expect(page.getByRole('alert')).toHaveCount(3);
     const expandedHost = await host.boundingBox();
     expect(expandedHost?.y ?? -1).toBeGreaterThanOrEqual(0);
@@ -295,7 +295,7 @@ test('repeated unknown barcode warnings collapse so the phone cart stays visible
       .getByRole('button', { name: /Clear|صاف کریں/u })
       .click();
     const back = page.getByRole('button', {
-      name: /Back to products|پروڈکٹس پر واپس/u,
+      name: /Back To Products|پروڈکٹس پر واپس/u,
     });
     if (await back.isVisible()) await back.click();
   }

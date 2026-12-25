@@ -225,7 +225,7 @@ describe('filter persistence & Home attention deep-links', () => {
     await renderAt(`${BASE_PATH}/quotations`);
     const sevenDaysBtn = await screen.findByRole(
       'button',
-      { name: '7 days' },
+      { name: '7 Days' },
       { timeout: 5000 },
     );
     await user.click(sevenDaysBtn);

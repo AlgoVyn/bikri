@@ -52,6 +52,30 @@ describe('canvas raster cells (PRT-M1)', () => {
     expect(calls.every((call) => call.direction === 'rtl')).toBe(true);
   });
 
+  it('draws double-height lines at 1.5x proportional size instead of stretching', () => {
+    const { doc, calls } = fakeCanvasDocument();
+    const renderer = createCanvasRasterRenderer(doc);
+    const source = renderer.renderLine('TOTAL', {
+      ...options,
+      dots: 384,
+      charsPerLine: 32,
+      size: 'double-height',
+      bold: true,
+      rtl: false,
+    });
+    expect(source.height).toBe(30);
+    expect(calls[0]?.font).toContain("700 24px 'Inter'");
+    const rtl = renderer.renderLine('کل', {
+      ...options,
+      dots: 384,
+      charsPerLine: 32,
+      size: 'double-height',
+      rtl: true,
+    });
+    expect(rtl.height).toBe(62);
+    expect(calls[1]?.font).toContain('36px');
+  });
+
   it('draws the pair row in start/end order when the label is Urdu', () => {
     const { doc, calls } = fakeCanvasDocument();
     const renderer = createCanvasRasterRenderer(doc);

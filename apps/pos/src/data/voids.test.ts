@@ -46,13 +46,13 @@ describe('void recipe (02 §5)', () => {
     );
     const { voidRow } = await voidSale(
       db,
-      { voidId: 'void-1', saleId, reason: 'Wrong item' },
+      { voidId: 'void-1', saleId, reason: 'Wrong Item' },
       ctx,
       NOW + 1000,
     );
     expect(voidRow).toMatchObject({
       sale_id: saleId,
-      reason: 'Wrong item',
+      reason: 'Wrong Item',
       replacement_sale_id: null,
     });
     const payments = await db.payments
@@ -91,7 +91,7 @@ describe('void recipe (02 §5)', () => {
     );
     await voidSale(
       db,
-      { voidId: 'void-label', saleId, reason: 'Wrong item' },
+      { voidId: 'void-label', saleId, reason: 'Wrong Item' },
       ctx,
       NOW + 1000,
     );
@@ -138,7 +138,7 @@ describe('void recipe (02 §5)', () => {
     );
     await voidSale(
       db,
-      { voidId: 'void-udhaar', saleId, reason: 'Customer cancelled' },
+      { voidId: 'void-udhaar', saleId, reason: 'Customer Cancelled' },
       ctx,
       NOW + 1000,
     );
@@ -187,14 +187,14 @@ describe('void recipe (02 §5)', () => {
     await expect(
       voidSale(
         db,
-        { voidId: newId(), saleId, reason: 'Wrong item' },
+        { voidId: newId(), saleId, reason: 'Wrong Item' },
         managerCtx,
         NOW + 2 * 86_400_000,
       ),
     ).rejects.toMatchObject({ code: 'same_day' });
     await voidSale(
       db,
-      { voidId: 'void-owner', saleId, reason: 'Wrong item' },
+      { voidId: 'void-owner', saleId, reason: 'Wrong Item' },
       ctx,
       NOW + 2 * 86_400_000,
     );
@@ -263,7 +263,7 @@ describe('void & reissue (screens/10 AC 3)', () => {
     const reissueCart = await startReissue(db, {
       saleId: oldId,
       cartId: 'c2',
-      reason: 'Wrong price',
+      reason: 'Wrong Price',
       now: NOW + 1000,
     });
     expect(reissueCart.lines).toHaveLength(2);
@@ -296,7 +296,7 @@ describe('void & reissue (screens/10 AC 3)', () => {
     const voidRow = await db.sale_voids.where('sale_id').equals(oldId).first();
     expect(voidRow).toMatchObject({
       replacement_sale_id: newIdValue,
-      reason: 'Wrong price',
+      reason: 'Wrong Price',
     });
     // AC 3: reports count only the replacement.
     const live = await db.sales.filter((s) => s.status !== 'void').toArray();
@@ -397,14 +397,14 @@ describe('void & reissue (screens/10 AC 3)', () => {
       startReissue(db, {
         saleId: 'voided',
         cartId: 'c2',
-        reason: 'Wrong price',
+        reason: 'Wrong Price',
       }),
     ).rejects.toMatchObject({ code: 'voided' });
     await expect(
       startReissue(db, {
         saleId: 'missing',
         cartId: 'c2',
-        reason: 'Wrong price',
+        reason: 'Wrong Price',
       }),
     ).rejects.toBeInstanceOf(Error);
   });
@@ -454,7 +454,7 @@ describe('void and reissue branches', () => {
     await expect(
       voidSale(
         fx.db,
-        { voidId: newId(), saleId: fx.saleId, reason: 'Wrong item' },
+        { voidId: newId(), saleId: fx.saleId, reason: 'Wrong Item' },
         { ...fx.ctx, staff_id: 'missing' },
         NOW,
       ),
@@ -494,7 +494,7 @@ describe('void and reissue branches', () => {
     await expect(
       voidSale(
         fx.db,
-        { voidId: newId(), saleId: fx.saleId, reason: 'Wrong item' },
+        { voidId: newId(), saleId: fx.saleId, reason: 'Wrong Item' },
         { ...fx.ctx, staff_id: 'cash-1' },
         NOW,
       ),
@@ -502,7 +502,7 @@ describe('void and reissue branches', () => {
     await expect(
       voidSale(
         fx.db,
-        { voidId: newId(), saleId: fx.saleId, reason: 'Wrong item' },
+        { voidId: newId(), saleId: fx.saleId, reason: 'Wrong Item' },
         { ...fx.ctx, staff_id: 'cash-3' },
         NOW,
       ),
@@ -513,7 +513,7 @@ describe('void and reissue branches', () => {
       {
         voidId: 'cashier-override',
         saleId: fx.saleId,
-        reason: 'Wrong item',
+        reason: 'Wrong Item',
         override: { approved_by: 'st-1' },
       },
       { ...fx.ctx, staff_id: 'cash-1' },
@@ -549,7 +549,7 @@ describe('void and reissue branches', () => {
       {
         voidId: 'cashier-granted',
         saleId: granted.saleId,
-        reason: 'Wrong item',
+        reason: 'Wrong Item',
       },
       { ...granted.ctx, staff_id: 'cash-2' },
       NOW,
@@ -574,7 +574,7 @@ describe('void and reissue branches', () => {
     await completeSale(db, serviceSale, ctx, NOW);
     await voidSale(
       db,
-      { voidId: 'service-void', saleId: 'service-sale', reason: 'Wrong item' },
+      { voidId: 'service-void', saleId: 'service-sale', reason: 'Wrong Item' },
       ctx,
       NOW + 1000,
     );
@@ -605,7 +605,7 @@ describe('void and reissue branches', () => {
       {
         voidId: 'udhaar-void',
         saleId: 'udhaar-void-sale',
-        reason: 'Customer cancelled',
+        reason: 'Customer Cancelled',
       },
       ctx,
       NOW + 3000,
@@ -639,7 +639,7 @@ describe('void and reissue branches', () => {
     });
     await voidSale(
       fx.db,
-      { voidId: 'manager-today', saleId: fx.saleId, reason: 'Wrong item' },
+      { voidId: 'manager-today', saleId: fx.saleId, reason: 'Wrong Item' },
       { ...fx.ctx, staff_id: 'mgr-day' },
       NOW,
     );
@@ -660,7 +660,7 @@ describe('void and reissue branches', () => {
     await expect(
       voidSale(
         older.db,
-        { voidId: newId(), saleId: older.saleId, reason: 'Wrong item' },
+        { voidId: newId(), saleId: older.saleId, reason: 'Wrong Item' },
         { ...older.ctx, staff_id: 'mgr-day' },
         NOW + 2 * 86_400_000,
       ),
@@ -684,7 +684,7 @@ describe('void and reissue branches', () => {
         {
           voidId: newId(),
           saleId: older.saleId,
-          reason: 'Wrong item',
+          reason: 'Wrong Item',
           override: { approved_by: 'mgr-approver' },
         },
         { ...older.ctx, staff_id: 'mgr-day' },
@@ -696,7 +696,7 @@ describe('void and reissue branches', () => {
       {
         voidId: 'manager-old-override',
         saleId: older.saleId,
-        reason: 'Wrong item',
+        reason: 'Wrong Item',
         override: { approved_by: 'st-1' },
       },
       { ...older.ctx, staff_id: 'mgr-day' },
@@ -732,7 +732,7 @@ describe('void and reissue branches', () => {
       startReissue(fx.db, {
         saleId: 'missing',
         cartId: 'c2',
-        reason: 'Wrong item',
+        reason: 'Wrong Item',
       }),
     ).rejects.toMatchObject({ code: 'missing' });
     await expect(
@@ -763,7 +763,7 @@ describe('void and reissue branches', () => {
       startReissue(fx.db, {
         saleId: fx.saleId,
         cartId: 'c2',
-        reason: 'Wrong item',
+        reason: 'Wrong Item',
       }),
     ).rejects.toBeInstanceOf(CartNotEmptyError);
     await fx.db.carts.delete('c2');
@@ -771,7 +771,7 @@ describe('void and reissue branches', () => {
       startReissue(fx.db, {
         saleId: fx.saleId,
         cartId: 'c3',
-        reason: 'Wrong item',
+        reason: 'Wrong Item',
       }),
     ).resolves.toBeDefined();
 
@@ -802,7 +802,7 @@ describe('void and reissue branches', () => {
     const reissued = await startReissue(fx.db, {
       saleId,
       cartId: 'c2',
-      reason: 'Wrong price',
+      reason: 'Wrong Price',
       now: NOW + 1000,
     });
     expect(reissued.customer_id).toBe(customer.id);
@@ -830,7 +830,7 @@ describe('void and reissue branches', () => {
       startReissue(refunded.db, {
         saleId: refunded.saleId,
         cartId: 'c2',
-        reason: 'Wrong price',
+        reason: 'Wrong Price',
       }),
     ).rejects.toMatchObject({ code: 'refunded' });
   });
@@ -840,7 +840,7 @@ describe('void and reissue branches', () => {
     const cart = await startReissue(fx.db, {
       saleId: fx.saleId,
       cartId: 'c2',
-      reason: 'Wrong price',
+      reason: 'Wrong Price',
       now: NOW + 1000,
     });
     const overridden = {

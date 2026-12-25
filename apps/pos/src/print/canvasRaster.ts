@@ -1,5 +1,6 @@
 /** Browser text rasteriser for thermal receipt lines (06 §6). */
 import {
+  PROPORTIONAL_DOUBLE_HEIGHT_SCALE,
   type RasterRenderer,
   type RasterSource,
   RECEIPT_FONT_WIDTH_FACTOR,
@@ -10,7 +11,7 @@ import { cellBoxes } from './cellLayout.ts';
 const PX: Record<RenderLineOptions['size'], number> = {
   small: 17,
   normal: 24,
-  'double-height': 24,
+  'double-height': 24 * PROPORTIONAL_DOUBLE_HEIGHT_SCALE,
   double: 48,
 };
 
@@ -47,14 +48,20 @@ export function createCanvasRasterRenderer(
       // 24px line instead.
       const columns =
         o.charsPerLine ?? Math.max(1, Math.round(o.dots / (o.rtl ? 20 : 12)));
+      // `double` already halves charsPerLine in textColumns; `double-height`
+      // keeps the full column grid, so scale its glyphs proportionally here
+      // instead of stretching them vertically (which looked condensed).
+      const sizeScale =
+        o.size === 'double-height' ? PROPORTIONAL_DOUBLE_HEIGHT_SCALE : 1;
       const px = o.rtl
         ? PX[o.size]
         : Math.max(
             8,
-            Math.floor(o.dots / (columns * RECEIPT_FONT_WIDTH_FACTOR)),
+            Math.floor(
+              (o.dots / (columns * RECEIPT_FONT_WIDTH_FACTOR)) * sizeScale,
+            ),
           );
-      const tall = o.size === 'double-height' ? 2 : 1;
-      const height = Math.ceil(px * (o.rtl ? 1.7 : 1.25)) * tall;
+      const height = Math.ceil(px * (o.rtl ? 1.7 : 1.25));
       const key = `${o.dots}x${height}`;
       let surface = surfaces.get(key);
       if (!surface) {
@@ -81,7 +88,6 @@ export function createCanvasRasterRenderer(
         maxWidth: number,
       ): void => {
         ctx.save();
-        ctx.scale(1, tall);
         ctx.font = `${o.bold ? 700 : cellRtl ? 400 : 500} ${px}px ${
           cellRtl
             ? "'Noto Naskh Arabic UI', serif"
@@ -89,7 +95,7 @@ export function createCanvasRasterRenderer(
         }`;
         ctx.direction = cellRtl ? 'rtl' : 'ltr';
         ctx.textAlign = cellAlign;
-        ctx.fillText(value, cellX, height / tall / 2, maxWidth);
+        ctx.fillText(value, cellX, height / 2, maxWidth);
         ctx.restore();
       };
       if (o.cells !== undefined && o.cells.length > 0) {
@@ -110,12 +116,9 @@ export function createCanvasRasterRenderer(
         ctx.textAlign = align;
         const x =
           align === 'center' ? o.dots / 2 : align === 'right' ? o.dots : 0;
-        ctx.save();
-        ctx.scale(1, tall);
         // Keep deliberate leading spaces (bundle component indentation); maxWidth
         // condenses a too-wide Urdu line instead of clipping it.
-        ctx.fillText(text, x, height / tall / 2, Math.max(1, o.dots));
-        ctx.restore();
+        ctx.fillText(text, x, height / 2, Math.max(1, o.dots));
       }
       const data = ctx.getImageData(0, 0, o.dots, height).data;
       return { width: o.dots, height, data, format: 'rgba' };

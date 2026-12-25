@@ -2,6 +2,16 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.63] — 2026-12-25
+
+### Proportional double-height headings
+- **Shop name and Total:** proportional receipt outputs (shared image/PDF, thermal raster, system HTML) now draw `double-height` headings at a natural 1.5× size instead of stretching only vertically (`scaleY(2)`), removing the horizontally compressed look on 58 mm Inter headings without making them dominate the receipt. Shared image/PDF rows reserve the same 1.5× height while `double` keeps 2×, removing the extra vertical gaps from the old 2× row height. Raw ESC/POS text mode keeps height-only (`1D 21 01`) column width.
+- **Table separators:** sale, quotation and refund receipts now draw a rule between the `ITEM / QTY / AMOUNT` (or 58 mm `ITEM / AMOUNT`) header and the first item; customer/supplier thermal statements do the same below `Date / Description / Amount`. The live receipt preview matches.
+- **Statement typography:** 58 mm customer/supplier statement header and entry rows now use the standard body text size instead of the smaller Font B grid, so statement items are larger and consistent with 80 mm. The redundant top **Balance** row was removed because the bold **Total** row already shows the closing balance.
+- **Statement top information:** customer/supplier thermal statements now use the sale receipt header style: logo, shop name, shop address and phone, rule, bold statement title, rule, then label/value rows for Customer, Phone, Statement period and As of, followed by a rule before the table.
+- **Title Case English copy:** all English app catalogs (root, office, admin, public), receipt labels, day-close/return-slip labels, A4 labels and default shop tax label now use Title Case across headings, tabs, buttons, field labels, table headers, hints and messages; user data and the Urdu/Roman Urdu catalogs are unchanged. The new-shop default, setup wizard, quote/settings/receipt fallbacks and perf seed use `Sales Tax`; a read-side legacy mapping keeps existing offline rows Title Case until they sync. Technical identifiers and file names (`--kiosk-printing`, `udev`, `usblp`, `x64`, `import-errors.csv`, `bikri-unsynced`) stay exact.
+- Data migration `0055_tax_label_title_case.sql` rebuilds `shop` with `tax_label DEFAULT 'Sales Tax'` (keeping every row and recreating the timezone triggers) so upgraded and fresh databases share the same schema default, then backfills shops whose `tax_label` is exactly the old default `Sales tax` to `Sales Tax`, bumps `rev` and publishes a `change_log` upsert so existing tills update without a snapshot; custom labels are preserved. No column or wire-shape change; schema version stays 12.
+
 ## [1.2.62] — 2026-12-24
 
 ### Narrow thermal statement wrapping and thermal typography

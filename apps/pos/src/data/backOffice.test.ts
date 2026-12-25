@@ -182,7 +182,7 @@ async function rawHistory() {
       net: 5000,
       unit_price: 5000,
     }),
-    lineRow('l3', 's3', { name_snapshot: 'Quick sale', net: 10000 }),
+    lineRow('l3', 's3', { name_snapshot: 'Quick Sale', net: 10000 }),
     lineRow('l4', 's5', { name_snapshot: 'Cable 2' }),
     lineRow('l5', 's6', { name_snapshot: 'Cable 3', net: 5000 }),
   ]);
@@ -310,7 +310,7 @@ describe('back-office branch coverage', () => {
       ),
     ).toEqual(['s3']);
 
-    // Device names come from the pulled device row, with the local kv as a fallback.
+    // Device Names come from the pulled device row, with the local kv as a fallback.
     expect(
       (await salesHistory(db, day)).rows.find((r) => r.sale.id === 's1')
         ?.deviceName,
@@ -580,7 +580,7 @@ describe('back-office branch coverage', () => {
         id: 'r2',
         sale_id: 's2',
         kind: 'whole',
-        reason: 'Changed mind',
+        reason: 'Changed Mind',
         method: null,
         exact_amount: 500,
         udhaar_part: 500,
@@ -639,7 +639,7 @@ describe('back-office branch coverage', () => {
     await db.sale_voids.add({
       id: 'v1',
       sale_id: 'old',
-      reason: 'Wrong item',
+      reason: 'Wrong Item',
       replacement_sale_id: 'new',
       device_id: 'dev-1',
       staff_id: 'st-1',

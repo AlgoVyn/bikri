@@ -41,7 +41,7 @@ test.describe('worker routing (T-002)', () => {
     await openReadyShop(page, '/bikri/not-a-page');
     await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: 'This page is not available.' }),
+      page.getByRole('heading', { name: 'This Page Is Not Available.' }),
     ).toBeVisible();
   });
 });

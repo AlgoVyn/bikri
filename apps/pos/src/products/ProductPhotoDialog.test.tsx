@@ -63,7 +63,7 @@ describe('ProductPhotoDialog', () => {
     );
     fireEvent.error(screen.getByTestId('product-photo-view'));
     expect(screen.getByTestId('photo-fallback').textContent).toContain('Phone');
-    fireEvent.click(screen.getByRole('button', { name: 'Change photo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change Photo' }));
     expect(onEdit).toHaveBeenCalledTimes(1);
   });
 });

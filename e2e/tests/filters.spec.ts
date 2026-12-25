@@ -11,15 +11,15 @@ test.describe('remembered date filters', () => {
   test('Sales remembers the selected range', async ({ page }) => {
     await openReadyShop(page, '/bikri/sales');
     await openDateRange(page);
-    await page.getByRole('button', { name: '7 days', exact: true }).click();
+    await page.getByRole('button', { name: '7 Days', exact: true }).click();
     await expect(
-      page.getByRole('button', { name: '7 days', exact: true }),
+      page.getByRole('button', { name: '7 Days', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
     await page.goto('/bikri/');
     await page.goto('/bikri/sales');
     await openDateRange(page);
     await expect(
-      page.getByRole('button', { name: '7 days', exact: true }),
+      page.getByRole('button', { name: '7 Days', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -28,7 +28,7 @@ test.describe('remembered date filters', () => {
   }) => {
     await openReadyShop(page, '/bikri/sales');
     await openDateRange(page);
-    await page.getByRole('button', { name: '7 days', exact: true }).click();
+    await page.getByRole('button', { name: '7 Days', exact: true }).click();
     await page.getByRole('tab', { name: /Quotations/u }).click();
     await expect(
       page.getByRole('tab', { name: /Quotations/u }),
@@ -37,7 +37,7 @@ test.describe('remembered date filters', () => {
     await expect(
       page.getByRole('button', { name: 'Today', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: '30 days', exact: true }).click();
+    await page.getByRole('button', { name: '30 Days', exact: true }).click();
     await page.getByRole('tab', { name: /Bills/u }).click();
     await expect(page.getByRole('tab', { name: /Bills/u })).toHaveAttribute(
       'aria-selected',
@@ -45,7 +45,7 @@ test.describe('remembered date filters', () => {
     );
     await openDateRange(page);
     await expect(
-      page.getByRole('button', { name: '7 days', exact: true }),
+      page.getByRole('button', { name: '7 Days', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('tab', { name: /Quotations/u }).click();
     await expect(
@@ -53,7 +53,7 @@ test.describe('remembered date filters', () => {
     ).toHaveAttribute('aria-selected', 'true');
     await openDateRange(page);
     await expect(
-      page.getByRole('button', { name: '30 days', exact: true }),
+      page.getByRole('button', { name: '30 Days', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -104,14 +104,14 @@ test.describe('remembered date filters', () => {
     page,
   }) => {
     await openReadyShop(page, '/bikri/expenses');
-    await page.getByRole('button', { name: 'Last month' }).click();
+    await page.getByRole('button', { name: 'Last Month' }).click();
     await expect(
-      page.getByRole('button', { name: 'Last month' }),
+      page.getByRole('button', { name: 'Last Month' }),
     ).toHaveAttribute('aria-pressed', 'true');
     await page.goto('/bikri/');
     await page.goto('/bikri/expenses');
     await expect(
-      page.getByRole('button', { name: 'Last month' }),
+      page.getByRole('button', { name: 'Last Month' }),
     ).toHaveAttribute('aria-pressed', 'true');
 
     await page.getByRole('button', { name: 'Custom', exact: true }).click();
@@ -133,15 +133,15 @@ test.describe('remembered date filters', () => {
   test('Reports remembers the selected range', async ({ page }) => {
     await openReadyShop(page, '/bikri/reports');
     await openDateRange(page);
-    await page.getByRole('button', { name: '30 days', exact: true }).click();
+    await page.getByRole('button', { name: '30 Days', exact: true }).click();
     await expect(
-      page.getByRole('button', { name: '30 days', exact: true }),
+      page.getByRole('button', { name: '30 Days', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
     await page.goto('/bikri/');
     await page.goto('/bikri/reports');
     await openDateRange(page);
     await expect(
-      page.getByRole('button', { name: '30 days', exact: true }),
+      page.getByRole('button', { name: '30 Days', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
   });
 });

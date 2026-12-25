@@ -2,7 +2,9 @@ import { hashPin } from '@bikri/core';
 import type { SyncedRow } from '@bikri/db';
 import { LOCALE_CODES, loadAreaCatalog } from '@bikri/i18n';
 import { afterEach, describe, expect, it } from 'vitest';
+import { previewBlocks } from '../print/ReceiptPreview.tsx';
 import { addProduct, cartTotals, emptyCart, shopMoney } from './cart.ts';
+import { receiptShop } from './receipt.ts';
 import {
   AUDIT_ACTIONS,
   auditCsv,
@@ -42,6 +44,30 @@ describe('activity date filters (screens/17)', () => {
 });
 
 describe('shop and staff settings (screens/17)', () => {
+  it('keeps a cleared tax label blank so the preview uses the Urdu receipt fallback after reopening', async () => {
+    const db = await setup();
+    await updateShopSettings(
+      db,
+      { tax_rate_bp: 1700, receipt_language: 'ur', tax_label: 'GST' },
+      'st-1',
+      NOW + 1,
+    );
+    await updateShopSettings(db, { tax_label: '' }, 'st-1', NOW + 2);
+    const form = shopSettings(await db.shop.get('shop'));
+    expect(form.tax_label).toBe('');
+    const { shop } = await receiptShop(db);
+    expect(shop.taxLabel).toBe('سیلز ٹیکس');
+    const blocks = previewBlocks({
+      ...form,
+      header: form.receipt_header,
+      footer: form.receipt_footer,
+      inclusive: form.tax_mode === 'inclusive',
+    });
+    expect(blocks).toContainEqual(
+      expect.objectContaining({ t: 'pair', left: `${shop.taxLabel} 17%` }),
+    );
+  });
+
   it('AC 1/8: saves receipt tax and the next inclusive bill uses it; old rows stay', async () => {
     const db = await setup();
     await db.sales.add({

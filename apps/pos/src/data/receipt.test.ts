@@ -82,6 +82,18 @@ describe('sale receipt from local rows (screens/07)', () => {
     expect(await loadSaleReceipt(db, 'nope')).toBeNull();
   });
 
+  it('prints Title Case for legacy default tax labels and preserves custom ones', async () => {
+    const legacy = await soldShop('rcpt-legacy-tax', {
+      tax_label: 'Sales tax',
+    });
+    const legacyReceipt = await loadSaleReceipt(legacy.db, legacy.saleId);
+    expect(legacyReceipt?.shop.taxLabel).toBe('Sales Tax');
+
+    const custom = await soldShop('rcpt-custom-tax', { tax_label: 'GST' });
+    const customReceipt = await loadSaleReceipt(custom.db, custom.saleId);
+    expect(customReceipt?.shop.taxLabel).toBe('GST');
+  });
+
   it('prints and shares the sale remark', async () => {
     const fx = await shopWithStock('rcpt-note');
     await addShop(fx.db);
@@ -300,8 +312,8 @@ describe('sale receipt from local rows (screens/07)', () => {
     ]);
     const share = receiptShareText(r as NonNullable<typeof r>);
     expect(share).toContain('Bill A-A-1');
-    expect(share).toContain('Credit (on ledger) Rs 3,000');
-    expect(share).toContain('Ledger balance now Rs 3,000');
+    expect(share).toContain('Credit (On Ledger) Rs 3,000');
+    expect(share).toContain('Ledger Balance Now Rs 3,000');
     expect(share).toContain('Galaxy A15 × 1');
     // The text share follows the receipt's show-shop-name setting.
     const hidden = {
