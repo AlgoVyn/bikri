@@ -154,6 +154,10 @@ jobs:
           curl -fsS https://algovyn.com/bikri/api/health | tee /dev/stderr | grep -q '"ok":true'
           curl -fsSI https://algovyn.com/bikri/ | grep -qi '^content-security-policy:'
           test "$(curl -s -o /dev/null -w '%{http_code}' https://algovyn.com/)" = "200"
+          # D-408: a missing hashed chunk must be a no-store 404, never cached SPA HTML.
+          missing="$(curl -sSI https://algovyn.com/bikri/assets/does-not-exist-probe.js)"
+          printf '%s' "$missing" | grep -qE '^HTTP/[0-9.]+ 404'
+          printf '%s' "$missing" | grep -qi '^cache-control:.*no-store'
           # D-231: the entry JS/CSS must be compressed and content-hashed assets immutable.
           html="$(curl -fsS https://algovyn.com/bikri/)"
           # Check the entry chunk, not the tiny locale-preload (below Cloudflare's

@@ -1,5 +1,6 @@
 import { API_BASE } from '@bikri/core';
 import { Hono } from 'hono';
+import { isHashedAssetPath, serveHashedAsset } from './assets.ts';
 import { testOutbox } from './auth/mailer.ts';
 import { scheduled } from './cron/prune.ts';
 import { accessAuth } from './middleware/accessAuth.ts';
@@ -69,8 +70,11 @@ app.onError(onError);
 export { app };
 
 const handler: ExportedHandler<Env> = {
-  fetch: (request, env, ctx) => {
+  async fetch(request, env, ctx) {
     assertSafeEnv(env);
+    if (isHashedAssetPath(new URL(request.url).pathname)) {
+      return serveHashedAsset(request, env.ASSETS);
+    }
     return app.fetch(request, env, ctx);
   },
   scheduled,
