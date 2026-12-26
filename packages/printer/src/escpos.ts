@@ -41,10 +41,12 @@ export type EncodeOptions = {
   cut?: CutMode;
   /** Default pin 2 (`1B 70 00 19 FA`). */
   drawerPin?: 2 | 5;
-  /** `ur` rasterises every text line. `en` and `roman-ur` rasterise non-ASCII only. */
+  /** `ur` uses the proportional RTL raster layout. With `raster` on, every text line is rasterised. */
   language?: ReceiptLanguage;
-  /** Default true. False falls back to PC437 box-drawing rules for text-only printers. */
+  /** Default true. False keeps ASCII lines and rules in ESC/POS text mode for rasterless printers. */
   raster?: boolean;
+  /** Default true. False keeps ASCII text lines in ESC/POS text mode while rules stay raster. */
+  rasterText?: boolean;
   renderer?: RasterRenderer;
   /** Greyscale or RGBA logo. Scaled, dithered, and centered. Omitted if null. */
   logo?: RasterSource | null;
@@ -345,6 +347,7 @@ export function encodeEscPos(
     pin,
     imageMode: (options.language ?? 'en') === 'ur',
     raster: options.raster !== false,
+    rasterText: options.rasterText !== false,
     moduleSize: options.qrModuleSize ?? qrModuleSizeFor(options.dots),
     renderer: options.renderer,
     logo: options.logo ?? null,
@@ -360,6 +363,7 @@ type EncodeState = {
   pin: 2 | 5;
   imageMode: boolean;
   raster: boolean;
+  rasterText: boolean;
   moduleSize: number;
   renderer: RasterRenderer | undefined;
   logo: RasterSource | null;
@@ -449,8 +453,13 @@ function encodeCommands(
           pushFeed(buf, 1);
           break;
         }
-        // On image (Urdu) receipts every line is raster, the small footer too (06 §4.4).
-        const raster = state.imageMode || hasNonAscii(command.text);
+        // Raster text by default so the printed receipt uses Inter and the same
+        // 1.5x row rhythm as the preview; rasterless printers keep text mode.
+        // The Urdu image path and any non-ASCII line always need a raster.
+        const raster =
+          state.imageMode ||
+          (state.raster && state.rasterText) ||
+          hasNonAscii(command.text);
         if (raster) {
           const renderer = requireRenderer(state.renderer);
           const rendered = renderer.renderLine(command.text, {

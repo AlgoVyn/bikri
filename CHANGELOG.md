@@ -2,6 +2,13 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.70] — 2026-12-26
+
+### Thermal ESC/POS text matches the preview
+- **All-raster raw receipts:** default ESC/POS receipts now render every text line through the Inter/Noto canvas renderer instead of the printer's built-in dot-matrix font, so the printed font, weights, column cells and 1.5× row spacing match the on-screen preview. Logo and rules were already raster; this applies to USB, print-agent raw and 115200-baud Serial, and the print service loads the receipt fonts before drawing raster receipts.
+- **Slow Serial fallback:** Serial at 9600–38400 baud keeps ASCII lines in ESC/POS text mode (while rules and non-ASCII lines stay raster) because full-raster output is several times larger and would take tens of seconds per receipt at those rates. Printers that answered No to the Urdu raster question (`kv.printer.raster = false`) keep ESC/POS text lines and PC437 rules as before. The print agent needs no update; the till generates the bytes/images.
+- Updated ESC/POS goldens and unit/e2e expectations. No schema, API, sync, money or tenancy change; schema version stays 12.
+
 ## [1.2.69] — 2026-12-26
 
 ### Print agent 0.1.15

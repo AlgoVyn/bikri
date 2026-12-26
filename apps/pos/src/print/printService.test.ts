@@ -122,48 +122,101 @@ const latin = (b: Uint8Array) => new TextDecoder('latin1').decode(b);
 const DRAWER = '1b 70 00 19 fa';
 const renderer = createFakeRasterRenderer();
 
+function recordingRenderer() {
+  const texts: string[] = [];
+  const base = createFakeRasterRenderer();
+  return {
+    texts,
+    renderer: {
+      renderLine(text: string, options: Parameters<typeof base.renderLine>[1]) {
+        texts.push(text);
+        return base.renderLine(text, options);
+      },
+    },
+  };
+}
+
 describe('transports (06 §10)', () => {
   it('USB and Serial send identical bytes for the same job at 48 and 32 chars/line', async () => {
     for (const paper_mm of [80, 58] as const) {
       const { db } = await soldShop(`ps${paper_mm}`);
       const usb = fakeUsb();
       const serial = fakeSerial();
-      const deps: PrintDeps = { usb, serial, renderer };
+      const rec = recordingRenderer();
+      const deps: PrintDeps = { usb, serial, renderer: rec.renderer };
       const [job] = await db.print_jobs.toArray();
       if (!job) throw new Error('no job');
       await db.kv.put({ key: 'printer', value: usbPrinter({ paper_mm }) });
       expect(await runJob(db, job, deps)).toMatchObject({ status: 'done' });
-      await db.kv.put({ key: 'printer', value: serialPrinter({ paper_mm }) });
+      expect(rec.texts).toContain('SALE RECEIPT');
+      expect(rec.texts.some((text) => text.includes('A-A-1'))).toBe(true);
+      await db.kv.put({
+        key: 'printer',
+        value: serialPrinter({
+          paper_mm,
+          serial: {
+            usbVendorId: 0x1a86,
+            usbProductId: 0x7523,
+            baudRate: 115200,
+            flowControl: 'none',
+          },
+        }),
+      });
       await runJob(db, job, deps);
       const a = joined(usb.device.sent);
       const b = joined(serial.port.sent);
       expect(a.length).toBeGreaterThan(200);
       expect(hex(a)).toBe(hex(b));
-      const text = latin(a);
-      expect(text).toContain('SALE RECEIPT');
-      expect(text).toContain('A-A-1');
+      expect(hex(a)).toContain('1d 76 30');
       expect(hex(a)).toContain(DRAWER);
+      expect(latin(a)).not.toContain('SALE RECEIPT');
       expect(serial.port.openedWith).toMatchObject({
-        baudRate: 9600,
+        baudRate: 115200,
         flowControl: 'none',
       });
       // test page ruler fits exactly chars_per_line
+      rec.texts.length = 0;
       usb.device.sent.length = 0;
       await printTestPage(db, usbPrinter({ paper_mm }), deps);
       const chars = paper_mm === 80 ? 48 : 32;
-      expect(latin(joined(usb.device.sent))).toContain(paperRuler(chars));
-      expect(latin(joined(usb.device.sent))).not.toContain(
-        paperRuler(chars + 1),
-      );
+      expect(rec.texts).toContain(paperRuler(chars));
+      expect(rec.texts).not.toContain(paperRuler(chars + 1));
     }
   });
 
-  it('keeps the setup test page in text mode for an Urdu shop', async () => {
+  it('keeps low-baud Serial ASCII receipts in text mode for throughput', async () => {
+    const { db } = await soldShop('psSerialSlow');
+    const serial = fakeSerial();
+    const rec = recordingRenderer();
+    const [job] = await db.print_jobs.toArray();
+    if (!job) throw new Error('no job');
+    await db.kv.put({ key: 'printer', value: serialPrinter() });
+    await runJob(db, job, {
+      usb: null,
+      serial,
+      renderer: rec.renderer,
+    });
+    const bytes = joined(serial.port.sent);
+    const text = latin(bytes);
+    expect(text).toContain('SALE RECEIPT');
+    expect(text).toContain('A-A-1');
+    expect(rec.texts).not.toContain('SALE RECEIPT');
+    expect(hex(bytes)).toContain('1d 76 30');
+    expect(bytes.length).toBeLessThan(12_000);
+  });
+
+  it('rasterises the setup test page even for an Urdu shop', async () => {
     const { db } = await soldShop('psTestUr');
     await db.shop.update('shop', { receipt_language: 'ur' });
     const usb = fakeUsb();
-    await printTestPage(db, usbPrinter(), { usb, serial: null, renderer });
-    expect(latin(joined(usb.device.sent))).toContain(paperRuler(48));
+    const rec = recordingRenderer();
+    await printTestPage(db, usbPrinter(), {
+      usb,
+      serial: null,
+      renderer: rec.renderer,
+    });
+    expect(rec.texts).toContain(paperRuler(48));
+    expect(hex(joined(usb.device.sent))).toContain('1d 76 30');
   });
 
   it('can print a smaller statement logo without changing receipt defaults', async () => {
@@ -502,18 +555,20 @@ describe('transports (06 §10)', () => {
     const usb = fakeUsb();
     usb.device.hang = true;
     expect(
-      await runJob(db, job, { usb, serial: null, timeoutMs: 20 }),
+      await runJob(db, job, { usb, serial: null, renderer, timeoutMs: 20 }),
     ).toMatchObject({ status: 'failed', error: 'TIMEOUT' });
     // The timed-out interface is released and the device closed for the retry.
     expect(usb.device.opened).toBe(false);
     const refused = fakeUsb();
     refused.device.claimFail = 'SecurityError';
-    expect(await runJob(db, job, { usb: refused, serial: null })).toMatchObject(
-      { error: 'PERMISSION' },
-    );
+    expect(
+      await runJob(db, job, { usb: refused, serial: null, renderer }),
+    ).toMatchObject({ error: 'PERMISSION' });
     const pulled = fakeUsb();
     pulled.device.fail = 'NotFoundError';
-    expect(await runJob(db, job, { usb: pulled, serial: null })).toMatchObject({
+    expect(
+      await runJob(db, job, { usb: pulled, serial: null, renderer }),
+    ).toMatchObject({
       error: 'DISCONNECTED',
     });
     expect(await db.print_jobs.get(job.id)).toMatchObject({
@@ -527,14 +582,20 @@ describe('transports (06 §10)', () => {
     expect(await db.payments.where('sale_id').equals(saleId).count()).toBe(1);
     // no device granted / no WebUSB at all / no printer set up
     const none = { ...fakeUsb(), getDevices: async () => [] };
-    expect(await runJob(db, job, { usb: none, serial: null })).toMatchObject({
+    expect(
+      await runJob(db, job, { usb: none, serial: null, renderer }),
+    ).toMatchObject({
       error: 'DISCONNECTED',
     });
-    expect(await runJob(db, job, { usb: null, serial: null })).toMatchObject({
+    expect(
+      await runJob(db, job, { usb: null, serial: null, renderer }),
+    ).toMatchObject({
       error: 'UNSUPPORTED',
     });
     await db.kv.delete('printer');
-    expect(await runJob(db, job, { usb, serial: null })).toMatchObject({
+    expect(
+      await runJob(db, job, { usb, serial: null, renderer }),
+    ).toMatchObject({
       error: 'NO_PRINTER',
     });
     expect(new PrintError('FAILED').message).toBe('FAILED');
@@ -557,13 +618,18 @@ describe('print queue (06 §9)', () => {
     });
     const usb = fakeUsb();
     const seen: string[] = [];
-    await processQueue(db, { usb, serial: null }, (j) => seen.push(j.id));
+    const rec = recordingRenderer();
+    await processQueue(db, { usb, serial: null, renderer: rec.renderer }, (j) =>
+      seen.push(j.id),
+    );
     expect(seen).toEqual([]);
     expect(await db.print_jobs.where('status').equals('queued').count()).toBe(
       2,
     );
     await db.kv.put({ key: 'printer', value: usbPrinter({ copies: 1 }) });
-    await processQueue(db, { usb, serial: null }, (j) => seen.push(j.id));
+    await processQueue(db, { usb, serial: null, renderer: rec.renderer }, (j) =>
+      seen.push(j.id),
+    );
     expect(seen).toHaveLength(2);
     expect(seen[1]).toBe(reprint);
     expect(
@@ -571,11 +637,12 @@ describe('print queue (06 §9)', () => {
     ).toBe(true);
     // second job (reprint) alone
     usb.device.sent.length = 0;
+    rec.texts.length = 0;
     const job = await db.print_jobs.get(reprint);
     if (!job) throw new Error('no job');
-    await runJob(db, job, { usb, serial: null });
+    await runJob(db, job, { usb, serial: null, renderer: rec.renderer });
     const bytes = joined(usb.device.sent);
-    expect(latin(bytes)).toContain('REPRINT');
+    expect(rec.texts).toContain('REPRINT');
     expect(hex(bytes)).not.toContain(DRAWER);
   });
 
@@ -586,10 +653,12 @@ describe('print queue (06 §9)', () => {
     const [job] = await db.print_jobs.toArray();
     if (!job) throw new Error('no job');
     const usb = fakeUsb();
+    const rec = recordingRenderer();
     await db.kv.put({ key: 'printer', value: usbPrinter({ copies: 2 }) });
-    await runJob(db, job, { usb, serial: null });
-    const text = latin(joined(usb.device.sent));
-    expect(text.split('SALE RECEIPT')).toHaveLength(3);
+    await runJob(db, job, { usb, serial: null, renderer: rec.renderer });
+    expect(hex(joined(usb.device.sent)).split('1b 40 1b 74 00')).toHaveLength(
+      3,
+    );
     expect(hex(joined(usb.device.sent))).not.toContain(DRAWER);
     const pages: string[] = [];
     await db.kv.put({
@@ -604,6 +673,7 @@ describe('print queue (06 §9)', () => {
       await runJob(db, job, {
         usb: null,
         serial: null,
+        renderer,
         logoUrl: () => 'data:image/png;base64,AA==',
         system: async (html, w) => {
           pages.push(`${w}:${html}`);
@@ -618,6 +688,7 @@ describe('print queue (06 §9)', () => {
       await runJob(db, job, {
         usb: null,
         serial: null,
+        renderer,
         system: async () => ({ ok: false, code: 'NO_PRINT' }),
       }),
     ).toMatchObject({ error: 'UNSUPPORTED' });
@@ -625,6 +696,7 @@ describe('print queue (06 §9)', () => {
       await runJob(db, job, {
         usb: null,
         serial: null,
+        renderer,
         system: async () => ({ ok: false, code: 'TIMEOUT' }),
       }),
     ).toMatchObject({ error: 'TIMEOUT' });
@@ -648,13 +720,17 @@ describe('print queue (06 §9)', () => {
   it('drawer kick: bytes, audit row, not over system printing', async () => {
     const { db, ctx } = await soldShop('psDrawer');
     const usb = fakeUsb();
-    await kickDrawer(db, usbPrinter({ drawer_pin: 5 }), { usb, serial: null });
+    await kickDrawer(db, usbPrinter({ drawer_pin: 5 }), {
+      usb,
+      serial: null,
+      renderer,
+    });
     expect(hex(joined(usb.device.sent))).toContain('1b 70 01 19 fa');
     await expect(
-      kickDrawer(db, { transport: 'system' }, { usb, serial: null }),
+      kickDrawer(db, { transport: 'system' }, { usb, serial: null, renderer }),
     ).rejects.toMatchObject({ code: 'UNSUPPORTED' });
     await expect(
-      kickDrawer(db, null, { usb, serial: null }),
+      kickDrawer(db, null, { usb, serial: null, renderer }),
     ).rejects.toMatchObject({ code: 'NO_PRINTER' });
     await logDrawerOpen(
       db,
@@ -671,13 +747,13 @@ describe('print queue (06 §9)', () => {
     await b.db.print_jobs.clear();
     await b.db.kv.put({ key: 'printer', value: usbPrinter() });
     const usb = fakeUsb();
-    await processQueue(b.db, { usb, serial: null });
+    await processQueue(b.db, { usb, serial: null, renderer });
     expect(usb.device.sent).toEqual([]);
     expect(await a.db.print_jobs.where('status').equals('queued').count()).toBe(
       1,
     );
     await a.db.kv.put({ key: 'printer', value: usbPrinter() });
-    await processQueue(a.db, { usb, serial: null });
+    await processQueue(a.db, { usb, serial: null, renderer });
     expect(await a.db.print_jobs.where('status').equals('done').count()).toBe(
       1,
     );
@@ -691,7 +767,7 @@ it('leaves thermal jobs queued while an A4 profile is active', async () => {
     key: 'printer',
     value: { kind: 'a4', transport: 'system' },
   });
-  await processQueue(db, { usb: null, serial: null });
+  await processQueue(db, { usb: null, serial: null, renderer });
   expect(await db.print_jobs.where('status').equals('queued').count()).toBe(1);
 });
 
@@ -714,7 +790,7 @@ describe('print agent transport (docs/14)', () => {
         new Blob([new Uint8Array([1])], { type: 'image/png' }),
         new Blob([new Uint8Array([2])], { type: 'image/png' }),
       ],
-      { usb: null, serial: null, agent },
+      { usb: null, serial: null, agent, renderer },
     );
     expect(requests).toHaveLength(2);
     expect(requests[0]).toMatchObject({
@@ -746,7 +822,7 @@ describe('print agent transport (docs/14)', () => {
         new Blob([new Uint8Array([2])], { type: 'image/png' }),
         new Blob([new Uint8Array([3])], { type: 'image/png' }),
       ],
-      { usb: null, serial: null, agent },
+      { usb: null, serial: null, agent, renderer },
       {
         jobId: 'preview-1',
         startPage: 1,
@@ -778,7 +854,7 @@ describe('print agent transport (docs/14)', () => {
           },
         }),
         [new Blob([new Uint8Array([1])], { type: 'image/png' })],
-        { usb: null, serial: null, agent },
+        { usb: null, serial: null, agent, renderer },
         { signal: controller.signal },
       ),
     ).rejects.toMatchObject({ name: 'AbortError' });
@@ -818,7 +894,7 @@ describe('print agent transport (docs/14)', () => {
         new Blob([new Uint8Array([2])], { type: 'image/png' }),
         new Blob([new Uint8Array([3])], { type: 'image/png' }),
       ],
-      { usb: null, serial: null, agent },
+      { usb: null, serial: null, agent, renderer },
       { jobId: 'multi-1', onPage: (index) => seen.push(index) },
     );
     expect(requests).toHaveLength(1);
@@ -834,8 +910,14 @@ describe('print agent transport (docs/14)', () => {
     if (!job) throw new Error('no job');
     const requests: AgentPrintRequest[] = [];
     const agent = fakeAgent({}, requests);
+    const rec = recordingRenderer();
     expect(
-      await runJob(db, job, { usb: null, serial: null, agent }),
+      await runJob(db, job, {
+        usb: null,
+        serial: null,
+        agent,
+        renderer: rec.renderer,
+      }),
     ).toMatchObject({ status: 'done' });
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({
@@ -850,8 +932,8 @@ describe('print agent transport (docs/14)', () => {
     const bytes = Uint8Array.from(atob(requests[0]?.data ?? ''), (c) =>
       c.charCodeAt(0),
     );
-    const text = new TextDecoder('latin1').decode(bytes);
-    expect(text).toContain('SALE RECEIPT');
+    expect(rec.texts).toContain('SALE RECEIPT');
+    expect(hex(bytes)).toContain('1d 76 30');
     expect(hex(bytes)).toContain(DRAWER);
   });
 
@@ -866,7 +948,7 @@ describe('print agent transport (docs/14)', () => {
     const requests: AgentPrintRequest[] = [];
     const agent = fakeAgent({}, requests);
     expect(
-      await runJob(db, job, { usb: null, serial: null, agent }),
+      await runJob(db, job, { usb: null, serial: null, agent, renderer }),
     ).toMatchObject({ status: 'done' });
     expect(requests[0]).toMatchObject({
       paperMm: 80,
@@ -889,7 +971,7 @@ describe('print agent transport (docs/14)', () => {
     const requests: AgentPrintRequest[] = [];
     const agent = fakeAgent({}, requests);
     expect(
-      await runJob(db, job, { usb: null, serial: null, agent }),
+      await runJob(db, job, { usb: null, serial: null, agent, renderer }),
     ).toMatchObject({ status: 'done' });
     const bytes = Uint8Array.from(atob(requests[0]?.data ?? ''), (c) =>
       c.charCodeAt(0),
@@ -908,7 +990,7 @@ describe('print agent transport (docs/14)', () => {
       print: async () => agentJob('failed', 'PAPER_OUT'),
     });
     expect(
-      await runJob(db, job, { usb: null, serial: null, agent }),
+      await runJob(db, job, { usb: null, serial: null, agent, renderer }),
     ).toMatchObject({ status: 'failed', error: 'PAPER_OUT' });
   });
 
@@ -923,7 +1005,7 @@ describe('print agent transport (docs/14)', () => {
       },
     });
     expect(
-      await runJob(db, job, { usb: null, serial: null, agent }),
+      await runJob(db, job, { usb: null, serial: null, agent, renderer }),
     ).toMatchObject({ status: 'failed', error: 'AGENT_AUTH' });
   });
 
@@ -938,7 +1020,7 @@ describe('print agent transport (docs/14)', () => {
       },
     });
     expect(
-      await runJob(db, job, { usb: null, serial: null, agent }),
+      await runJob(db, job, { usb: null, serial: null, agent, renderer }),
     ).toMatchObject({ status: 'failed', error: 'DISCONNECTED' });
   });
 
@@ -953,7 +1035,7 @@ describe('print agent transport (docs/14)', () => {
       },
     });
     expect(
-      await runJob(db, job, { usb: null, serial: null, agent }),
+      await runJob(db, job, { usb: null, serial: null, agent, renderer }),
     ).toMatchObject({ status: 'failed', error: 'TIMEOUT' });
   });
 
@@ -1025,7 +1107,7 @@ describe('A4 retry identity (R13)', () => {
       printA4PagesWithAgent(
         a4AgentPrinter(),
         pages,
-        { usb: null, serial: null, agent },
+        { usb: null, serial: null, agent, renderer },
         {
           jobId: 'preview',
           agentHealth: multiPageHealth,
@@ -1042,7 +1124,7 @@ describe('A4 retry identity (R13)', () => {
     await printA4PagesWithAgent(
       a4AgentPrinter(),
       pages,
-      { usb: null, serial: null, agent },
+      { usb: null, serial: null, agent, renderer },
       {
         jobId: 'preview',
         startPage: 200,
@@ -1069,7 +1151,7 @@ describe('A4 retry identity (R13)', () => {
       printA4PagesWithAgent(
         a4AgentPrinter(),
         pages,
-        { usb: null, serial: null, agent },
+        { usb: null, serial: null, agent, renderer },
         {
           jobId: 'large',
           agentHealth: multiPageHealth,
@@ -1080,7 +1162,7 @@ describe('A4 retry identity (R13)', () => {
     await printA4PagesWithAgent(
       a4AgentPrinter(),
       pages,
-      { usb: null, serial: null, agent },
+      { usb: null, serial: null, agent, renderer },
       {
         jobId: 'large',
         startPage: 1,
