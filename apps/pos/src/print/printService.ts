@@ -38,6 +38,7 @@ import { A4_WIDTH } from './paginate.ts';
 import { canvasBlob, renderReceiptCanvas } from './receiptImage.ts';
 import { printHtmlViaSystem, type SystemPrintResult } from './systemPrint.ts';
 import {
+  clampBaudRate,
   errorCode,
   findSerial,
   findUsb,
@@ -88,6 +89,7 @@ export function encodeFor(
     logo: RasterSource | null;
     renderer?: RasterRenderer;
     language?: 'ur' | 'en';
+    rasterText?: boolean;
   },
 ): Uint8Array {
   const paper = receiptPaper(printer);
@@ -103,6 +105,7 @@ export function encodeFor(
     renderer: options.renderer,
     language: options.language ?? 'en',
     raster: printer.raster !== false,
+    rasterText: options.rasterText,
   });
 }
 
@@ -219,9 +222,19 @@ export async function printBlocks(
   }
   const language =
     languageOverride ?? (drawerOnly ? 'en' : await receiptLanguage(db));
-  // English ASCII receipts never touch the canvas renderer; loading Noto Naskh and
-  // Inter for them (and for a drawer kick) was the bulk of the print stall.
-  if (!drawerOnly && (language === 'ur' || blocksNeedRaster(blocks)))
+  // Canvas raster lines need Inter (and Noto Naskh for Urdu) loaded before drawing;
+  // default raster text means English ESC/POS receipts need the fonts too.
+  // Low-baud Serial is the exception: full-raster receipts are several times
+  // larger and would block at 9600-38400 baud, so ASCII lines stay text mode
+  // there while rules and non-ASCII lines still rasterise. 115200 baud keeps
+  // up with all-raster output.
+  const rasterText = rasterTextFor(printer);
+  if (
+    !drawerOnly &&
+    (language === 'ur' ||
+      (printer.raster !== false && rasterText) ||
+      blocksNeedRaster(blocks))
+  )
     await prepareRasterFonts();
   // A drawer kick belongs to the sale/refund action, not to every copy of its
   // receipt. Encode the body without drawer blocks and append one kick after all
@@ -235,6 +248,7 @@ export async function printBlocks(
           logo,
           renderer: deps.renderer,
           language,
+          rasterText,
         });
   const parts: Uint8Array[] = [];
   for (let i = 0; i < copies; i += 1) parts.push(one);
@@ -244,6 +258,7 @@ export async function printBlocks(
         logo: null,
         renderer: deps.renderer,
         language,
+        rasterText,
       }),
     );
   let bytes: Uint8Array;
@@ -440,16 +455,22 @@ const sleep = (ms: number) =>
     setTimeout(resolve, ms);
   });
 
-/** Urdu names/notes need the canvas renderer; pure ASCII receipts do not. */
+/** Raster text only when the transport can carry the larger payload promptly. */
+function rasterTextFor(printer: PrinterKv): boolean {
+  if (printer.transport !== 'serial') return true;
+  return clampBaudRate(printer.serial?.baudRate ?? 9600) >= 115200;
+}
+
+/** Non-ASCII names/notes always need the canvas renderer, even in text fallback. */
 function hasNonAscii(value: string): boolean {
   for (const char of value) if ((char.codePointAt(0) ?? 0) > 0x7f) return true;
   return false;
 }
 
 /**
- * Whether any printed string needs the canvas font set. Scanning string fields
+ * Whether any printed string contains non-ASCII text. Scanning string fields
  * avoids JSON-serialising the block list (and any binary payload a caller
- * happens to pass) just to look for non-ASCII text.
+ * happens to pass) just to look for Unicode text.
  */
 export function blocksNeedRaster(blocks: Block[]): boolean {
   for (const block of blocks) {

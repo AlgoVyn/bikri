@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createFakeRasterRenderer } from './fakeRaster.ts';
 import { encodeEscPos, PAPER_PRESETS, packageName } from './index.ts';
 import { saleBasicInput } from './templates/saleBasicFixture.ts';
 
@@ -22,8 +23,12 @@ describe('@bikri/printer', () => {
     const bytes = encodeEscPos([{ t: 'text', text: 'Hi' }], {
       charsPerLine: 32,
       dots: 384,
+      renderer: createFakeRasterRenderer(),
     });
     expect(bytes[0]).toBe(0x1b);
     expect(bytes[1]).toBe(0x40);
+    expect([...bytes.subarray(16, 24)]).toEqual([
+      0x1d, 0x76, 0x30, 0x00, 48, 0, 8, 0,
+    ]);
   });
 });

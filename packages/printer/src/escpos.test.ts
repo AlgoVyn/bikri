@@ -253,37 +253,18 @@ describe('ESC/POS commands (06 §3)', () => {
     );
   });
 
-  it('prints "Powered by AlgoVyn" small (Font B), centred, last, then Font A and left (06 §4.4)', () => {
-    for (const bytes of [sale80, encodeSale(58)]) {
-      const text = [...'Powered by AlgoVyn'].map((c) => c.charCodeAt(0));
-      const before = [0x1b, 0x33, 0x1a, 0x1b, 0x4d, 0x01];
-      const footer = [
-        ...before,
-        ...text,
-        0x0a,
-        0x1b,
-        0x4d,
-        0x00,
-        0x1b,
-        0x61,
-        0x00,
-        0x1b,
-        0x33,
-        0x24,
-      ];
+  it('prints "Powered by AlgoVyn" as the last small raster row before feed 3 (06 §4.4)', () => {
+    for (const [bytes, widthBytes] of [
+      [sale80, 72],
+      [encodeSale(58), 48],
+    ] as const) {
+      expect(indexOf(bytes, [0x1b, 0x4d, 0x01])).toBe(-1);
+      const feed = indexOf(bytes, [0x1b, 0x64, 0x03]);
+      // The fake renderer draws small lines 6 rows tall.
+      const footer = [0x1d, 0x76, 0x30, 0x00, widthBytes, 0, 6, 0];
       const at = indexOf(bytes, footer);
       expect(at).toBeGreaterThan(0);
-      // Centred when it starts: the last alignment command before it is 1B 61 01.
-      let align = -1;
-      for (let i = 0; i + 2 < at; i += 1) {
-        if (bytes[i] === 0x1b && bytes[i + 1] === 0x61)
-          align = bytes[i + 2] ?? -1;
-      }
-      expect(align).toBe(1);
-      // Font B uses 26-dot (1.5×17) spacing; only the 36-dot feed, cut and drawer follow.
-      expect(
-        hex(bytes.subarray(at + footer.length, at + footer.length + 3)),
-      ).toBe('1b 64 03');
+      expect(at + footer.length + widthBytes * 6).toBe(feed);
     }
   });
 
@@ -419,13 +400,69 @@ describe('ESC/POS commands (06 §3)', () => {
     ).toBeGreaterThan(0);
   });
 
-  it('switches bold and size only when they change, double for the shop name', () => {
+  it('rasterises English text by default so the printer matches the Inter preview', () => {
+    const seen: string[] = [];
+    const base = createFakeRasterRenderer();
+    const renderer = {
+      renderLine(
+        text: string,
+        options: Parameters<typeof base.renderLine>[1],
+      ): RasterSource {
+        seen.push(text);
+        return base.renderLine(text, options);
+      },
+    };
+    const bytes = encodeEscPos(
+      [{ t: 'text', text: 'SALE RECEIPT', bold: true, size: 'double' }],
+      { charsPerLine: 48, dots: 576, renderer },
+    );
+    expect(seen).toEqual(['SALE RECEIPT']);
+    expect(indexOf(bytes, [0x1d, 0x76, 0x30, 0x00, 72, 0, 16, 0])).toBe(16);
+    expect(
+      indexOf(
+        bytes,
+        [...'SALE RECEIPT'].map((c) => c.charCodeAt(0)),
+      ),
+    ).toBe(-1);
+  });
+
+  it('keeps ASCII lines in text mode when rasterText is off while rules stay raster', () => {
+    const seen: string[] = [];
+    const base = createFakeRasterRenderer();
+    const renderer = {
+      renderLine(
+        text: string,
+        options: Parameters<typeof base.renderLine>[1],
+      ): RasterSource {
+        seen.push(text);
+        return base.renderLine(text, options);
+      },
+    };
+    const bytes = encodeEscPos(
+      [
+        { t: 'rule', char: '-' },
+        { t: 'text', text: 'SALE RECEIPT', bold: true },
+        { t: 'text', text: 'چائے' },
+      ],
+      { charsPerLine: 48, dots: 576, renderer, rasterText: false },
+    );
+    const text = [...bytes].map((b) => String.fromCharCode(b)).join('');
+    expect(text).toContain('SALE RECEIPT');
+    expect(seen).toEqual(['چائے']);
+    expect(indexOf(bytes, [0x1d, 0x76, 0x30, 0x00, 72, 0, 2, 0])).toBe(16);
+  });
+
+  it('switches bold and size only when they change in rasterless text mode', () => {
     const blocks: Block[] = [
       { t: 'text', text: 'A', bold: true, size: 'double', align: 'center' },
       { t: 'text', text: 'B', bold: true, size: 'double', align: 'center' },
       { t: 'text', text: 'C' },
     ];
-    const bytes = encodeEscPos(blocks, { charsPerLine: 48, dots: 576 });
+    const bytes = encodeEscPos(blocks, {
+      charsPerLine: 48,
+      dots: 576,
+      raster: false,
+    });
     expect(hex(bytes)).toBe(
       '1b 40 1b 74 00 1b 33 24 1d 4c 00 00 1d 57 40 02 1b 61 01 1b 45 01 1d 21 11 1b 33 48 41 0a 42 0a 1b 61 00 1b 45 00 1d 21 00 1b 33 24 43 0a',
     );

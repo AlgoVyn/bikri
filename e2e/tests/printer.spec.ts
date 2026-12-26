@@ -51,6 +51,25 @@ async function sell(page: Page) {
   await expect(page.getByTestId('sale-complete')).toBeVisible();
 }
 
+const GS_V0 = String.fromCharCode(0x1d, 0x76, 0x30, 0x00);
+const rasterHeader = (dots: number) => {
+  const bytes = dots / 8;
+  return String.fromCharCode(0x1d, 0x76, 0x30, 0x00, bytes & 0xff, bytes >> 8);
+};
+
+/** Text of the newest queued/printed job, rendered from its blocks (not raw ESC/POS). */
+async function latestJobText(page: Page): Promise<string> {
+  const jobs = await idbAll<{ id: string }>(page, 'print_jobs');
+  const job = jobs.at(-1);
+  if (!job) throw new Error('no print job');
+  return (
+    (await page.evaluate(
+      (id) => window.__bikriTest?.printJobText(id),
+      String(job.id),
+    )) ?? ''
+  );
+}
+
 async function answerYes(page: Page) {
   for (const q of [
     'Did the ruler fit on one line?',
@@ -81,8 +100,9 @@ test.describe('Printer (T-020)', () => {
       page.getByText('Test page sent to the printer.'),
     ).toBeVisible();
     const test1 = await printedText(page, 'usb');
-    expect(test1).toContain('BIKRI TEST PRINT');
-    expect(test1).toContain(ruler(48));
+    expect(test1).toContain(GS_V0);
+    expect(test1).toContain(rasterHeader(576));
+    expect(test1).not.toContain('BIKRI TEST PRINT');
     const axe = await new AxeBuilder({ page }).analyze();
     expect(
       axe.violations.filter(
@@ -99,17 +119,24 @@ test.describe('Printer (T-020)', () => {
     await sell(page);
     await expect(page.getByTestId('print-status')).toHaveText('Printed');
     const receipt = await printedText(page, 'usb');
-    expect(receipt).toContain('SALE RECEIPT');
-    expect(receipt).toContain('A-A-1');
-    expect(receipt).toContain('Powered by AlgoVyn');
+    expect(receipt).toContain(GS_V0);
     expect(receipt).toContain(DRAWER_PIN2);
+    const receiptText = await latestJobText(page);
+    expect(receiptText).toContain('SALE RECEIPT');
+    expect(receiptText).toContain('A-A-1');
+    expect(receiptText).toContain('Powered by AlgoVyn');
+    const jobsBefore = (await idbAll(page, 'print_jobs')).length;
     await page.evaluate(() => {
       (window as unknown as { __printed: unknown[] }).__printed.length = 0;
     });
     await page.keyboard.press('p');
     await expect(page.getByTestId('thermal-preview')).toBeVisible();
     await page.getByTestId('thermal-preview-print').click();
-    await expect.poll(() => printedText(page, 'usb')).toContain('REPRINT');
+    await expect
+      .poll(async () => (await idbAll(page, 'print_jobs')).length)
+      .toBeGreaterThan(jobsBefore);
+    await expect.poll(() => printedText(page, 'usb')).toContain(GS_V0);
+    expect(await latestJobText(page)).toContain('REPRINT');
     expect(await printedText(page, 'usb')).not.toContain(DRAWER_PIN2);
   });
 
@@ -137,9 +164,11 @@ test.describe('Printer (T-020)', () => {
     await page.getByTestId('thermal-preview-print').click();
     await expect(page.getByTestId('print-status')).toHaveText('Printed');
     const receipt = await printedText(page, 'usb');
-    expect(receipt).toContain('SALE RECEIPT');
-    expect(receipt).not.toContain('REPRINT');
+    expect(receipt).toContain(GS_V0);
     expect(receipt).not.toContain(DRAWER_PIN2);
+    const receiptText = await latestJobText(page);
+    expect(receiptText).toContain('SALE RECEIPT');
+    expect(receiptText).not.toContain('REPRINT');
     await expect(
       page.getByRole('button', { name: 'Print Again' }),
     ).toBeVisible();
@@ -219,6 +248,7 @@ test.describe('Printer (T-020)', () => {
       page.getByText('Test page sent to the printer.'),
     ).toBeVisible();
     const text = await printedText(page, 'serial');
+    expect(text).toContain('BIKRI TEST PRINT');
     expect(text).toContain(ruler(32));
     expect(text).not.toContain(ruler(33));
     await page
@@ -236,6 +266,7 @@ test.describe('Printer (T-020)', () => {
     await sell(page);
     await expect(page.getByTestId('print-status')).toHaveText('Printed');
     expect(await printedText(page, 'serial')).toContain('SALE RECEIPT');
+    expect(await latestJobText(page)).toContain('SALE RECEIPT');
 
     // 80 mm: a ruler that wraps offers 42 Characters / 512 dots.
     await go(page, '/settings/printer');
@@ -277,7 +308,9 @@ test.describe('Printer (T-020)', () => {
     await expect(
       page.getByText('Test page sent to the printer.'),
     ).toBeVisible();
-    await expect.poll(() => printedText(page, 'usb')).toContain(ruler(32));
+    await expect
+      .poll(() => printedText(page, 'usb'))
+      .toContain(rasterHeader(384));
     await answerYes(page);
     await page.getByRole('button', { name: 'Save Printer' }).click();
     await expect(page.getByTestId('printer-summary')).toHaveText(
@@ -304,7 +337,9 @@ test.describe('Printer (T-020)', () => {
     await expect(
       page.getByText('Test page sent to the printer.'),
     ).toBeVisible();
-    await expect.poll(() => printedText(page, 'usb')).toContain(ruler(24));
+    await expect
+      .poll(() => printedText(page, 'usb'))
+      .toContain(rasterHeader(288));
     await answerYes(page);
     await page.getByRole('button', { name: 'Save Printer' }).click();
     await expect(page.getByTestId('printer-summary')).toHaveText(
@@ -343,7 +378,8 @@ test.describe('Printer (T-020)', () => {
       .getByRole('button', { name: 'Retry Print', exact: true })
       .click();
     await expect(page.getByTestId('print-status')).toHaveText('Printed');
-    expect(await printedText(page)).toContain('SALE RECEIPT');
+    expect(await printedText(page)).toContain(GS_V0);
+    expect(await latestJobText(page)).toContain('SALE RECEIPT');
     await page.keyboard.press('Escape');
     await go(page, '/settings/printer');
     await expect(page.getByTestId('print-job').first()).toContainText(
