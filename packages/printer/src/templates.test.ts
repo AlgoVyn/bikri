@@ -73,10 +73,41 @@ describe('shop header', () => {
 });
 
 describe('receipt item details', () => {
-  it('prints the qty x unit price line on 80 mm for every item', () => {
+  it('prints price before qty and a plain amount on 80 mm, omitting the qty x price line', () => {
     const t = text80(buildSaleReceipt(saleBasicInput()));
-    expect(t).toMatch(/^ {4}1 x 42,000 -2,000 *$/m);
-    expect(t).toMatch(/^ {4}1 x 3,500 *$/m);
+    expect(t).toMatch(/^ITEM +PRICE +QTY +AMOUNT$/m);
+    expect(t).toMatch(/^Samsung A15 4\/128 Blue +42,000 +1 +40,000$/m);
+    expect(t).toMatch(/^Earbuds +3,500 +1 +3,500$/m);
+    expect(t).not.toMatch(/^ {4}1 x /m);
+    // Overall totals keep their Rs prefix.
+    expect(t).toMatch(/^TOTAL +Rs 43,000$/m);
+    // 58 mm keeps the stacked qty x unit price line and Rs amounts.
+    const narrow = renderReceiptText(
+      buildSaleReceipt(saleBasicInput(), { paperMm: 58 }),
+      resolvePaper({ paperMm: 58 }),
+    );
+    expect(narrow).toMatch(/^ {4}1 x 42,000 -2,000 +Rs 40,000$/m);
+    expect(narrow).toMatch(/^ {4}1 x 3,500 +Rs 3,500$/m);
+  });
+
+  it('fits the price column on 42-column 80 mm printers', () => {
+    const paper = resolvePaper({ paperMm: 80, charsPerLine: 42, dots: 512 });
+    const t = renderReceiptText(
+      buildSaleReceipt(saleBasicInput(), {
+        paperMm: 80,
+        charsPerLine: 42,
+        dots: 512,
+      }),
+      paper,
+    );
+    expect(t).toMatch(/^ITEM +PRICE +QTY +AMOUNT$/m);
+    expect(t).toMatch(/^Samsung A15 4\/128 +42,000 +1 +40,000$/m);
+    expect(t).toMatch(/^Blue +$/m);
+    expect(t).not.toMatch(/^ {4}1 x /m);
+    expect(t).toMatch(/^TOTAL +Rs 43,000$/m);
+    for (const line of t.trimEnd().split('\n')) {
+      expect(line.length).toBeLessThanOrEqual(42);
+    }
   });
 
   it('prints bold table headers on 80 mm and 58 mm', () => {
@@ -136,8 +167,8 @@ describe('bundle receipts (06 §4, v1.1)', () => {
     expect(t).toContain('Starter Pack');
     expect(t).toContain('Galaxy A15');
     expect(t).toContain('Charger');
-    expect(t).toMatch(/^Starter Pack +2 +Rs 80,000$/m);
-    expect(t).toMatch(/^ {4}2 x 40,000 *$/m);
+    expect(t).toMatch(/^Starter Pack +40,000 +2 +80,000$/m);
+    expect(t).not.toMatch(/^ {4}2 x 40,000 *$/m);
     const lines = receiptTextLines(buildSaleReceipt(input), {
       charsPerLine: 48,
       itemLayout: 'columns',
@@ -148,8 +179,52 @@ describe('bundle receipts (06 §4, v1.1)', () => {
     expect(
       lines.find((line) => line.text.startsWith('Starter Pack')),
     ).toMatchObject({ bold: true });
-    // Components print names/quantities but no amount.
+    // Components span the item + price columns and put only the quantity
+    // under the QTY column.
     expect(t).toMatch(/^ {2}Galaxy A15 +2 +$/m);
+    expect(t).toMatch(/^ {2}Charger +2 +$/m);
+  });
+
+  it('keeps long bundle component names on one row with qty under QTY at 80 mm and 42 columns', () => {
+    for (const [charsPerLine, dots] of [
+      [48, 576],
+      [42, 512],
+    ] as const) {
+      const input = variant((i) => {
+        i.lines = [
+          {
+            name: 'Samsung Galaxy A15 128 GB',
+            qtyMilli: 2000,
+            unitPrice: 2_000_000,
+            discount: 0,
+            net: 4_000_000,
+            warrantyUntil: null,
+            bundleGroup: 'g1',
+            bundleName: 'Starter Pack',
+            bundleQty: 2,
+            bundlePrice: 5_350_000,
+          },
+        ];
+        i.sale.subtotal = 5_350_000;
+        i.sale.total = 5_350_000;
+        i.sale.itemsQtyMilli = 2000;
+      });
+      const paper = resolvePaper({
+        paperMm: 80,
+        charsPerLine,
+        dots,
+      });
+      const t = renderReceiptText(
+        buildSaleReceipt(input, { paperMm: 80, charsPerLine, dots }),
+        paper,
+      );
+      expect(t).toMatch(/^Starter Pack +53,500 +2 +107,000$/m);
+      expect(t).toMatch(/^ {2}Samsung Galaxy A15 128 GB +2 +$/m);
+      expect(t).not.toContain('Galaxy A15 128\n');
+      for (const line of t.trimEnd().split('\n')) {
+        expect(line.length).toBeLessThanOrEqual(charsPerLine);
+      }
+    }
   });
 
   it('prints a labelled component quantity on a 58 mm stacked receipt', () => {
@@ -227,8 +302,8 @@ describe('bundle receipts (06 §4, v1.1)', () => {
       i.payments = [{ method: 'cash', amount: 5_000_000 }];
     });
     const wide = text80(buildSaleReceipt(input));
-    expect(wide).toMatch(/^Starter Pack +2 +Rs 80,000$/m);
-    expect(wide).toMatch(/^ {4}2 x 40,000 *$/m);
+    expect(wide).toMatch(/^Starter Pack +40,000 +2 +80,000$/m);
+    expect(wide).not.toMatch(/^ {4}2 x 40,000 *$/m);
     const hiddenLines = receiptTextLines(buildSaleReceipt(input), {
       charsPerLine: 48,
       itemLayout: 'columns',
@@ -335,8 +410,10 @@ describe('bundle receipts (06 §4, v1.1)', () => {
     });
     const t = text80(buildSaleReceipt(input));
     // Component nets already cover both bundles: 5,000,000 paisa = Rs 50,000.
-    expect(t).toMatch(/^Starter Pack +2 +Rs 50,000$/m);
-    expect(t).not.toMatch(/^Starter Pack +2 +Rs 1,00,000$/m);
+    expect(t).toMatch(/^Starter Pack +2 +50,000$/m);
+    expect(t).not.toMatch(/^Starter Pack +2 +1,00,000$/m);
+    // A bundle snapshot without a unit price leaves the price column empty.
+    expect(t).toMatch(/^Starter Pack {20,}2 +50,000$/m);
   });
 
   it('keeps a free bundle at zero instead of using the component fallback', () => {
@@ -369,7 +446,7 @@ describe('bundle receipts (06 §4, v1.1)', () => {
       ];
     });
     const t = text80(buildSaleReceipt(input));
-    expect(t).toMatch(/^Free Pack +2 +Rs 0$/m);
+    expect(t).toMatch(/^Free Pack +0 +2 +0$/m);
   });
 
   it('groups a whole-bundle refund under one header', () => {
@@ -410,7 +487,8 @@ describe('bundle receipts (06 §4, v1.1)', () => {
     expect(t).toContain('Starter Pack');
     expect(t).toContain('Galaxy A15');
     expect(t).toContain('Charger');
-    expect(t).toMatch(/^Starter Pack +2 +Rs 40,000$/m);
+    expect(t).toMatch(/^Starter Pack +2 +40,000$/m);
+    expect(t).not.toMatch(/^ {4}2 x /m);
   });
 
   it('hides refund bundle components when the shop turns them off', () => {
@@ -447,7 +525,7 @@ describe('bundle receipts (06 §4, v1.1)', () => {
         reason: 'Faulty',
       }),
     );
-    expect(t).toMatch(/^Starter Pack +2 +Rs 40,000$/m);
+    expect(t).toMatch(/^Starter Pack +2 +40,000$/m);
     expect(t).not.toContain('Galaxy A15');
     expect(t).not.toContain('Charger');
     expect(t).toContain('REFUND RECEIPT');
@@ -730,6 +808,23 @@ describe('refund receipt (06 §4.3)', () => {
     expect(t).toMatch(/^Cash +Rs 3,500$/m);
     expect(t).toContain('Faulty');
     expect(blocks.at(-1)).toEqual({ t: 'drawer' });
+  });
+
+  it('prints the unit price in the 80 mm price column without a second line', () => {
+    const blocks = buildRefundReceipt({
+      ...base(),
+      lines: [
+        {
+          name: 'Earbuds',
+          qtyMilli: 1000,
+          unitPrice: 350_000,
+          amount: 349_950,
+        },
+      ],
+    });
+    const t = text80(blocks);
+    expect(t).toMatch(/^Earbuds +3,500 +1 +3,499\.50$/m);
+    expect(t).not.toMatch(/^ {4}1 x /m);
   });
 
   it('names card and bank/wallet refunds and does not open the drawer for them', () => {

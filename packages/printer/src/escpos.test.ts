@@ -117,7 +117,7 @@ describe('raster cells', () => {
     };
     const blocks: Block[] = [
       { t: 'pair', left: 'Total', right: '100' },
-      { t: 'item', name: 'Tea', qty: '1', amount: '50' },
+      { t: 'item', name: 'Tea', qty: '1', price: '50', amount: '50' },
     ];
     encodeEscPos(blocks, {
       charsPerLine: 32,
@@ -131,8 +131,38 @@ describe('raster cells', () => {
       seen.some((cells) => Array.isArray(cells) && cells.length === 2),
     ).toBe(true);
     expect(
-      seen.some((cells) => Array.isArray(cells) && cells.length === 3),
+      seen.some((cells) => Array.isArray(cells) && cells.length === 4),
     ).toBe(true);
+  });
+});
+
+describe('raster profile width', () => {
+  it('passes the base printer columns alongside the size-adjusted grid', () => {
+    const seen: { charsPerLine?: number; baseCharsPerLine?: number }[] = [];
+    const base = createFakeRasterRenderer();
+    const renderer = {
+      renderLine(
+        text: string,
+        options: Parameters<typeof base.renderLine>[1],
+      ): RasterSource {
+        seen.push({
+          charsPerLine: options.charsPerLine,
+          baseCharsPerLine: options.baseCharsPerLine,
+        });
+        return base.renderLine(text, options);
+      },
+    };
+    encodeEscPos(
+      [
+        { t: 'text', text: 'Powered by AlgoVyn', size: 'small' },
+        { t: 'text', text: 'TOTAL', size: 'double' },
+      ],
+      { charsPerLine: 48, dots: 576, renderer },
+    );
+    expect(seen).toEqual([
+      { charsPerLine: 64, baseCharsPerLine: 48 },
+      { charsPerLine: 24, baseCharsPerLine: 48 },
+    ]);
   });
 });
 

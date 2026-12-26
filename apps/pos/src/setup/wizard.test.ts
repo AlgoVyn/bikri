@@ -60,10 +60,19 @@ describe('setup step 3 helpers', () => {
       tax_rate_bp: 0,
       inclusive: false,
     };
-    const shown = JSON.stringify(previewBlocks(base));
+    const blocks = previewBlocks(base);
+    const shown = JSON.stringify(blocks);
     expect(shown).toContain('Starter Pack');
     expect(shown).toContain('Samsung A15 4/128');
     expect(shown).toContain('Subtotal (1 Item)');
+    expect(blocks).toContainEqual({
+      t: 'item',
+      name: '  Samsung A15 4/128',
+      qty: '1',
+      price: '',
+      amount: '',
+      spanPrice: true,
+    });
     const hidden = JSON.stringify(
       previewBlocks({ ...base, show_bundle_items: false }),
     );
@@ -84,11 +93,12 @@ describe('setup step 3 helpers', () => {
     };
     const wide = previewBlocks(base);
     const wideHeader = wide.find(
-      (block) => block.t === 'text' && block.cells?.length === 3,
+      (block) => block.t === 'text' && block.cells?.length === 4,
     );
     expect(wideHeader).toMatchObject({
       cells: [
         { text: 'ITEM' },
+        { text: 'PRICE', align: 'end' },
         { text: 'QTY', align: 'end' },
         { text: 'AMOUNT', align: 'end' },
       ],

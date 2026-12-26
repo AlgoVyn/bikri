@@ -35,7 +35,7 @@ describe('canvas raster cells (PRT-M1)', () => {
     expect(calls[1]?.font).toContain('Inter');
   });
 
-  it('keeps the column header order for a fully Urdu row', () => {
+  it('keeps the four-column header order for a fully Urdu row', () => {
     const { doc, calls } = fakeCanvasDocument();
     const renderer = createCanvasRasterRenderer(doc);
     renderer.renderLine('', {
@@ -43,12 +43,19 @@ describe('canvas raster cells (PRT-M1)', () => {
       rtl: true,
       cells: [
         { text: 'چیز' },
+        { text: 'قیمت', align: 'end' },
         { text: 'تعداد', align: 'end' },
         { text: 'رقم', align: 'end' },
       ],
     });
-    expect(calls.map((call) => call.text)).toEqual(['چیز', 'تعداد', 'رقم']);
-    expect(calls.map((call) => call.x)).toEqual([0, 396, 576]);
+    expect(calls.map((call) => call.text)).toEqual([
+      'چیز',
+      'قیمت',
+      'تعداد',
+      'رقم',
+    ]);
+    expect(calls.map((call) => call.x)).toEqual([0, 396, 456, 576]);
+    expect(calls.map((call) => call.maxWidth)).toEqual([276, 120, 60, 120]);
     expect(calls.every((call) => call.direction === 'rtl')).toBe(true);
   });
 
@@ -106,5 +113,78 @@ describe('canvas raster cells (PRT-M1)', () => {
     expect(calls.map((call) => call.text)).toEqual(['کل بیلنس', 'Rs 1,250']);
     expect(calls.map((call) => call.x)).toEqual([0, 576]);
     expect(calls.map((call) => call.align)).toEqual(['left', 'right']);
+  });
+
+  it('uses a 1.25x larger font on 80 mm / 42+ columns and keeps 58 mm unchanged', () => {
+    const { doc, calls } = fakeCanvasDocument();
+    const renderer = createCanvasRasterRenderer(doc);
+    const wide = renderer.renderLine('TOTAL', { ...options, rtl: false });
+    expect(wide.height).toBe(30);
+    expect(calls[0]?.font).toContain("500 20px 'Inter'");
+    const wide42 = renderer.renderLine('TOTAL', {
+      ...options,
+      dots: 512,
+      charsPerLine: 42,
+      rtl: false,
+    });
+    expect(wide42.height).toBe(30);
+    expect(calls[1]?.font).toContain("500 20px 'Inter'");
+    const narrow = renderer.renderLine('TOTAL', {
+      ...options,
+      dots: 384,
+      charsPerLine: 32,
+      rtl: false,
+    });
+    expect(narrow.height).toBe(24);
+    expect(calls[2]?.font).toContain("500 16px 'Inter'");
+    const urduWide = renderer.renderLine('کل', {
+      ...options,
+      rtl: true,
+    });
+    expect(urduWide.height).toBe(60);
+    expect(calls[3]?.font).toContain("400 30px 'Noto Naskh Arabic UI'");
+    const urduNarrow = renderer.renderLine('کل', {
+      ...options,
+      dots: 384,
+      charsPerLine: 32,
+      rtl: true,
+    });
+    expect(urduNarrow.height).toBe(48);
+    expect(calls[4]?.font).toContain("400 24px 'Noto Naskh Arabic UI'");
+  });
+
+  it('keys the large font off the base profile width, not small/double grids', () => {
+    const { doc, calls } = fakeCanvasDocument();
+    const renderer = createCanvasRasterRenderer(doc);
+    // 58 mm / 32 base: Font B small has 42 grid columns but keeps 12 px.
+    const small58 = renderer.renderLine('Powered by AlgoVyn', {
+      ...options,
+      dots: 384,
+      charsPerLine: 42,
+      baseCharsPerLine: 32,
+      size: 'small',
+      rtl: false,
+    });
+    expect(small58.height).toBe(18);
+    expect(calls[0]?.font).toContain("500 12px 'Inter'");
+    // 80 mm / 48 base: double has 24 grid columns but renders at 2 × 20 px.
+    const double80 = renderer.renderLine('TOTAL', {
+      ...options,
+      charsPerLine: 24,
+      baseCharsPerLine: 48,
+      size: 'double',
+      rtl: false,
+    });
+    expect(double80.height).toBe(60);
+    expect(calls[1]?.font).toContain("500 40px 'Inter'");
+    const double80Rtl = renderer.renderLine('کل', {
+      ...options,
+      charsPerLine: 24,
+      baseCharsPerLine: 48,
+      size: 'double',
+      rtl: true,
+    });
+    expect(double80Rtl.height).toBe(120);
+    expect(calls[2]?.font).toContain("400 60px 'Noto Naskh Arabic UI'");
   });
 });

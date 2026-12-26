@@ -210,7 +210,9 @@ describe('refund receipt data', () => {
       reason: 'Faulty',
     });
     expect(r?.khataBalancePaisa).toBe(4200000 - 245977);
-    expect(r?.lines).toMatchObject([{ name: 'Earbuds', qtyMilli: 1000 }]);
+    expect(r?.lines).toMatchObject([
+      { name: 'Earbuds', qtyMilli: 1000, unitPrice: 350_000 },
+    ]);
     expect(r?.shop).toMatchObject({
       name: 'Bilal Mobile',
       taxLabel: 'GST',

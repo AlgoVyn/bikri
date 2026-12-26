@@ -2,6 +2,7 @@ import { mulDivRound } from '@bikri/core';
 import {
   type Block,
   columnHeaderCells,
+  columnWidths,
   formatColumnHeader,
   formatReceiptMoney,
   formatReceiptNumber,
@@ -10,6 +11,7 @@ import {
   itemLayoutFor,
   lineNeedsRtl,
   POWERED_BY,
+  receiptFontScale,
   receiptLabelsFor,
   receiptTextLines,
 } from '@bikri/printer';
@@ -108,9 +110,12 @@ export function previewBlocks(
     t: 'item',
     name: 'Starter Pack',
     qty: '1',
-    amount: formatReceiptMoney(SAMPLE_PRICE),
+    price: formatReceiptNumber(SAMPLE_PRICE, 'intl'),
+    amount:
+      itemLayout === 'stacked'
+        ? formatReceiptMoney(SAMPLE_PRICE)
+        : formatReceiptNumber(SAMPLE_PRICE, 'intl'),
     breakdown: `    1 x ${formatReceiptNumber(SAMPLE_PRICE, 'intl')}`,
-    detail: `1 x ${formatReceiptNumber(SAMPLE_PRICE, 'intl')}`,
     bold: showBundleItems,
   });
   if (showBundleItems) {
@@ -127,8 +132,9 @@ export function previewBlocks(
         t: 'item',
         name: '  Samsung A15 4/128',
         qty: '1',
+        price: '',
         amount: '',
-        breakdown: ' 1',
+        spanPrice: true,
       });
     }
   }
@@ -217,6 +223,9 @@ export function ReceiptPreview({
   const chars = charsPerLine ?? (paperMm === 58 ? 32 : 48);
   const showLogo = shop.show_logo_on_receipt !== false;
   const itemLayout = itemLayoutFor(chars, paperMm);
+  const widths = columnWidths(Math.max(24, chars));
+  const gridColumns = `minmax(0,1fr) ${widths.price}ch ${widths.qty}ch ${widths.amount}ch`;
+  const largeFont = receiptFontScale(chars) > 1;
   const lines = receiptTextLines(
     previewBlocks(shop, i18n.language, itemLayout, chars),
     {
@@ -240,7 +249,7 @@ export function ReceiptPreview({
           the logo out of centre. The dithered bitmap already contains the
           printer's 60%-wide centred logo, so it is drawn at the paper width. */}
       <div
-        className="mx-auto max-w-full font-sans font-medium text-receipt tabular-nums"
+        className={`mx-auto max-w-full font-sans font-medium text-receipt tabular-nums ${largeFont ? 'text-receipt-large' : ''}`}
         style={{ width: `${chars}ch` }}
       >
         {showLogo && logoUrl ? (
@@ -282,8 +291,13 @@ export function ReceiptPreview({
                   <span
                     className={
                       line.cells.length > 2
-                        ? 'grid grid-cols-[minmax(0,1fr)_5ch_15ch] gap-1'
+                        ? 'grid gap-1'
                         : 'flex justify-between gap-2'
+                    }
+                    style={
+                      line.cells.length > 2
+                        ? { gridTemplateColumns: gridColumns }
+                        : undefined
                     }
                   >
                     {line.cells.map((cell, cellIndex) => (
@@ -291,6 +305,11 @@ export function ReceiptPreview({
                         // biome-ignore lint/suspicious/noArrayIndexKey: receipt cells have no id
                         key={cellIndex}
                         dir="auto"
+                        style={
+                          cell.span !== undefined
+                            ? { gridColumn: `span ${cell.span}` }
+                            : undefined
+                        }
                         className={
                           cell.align === 'end' ? 'text-right' : 'text-left'
                         }

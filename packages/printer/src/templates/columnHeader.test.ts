@@ -72,9 +72,10 @@ function refund(): Block[] {
 }
 
 describe('80 mm column headers (PRT-M2)', () => {
-  it('exposes the header labels as start/qty-end/amount-end cells', () => {
+  it('exposes the header labels as start/price-end/qty-end/amount-end cells', () => {
     expect(columnHeaderCells(englishReceiptLabels)).toEqual([
       { text: 'ITEM' },
+      { text: 'PRICE', align: 'end' },
       { text: 'QTY', align: 'end' },
       { text: 'AMOUNT', align: 'end' },
     ]);
@@ -162,6 +163,7 @@ describe('80 mm column headers (PRT-M2)', () => {
       kind: 'text',
       cells: [
         { text: 'ITEM' },
+        { text: 'PRICE', align: 'end' },
         { text: 'QTY', align: 'end' },
         { text: 'AMOUNT', align: 'end' },
       ],

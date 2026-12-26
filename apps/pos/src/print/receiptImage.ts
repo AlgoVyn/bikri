@@ -13,9 +13,9 @@ import {
   PROPORTIONAL_DOUBLE_HEIGHT_SCALE,
   prepareLogoColor,
   type RasterSource,
-  RECEIPT_FONT_WIDTH_FACTOR,
   RECEIPT_LINE_HEIGHT,
   RECEIPT_RTL_LINE_HEIGHT,
+  receiptFontWidthFactor,
 } from '@bikri/printer';
 import { safeFilename } from '../lib/filename.ts';
 import { prepareRasterFonts } from './canvasRaster.ts';
@@ -59,7 +59,8 @@ type Row =
 /** Lines and heights in CSS pixels; exported for tests. */
 export function receiptRows(blocks: Block[], options: ImageOptions): Row[] {
   const font =
-    options.dots / (options.charsPerLine * RECEIPT_FONT_WIDTH_FACTOR);
+    options.dots /
+    (options.charsPerLine * receiptFontWidthFactor(options.charsPerLine));
   const line = Math.round(font * RECEIPT_LINE_HEIGHT);
   const rows: Row[] = [];
   for (const c of layOut(blocks, {
@@ -175,7 +176,8 @@ export async function renderReceiptCanvas(
   await doc.fonts?.ready;
   const rows = receiptRows(blocks, options);
   const font =
-    options.dots / (options.charsPerLine * RECEIPT_FONT_WIDTH_FACTOR);
+    options.dots /
+    (options.charsPerLine * receiptFontWidthFactor(options.charsPerLine));
   const pad = options.padding ?? PAD;
   const paperDots = Math.max(options.dots, options.paperDots ?? options.dots);
   const leftPad = pad + Math.floor((paperDots - options.dots) / 2);
@@ -256,8 +258,8 @@ export async function renderReceiptCanvas(
         ctx.restore();
       };
       if (row.cells !== undefined && row.cells.length > 0) {
-        // Same LTR name/qty/amount grid as html.ts and ReceiptPreview; only the
-        // text inside each cell follows its own direction. Weight the cells to
+        // Same LTR name/qty/price/amount grid as html.ts and ReceiptPreview; only
+        // the text inside each cell follows its own direction. Weight the cells to
         // their column widths instead of the full paper width.
         for (const cell of cellBoxes(
           row.cells,

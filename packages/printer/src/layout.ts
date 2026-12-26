@@ -35,7 +35,8 @@ export type ResolvedPaper = {
 /**
  * 58 mm and 44 mm always use the two-line item layout.
  * Anything under 40 columns does too (a 32-column override on 80 mm paper).
- * 40 and above use name / qty / amount columns.
+ * 40 and above use name / qty / price / amount columns; the price column replaces
+ * the old second `qty x price` line on 80 mm / 42+ column profiles.
  */
 export function itemLayoutFor(
   charsPerLine: number,
@@ -354,18 +355,35 @@ export function formatPair(
   return [...wrapText(cleanLeft, width), ...rightAlign(cleanRight, width)];
 }
 
-/** Columns: qty is 5, amount is 15, the name takes the rest. 48 → 28/5/15. */
+/**
+ * Columns (item + price + qty + amount): price is 10, qty is 5, amount is 10
+ * (plain grouped number, no `Rs ` prefix), and the name takes the rest.
+ * 48 → 23/5/10/10, 42 → 17/5/10/10; the item + price span used by bundle
+ * components gives 33/27 columns of name room.
+ */
 export function columnWidths(charsPerLine: number): {
   name: number;
   qty: number;
+  price: number;
   amount: number;
 } {
   if (!Number.isInteger(charsPerLine) || charsPerLine < 24) {
     throw new Error('column layout needs at least 24 characters per line');
   }
   const qty = 5;
-  const amount = 15;
-  return { name: charsPerLine - qty - amount, qty, amount };
+  if (charsPerLine >= 35) {
+    const price = 10;
+    const amount = 10;
+    return { name: charsPerLine - qty - price - amount, qty, price, amount };
+  }
+  const price = Math.max(4, Math.floor((charsPerLine - 9) / 3));
+  const amount = Math.min(13, Math.max(6, charsPerLine - qty - price - 4));
+  return {
+    name: charsPerLine - qty - price - amount,
+    qty,
+    price,
+    amount,
+  };
 }
 
 function padEnd(text: string, width: number): string {
@@ -391,12 +409,13 @@ function fitEnd(text: string, width: number): string {
 }
 
 export function formatColumnHeader(
-  labels: { item: string; qty: string; amount: string },
+  labels: { item: string; qty: string; price?: string; amount: string },
   charsPerLine: number,
 ): string {
   const widths = columnWidths(charsPerLine);
   return (
     padEnd(sanitizeInline(labels.item), widths.name) +
+    fitEnd(sanitizeInline(labels.price ?? ''), widths.price) +
     fitEnd(sanitizeInline(labels.qty), widths.qty) +
     fitEnd(sanitizeInline(labels.amount), widths.amount)
   );
@@ -410,10 +429,12 @@ export function formatColumnHeader(
 export function columnHeaderCells(labels: {
   item: string;
   qty: string;
+  price?: string;
   amount: string;
 }): LaidCell[] {
   return [
     { text: sanitizeInline(labels.item) },
+    { text: sanitizeInline(labels.price ?? ''), align: 'end' },
     { text: sanitizeInline(labels.qty), align: 'end' },
     { text: sanitizeInline(labels.amount), align: 'end' },
   ];
@@ -422,7 +443,12 @@ export function columnHeaderCells(labels: {
 export type ItemFields = {
   name: string;
   qty: string;
+  /** Columns mode: unit price shown before qty instead of a second line. */
+  price?: string;
   amount: string;
+  /** Columns mode: the name spans the item + price columns (bundle components). */
+  spanPrice?: boolean;
+  /** Legacy extra line; ignored by the columns layout (see price). */
   detail?: string;
   breakdown?: string;
 };
@@ -431,6 +457,27 @@ type ItemParts = { lines: string[]; cells?: LaidCell[]; cellIndex: number };
 
 /** Average Inter glyph advance as a fraction of em for the thermal column grid. */
 export const RECEIPT_FONT_WIDTH_FACTOR = 0.75;
+
+/**
+ * 42+ column thermal profiles (80 mm 42/48, 112 mm 69) use a 1.25× larger
+ * body font: 0.6 × em average glyph advance still fits the legacy 42/48 grid.
+ */
+export const RECEIPT_LARGE_FONT_WIDTH_FACTOR = 0.6;
+
+/** First column count that gets the larger thermal font (80 mm 42+). */
+export const RECEIPT_LARGE_FONT_MIN_COLUMNS = 42;
+
+/** Glyph width factor for a receipt laid out at `charsPerLine` columns. */
+export function receiptFontWidthFactor(charsPerLine: number): number {
+  return charsPerLine >= RECEIPT_LARGE_FONT_MIN_COLUMNS
+    ? RECEIPT_LARGE_FONT_WIDTH_FACTOR
+    : RECEIPT_FONT_WIDTH_FACTOR;
+}
+
+/** Multiplier over the legacy thermal font size (1, or 1.25 at 42+ columns). */
+export function receiptFontScale(charsPerLine: number): number {
+  return RECEIPT_FONT_WIDTH_FACTOR / receiptFontWidthFactor(charsPerLine);
+}
 
 /** Proportional thermal renderers fit this many legacy character cells per line. */
 export const PROPORTIONAL_WIDTH_FACTOR = 1.5;
@@ -444,9 +491,6 @@ export const RECEIPT_LINE_HEIGHT = 1.5;
 /** Taller line box for Naskh Urdu rows in thermal outputs. */
 export const RECEIPT_RTL_LINE_HEIGHT = 2;
 
-/** Sub-line under an item (qty x unit price) sits one tab in to show hierarchy. */
-const ITEM_DETAIL_INDENT = '    ';
-
 function itemParts(
   item: ItemFields,
   charsPerLine: number,
@@ -457,56 +501,64 @@ function itemParts(
   }
   const name = sanitizeInline(item.name);
   const qty = sanitizeInline(item.qty);
+  const price = item.price === undefined ? '' : sanitizeInline(item.price);
   const amount = sanitizeInline(item.amount);
-  const detail =
-    item.detail === undefined ? undefined : sanitizeInline(item.detail);
+  const spanPrice = item.spanPrice === true;
   const breakdown =
     item.breakdown === undefined ? undefined : sanitizeInline(item.breakdown);
-  /** The qty/amount line is a pair row in every layout; HTML draws it as two cells. */
-  const pairCells = (pairLines: string[]): LaidCell[] | undefined =>
+  /** A wrapped pair row cannot keep two cells; a single line stays a real pair in HTML. */
+  const pairCells = (
+    left: string,
+    pairLines: string[],
+  ): LaidCell[] | undefined =>
     pairLines.length === 1
-      ? [
-          // Keep the leading indent in `breakdown` so HTML/preview/raster cells
-          // show the hierarchy under the item name.
-          { text: breakdown ?? qty.trimStart() },
-          { text: amount, align: 'end' },
-        ]
+      ? [{ text: left }, { text: amount, align: 'end' }]
       : undefined;
   if (mode === 'stacked') {
     const nameLines = wrapText(name, charsPerLine);
     const pairLines = formatPair(breakdown ?? ` ${qty}`, amount, charsPerLine);
     return {
       lines: [...nameLines, ...pairLines],
-      cells: pairCells(pairLines),
+      // Keep the leading indent in `breakdown` so HTML/preview/raster cells
+      // show the hierarchy under the item name.
+      cells: pairCells(breakdown ?? qty.trimStart(), pairLines),
       cellIndex: nameLines.length,
     };
   }
   const widths = columnWidths(charsPerLine);
-  if (textWidth(qty) > widths.qty || textWidth(amount) > widths.amount) {
+  const nameWidth = spanPrice ? widths.name + widths.price : widths.name;
+  if (
+    textWidth(qty) > widths.qty ||
+    (!spanPrice && textWidth(price) > widths.price) ||
+    textWidth(amount) > widths.amount
+  ) {
     const nameLines = wrapText(name, charsPerLine);
-    const pairLines = formatPair(breakdown ?? ` ${qty}`, amount, charsPerLine);
-    const lines = [...nameLines, ...pairLines];
-    // `breakdown` already carries the unit price/discount; printing `detail` too
-    // repeated the same price breakdown on narrow receipts.
-    if (breakdown === undefined && detail !== undefined && detail.length > 0) {
-      const detailWidth = Math.max(1, charsPerLine - ITEM_DETAIL_INDENT.length);
-      for (const detailLine of wrapText(detail, detailWidth))
-        lines.push(`${ITEM_DETAIL_INDENT}${detailLine}`);
-    }
+    // The price-column layout never prints the old `qty x price` second line.
+    // Only when a value itself cannot fit its column, fall back to a name line
+    // plus the qty/price values and amount, wrapped by formatPair as needed.
+    const meta = [qty.trim(), spanPrice ? '' : price.trim()]
+      .filter((part) => part.length > 0)
+      .join('  ');
+    const pairLines = formatPair(
+      meta.length > 0 ? ` ${meta}` : '',
+      amount,
+      charsPerLine,
+    );
     return {
-      lines,
-      cells: pairCells(pairLines),
+      lines: [...nameLines, ...pairLines],
+      cells: pairCells(meta, pairLines),
       cellIndex: nameLines.length,
     };
   }
-  const wrapped = name.length === 0 ? [''] : wrapText(name, widths.name);
-  const names = limitWrappedLines(wrapped, 2, widths.name);
+  const wrapped = name.length === 0 ? [''] : wrapText(name, nameWidth);
+  const names = limitWrappedLines(wrapped, 2, nameWidth);
   const lines: string[] = [];
   for (let index = 0; index < names.length; index += 1) {
     const nameLine = names[index] ?? '';
     if (index === 0) {
       lines.push(
-        padEnd(nameLine, widths.name) +
+        padEnd(nameLine, nameWidth) +
+          (spanPrice ? '' : fitEnd(price, widths.price)) +
           fitEnd(qty, widths.qty) +
           fitEnd(amount, widths.amount),
       );
@@ -516,26 +568,28 @@ function itemParts(
       lines.push(nameLine);
     }
   }
-  if (detail !== undefined && detail.length > 0) {
-    const detailWidth = Math.max(1, charsPerLine - ITEM_DETAIL_INDENT.length);
-    for (const detailLine of wrapText(detail, detailWidth)) {
-      lines.push(`${ITEM_DETAIL_INDENT}${detailLine}`);
-    }
-  }
   return {
     lines,
-    cells: [
-      { text: names[0] ?? '' },
-      { text: qty, align: 'end' },
-      { text: amount, align: 'end' },
-    ],
+    cells: spanPrice
+      ? [
+          { text: names[0] ?? '', span: 2 },
+          { text: qty, align: 'end' },
+          { text: amount, align: 'end' },
+        ]
+      : [
+          { text: names[0] ?? '' },
+          { text: price, align: 'end' },
+          { text: qty, align: 'end' },
+          { text: amount, align: 'end' },
+        ],
     cellIndex: 0,
   };
 }
 
 /**
- * Columns: name in the left column (max 2 lines), qty and amount on the first line.
- * Stacked (58 mm): name lines, then `breakdown` (or the qty) on the left and the amount on the right.
+ * Columns: name in the left column (max 2 lines), qty, unit price and amount on
+ * the first line (no second detail line). Stacked (58 mm): name lines, then
+ * `breakdown` (or the qty) on the left and the amount on the right.
  */
 export function formatItemLines(
   item: ItemFields,
@@ -559,8 +613,8 @@ export type LaidText = {
   bold: boolean;
   size: TextSize;
   /**
-   * Column content for HTML rendering (pair label/value, item name/qty/amount).
-   * The plain string `text` stays the ESC/POS source of truth.
+   * Column content for HTML rendering (pair label/value, item
+   * name/qty/price/amount). The plain string `text` stays the ESC/POS source of truth.
    */
   cells?: LaidCell[];
   /** Set on horizontal rules: renderers draw a full solid line instead of dashes. */
@@ -571,6 +625,8 @@ export type LaidText = {
 export type LaidCell = {
   text: string;
   align?: 'start' | 'end';
+  /** Grid columns spanned by this cell (2 for a bundle name over item+price). */
+  span?: number;
 };
 
 export type LaidCommand =

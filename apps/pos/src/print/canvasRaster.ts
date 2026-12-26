@@ -3,10 +3,11 @@ import {
   PROPORTIONAL_DOUBLE_HEIGHT_SCALE,
   type RasterRenderer,
   type RasterSource,
-  RECEIPT_FONT_WIDTH_FACTOR,
   RECEIPT_LINE_HEIGHT,
   RECEIPT_RTL_LINE_HEIGHT,
   type RenderLineOptions,
+  receiptFontScale,
+  receiptFontWidthFactor,
 } from '@bikri/printer';
 import { cellBoxes } from './cellLayout.ts';
 
@@ -55,12 +56,23 @@ export function createCanvasRasterRenderer(
       // instead of stretching them vertically (which looked condensed).
       const sizeScale =
         o.size === 'double-height' ? PROPORTIONAL_DOUBLE_HEIGHT_SCALE : 1;
+      // `charsPerLine` is already size-adjusted (Font B 4/3, double 1/2). Use
+      // the printer profile width for the 42+ large-font decision instead.
+      const profileColumns =
+        o.baseCharsPerLine ??
+        (o.size === 'small'
+          ? Math.max(1, Math.floor(columns * 0.75))
+          : o.size === 'double'
+            ? columns * 2
+            : columns);
+      const fontScale = receiptFontScale(profileColumns);
       const px = o.rtl
-        ? PX[o.size]
+        ? Math.max(8, Math.round(PX[o.size] * fontScale))
         : Math.max(
             8,
             Math.floor(
-              (o.dots / (columns * RECEIPT_FONT_WIDTH_FACTOR)) * sizeScale,
+              (o.dots / (columns * receiptFontWidthFactor(profileColumns))) *
+                sizeScale,
             ),
           );
       const height = Math.ceil(
@@ -103,9 +115,9 @@ export function createCanvasRasterRenderer(
         ctx.restore();
       };
       if (o.cells !== undefined && o.cells.length > 0) {
-        // One receipt-level column order (name/qty/amount), matching html.ts and
-        // ReceiptPreview; bidi is per cell, so a mixed row never zig-zags. Each
-        // cell is capped to its own column so Urdu cannot spill into the next one.
+        // One receipt-level column order (name/qty/price/amount), matching html.ts
+        // and ReceiptPreview; bidi is per cell, so a mixed row never zig-zags.
+        // Each cell is capped to its own column so Urdu cannot spill into the next one.
         for (const cell of cellBoxes(o.cells, o.dots, o.charsPerLine ?? 48)) {
           drawCell(cell.text, cell.x, cell.align, cell.rtl, cell.maxWidth);
         }

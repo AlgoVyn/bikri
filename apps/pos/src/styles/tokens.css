@@ -472,6 +472,15 @@ progress {
   }
 }
 
+/*
+  80 mm / 42+ column thermal receipts use a 1.25× larger body font (20 px at 576 dots),
+  matching the raster, system-print and shared-image outputs.
+*/
+.text-receipt-large {
+  font-size: calc(var(--text-receipt) * 1.25);
+  line-height: var(--text-receipt--line-height);
+}
+
 /* The one receipt motif: a paper edge used in Sale complete and receipt previews. */
 .receipt-paper {
   background: var(--color-surface);

@@ -142,7 +142,7 @@ describe('quotation receipt (screens/21 AC 5)', () => {
       charsPerLine: 48,
       itemLayout: 'columns',
     });
-    expect(text).toMatch(/^Starter Pack +1 +Rs 45,500$/m);
+    expect(text).toMatch(/^Starter Pack +45,500 +1 +45,500$/m);
     expect(text).not.toContain('Rs 0.01');
   });
 
@@ -203,7 +203,7 @@ describe('quotation receipt (screens/21 AC 5)', () => {
       }),
       { charsPerLine: 48, itemLayout: 'columns' },
     );
-    expect(text).toMatch(/^Starter Pack +1 +Rs 45,500$/m);
+    expect(text).toMatch(/^Starter Pack +45,500 +1 +45,500$/m);
     expect(text).not.toContain('Galaxy A15');
     expect(text).not.toContain('Earbuds');
     expect(text).toContain('QUOTATION');

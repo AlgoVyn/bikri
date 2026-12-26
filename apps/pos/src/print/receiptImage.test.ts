@@ -144,7 +144,13 @@ describe('receipt picture (screens/07 AC 2)', () => {
   it('draws a mixed Urdu/English item in the same LTR columns as the preview', async () => {
     const { doc, calls } = fakeCanvasDocument();
     const blocks: Block[] = [
-      { t: 'item', name: 'کیبل 1m', qty: '2', amount: 'Rs 900' },
+      {
+        t: 'item',
+        name: 'کیبل 1m',
+        qty: '2',
+        price: '450',
+        amount: '900',
+      },
     ];
     await renderReceiptCanvas(
       blocks,
@@ -166,9 +172,10 @@ describe('receipt picture (screens/07 AC 2)', () => {
         call.maxWidth,
       ]),
     ).toEqual([
-      ['کیبل 1m', 0, 'left', 'rtl', 336],
-      ['2', 396, 'right', 'ltr', 60],
-      ['Rs 900', 576, 'right', 'ltr', 180],
+      ['کیبل 1m', 0, 'left', 'rtl', 276],
+      ['450', 396, 'right', 'ltr', 120],
+      ['2', 456, 'right', 'ltr', 60],
+      ['900', 576, 'right', 'ltr', 120],
     ]);
     expect(calls[0]?.font).toContain('Noto Naskh Arabic UI');
     expect(calls[1]?.font).toContain('Inter');
@@ -183,7 +190,17 @@ describe('receipt picture (screens/07 AC 2)', () => {
       ],
       { dots: 576, charsPerLine: 48, itemLayout: 'columns', logo: null },
     );
-    expect(rows.map((row) => row.height)).toEqual([24, 36, 48]);
+    // 80 mm / 48 columns uses the larger 20 px body font (30 px line).
+    expect(rows.map((row) => row.height)).toEqual([30, 45, 60]);
+    const narrow = receiptRows(
+      [
+        { t: 'text', text: 'Normal' },
+        { t: 'text', text: 'Tall', size: 'double-height' },
+        { t: 'text', text: 'Double', size: 'double' },
+      ],
+      { dots: 384, charsPerLine: 32, itemLayout: 'stacked', logo: null },
+    );
+    expect(narrow.map((row) => row.height)).toEqual([24, 36, 48]);
   });
 
   it('reserves 2x height for Urdu rows and applies heading scale', () => {
@@ -196,7 +213,7 @@ describe('receipt picture (screens/07 AC 2)', () => {
       ],
       { dots: 576, charsPerLine: 48, itemLayout: 'columns', logo: null },
     );
-    expect(rows.map((row) => row.height)).toEqual([24, 32, 48, 64]);
+    expect(rows.map((row) => row.height)).toEqual([30, 40, 60, 80]);
   });
 
   it('draws double-height headings at 1.5x proportional size instead of stretching', async () => {
@@ -240,7 +257,7 @@ describe('receipt picture (screens/07 AC 2)', () => {
     ]);
   });
 
-  it('draws the Urdu 80 mm header in name/qty/amount columns', async () => {
+  it('draws the Urdu 80 mm header in name/qty/price/amount columns', async () => {
     const input = saleBasicInput();
     input.labels = urduReceiptLabels;
     const { doc, calls } = fakeCanvasDocument();
@@ -256,7 +273,7 @@ describe('receipt picture (screens/07 AC 2)', () => {
       doc,
     );
     const header = calls
-      .filter((call) => ['چیز', 'تعداد', 'رقم'].includes(call.text))
+      .filter((call) => ['چیز', 'قیمت', 'تعداد', 'رقم'].includes(call.text))
       .map((call) => [
         call.text,
         call.x,
@@ -265,9 +282,10 @@ describe('receipt picture (screens/07 AC 2)', () => {
         call.maxWidth,
       ]);
     expect(header).toEqual([
-      ['چیز', 0, 'left', 'rtl', 336],
-      ['تعداد', 396, 'right', 'rtl', 60],
-      ['رقم', 576, 'right', 'rtl', 180],
+      ['چیز', 0, 'left', 'rtl', 276],
+      ['قیمت', 396, 'right', 'rtl', 120],
+      ['تعداد', 456, 'right', 'rtl', 60],
+      ['رقم', 576, 'right', 'rtl', 120],
     ]);
   });
 

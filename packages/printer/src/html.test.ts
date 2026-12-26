@@ -63,11 +63,30 @@ describe('renderReceiptHtml (06 §5.3)', () => {
       { widthMm: 80, charsPerLine: 48, itemLayout: 'columns' },
     );
     expect(html).toContain(
-      "font: 2.000mm/1.5 'Inter', system-ui, sans-serif; font-weight: 500; font-variant-numeric: tabular-nums",
+      "font: 2.500mm/1.5 'Inter', system-ui, sans-serif; font-weight: 500; font-variant-numeric: tabular-nums",
     );
     expect(html).toContain('<div class="rule"></div>');
     expect(html).toContain('<div class="rule rule-double"></div>');
     expect(html).not.toContain('<div class="l">----');
+  });
+
+  it('uses the larger 42+ font on 80 mm and keeps 58 mm at the legacy size', () => {
+    const wide42 = renderReceiptHtml([], {
+      widthMm: 80,
+      charsPerLine: 42,
+      itemLayout: 'columns',
+    });
+    expect(wide42).toContain(
+      "font: 2.857mm/1.5 'Inter', system-ui, sans-serif",
+    );
+    const narrow = renderReceiptHtml([], {
+      widthMm: 58,
+      charsPerLine: 32,
+      itemLayout: 'stacked',
+    });
+    expect(narrow).toContain(
+      "font: 2.000mm/1.5 'Inter', system-ui, sans-serif",
+    );
   });
 
   it('escapes HTML, prints Urdu as RTL text and drops cut/drawer', () => {
@@ -132,17 +151,45 @@ describe('renderReceiptHtml (06 §5.3)', () => {
     expect(html).not.toContain('class="l urdu"');
   });
 
-  it('renders an item as a grid with name, qty and amount columns', () => {
+  it('renders an item as a grid with name, price, qty and amount columns', () => {
     const html = renderReceiptHtml(
-      [{ t: 'item', name: 'USB-C cable 1m', qty: '2', amount: 'Rs 900' }],
+      [
+        {
+          t: 'item',
+          name: 'USB-C cable 1m',
+          qty: '2',
+          price: '450',
+          amount: '900',
+        },
+      ],
       { widthMm: 80, charsPerLine: 48, itemLayout: 'columns' },
     );
     expect(html).toContain(
-      '<div class="row" style="grid-template-columns:minmax(0,1fr) 5ch 15ch">',
+      '<div class="row" style="grid-template-columns:minmax(0,1fr) 10ch 5ch 10ch">',
     );
-    expect(html).toContain('<span>USB-C cable 1m</span>');
-    expect(html).toContain('<span class="v">2</span>');
-    expect(html).toContain('<span class="v">Rs 900</span>');
+    expect(html).toContain(
+      '<span>USB-C cable 1m</span><span class="v">450</span><span class="v">2</span><span class="v">900</span>',
+    );
+    expect(html).not.toContain('1 x 450');
+  });
+
+  it('spans a bundle component name over item + price with qty under QTY', () => {
+    const html = renderReceiptHtml(
+      [
+        {
+          t: 'item',
+          name: '  Samsung Galaxy A15 128 GB',
+          qty: '2',
+          price: '',
+          amount: '',
+          spanPrice: true,
+        },
+      ],
+      { widthMm: 80, charsPerLine: 48, itemLayout: 'columns' },
+    );
+    expect(html).toContain(
+      '<div class="row" style="grid-template-columns:minmax(0,1fr) 10ch 5ch 10ch"><span style="grid-column: span 2">  Samsung Galaxy A15 128 GB</span><span class="v">2</span><span class="v"></span></div>',
+    );
   });
 
   it('renders the 80 mm column header as the same grid, not space-padded text', () => {
@@ -152,7 +199,7 @@ describe('renderReceiptHtml (06 §5.3)', () => {
       itemLayout: 'columns',
     });
     expect(html).toContain(
-      '<div class="row b" style="grid-template-columns:minmax(0,1fr) 5ch 15ch"><span>ITEM</span><span class="v">QTY</span><span class="v">AMOUNT</span></div>',
+      '<div class="row b" style="grid-template-columns:minmax(0,1fr) 10ch 5ch 10ch"><span>ITEM</span><span class="v">PRICE</span><span class="v">QTY</span><span class="v">AMOUNT</span></div>',
     );
     expect(html).not.toMatch(/<div class="l">ITEM {10,}/);
   });
@@ -167,6 +214,9 @@ describe('renderReceiptHtml (06 §5.3)', () => {
     });
     expect(html).toContain('<span class="rtl" dir="rtl" lang="ur">چیز</span>');
     expect(html).toContain(
+      '<span class="v rtl" dir="rtl" lang="ur">قیمت</span>',
+    );
+    expect(html).toContain(
       '<span class="v rtl" dir="rtl" lang="ur">تعداد</span>',
     );
     expect(html).toContain(
@@ -176,13 +226,23 @@ describe('renderReceiptHtml (06 §5.3)', () => {
 
   it('keeps an Urdu item name inside its own grid cell', () => {
     const html = renderReceiptHtml(
-      [{ t: 'item', name: 'کیبل 1m', qty: '2', amount: 'Rs 900' }],
+      [
+        {
+          t: 'item',
+          name: 'کیبل 1m',
+          qty: '2',
+          price: '450',
+          amount: '900',
+        },
+      ],
       { widthMm: 80, charsPerLine: 48, itemLayout: 'columns' },
     );
     expect(html).toContain(
       '<span class="rtl" dir="rtl" lang="ur">کیبل 1m</span>',
     );
-    expect(html).toContain('<span class="v">Rs 900</span>');
+    expect(html).toContain(
+      '<span class="v">450</span><span class="v">2</span><span class="v">900</span>',
+    );
   });
 
   it('keeps a stacked 58 mm item name and its qty/amount pair row separate', () => {

@@ -125,6 +125,11 @@ test.describe('Printer (T-020)', () => {
     expect(receiptText).toContain('SALE RECEIPT');
     expect(receiptText).toContain('A-A-1');
     expect(receiptText).toContain('Powered by AlgoVyn');
+    // 48-column 80 mm table puts the unit price beside qty, no second qty x price line.
+    expect(receiptText).toContain('QTY');
+    expect(receiptText).toContain('PRICE');
+    expect(receiptText).toContain('AMOUNT');
+    expect(receiptText).not.toMatch(/^\s+1 x /m);
     const jobsBefore = (await idbAll(page, 'print_jobs')).length;
     await page.evaluate(() => {
       (window as unknown as { __printed: unknown[] }).__printed.length = 0;
