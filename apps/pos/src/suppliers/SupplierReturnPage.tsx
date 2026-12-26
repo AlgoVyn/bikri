@@ -363,7 +363,7 @@ export function SupplierReturnPage({
   if (!data) return <PageLoading compact />;
 
   return (
-    <div className={`${pageClass('standard')} pb-28`}>
+    <div className={pageClass('standard', 'gap-3', 'save-bar')}>
       <SubpageHeader
         backTo="/suppliers/$supplierId"
         backParams={{ supplierId }}

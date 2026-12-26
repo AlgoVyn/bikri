@@ -48,6 +48,10 @@ const PAGE_WIDTH: Record<PageWidth, string> = {
 export function pageClass(
   width: PageWidth = 'standard',
   gap: 'gap-3' | 'gap-4' | 'gap-6' = 'gap-3',
+  bottom: 'none' | 'save-bar' = 'none',
 ): string {
-  return `mx-auto flex w-full ${PAGE_WIDTH[width]} flex-col ${gap} p-4 xl:p-6`;
+  // Repeat the fixed save-bar clearance at xl, where `xl:p-6` would otherwise reset `pb-28`.
+  return `mx-auto flex w-full ${PAGE_WIDTH[width]} flex-col ${gap} p-4 xl:p-6${
+    bottom === 'save-bar' ? ' pb-28 xl:pb-28' : ''
+  }`;
 }

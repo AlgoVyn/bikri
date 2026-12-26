@@ -2,6 +2,12 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.72] — 2026-12-27
+
+### Fixed save-bar clearance on long forms
+- **Record delivery, supplier returns and product form:** pages with the fixed bottom save bar now keep the full `pb-28` clearance at `xl` widths too, so the note field and other bottom controls scroll completely above the bar instead of ending underneath it.
+- **Shared page padding:** `pageClass()` owns the save-bar bottom clearance, avoiding per-page classes that could be overridden by its `xl:p-6` padding. Added unit coverage for the helper and Playwright coverage for delivery and supplier-return note fields. No schema, API, sync, money or tenancy change; schema version stays 12.
+
 ## [1.2.71] — 2026-12-26
 
 ### Price column beside quantity on 80 mm thermal receipts

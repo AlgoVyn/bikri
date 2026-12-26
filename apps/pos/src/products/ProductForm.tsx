@@ -631,7 +631,7 @@ function ProductFormPageContent({
 
   return (
     <form
-      className={`${pageClass('standard', 'gap-4')} pb-28`}
+      className={pageClass('standard', 'gap-4', 'save-bar')}
       noValidate
       onSubmit={(e) => {
         e.preventDefault();

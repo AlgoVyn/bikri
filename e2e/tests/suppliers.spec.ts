@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
   clickPageAction,
   clickRecordBack,
@@ -28,6 +28,23 @@ async function newSupplier(page: Page, name = 'Hall Road Traders') {
   await expect(
     page.getByRole('link', { name: new RegExp(name) }),
   ).toBeVisible();
+}
+
+async function expectFieldAboveSaveBar(page: Page, field: Locator) {
+  await page.evaluate(() =>
+    window.scrollTo(0, document.documentElement.scrollHeight),
+  );
+  const saveBar = page.locator('.fixed.inset-x-0.bottom-tabbar');
+  await expect(field).toBeVisible();
+  const [fieldBox, saveBarBox] = await Promise.all([
+    field.boundingBox(),
+    saveBar.boundingBox(),
+  ]);
+  expect(fieldBox).not.toBeNull();
+  expect(saveBarBox).not.toBeNull();
+  expect((fieldBox?.y ?? 0) + (fieldBox?.height ?? 0)).toBeLessThanOrEqual(
+    (saveBarBox?.y ?? 0) + 1,
+  );
 }
 
 async function exportStatement(
@@ -435,6 +452,70 @@ test.describe('Suppliers And Deliveries (T-045)', () => {
       10000, 20000,
     ]);
     expect(lines.every((l) => l.landed_unit_cost === 103333)).toBe(true);
+  });
+
+  test('the delivery note scrolls fully above the fixed save bar after adding items', async ({
+    page,
+  }) => {
+    await openSuppliers(page);
+    await page.evaluate(() =>
+      window.__bikriTest?.seedProducts(
+        ['One', 'Two', 'Three', 'Four', 'Five'].map((name) => ({
+          name: `Note ${name}`,
+          price: 100000,
+          cost: 50000,
+          stock: 5,
+        })),
+      ),
+    );
+    await newSupplier(page, 'Note Supplier');
+    await page.getByRole('link', { name: /Note Supplier/ }).click();
+    await page.getByRole('link', { name: 'Record Delivery' }).click();
+    for (const name of ['One', 'Two', 'Three', 'Four', 'Five']) {
+      await page.getByLabel('Add A Product').fill(`Note ${name}`);
+      await page
+        .locator('search')
+        .getByRole('button', { name: new RegExp(`^Note ${name}`) })
+        .first()
+        .click();
+    }
+    await expectFieldAboveSaveBar(
+      page,
+      page.getByRole('textbox', { name: 'Note', exact: true }),
+    );
+  });
+
+  test('the supplier return note stays fully above the fixed save bar after adding items', async ({
+    page,
+  }) => {
+    await openSuppliers(page);
+    await page.evaluate(() =>
+      window.__bikriTest?.seedProducts(
+        ['One', 'Two', 'Three', 'Four', 'Five'].map((name) => ({
+          name: `Return ${name}`,
+          price: 100000,
+          cost: 50000,
+          stock: 5,
+        })),
+      ),
+    );
+    await newSupplier(page, 'Return Note Supplier');
+    await page.getByRole('link', { name: /Return Note Supplier/ }).click();
+    await page
+      .getByRole('main')
+      .getByRole('button', { name: 'More', exact: true })
+      .click();
+    await page.getByRole('link', { name: 'Return To Supplier' }).click();
+    for (const name of ['One', 'Two', 'Three', 'Four', 'Five']) {
+      await page.getByLabel('Add A Product').fill(`Return ${name}`);
+      await page
+        .getByRole('button', { name: new RegExp(`^Return ${name}(?: ·|$)`) })
+        .click();
+    }
+    await expectFieldAboveSaveBar(
+      page,
+      page.getByRole('textbox', { name: 'Note', exact: true }),
+    );
   });
 
   test('Urdu: supplier list and new supplier dialog', async ({ page }) => {
