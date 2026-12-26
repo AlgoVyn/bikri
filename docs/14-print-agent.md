@@ -222,7 +222,7 @@ States: `received → queued → spooled → printing → done | failed | cancel
 
 ### Versioning
 
-`/health` returns `protocol: 1`, `version`, the media widths the build accepts (`papers: [58, 80, 210]`) and whether `/v1/jobs` accepts multi-page batches (`multiPage: true`). Bikri requires a minimum protocol and agent version; an older agent is reported in the UI instead of being used silently. `/v1` stays backward compatible within a major protocol. The PWA requires protocol `1` and agent **0.1.9** or newer for thermal printing (`AGENT_MIN_VERSION` in `apps/pos/src/print/agent.ts`); an A4 till additionally needs **0.1.12** and its `papers` entry for 210 mm (`AGENT_A4_MIN_VERSION`). 0.1.11 advertised 210 mm but tiled CUPS A4 pages, so it is rejected for A4. The wizard marks an older agent as outdated and refuses to save it as an A4 transport; the A4 print action also probes `/health` and falls back to the system dialog instead of sending a 210 mm job to a thermal-only agent. The current A4-capable agent is **0.1.14** (`AGENT_RELEASE_TAG`); A4 requires at least 0.1.12, which added `papers`, Windows `DEVMODE`/fit-to-page printing and the CUPS `fit-to-page` fix that stops A4 sheets tiling across 2–4 pages. 0.1.13 hardened the Windows DPI edge case; 0.1.14 adds optional multi-page driver batches, lower-memory NRGBA conversion, CUPS stale-while-revalidate printer caching and 64 KiB Windows raw writes.
+`/health` returns `protocol: 1`, `version`, the media widths the build accepts (`papers: [58, 80, 210]`) and whether `/v1/jobs` accepts multi-page batches (`multiPage: true`). Bikri requires a minimum protocol and agent version; an older agent is reported in the UI instead of being used silently. `/v1` stays backward compatible within a major protocol. The PWA requires protocol `1` and agent **0.1.9** or newer for thermal printing (`AGENT_MIN_VERSION` in `apps/pos/src/print/agent.ts`); an A4 till additionally needs **0.1.12** and its `papers` entry for 210 mm (`AGENT_A4_MIN_VERSION`). 0.1.11 advertised 210 mm but tiled CUPS A4 pages, so it is rejected for A4. The wizard marks an older agent as outdated and refuses to save it as an A4 transport; the A4 print action also probes `/health` and falls back to the system dialog instead of sending a 210 mm job to a thermal-only agent. The current A4-capable agent is **0.1.15** (`AGENT_RELEASE_TAG`); A4 requires at least 0.1.12, which added `papers`, Windows `DEVMODE`/fit-to-page printing and the CUPS `fit-to-page` fix that stops A4 sheets tiling across 2–4 pages. 0.1.13 hardened the Windows DPI edge case; 0.1.14 added optional multi-page driver batches, lower-memory NRGBA conversion, CUPS stale-while-revalidate printer caching and 64 KiB Windows raw writes; 0.1.15 retains completed job ids for the 24 h retry window after the 100-job diagnostics cap evicts their detailed records.
 
 ## 7. Security
 
@@ -538,7 +538,7 @@ GET /v1/health
 ```json
 {
   "app": "bikri-print-agent",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "protocol": 1,
   "platform": "windows/amd64",
   "paired": true,
