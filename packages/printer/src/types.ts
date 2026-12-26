@@ -25,6 +25,12 @@ export type RenderLineOptions = {
   dots: number;
   /** Columns this line was laid out for; raster text must match the same grid. */
   charsPerLine?: number;
+  /**
+   * Printer profile columns before size adjustment (`small` × 4/3, `double` ÷ 2).
+   * Used to pick the 1.25× 42+ thermal font independently of the line size.
+   * Defaults to inferring the profile width from `charsPerLine` and `size`.
+   */
+  baseCharsPerLine?: number;
   align: Align;
   bold: boolean;
   size: TextSize;
@@ -51,8 +57,8 @@ export interface RasterRenderer {
 /**
  * Ordered receipt blocks. The same list feeds ESC/POS, the text preview,
  * and (later) HTML / PNG. `breakdown` is the 58 mm qty line
- * (`    1 x 42,000 -2,000`); columns mode ignores it. `image` is an explicit
- * bitmap (tests and pre-rendered art).
+ * (`    1 x 42,000 -2,000`); columns mode uses `price` and ignores it. `image`
+ * is an explicit bitmap (tests and pre-rendered art).
  */
 export type Block =
   | { t: 'logo' }
@@ -88,8 +94,12 @@ export type Block =
       t: 'item';
       name: string;
       qty: string;
+      /** Columns mode: unit price shown before qty (`42,000`). */
+      price?: string;
       amount: string;
-      /** Columns mode: indented line under the item (`1 x 450`). */
+      /** Columns mode: name spans the item + price columns (bundle components). */
+      spanPrice?: boolean;
+      /** Legacy extra line; ignored by the columns layout. */
       detail?: string;
       /** Stacked mode: left side of the qty line, leading space included. */
       breakdown?: string;

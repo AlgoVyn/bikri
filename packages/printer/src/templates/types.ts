@@ -102,6 +102,7 @@ export type ReceiptLabels = {
   note: string;
   item: string;
   qty: string;
+  price: string;
   amount: string;
   discount: string;
   total: string;
@@ -152,6 +153,8 @@ export type ReceiptBundle = {
 export type RefundLine = {
   name: string;
   qtyMilli: number;
+  /** Original unit price in paisa; printed in the 80 mm price column when known. */
+  unitPrice?: number;
   /** Exact line refund in paisa. */
   amount: number;
   /** Whole-bundle return: one header with component names/quantities. */

@@ -467,6 +467,9 @@ function encodeCommands(
             // Font B fits 4/3 columns and double width halves them, matching the
             // text-mode `pushText` layout. The raster grid must use the same count.
             charsPerLine: textColumns(command.size, state.charsPerLine),
+            // Keep the base profile width separate from the size-adjusted grid so
+            // the 42+ large-font rule does not depend on small/double column counts.
+            baseCharsPerLine: state.charsPerLine,
             align: command.align,
             bold: command.bold,
             size: command.size,

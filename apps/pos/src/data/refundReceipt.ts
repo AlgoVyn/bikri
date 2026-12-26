@@ -62,9 +62,15 @@ export async function loadRefundReceipt(
       const quantity = Math.floor(
         Number(row.qty_milli) / Math.max(1, perBundle),
       );
+      const bundlePrice =
+        saleLine.bundle_price === null || saleLine.bundle_price === undefined
+          ? undefined
+          : Number(saleLine.bundle_price) -
+            Number(saleLine.bundle_discount ?? 0);
       receiptLines.push({
         name: String(saleLine.bundle_name ?? ''),
         qtyMilli: Number(row.qty_milli),
+        unitPrice: bundlePrice,
         amount: ordered
           .filter(
             (candidate) =>
@@ -91,6 +97,7 @@ export async function loadRefundReceipt(
     receiptLines.push({
       name: String(saleLine.name_snapshot ?? ''),
       qtyMilli: Number(row.qty_milli),
+      unitPrice: Number(saleLine.unit_price ?? 0),
       amount: Number(row.amount),
     });
   }

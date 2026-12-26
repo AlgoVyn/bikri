@@ -2,6 +2,7 @@ import {
   formatItemCount,
   formatReceiptDate,
   formatReceiptMoney,
+  formatReceiptNumber,
 } from '../format.ts';
 import {
   columnHeaderCells,
@@ -48,6 +49,10 @@ export function buildRefundReceipt(
   const { shop } = input;
   const money = (paisa: number): string =>
     formatReceiptMoney(paisa, shop.numberGrouping);
+  const itemMoney = (paisa: number): string =>
+    paper.itemLayout === 'columns'
+      ? formatReceiptNumber(paisa, shop.numberGrouping)
+      : money(paisa);
   const blocks: Block[] = [];
   pushShopHeader(
     blocks,
@@ -97,13 +102,18 @@ export function buildRefundReceipt(
   }
   blocks.push({ t: 'rule', char: '-' });
   for (const line of input.lines) {
+    const price =
+      line.unitPrice !== undefined
+        ? formatReceiptNumber(line.unitPrice, shop.numberGrouping)
+        : '';
     if (line.bundle) {
       const showBundleItems = shop.showBundleItems !== false;
       blocks.push({
         t: 'item',
         name: line.bundle.name.trim(),
         qty: `${line.bundle.quantity}`,
-        amount: money(line.amount),
+        price,
+        amount: itemMoney(line.amount),
         breakdown: ` ${line.bundle.quantity}`,
         bold: showBundleItems,
       });
@@ -124,7 +134,8 @@ export function buildRefundReceipt(
       t: 'item',
       name: line.name.trim(),
       qty,
-      amount: money(line.amount),
+      price,
+      amount: itemMoney(line.amount),
       breakdown: ` ${qty}`,
     });
   }

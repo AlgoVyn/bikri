@@ -2,6 +2,14 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.71] — 2026-12-26
+
+### Price column beside quantity on 80 mm thermal receipts
+- **42+ column item table:** sale, quotation and refund receipts at 42+ characters (including the 80 mm 42- and 48-column profiles) now print `ITEM / PRICE / QTY / AMOUNT` with the unit price before qty, the amount as a plain grouped number without the `Rs ` prefix in item rows (overall Subtotal, Discount, Total, payments and 58 mm rows keep `Rs`), and no second `qty x unit price` line. The quantity appears only once per item; overall Total stays `Rs 43,000`.
+- **Larger thermal font on 80 mm / 42+:** the body font is 1.25× larger on 42+ column profiles (20 px at 512/576 dots, system print 2.500 mm at 80 mm/48 and 2.857 mm at 42, preview 11.25 px) across raster ESC/POS, system HTML, shared PNG/PDF and preview; 58 mm/32 and 80 mm/32/24 keep the legacy size. The raster renderer keys this off the base printer profile width, so 58 mm small text (Font B 42-column grid) stays 12 px and 80 mm double headings remain 2× the larger body font.
+- **Bundle rows and columns:** the bundle header shows its net per-bundle price before qty; component names span the item + price columns while their total quantity sits under the QTY column (no `x` prefix or wrapping, with 33/27 columns of name room at 48/42 columns). Refund rows show the original unit price when known. 58 mm and stacked layouts keep the existing `ITEM / AMOUNT` header, breakdown line, `Rs` amounts and `  <name> x <qty>` components.
+- **All renderers updated:** HTML/system print, shared PNG/PDF images, raster ESC/POS lines, canvas cells, the Settings receipt preview and the 80 mm / Urdu goldens follow the same grid and font scale. No schema, API, sync, money or tenancy change; schema version stays 12.
+
 ## [1.2.70] — 2026-12-26
 
 ### Thermal ESC/POS text matches the preview

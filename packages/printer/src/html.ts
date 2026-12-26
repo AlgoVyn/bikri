@@ -1,4 +1,5 @@
 import {
+  columnWidths,
   hasNonAscii,
   type ItemLayout,
   type LaidCell,
@@ -6,9 +7,9 @@ import {
   layOut,
   lineNeedsRtl,
   PROPORTIONAL_DOUBLE_HEIGHT_SCALE,
-  RECEIPT_FONT_WIDTH_FACTOR,
   RECEIPT_LINE_HEIGHT,
   RECEIPT_RTL_LINE_HEIGHT,
+  receiptFontWidthFactor,
 } from './layout.ts';
 import { POWERED_BY } from './templates/common.ts';
 import type { Block } from './types.ts';
@@ -38,7 +39,8 @@ const PAGE: Record<58 | 80, { body: number; margin: number }> = {
  */
 function pageCss(widthMm: 58 | 80, charsPerLine: number): string {
   const { body, margin } = PAGE[widthMm];
-  const fontMm = (body / (charsPerLine * RECEIPT_FONT_WIDTH_FACTOR)).toFixed(3);
+  const factor = receiptFontWidthFactor(charsPerLine);
+  const fontMm = (body / (charsPerLine * factor)).toFixed(3);
   return `@page { size: ${widthMm}mm 297mm; margin: 0 } body { width: ${body}mm; margin: 0 ${margin}mm; font: ${fontMm}mm/${RECEIPT_LINE_HEIGHT} 'Inter', system-ui, sans-serif; font-weight: 500; font-variant-numeric: tabular-nums }`;
 }
 
@@ -89,27 +91,39 @@ function cellHtml(cell: LaidCell): string {
   const rtl = lineNeedsRtl(cell.text);
   if (rtl) classes.push('rtl');
   const classAttr = classes.length > 0 ? ` class="${classes.join(' ')}"` : '';
+  const span =
+    cell.span !== undefined && cell.span > 1
+      ? ` style="grid-column: span ${cell.span}"`
+      : '';
   // `dir="rtl"` keeps an Urdu label inside its own cell instead of flipping the row;
   // the structured row, not `.urdu`'s `white-space`, preserves the column spacing.
   const dir = rtl ? ' dir="rtl" lang="ur"' : '';
-  return `<span${classAttr}${dir}>${escapeHtml(cell.text)}</span>`;
+  return `<span${classAttr}${span}${dir}>${escapeHtml(cell.text)}</span>`;
 }
 
 /**
- * A pair (label/value) or item (name/qty/amount) row as real columns. The ESC/POS
- * side keeps the space-padded string in `command.text`; only the HTML fallback
- * needs structure so Urdu cells do not collapse the spacing.
+ * A pair (label/value) or item (name/qty/price/amount) row as real columns. The
+ * ESC/POS side keeps the space-padded string in `command.text`; only the HTML
+ * fallback needs structure so Urdu cells do not collapse the spacing.
  */
-function cellsHtml(cells: LaidCell[], command: LaidText): string {
+function cellsHtml(
+  cells: LaidCell[],
+  command: LaidText,
+  charsPerLine: number,
+): string {
   const classes = [cells.length > 2 ? 'row' : 'pair'];
   if (command.bold) classes.push('b');
   if (command.size === 'small') classes.push('sm');
   if (command.size === 'double') classes.push('dw');
   if (command.size === 'double-height') classes.push('dh');
-  const style =
-    cells.length > 2
-      ? ' style="grid-template-columns:minmax(0,1fr) 5ch 15ch"'
-      : '';
+  const totalColumns = cells.reduce((sum, cell) => sum + (cell.span ?? 1), 0);
+  let style = '';
+  if (totalColumns >= 4) {
+    const widths = columnWidths(Math.max(24, charsPerLine));
+    style = ` style="grid-template-columns:minmax(0,1fr) ${widths.price}ch ${widths.qty}ch ${widths.amount}ch"`;
+  } else if (cells.length > 2) {
+    style = ' style="grid-template-columns:minmax(0,1fr) 5ch 15ch"';
+  }
   return `<div class="${classes.join(' ')}"${style}>${cells
     .map(cellHtml)
     .join('')}</div>`;
@@ -190,7 +204,7 @@ export function renderReceiptHtml(
           break;
         }
         if (command.cells && command.cells.length > 0) {
-          body.push(cellsHtml(command.cells, command));
+          body.push(cellsHtml(command.cells, command, options.charsPerLine));
           break;
         }
         const classes = ['l'];

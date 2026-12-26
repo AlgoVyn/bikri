@@ -128,10 +128,11 @@ export function subtotalLabel(
 }
 
 /**
- * One bundle component row (06 §4.2 / D-229). At 40+ columns the quantity sits
- * in the qty column and the amount column stays blank; a stacked 58 mm receipt
- * has no columns, so the line must read `  <name> x <qty>` instead of leaving a
- * bare unlabeled quantity on its own line.
+ * One bundle component row (06 §4.2 / D-229). On columns tables components
+ * have no price or amount, so the indented name spans the item + price columns
+ * and the total quantity sits under the QTY column (the QTY column follows
+ * PRICE to give component names more room). A stacked 58 mm receipt has no
+ * columns, so the line reads `  <name> x <qty>`.
  */
 export function pushBundleComponent(
   blocks: Block[],
@@ -153,8 +154,9 @@ export function pushBundleComponent(
     t: 'item',
     name: `  ${name.trim()}`,
     qty,
+    price: '',
     amount: '',
-    breakdown: ` ${qty}`,
+    spanPrice: true,
   });
 }
 
@@ -212,7 +214,9 @@ export function pushReceiptItems(
   }
   blocks.push({ t: 'rule', char: '-' });
   const money = (paisa: number): string =>
-    formatReceiptMoney(paisa, shop.numberGrouping);
+    layout === 'columns'
+      ? formatReceiptNumber(paisa, shop.numberGrouping)
+      : formatReceiptMoney(paisa, shop.numberGrouping);
   // A bundle's component lines are printed as one group even if a later line
   // (e.g. imported or re-ordered data) separates them; merging only contiguous
   // rows would print the bundle twice.
@@ -233,20 +237,24 @@ export function pushReceiptItems(
         bundleUnit != null
           ? bundleUnit * bundleQty
           : group.reduce((sum, component) => sum + component.net, 0);
+      const bundlePrice =
+        bundleUnit != null
+          ? formatReceiptNumber(bundleUnit, shop.numberGrouping)
+          : '';
       const breakdown =
         bundleUnit != null
-          ? `    ${bundleQty} x ${formatReceiptNumber(bundleUnit, shop.numberGrouping)}`
+          ? `    ${bundleQty} x ${bundlePrice}`
           : `    ${bundleQty}`;
       const showBundleItems = shop.showBundleItems !== false;
       blocks.push({
         t: 'item',
         name: (line.bundleName ?? '').trim(),
         qty: `${bundleQty}`,
+        // 58 mm keeps the qty x price breakdown line; 80 mm / 42+ columns put
+        // the net per-bundle price before qty, even when components are hidden.
+        price: bundlePrice,
         amount: money(bundleTotal),
-        // Same qty x price line on 58 mm (breakdown) and 80 mm (detail),
-        // even when component rows are hidden.
         breakdown,
-        detail: bundleUnit != null ? breakdown.trimStart() : undefined,
         // The bold header marks the component group; hide it with the children.
         bold: showBundleItems,
       });
@@ -273,9 +281,11 @@ export function pushReceiptItems(
       t: 'item',
       name: line.name.trim(),
       qty,
+      price: unitNumber,
       amount: money(line.net),
+      // 58 mm prints this breakdown; 80 mm / 42+ columns show qty and price as
+      // columns and never repeat the qty x price line.
       breakdown,
-      detail: breakdown.trimStart(),
     });
   }
 }

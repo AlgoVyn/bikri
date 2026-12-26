@@ -7,6 +7,8 @@ import {
   itemLayoutFor,
   layOut,
   paperRuler,
+  receiptFontScale,
+  receiptFontWidthFactor,
   renderReceiptText,
   resolvePaper,
   sanitizeInline,
@@ -91,7 +93,7 @@ describe('formatPair', () => {
     expect(line).toContain('Cus omer');
     expect(hasControl(line ?? '')).toBe(false);
     const header = formatColumnHeader(
-      { item: 'IT\nEM', qty: 'Q\tTY', amount: 'AM\rOUNT' },
+      { item: 'IT\nEM', qty: 'Q\tTY', price: 'PR\rICE', amount: 'AM\rOUNT' },
       24,
     );
     expect(hasControl(header)).toBe(false);
@@ -99,6 +101,7 @@ describe('formatPair', () => {
       {
         name: 'Rice\tbag',
         qty: '1\r',
+        price: '5\r',
         amount: 'Rs\n5',
         detail: 'line\nbreak',
         breakdown: '1\tx 5',
@@ -154,7 +157,13 @@ describe('pair layout', () => {
     const laid = layOut(
       [
         { t: 'pair', left: 'Balance', right: 'Rs 1,250' },
-        { t: 'item', name: 'USB-C cable 1m', qty: '2', amount: 'Rs 900' },
+        {
+          t: 'item',
+          name: 'USB-C cable 1m',
+          qty: '2',
+          price: '450',
+          amount: 'Rs 900',
+        },
       ],
       { charsPerLine: 48, itemLayout: 'columns' },
     );
@@ -165,6 +174,7 @@ describe('pair layout', () => {
     ]);
     expect(texts[1]?.cells).toEqual([
       { text: 'USB-C cable 1m' },
+      { text: '450', align: 'end' },
       { text: '2', align: 'end' },
       { text: 'Rs 900', align: 'end' },
     ]);
@@ -172,29 +182,78 @@ describe('pair layout', () => {
 });
 
 describe('item columns (06 §4.1)', () => {
-  it('uses name 1–28, qty 29–33, amount 34–48 at 48 columns', () => {
-    expect(columnWidths(48)).toEqual({ name: 28, qty: 5, amount: 15 });
+  it('uses name 1–23, price 24–33, qty 34–38, amount 39–48 at 48 columns', () => {
+    expect(columnWidths(48)).toEqual({
+      name: 23,
+      qty: 5,
+      price: 10,
+      amount: 10,
+    });
     const header = formatColumnHeader(
-      { item: 'ITEM', qty: 'QTY', amount: 'AMOUNT' },
+      { item: 'ITEM', qty: 'QTY', price: 'PRICE', amount: 'AMOUNT' },
       48,
     );
     expect(header).toHaveLength(48);
-    expect(header.slice(30, 33)).toBe('QTY');
+    expect(header.slice(28, 33)).toBe('PRICE');
+    expect(header.slice(35, 38)).toBe('QTY');
     expect(header.slice(42)).toBe('AMOUNT');
-    const [first] = formatItemLines(
-      { name: 'USB-C cable 1m', qty: '2', amount: 'Rs 900' },
+    const first = formatItemLines(
+      {
+        name: 'USB-C cable 1m',
+        qty: '2',
+        price: '450',
+        amount: 'Rs 900',
+      },
       48,
       'columns',
     );
-    expect(first?.[32]).toBe('2');
-    expect(first?.slice(-6)).toBe('Rs 900');
+    expect(first).toHaveLength(1);
+    expect(first[0]?.[37]).toBe('2');
+    expect(first[0]?.slice(30, 33)).toBe('450');
+    expect(first[0]?.slice(-6)).toBe('Rs 900');
+    expect(first[0]).not.toContain(' x ');
+  });
+
+  it('spans the name over item + price for bundle components', () => {
+    const [line] = formatItemLines(
+      {
+        name: '  Samsung Galaxy A15 128 GB',
+        qty: '2',
+        price: '',
+        amount: '',
+        spanPrice: true,
+      },
+      42,
+      'columns',
+    );
+    expect(line).toBe('  Samsung Galaxy A15 128 GB    2          ');
+    const laid = layOut(
+      [
+        {
+          t: 'item',
+          name: '  Galaxy A15',
+          qty: '2',
+          price: '',
+          amount: '',
+          spanPrice: true,
+        },
+      ],
+      { charsPerLine: 42, itemLayout: 'columns' },
+    );
+    const text = laid.find((command) => command.kind === 'text');
+    if (text?.kind !== 'text') throw new Error('no text line');
+    expect(text.cells).toEqual([
+      { text: '  Galaxy A15', span: 2 },
+      { text: '2', align: 'end' },
+      { text: '', align: 'end' },
+    ]);
   });
 
   it('keeps an Urdu quantity in the qty column when its graphemes fit', () => {
     // 4 graphemes / 8 code units; the old .length check stacked the line.
     const qty = 'بَبَبَ';
     const [line] = formatItemLines(
-      { name: 'Rice', qty, amount: 'Rs 5' },
+      { name: 'Rice', qty, price: '5', amount: 'Rs 5' },
       48,
       'columns',
     );
@@ -202,11 +261,12 @@ describe('item columns (06 §4.1)', () => {
     expect(line?.endsWith('Rs 5')).toBe(true);
   });
 
-  it('stacks instead of truncating a quantity or amount that does not fit', () => {
+  it('stacks instead of truncating a quantity, price or amount that does not fit', () => {
     const lines = formatItemLines(
       {
         name: 'Rice bag',
         qty: '12.345',
+        price: '1,00,000',
         amount: 'Rs 12,34,56,789.00',
         detail: 'Rs 1,00,000 each - less Rs 2,000',
       },
@@ -214,42 +274,48 @@ describe('item columns (06 §4.1)', () => {
       'columns',
     );
     expect(lines.join('\n')).toContain('12.345');
+    expect(lines.join('\n')).toContain('1,00,000');
     expect(lines.join('\n')).toContain('Rs 12,34,56,789.00');
-    expect(lines.join('\n')).toContain('Rs 1,00,000 each - less Rs 2,000');
+    expect(lines.join('\n')).not.toContain('Rs 1,00,000 each');
     for (const line of lines) expect(line.length).toBeLessThanOrEqual(48);
   });
 
-  it('does not repeat detail after the breakdown on overflow', () => {
+  it('never prints the qty x price detail line in columns mode', () => {
     const lines = formatItemLines(
       {
         name: 'Rice bag',
-        qty: '12.345',
-        amount: 'Rs 12,34,56,789.00',
-        breakdown: ' 12.345 x 1,000',
-        detail: 'Rs 1,000 each',
+        qty: '1',
+        price: '1,000',
+        amount: 'Rs 1,000',
+        breakdown: ' 1 x 1,000 -2,000',
+        detail: '1 x 1,000 -2,000',
       },
       48,
       'columns',
     );
-    expect(lines.join('\n')).toContain('12.345 x 1,000');
-    expect(lines.join('\n')).not.toContain('Rs 1,000 each');
+    expect(lines).toHaveLength(1);
+    expect(lines.join('\n')).toContain('1,000');
+    expect(lines.join('\n')).not.toContain('1 x');
   });
 
-  it('wraps a long name to at most 2 lines and adds the indented detail', () => {
+  it('wraps a long name to at most 2 lines without a detail line', () => {
     const lines = formatItemLines(
       {
         name: 'Samsung Galaxy A15 4/128 Blue with official warranty card and box',
         qty: '1',
+        price: '42,000',
         amount: 'Rs 40,000',
         detail: 'Rs 42,000 each - less Rs 2,000',
       },
       48,
       'columns',
     );
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('42,000');
+    expect(lines[0]?.endsWith('Rs 40,000')).toBe(true);
     expect(lines[1]?.endsWith('...')).toBe(true);
-    expect(lines[1]?.length).toBeLessThanOrEqual(28);
-    expect(lines[2]).toBe('    Rs 42,000 each - less Rs 2,000');
+    expect(lines[1]?.length).toBeLessThanOrEqual(23);
+    expect(lines.join('\n')).not.toContain('Rs 42,000 each');
   });
 
   it('truncates non-ASCII names and amounts without splitting surrogates', () => {
@@ -257,6 +323,7 @@ describe('item columns (06 §4.1)', () => {
       {
         name: `${'😀'.repeat(40)}`,
         qty: '1',
+        price: '5',
         amount: 'Rs 5',
       },
       24,
@@ -268,7 +335,7 @@ describe('item columns (06 §4.1)', () => {
     }
     expect(lines.some((line) => line.endsWith('...'))).toBe(true);
     const header = formatColumnHeader(
-      { item: 'آئٹم', qty: '😀'.repeat(10), amount: 'رقم' },
+      { item: 'آئٹم', qty: '😀'.repeat(10), price: 'قیمت', amount: 'رقم' },
       24,
     );
     expect(header.isWellFormed()).toBe(true);
@@ -293,6 +360,12 @@ describe('item columns (06 §4.1)', () => {
   it('chooses stacked below 40 columns and always on 44/58 mm', () => {
     expect(itemLayoutFor(32, 80)).toBe('stacked');
     expect(itemLayoutFor(42, 80)).toBe('columns');
+    expect(columnWidths(42)).toEqual({
+      name: 17,
+      qty: 5,
+      price: 10,
+      amount: 10,
+    });
     expect(itemLayoutFor(48, 58)).toBe('stacked');
     expect(
       resolvePaper({ paperMm: 80, charsPerLine: 42, dots: 512 }),
@@ -302,6 +375,18 @@ describe('item columns (06 §4.1)', () => {
       bytesPerRow: 64,
       itemLayout: 'columns',
     });
+  });
+
+  it('enlarges the thermal body font on 80 mm / 42+ column profiles', () => {
+    expect(receiptFontWidthFactor(32)).toBe(0.75);
+    expect(receiptFontWidthFactor(40)).toBe(0.75);
+    expect(receiptFontWidthFactor(41)).toBe(0.75);
+    expect(receiptFontWidthFactor(42)).toBe(0.6);
+    expect(receiptFontWidthFactor(48)).toBe(0.6);
+    expect(receiptFontWidthFactor(69)).toBe(0.6);
+    expect(receiptFontScale(32)).toBe(1);
+    expect(receiptFontScale(42)).toBeCloseTo(1.25, 5);
+    expect(receiptFontScale(48)).toBeCloseTo(1.25, 5);
   });
 });
 
@@ -321,8 +406,8 @@ describe('every supported width', () => {
           t: 'item',
           name: 'A very long product name that wraps',
           qty: '12.5',
+          price: '987.65',
           amount: 'Rs 12,345.50',
-          detail: 'Rs 987.65 each',
         },
         { t: 'text', text: paperRuler(w) },
       ],
