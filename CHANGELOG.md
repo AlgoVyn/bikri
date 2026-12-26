@@ -2,6 +2,13 @@
 
 All notable changes to Bikri. The version is the deployed `APP_VERSION`; migrations are listed separately.
 
+## [1.2.69] — 2026-12-26
+
+### Print agent 0.1.15
+- **Idempotent completed-job retention:** publishes `print-agent-v0.1.15` with the agent fix from v1.2.59: completed job ids remain remembered for the 24-hour retry window after the 100-job diagnostics cap evicts their detailed record, so a delayed retry with the same id does not reprint; failed or cancelled jobs still retry with the same id.
+- **Download links:** `AGENT_RELEASE_TAG`, the Inno Setup/build fallbacks, docs and wizard download links move to `0.1.15`. Protocol 1 and the `AGENT_MIN_VERSION` 0.1.9 / `AGENT_A4_MIN_VERSION` 0.1.12 minimums are unchanged.
+- No database migration or schema/API/sync/money change; schema version stays 12.
+
 ## [1.2.68] — 2026-12-25
 
 ### Fresh stylesheet URL for stale cached CSS
