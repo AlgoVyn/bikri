@@ -19,7 +19,7 @@ Bikri is an open-source, offline-first point-of-sale PWA. It runs many independe
 - **Stock and suppliers** — deliveries, supplier returns and ledger, stock adjustments, weighted-average cost and Code 128 labels.
 - **Day close and reports** — cash-drawer reconciliation and CSV/PDF exports.
 - **Three languages** — English, Urdu and Roman Urdu, with a full right-to-left layout.
-- **Printer-agnostic** — WebUSB, Web Serial or browser print; 58 mm and 80 mm.
+- **Printer-agnostic** — WebUSB, Web Serial, browser print or the local Bikri Print Agent; 58 mm and 80 mm thermal receipts plus A4 invoices and statements.
 
 ## Stack
 

@@ -45,7 +45,7 @@ function assertSize(width: number, height: number): void {
 
 /** Blend over white, then return 0–255 luminance. */
 function blendedLuma(r: number, g: number, b: number, a: number): number {
-  const y = 0.299 * r + 0.587 * g + 0.114 * b;
+  const y = (299 * r + 587 * g + 114 * b) / 1000;
   if (a >= 255) {
     return y;
   }
@@ -167,7 +167,7 @@ function packOpaqueGrayRgba(
         return null;
       }
       // Every pixel reached here is opaque gray, so the luma is exactly `r`.
-      const black = r <= BLACK_BELOW;
+      const black = r < BLACK_BELOW;
       if (black) {
         data[byteIndex] = (data[byteIndex] ?? 0) | (1 << (7 - (x & 7)));
       }

@@ -11,6 +11,11 @@ import { type BikriDb, LOCAL_ONLY_TABLES } from '@bikri/db';
 import { TABLE_COLUMNS } from '@bikri/db/tables';
 import type { Table } from 'dexie';
 import {
+  ARCHIVE_REFERENCES,
+  restockParent,
+  validArchiveRow,
+} from '../lib/archiveReferences.ts';
+import {
   ExportStream,
   exportCsvHeader,
   exportCsvRows,
@@ -44,107 +49,8 @@ export const SHOP_EXPORT_TABLES = SYNC_EXPORT_ORDER.filter(
   (table) => !localOnly.has(table),
 );
 
-/** Composite foreign keys checked against the candidate rows before returning a backup. */
-const EXPORT_REFERENCES: Readonly<
-  Record<string, readonly (readonly [string, string])[]>
-> = {
-  products: [['category_id', 'categories']],
-  bundle_items: [
-    ['bundle_id', 'products'],
-    ['component_product_id', 'products'],
-  ],
-  product_barcodes: [['product_id', 'products']],
-  promises: [['customer_id', 'customers']],
-  sales: [
-    ['branch_id', 'branches'],
-    ['staff_id', 'staff'],
-    ['customer_id', 'customers'],
-    ['replaces_sale_id', 'sales'],
-  ],
-  quotations: [
-    ['branch_id', 'branches'],
-    ['staff_id', 'staff'],
-    ['customer_id', 'customers'],
-    ['converted_sale_id', 'sales'],
-  ],
-  quotation_lines: [
-    ['quote_id', 'quotations'],
-    ['product_id', 'products'],
-  ],
-  sale_lines: [
-    ['sale_id', 'sales'],
-    ['product_id', 'products'],
-  ],
-  refunds: [
-    ['sale_id', 'sales'],
-    ['branch_id', 'branches'],
-    ['staff_id', 'staff'],
-  ],
-  refund_lines: [
-    ['refund_id', 'refunds'],
-    ['sale_line_id', 'sale_lines'],
-  ],
-  sale_voids: [
-    ['sale_id', 'sales'],
-    ['replacement_sale_id', 'sales'],
-    ['branch_id', 'branches'],
-    ['staff_id', 'staff'],
-  ],
-  purchases: [
-    ['supplier_id', 'suppliers'],
-    ['branch_id', 'branches'],
-    ['staff_id', 'staff'],
-  ],
-  purchase_lines: [
-    ['purchase_id', 'purchases'],
-    ['product_id', 'products'],
-  ],
-  supplier_returns: [
-    ['purchase_id', 'purchases'],
-    ['supplier_id', 'suppliers'],
-    ['branch_id', 'branches'],
-    ['staff_id', 'staff'],
-  ],
-  supplier_return_lines: [
-    ['return_id', 'supplier_returns'],
-    ['product_id', 'products'],
-    ['purchase_line_id', 'purchase_lines'],
-  ],
-  payments: [
-    ['sale_id', 'sales'],
-    ['refund_id', 'refunds'],
-    ['purchase_id', 'purchases'],
-    ['supplier_return_id', 'supplier_returns'],
-    ['branch_id', 'branches'],
-    ['staff_id', 'staff'],
-  ],
-  ledger_entries: [
-    ['branch_id', 'branches'],
-    ['staff_id', 'staff'],
-  ],
-  stock_movements: [
-    ['product_id', 'products'],
-    ['branch_id', 'branches'],
-    ['staff_id', 'staff'],
-  ],
-  expenses: [
-    ['category_id', 'expense_categories'],
-    ['branch_id', 'branches'],
-    ['staff_id', 'staff'],
-    ['reverses_id', 'expenses'],
-  ],
-  cash_moves: [
-    ['branch_id', 'branches'],
-    ['staff_id', 'staff'],
-  ],
-  day_closes: [
-    ['branch_id', 'branches'],
-    ['staff_id', 'staff'],
-  ],
-};
-
-const REFERENCED_TABLES = new Set<string>();
-for (const refs of Object.values(EXPORT_REFERENCES)) {
+const REFERENCED_TABLES = new Set<string>(['refunds', 'sale_voids']);
+for (const refs of Object.values(ARCHIVE_REFERENCES)) {
   for (const [, parent] of refs) REFERENCED_TABLES.add(parent);
 }
 
@@ -220,7 +126,8 @@ function rowSignature(row: Record<string, unknown>): string {
 /** All of this shop's synced tables as a `bikri-export` v2 zip (09 §3.3). */
 async function buildShopExportOnce(
   db: BikriDb,
-  now: number,
+  exportedAt: number,
+  cutoff: number,
   options: {
     onProgress?: (progress: ShopExportProgress) => void;
     masterDigests?: Map<string, string>;
@@ -228,6 +135,9 @@ async function buildShopExportOnce(
 ): Promise<{ exported: ShopExport; complete: boolean; maxCreatedAt: number }> {
   let maxCreatedAt = 0;
   let complete = true;
+  const saleStatuses = new Map<string, string>();
+  const voidedSales = new Set<string>();
+  const refundedSales = new Set<string>();
   const idsByTable = new Map<string, Set<string>>();
   const pendingChildren = new Map<string, Set<string>>();
   const deferredRefs: { table: string; value: string }[] = [];
@@ -242,7 +152,7 @@ async function buildShopExportOnce(
   const manifest: ShopExportManifest = {
     format: 'bikri-export',
     version: 2,
-    exported_at: now,
+    exported_at: exportedAt,
     app_version: APP_VERSION,
     tenant: {
       id: tenant?.id ?? db.tenantId,
@@ -250,7 +160,7 @@ async function buildShopExportOnce(
     },
     tables: {},
   };
-  const writer = new ZipStoreWriter(now);
+  const writer = new ZipStoreWriter(exportedAt);
   for (const [index, name] of SHOP_EXPORT_TABLES.entries()) {
     const table = db.table(name) as Table<Record<string, unknown>, string>;
     const hidden = new Set([
@@ -281,7 +191,7 @@ async function buildShopExportOnce(
       // table and its children, so a restore never gets an orphan line.
       const clean: Record<string, unknown>[] = [];
       for (const row of page) {
-        if (typeof row.created_at === 'number' && row.created_at > now) {
+        if (typeof row.created_at === 'number' && row.created_at > cutoff) {
           if (row.created_at > maxCreatedAt) maxCreatedAt = row.created_at;
           continue;
         }
@@ -301,7 +211,7 @@ async function buildShopExportOnce(
         // fail the composite FK.
         if (name === 'quotations') {
           const convertedAt = Number(copy.converted_at ?? 0);
-          if (convertedAt > now) {
+          if (convertedAt > cutoff) {
             copy.status = 'open';
             copy.converted_sale_id = null;
             copy.converted_at = null;
@@ -329,10 +239,22 @@ async function buildShopExportOnce(
             return ids;
           })()
         : null;
-      const refs = EXPORT_REFERENCES[name] ?? [];
+      const refs = ARCHIVE_REFERENCES[name] ?? [];
       const childLinks = CHILD_LINKS[name] ?? [];
       for (const row of clean) {
         const id = String(row.id ?? '');
+        if (!validArchiveRow(name, row)) complete = false;
+        if (name === 'stock_movements') {
+          const parent = restockParent(row);
+          if (parent && !idsByTable.get(parent)?.has(String(row.ref_id)))
+            complete = false;
+        }
+        if (name === 'sales' && id !== '')
+          saleStatuses.set(id, String(row.status ?? ''));
+        if (name === 'sale_voids' && typeof row.sale_id === 'string')
+          voidedSales.add(row.sale_id);
+        if (name === 'refunds' && typeof row.sale_id === 'string')
+          refundedSales.add(row.sale_id);
         if (id !== '') {
           tableIds?.add(id);
           pending?.add(id);
@@ -388,10 +310,18 @@ async function buildShopExportOnce(
   for (const ids of pendingChildren.values()) {
     if (ids.size > 0) complete = false;
   }
+  for (const [saleId, status] of saleStatuses) {
+    if (status === 'void' && !voidedSales.has(saleId)) complete = false;
+    if (
+      (status === 'refunded' || status === 'part_refunded') &&
+      !refundedSales.has(saleId)
+    )
+      complete = false;
+  }
   return {
     exported: {
       blob: writer.finish(),
-      filename: shopExportFilename(displayName, now, timeZone),
+      filename: shopExportFilename(displayName, exportedAt, timeZone),
       manifest,
     },
     complete,
@@ -472,20 +402,26 @@ export async function buildShopExport(
     onProgress?: (progress: ShopExportProgress) => void;
   } = {},
 ): Promise<ShopExport> {
-  let cutoff = options.now ?? Date.now();
+  // Restore recovery must start at the real snapshot time, even if we widen
+  // the inclusion cutoff to cover rows from a till with a fast clock.
+  const exportedAt = options.now ?? Date.now();
+  let cutoff = exportedAt;
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const masterDigests = new Map<string, string>();
     const revisionBefore = await readDataRevision(db);
-    const built = await buildShopExportOnce(db, cutoff, {
+    const built = await buildShopExportOnce(db, exportedAt, cutoff, {
       ...options,
       masterDigests,
     });
     const revisionAfter = await readDataRevision(db);
     const changedAt = await concurrentMasterEdit(db, cutoff, masterDigests);
     const revisionChanged = revisionBefore !== revisionAfter;
-    if (!revisionChanged && changedAt === null && built.complete)
-      return built.exported;
-    if (
+    // A row already stored with a future timestamp (clock-skewed till) must be included
+    // whole instead of staying silently sliced out by `created_at <= now`. Retry with
+    // the cutoff advanced even when every child/reference check passed.
+    if (!revisionChanged && changedAt === null && built.complete) {
+      if (built.maxCreatedAt <= cutoff) return built.exported;
+    } else if (
       !built.complete &&
       !revisionChanged &&
       changedAt === null &&
@@ -503,8 +439,10 @@ export async function buildShopExport(
     // child instead of slicing a document.
     let next = cutoff;
     if (changedAt !== null) next = Math.max(next + 1, changedAt);
-    if (!built.complete && built.maxCreatedAt > cutoff)
-      next = Math.max(next, built.maxCreatedAt);
+    // Rows already stored with a future timestamp (clock-skewed till) must be included
+    // whole on the next attempt instead of staying silently sliced out by
+    // `created_at <= cutoff`.
+    if (built.maxCreatedAt > cutoff) next = Math.max(next, built.maxCreatedAt);
     cutoff = next;
   }
   throw new Error('shop changed during export');

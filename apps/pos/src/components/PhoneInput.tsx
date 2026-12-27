@@ -13,6 +13,7 @@ export function PhoneInput({
   testId,
   showWhatsApp = true,
   required = false,
+  disabled = false,
   onValidityChange,
   onBlur,
 }: {
@@ -27,6 +28,7 @@ export function PhoneInput({
   showWhatsApp?: boolean;
   /** Visible required mark next to the label. */
   required?: boolean;
+  disabled?: boolean;
   /** Lets a form block Save while the typed number cannot be parsed (UI-M6). */
   onValidityChange?: (valid: boolean) => void;
   /** Called after the field loses focus (e.g. to flush an auto-save). */
@@ -65,6 +67,7 @@ export function PhoneInput({
         dir="ltr"
         className={`${fieldClass} font-sans tabular-nums`}
         value={shown}
+        disabled={disabled}
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? errorId : undefined}
         onFocus={() => {

@@ -7,6 +7,7 @@ import type {
   HourlyPoint,
   PaymentMix,
 } from '../data/reportBundle.ts';
+import { paymentLabelKey } from '../lib/i18nKeys.ts';
 import { shortDate } from '../lib/reportFormat.ts';
 
 const COLORS: Record<keyof PaymentMix, string> = {
@@ -250,7 +251,7 @@ export function PaymentMixBar({ mix, t }: { mix: PaymentMix; t: TFunction }) {
   const label = shown
     .map(
       (method) =>
-        `${t(`payment.${method}`)} ${Math.round((Math.max(0, mix[method]) / (total || 1)) * 100)}%`,
+        `${t(paymentLabelKey(method))} ${Math.round((Math.max(0, mix[method]) / (total || 1)) * 100)}%`,
     )
     .join(', ');
   return (
@@ -288,7 +289,7 @@ export function PaymentMixBar({ mix, t }: { mix: PaymentMix; t: TFunction }) {
                 style={{ background: COLORS[method] }}
               />
               <span className="me-auto min-w-0 truncate">
-                {t(`payment.${method}`)}
+                {t(paymentLabelKey(method))}
               </span>
               <bdi dir="ltr" className="shrink-0 tabular-nums text-text-muted">
                 {share}%

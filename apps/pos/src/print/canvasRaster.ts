@@ -1,22 +1,15 @@
 /** Browser text rasteriser for thermal receipt lines (06 §6). */
 import {
+  isolateLtrRuns,
   PROPORTIONAL_DOUBLE_HEIGHT_SCALE,
   type RasterRenderer,
   type RasterSource,
   RECEIPT_LINE_HEIGHT,
   RECEIPT_RTL_LINE_HEIGHT,
   type RenderLineOptions,
-  receiptFontScale,
   receiptFontWidthFactor,
 } from '@bikri/printer';
 import { cellBoxes } from './cellLayout.ts';
-
-const PX: Record<RenderLineOptions['size'], number> = {
-  small: 17,
-  normal: 24,
-  'double-height': 24 * PROPORTIONAL_DOUBLE_HEIGHT_SCALE,
-  double: 48,
-};
 
 /** Canvas silently falls back if the font is not loaded; the thermal path must await these. */
 export async function prepareRasterFonts(
@@ -65,18 +58,20 @@ export function createCanvasRasterRenderer(
           : o.size === 'double'
             ? columns * 2
             : columns);
-      const fontScale = receiptFontScale(profileColumns);
-      const px = o.rtl
-        ? Math.max(8, Math.round(PX[o.size] * fontScale))
-        : Math.max(
-            8,
-            Math.floor(
-              (o.dots / (columns * receiptFontWidthFactor(profileColumns))) *
-                sizeScale,
-            ),
-          );
+      // Latin and Urdu share receiptImage.ts's proportional body scale
+      // (dots / (columns × glyph width factor)), so 44/58/80 mm stay consistent.
+      const bodyPx = Math.max(
+        8,
+        Math.floor(
+          (o.dots / (columns * receiptFontWidthFactor(profileColumns))) *
+            sizeScale,
+        ),
+      );
+      const latinPx = bodyPx;
+      const urduPx = bodyPx;
       const height = Math.ceil(
-        px * (o.rtl ? RECEIPT_RTL_LINE_HEIGHT : RECEIPT_LINE_HEIGHT),
+        (o.rtl ? urduPx : latinPx) *
+          (o.rtl ? RECEIPT_RTL_LINE_HEIGHT : RECEIPT_LINE_HEIGHT),
       );
       const key = `${o.dots}x${height}`;
       let surface = surfaces.get(key);
@@ -104,14 +99,16 @@ export function createCanvasRasterRenderer(
         maxWidth: number,
       ): void => {
         ctx.save();
-        ctx.font = `${o.bold ? 700 : cellRtl ? 400 : 500} ${px}px ${
+        ctx.font = `${o.bold ? 700 : cellRtl ? 400 : 500} ${
+          cellRtl ? urduPx : latinPx
+        }px ${
           cellRtl
             ? "'Noto Naskh Arabic UI', serif"
             : "'Inter', ui-sans-serif, system-ui, sans-serif"
         }`;
         ctx.direction = cellRtl ? 'rtl' : 'ltr';
         ctx.textAlign = cellAlign;
-        ctx.fillText(value, cellX, height / 2, maxWidth);
+        ctx.fillText(isolateLtrRuns(value), cellX, height / 2, maxWidth);
         ctx.restore();
       };
       if (o.cells !== undefined && o.cells.length > 0) {
@@ -122,7 +119,9 @@ export function createCanvasRasterRenderer(
           drawCell(cell.text, cell.x, cell.align, cell.rtl, cell.maxWidth);
         }
       } else {
-        ctx.font = `${o.bold ? 700 : o.rtl ? 400 : 500} ${px}px ${
+        ctx.font = `${o.bold ? 700 : o.rtl ? 400 : 500} ${
+          o.rtl ? urduPx : latinPx
+        }px ${
           o.rtl
             ? "'Noto Naskh Arabic UI', serif"
             : "'Inter', ui-sans-serif, system-ui, sans-serif"
@@ -134,7 +133,7 @@ export function createCanvasRasterRenderer(
           align === 'center' ? o.dots / 2 : align === 'right' ? o.dots : 0;
         // Keep deliberate leading spaces (bundle component indentation); maxWidth
         // condenses a too-wide Urdu line instead of clipping it.
-        ctx.fillText(text, x, height / 2, Math.max(1, o.dots));
+        ctx.fillText(isolateLtrRuns(text), x, height / 2, Math.max(1, o.dots));
       }
       const data = ctx.getImageData(0, 0, o.dots, height).data;
       return { width: o.dots, height, data, format: 'rgba' };

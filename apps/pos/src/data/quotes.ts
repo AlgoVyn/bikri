@@ -47,7 +47,8 @@ export type QuoteErrorCode =
   | 'bundle_changed'
   | 'read_only'
   | 'changed'
-  | 'stale';
+  | 'stale'
+  | 'customer';
 
 export class QuoteError extends Error {
   readonly code: QuoteErrorCode;
@@ -215,10 +216,9 @@ export async function saveQuote(
     throw new QuoteError('validity');
 
   const totals = cartTotals(cart, money);
-  const customer = cart.customer_id
-    ? await db.customers.get(cart.customer_id)
-    : undefined;
   const quoteId = existingId ?? newId(now);
+  let customerName = '';
+  let customerPhone = '';
 
   let created = false;
   const quote = await writeAction(
@@ -239,6 +239,27 @@ export async function saveQuote(
         if (!current || String(current.status) !== 'open')
           throw new QuoteError('terminal');
         currentQuote = current;
+      }
+      const customerId = cart.customer_id ?? null;
+      const customerChanged = existing
+        ? String(existing.customer_id ?? '') !== String(customerId ?? '')
+        : customerId !== null;
+      let customer: SyncedRow | undefined;
+      if (customerId) {
+        customer = await w
+          .table<SyncedRow, string>('customers')
+          .get(customerId);
+        if (customerChanged && (!customer || Boolean(customer.deleted_at)))
+          throw new QuoteError('customer');
+        if (customer) {
+          customerName = String(customer.name ?? '');
+          customerPhone = String(customer.phone ?? '');
+        } else if (existing) {
+          // The customer was deleted on another till and this edit does not change the
+          // reference; keep the existing document snapshot instead of clearing it.
+          customerName = String(existing.customer_name ?? '');
+          customerPhone = String(existing.customer_phone ?? '');
+        }
       }
       const kv = w.table<{ key: string; value: unknown }>('kv');
       const allExistingLines = existing
@@ -324,8 +345,8 @@ export async function saveQuote(
         device_id: existing ? String(existing.device_id) : device.id,
         staff_id: existing ? String(existing.staff_id) : input.staffId,
         customer_id: cart.customer_id ?? null,
-        customer_name: customer ? String(customer.name) : '',
-        customer_phone: customer ? String(customer.phone ?? '') : '',
+        customer_name: customerName,
+        customer_phone: customerPhone,
         business_date: businessDateValue,
         valid_until: input.validUntil,
         status: 'open',
@@ -427,6 +448,7 @@ export async function saveQuote(
         'quotations',
         'quotation_lines',
         'audit_log',
+        'customers',
       ],
       changedTables: ['quotations', 'quotation_lines', 'audit_log', 'carts'],
     },

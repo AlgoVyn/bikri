@@ -131,6 +131,7 @@ export async function printBlocks(
   // A4 documents use the browser/OS print dialog, not the ESC/POS queue.
   if (printer.kind === 'a4') throw new PrintError('UNSUPPORTED');
   const paper = receiptPaper(printer);
+  const logoMaxHeight = options.logoMaxHeight ?? 80;
   // A drawer kick is 5 bytes and needs no logo, shop read or font load.
   const drawerOnly = blocks.every((block) => block.t === 'drawer');
   const storedLogo = drawerOnly ? null : await readLogo(db);
@@ -146,7 +147,7 @@ export async function printBlocks(
               paper.dots * Math.min(1, Math.max(0.1, options.logoWidthPct)),
             ),
           ),
-          options.logoMaxHeight ?? 80,
+          logoMaxHeight,
         )
       : storedLogo;
   if (printer.transport === 'agent' && printer.agent?.mode === 'driver') {
@@ -187,8 +188,8 @@ export async function printBlocks(
   if (printer.transport === 'agent' && printer.agent?.mode !== 'raw')
     throw new PrintError('NO_PRINTER');
   if (printer.transport === 'system') {
-    // The HTML renderer only sets max-width; pre-scale so the system dialog
-    // gets the same height cap (and the same 40% default width) as ESC/POS.
+    // Pre-scale to the thermal dot cap and also pass logoMaxHeightMm so the HTML
+    // renderer gets the same physical width and height cap as ESC/POS.
     const systemLogo =
       logo && printer.print_logo !== false
         ? scaleToFitColor(
@@ -200,15 +201,17 @@ export async function printBlocks(
                   Math.min(1, Math.max(0.1, options.logoWidthPct ?? 0.4)),
               ),
             ),
-            options.logoMaxHeight ?? 80,
+            logoMaxHeight,
           )
         : null;
+    const printableMm = paper.printMm === 58 ? 48 : 72;
     const html = renderReceiptHtml(blocks, {
       widthMm: paper.printMm,
       charsPerLine: paper.charsPerLine,
       itemLayout: paper.itemLayout,
       logoUrl: systemLogo ? (deps.logoUrl?.(systemLogo) ?? null) : null,
       logoWidthPct: options.logoWidthPct,
+      logoMaxHeightMm: (logoMaxHeight / paper.dots) * printableMm,
     });
     const system = deps.system ?? printHtmlViaSystem;
     for (let i = 0; i < copies; i += 1) {
@@ -353,7 +356,9 @@ export async function printA4PagesWithAgent(
   if (options.agentHealth !== undefined) {
     supportsMultiPage = options.agentHealth.multiPage === true;
   } else if (remainingCount > 1) {
-    const health = await client.health(config.url).catch(() => null);
+    const health = await client
+      .health(config.url, options.signal)
+      .catch(() => null);
     supportsMultiPage = health?.multiPage === true;
   }
 
@@ -376,6 +381,7 @@ export async function printA4PagesWithAgent(
         },
         deps,
         options.jobId ? `${options.jobId}-p${index + 1}` : undefined,
+        options.signal,
       );
       options.onPage?.(index);
     }
@@ -420,6 +426,7 @@ export async function printA4PagesWithAgent(
       payload,
       deps,
       options.jobId ? `${options.jobId}${jobSuffix}` : undefined,
+      options.signal,
     );
     for (let idx = batchStart; idx < batchStart + batch.length; idx += 1) {
       options.onPage?.(idx);
@@ -450,9 +457,22 @@ export async function printA4PagesWithAgent(
 
 type AgentPayload = Omit<AgentPrintRequest, 'jobId' | 'printer'>;
 
-const sleep = (ms: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(printAbortError());
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      reject(printAbortError());
+    };
+    timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
 
 /** Raster text only when the transport can carry the larger payload promptly. */
@@ -496,6 +516,7 @@ async function sendAgentJob(
   payload: AgentPayload,
   deps: PrintDeps,
   jobId?: string,
+  signal?: AbortSignal,
 ): Promise<void> {
   const config = printer.agent;
   if (!config) throw new PrintError('NO_PRINTER');
@@ -505,10 +526,12 @@ async function sendAgentJob(
     jobId: jobId ?? newId(),
     printer: config.printerName,
   };
+  if (signal?.aborted) throw printAbortError();
   let job: AgentJob;
   try {
-    job = await client.print(config.url, config.token, request);
+    job = await client.print(config.url, config.token, request, signal);
   } catch (err) {
+    if (signal?.aborted) throw printAbortError();
     throw mapAgentError(err);
   }
   const deadline = Date.now() + (deps.timeoutMs ?? 30_000);
@@ -518,12 +541,15 @@ async function sendAgentJob(
     job.status !== 'failed' &&
     job.status !== 'canceled'
   ) {
+    if (signal?.aborted) throw printAbortError();
     if (Date.now() >= deadline) throw new PrintError('TIMEOUT');
-    await sleep(wait);
+    await sleep(wait, signal);
     wait = Math.min(wait * 2, 2_000);
+    if (signal?.aborted) throw printAbortError();
     try {
-      job = await client.job(config.url, config.token, job.jobId);
+      job = await client.job(config.url, config.token, job.jobId, signal);
     } catch (err) {
+      if (signal?.aborted) throw printAbortError();
       throw mapAgentError(err);
     }
   }

@@ -40,6 +40,7 @@ import { useBusinessDates } from '../data/useBusinessDates.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { onLocalWrite } from '../data/write.ts';
 import { formatBusinessDate, formatTimestamp } from '../lib/date';
+import { paymentLabelKey } from '../lib/i18nKeys.ts';
 import { qtyText } from '../lib/reportFormat.ts';
 import { NAV } from '../shell/nav.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
@@ -1135,7 +1136,7 @@ function RecentBillsCard({
                       key={m}
                       className="rounded-full bg-surface-2 px-2 py-0.5"
                     >
-                      {t(`payment.${m}`)}
+                      {t(paymentLabelKey(m))}
                     </span>
                   ))}
                 </span>

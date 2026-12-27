@@ -332,11 +332,15 @@ export function encodeEscPos(
   if (leftMarginDots > 0xffff) {
     throw new Error('leftMarginDots must fit in two bytes');
   }
+  const raster = options.raster !== false;
+  const rasterText = options.rasterText !== false;
   const commands = layOut(blocks, {
     charsPerLine: options.charsPerLine,
     itemLayout:
       options.itemLayout ?? (options.charsPerLine < 40 ? 'stacked' : 'columns'),
-    proportional: (options.language ?? 'en') === 'ur',
+    // Urdu is always raster; rasterised Latin text uses the same proportional
+    // layout as the preview/driver mode. Monospace text mode keeps fixed columns.
+    proportional: (options.language ?? 'en') === 'ur' || (raster && rasterText),
   });
   return encodeCommands(commands, {
     dots: options.dots,
@@ -346,8 +350,8 @@ export function encodeEscPos(
     cut: options.cut ?? 'partial',
     pin,
     imageMode: (options.language ?? 'en') === 'ur',
-    raster: options.raster !== false,
-    rasterText: options.rasterText !== false,
+    raster,
+    rasterText,
     moduleSize: options.qrModuleSize ?? qrModuleSizeFor(options.dots),
     renderer: options.renderer,
     logo: options.logo ?? null,

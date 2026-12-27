@@ -134,7 +134,7 @@ For one bundle, let:
 
 1. Weight each component by `w_i = q_i × c_i`. If all `w_i` are zero, use `q_i × p_i`; if those are zero too, use `q_i`.
 2. `A = allocate(R, w)` — the same largest-remainder function as §1, ties to the lower line index. `A_i` is the line's net revenue.
-3. **Cost floor.** If `R ≥ ΣC_i`, move paisa one at a time from the line with the largest surplus `A_j − C_j` to any line with `A_i < C_i`, until every line is at or above its cost (ties lower index). This prevents a profitable bundle from showing a false "Below cost" because of rounding. If `R < ΣC_i`, leave the split unchanged; the bundle is genuinely below cost.
+3. **Cost floor.** If `R ≥ ΣC_i`, walk the lines in index order; while a line is below its cost (`A_i < C_i`), move `min(gap, largest surplus)` paisa from the line with the largest surplus `A_j − C_j` (ties lower index) to that line, repeating until every line is at or above its cost. This is the bulk-transfer `coverCosts()` algorithm and produces the same total floor property without a per-paisa loop. It prevents a profitable bundle from showing a false "Below cost" because of rounding. If `R < ΣC_i`, leave the split unchanged; the bundle is genuinely below cost.
 4. For each line:
    - `net_i = A_i`
    - `unit_price_i = ceil(A_i × 1000 / Q_i)`
@@ -306,7 +306,7 @@ expected_cash = opening_cash + cash_sales + udhaar_cash_in + pay_ins + supplier_
 difference    = counted_cash − expected_cash      (0 → "Drawer is correct", < 0 → "Short", > 0 → "Over")
 ```
 
-Note `cash_sales` uses the applied amount (tendered − change), so change handed back is never counted.
+Note `cash_sales` uses the applied amount (tendered − change), so change handed back is never counted. The informational `card_total`/`bank_total`/`udhaar_given` snapshot nets void payouts and refunds on the period's recording device; `udhaar_given` counts every credit grant on the selling device and subtracts each refund or void on the device and in the period that recorded the reversal. A later void leaves the original grant in its original period.
 
 | ID | opening | sales | udhaar in | supplier in | refunds | expenses | supplier out | expected | counted | difference |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|

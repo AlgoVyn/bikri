@@ -27,6 +27,7 @@ Every device-authenticated endpoint acts on **the caller's tenant only** (from t
 | POST | `/shop/owner-signin/start`, `/shop/owner-signin/verify` | admin device + owner PIN (no session yet) | Email a one-time code to the shop's owner email; exchange it for an owner session ([05 §3.2](05-auth-and-roles.md#32-owner-email-sign-in-d-082)) |
 | POST | `/shop/export` | admin device + owner | Start the owner's server export and claim the daily slot ([13 §7.3](13-multi-tenancy.md#73-per-tenant-export-and-restore)) |
 | GET | `/shop/export` | admin device + signed `export_id` | Page an already-started export (`export_id` required); the token replaces the per-page owner-session check |
+| POST | `/shop/export/restart` | admin device + signed previous `export_id` (no page token) | Restart a stale export with a fresh cutoff, bounded to three restarts per session ([13 §7.3](13-multi-tenancy.md#73-per-tenant-export-and-restore)) |
 | POST | `/shop/support-access/end` | admin device + owner PIN (no session needed) | End the operator's support access now ([13 §7.5](13-multi-tenancy.md#75-operator-support-access-d-084)) |
 | GET | `/admin/session` | Access | Who is signed in to the operator console |
 | GET | `/admin/shop-requests` | Access | List public shop requests (status/search) |
@@ -63,7 +64,7 @@ Every device-authenticated endpoint acts on **the caller's tenant only** (from t
 - **Auth header (device):** `Authorization: Bearer <device_token>` where the token is 43 base64url chars (32 random bytes).
 - **Auth (shop admin):** device token of an admin device plus `X-Bikri-Staff: <owner staff id>` ([05 §3](05-auth-and-roles.md#3-shop-admin-on-admin-devices)) plus `X-Bikri-Owner-Session: <token>` from the owner email sign-in ([05 §3.2](05-auth-and-roles.md#32-owner-email-sign-in-d-082)), except where the table above says otherwise.
 - **Auth (operator):** Cloudflare Access adds `Cf-Access-Jwt-Assertion`; the Worker verifies it ([05 §3.1](05-auth-and-roles.md#31-platform-operator-via-cloudflare-access)).
-- **Version headers:** the till sends `X-Bikri-App: 1.2.26` and `X-Bikri-Schema: 11` on every request.
+- **Version headers:** the till sends `X-Bikri-App: 1.2.72` and `X-Bikri-Schema: 12` on every request.
 - **Times** are epoch ms. **Money** is paisa integers.
 - **Error shape** (all non-2xx):
 
@@ -86,6 +87,7 @@ Every device-authenticated endpoint acts on **the caller's tenant only** (from t
 | 400/409 | `CONSTRAINT_FAILED` | A row violates the schema, a server document check or a trigger (also returned per op in a push) |
 | 409 | `SCHEMA_OUTDATED` | Client schema version < `MIN_CLIENT_SCHEMA` |
 | 409 | `CONFLICT` | The row/device/request changed elsewhere (optimistic guard or duplicate state) |
+| 409 | `EXPORT_CHANGED` | An export page's `snapshot_seq` is behind the tenant's latest non-audit `change_log` sequence; restart the export for a fresh snapshot |
 | 409 | `PENDING_OPS` | A device with unsynced ops cannot move branch |
 | 409 | `SLUG_TAKEN` / `NOT_IN_MAINTENANCE` / `LAST_ADMIN_DEVICE` / `BAD_STATUS_CHANGE` / `EMAIL_NOT_VERIFIED` | Operator and shop-admin endpoints (§3.7, §3.8); a shop request cannot be approved before its email is verified |
 | 502 | `APPROVAL_FAILED` | A shop request approval failed after the tenant was created; retry after resolving the request |
@@ -110,13 +112,13 @@ Per-op errors inside a push response use `error_code`: `CONSTRAINT_FAILED`, `UNI
 
 ### 3.1 `GET /api/health`
 ```json
-200 { "ok": true, "app_version": "1.2.26", "schema_version": 11, "min_client_schema": 1, "db": "ok", "time": 1793050000000 }
+200 { "ok": true, "app_version": "1.2.72", "schema_version": 12, "min_client_schema": 1, "db": "ok", "time": 1793050000000 }
 ```
 
 ### 3.2 `POST /api/devices/enrol`
 Request:
 ```json
-{ "code": "K7Q2-M9XD", "user_agent": "Mozilla/5.0 ...", "app_version": "1.2.26", "device_name": "Counter 2" }
+{ "code": "K7Q2-M9XD", "user_agent": "Mozilla/5.0 ...", "app_version": "1.2.72", "device_name": "Counter 2" }
 ```
 `device_name` is optional (≤ 40); without it the device gets the name on the code (D-107). The response also carries `tenant_status`, `support` and `poll_after_ms` (D-105).
 
@@ -215,7 +217,7 @@ Device token of an admin device (`is_admin = 1`) **and** `X-Bikri-Staff` = an ac
 { "device_name": "Counter 2", "branch_id": "01JC0Y...", "is_admin": false }
 → 201 { "code": "K7Q2-M9XD", "expires_at": 1793050900000, "link": "https://algovyn.com/bikri/enrol?code=K7Q2M9XD" }
 ```
-Code alphabet: `23456789ABCDEFGHJKMNPQRSTVWXYZ` (30 symbols, no `0 O 1 I L U`, matching [screens/02](screens/02-enrol.md)); 8 chars (30⁸ ≈ 6.6 × 10¹¹) shown as `XXXX-XXXX`. Codes are generated with `crypto.getRandomValues` and rejection sampling; only the SHA-256 is stored, with the tenant.
+Code alphabet: `23456789ABCDEFGHJKMNPQRSTVWXYZ` (30 symbols, no `0 O 1 I L U`, matching [screens/02](screens/02-enrol.md)); 8 chars (30⁸ ≈ 6.6 × 10¹¹) shown as `XXXX-XXXX`. Codes are generated with `crypto.getRandomValues` and rejection sampling; only the HMAC-SHA256 (`HMAC(OWNER_CODE_KEY, 'enrol:' || code)`) is stored for new codes (a legacy plain SHA-256 lookup fallback remains until old codes expire).
 
 `GET /api/shop/enrolment-codes` → `{ codes: [ { id, device_name, is_admin, expires_at, created_at } ] }` (unused, unexpired, this tenant only; `id` is the first 16 hex characters of the code hash); `DELETE /api/shop/enrolment-codes/:code` → `204`. The page keeps the plain code in memory until it expires.
 
@@ -235,7 +237,7 @@ The Worker validates the **HTTP request envelope** with Zod (`apps/api/src/sync/
 
 Row payloads go through:
 
-- an allow-list of columns from `packages/db/src/tables.ts` (`writableColumns` drops `tenant_id`, `rev`, `products.avg_cost`, `sales.status` and unknown keys);
+- an allow-list of columns from `packages/db/src/tables.ts` (`writableColumns` drops `tenant_id`, `rev`, `products.avg_cost`, `sales.status`, `stock_movements.corrects_id` and unknown keys);
 - `checkOp` in `apps/api/src/sync/applyOps.ts`: row ids, scalar-only values, safe integers, strings capped at 4,000 characters, required parent/source rows, permissions and the table-specific checks in §5; a sale whose `business_date` is earlier than the op's business date needs a `sale_backdated` audit row in the same batch (owner default, any past date, no future date);
 - the D1 constraints: `STRICT` tables, `CHECK`s, composite foreign keys and unique indexes.
 
@@ -291,6 +293,9 @@ Only the `sales` insert in an [owner-approved retry](03-sync.md#owner-recovery-o
 | `row.staff_id` is an active staff member **of the same tenant** | ledger inserts | `FORBIDDEN` |
 | `tbl` is a master or ledger table | all ops | `UNKNOWN_TABLE` |
 | `created_at` ≤ server time + 24 h | all inserts | `CONSTRAINT_FAILED` |
+| Ledger inserts have `business_date` no later than the shop's business date today | ledger inserts | `CONSTRAINT_FAILED` |
+| Customer payments: `business_date` is between `created_at`'s business date minus 7 days and today, not after the action day; a date before the action/trusted day needs an owner (`D-115`) | `payments` (`customer_payment`) | `CONSTRAINT_FAILED` / `FORBIDDEN` |
+| The `shop` row is never deleted through sync; a branch with an active device, or the last active branch, cannot be deleted | `shop`, `branches` deletes | `CONSTRAINT_FAILED` |
 | Staff role permits the action ([05 §5](05-auth-and-roles.md#5-server-side-enforcement)) | refunds, voids, staff/shop/branch upserts, deletes | `FORBIDDEN` |
 | The branch exists; the invoice's device code is the device's current or historical code. A sale may carry a different branch than the device's current one (a till that was offline during a branch move keeps selling on the branch it knew); the invoice code proves the device wrote it | `sales` | `CONSTRAINT_FAILED` |
 | Ledger table with kind ≠ insert | all | `IMMUTABLE_TABLE` |

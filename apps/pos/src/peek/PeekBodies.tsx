@@ -5,6 +5,7 @@ import { buttonQuiet } from '../components/classes.ts';
 import { MoneyText } from '../components/MoneyText.tsx';
 import { quoteStatus } from '../data/quotes.ts';
 import { formatBusinessDate, formatTimestamp } from '../lib/date.ts';
+import { paymentLabelKey } from '../lib/i18nKeys.ts';
 import { isLatinName, qtyWithUnit } from '../lib/productFormat.ts';
 import { statusLabel, statusTone } from '../lib/salesFormat.ts';
 import { ageLabel, entryDescription } from '../lib/udhaarFormat.ts';
@@ -192,7 +193,9 @@ export function BillPeekBody({ data }: { data: BillPeekData }) {
     paidPayments.map((payment) => String(payment.method)),
   );
   const method =
-    methods.size === 1 ? t(`payment.${[...methods][0]}`) : t('peek.payment');
+    methods.size === 1
+      ? t(paymentLabelKey([...methods][0] ?? ''))
+      : t('peek.payment');
 
   return (
     <>

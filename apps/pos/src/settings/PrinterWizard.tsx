@@ -165,7 +165,12 @@ export function PrinterWizard({
   const [agentHealth, setAgentHealth] = useState<AgentHealth | null>(null);
   const [agentPrinters, setAgentPrinters] = useState<AgentPrinter[]>([]);
   const [agentCode, setAgentCode] = useState('');
-  const [agentError, setAgentError] = useState<string | null>(null);
+  type AgentErrorKey =
+    | 'printer.agent_outdated'
+    | 'printer.agent_already_paired'
+    | 'printer.agent_unreachable'
+    | 'printer.agent_pair_failed';
+  const [agentError, setAgentError] = useState<AgentErrorKey | null>(null);
   const [agentBusy, setAgentBusy] = useState(false);
   const [agentChecking, setAgentChecking] = useState(true);
   const [serialChoice, setSerialChoice] = useState<SerialChoice>(() =>
@@ -243,7 +248,7 @@ export function PrinterWizard({
       setAgentHealth(health);
       setAgentChecking(false);
       if (!agentCompatibleFor(a4 ? 'a4' : 'thermal', health)) {
-        setAgentError('agent_outdated');
+        setAgentError('printer.agent_outdated');
         return;
       }
       if (!health.paired && health.pairingCode)
@@ -262,14 +267,14 @@ export function PrinterWizard({
                 return next;
               });
               await getDb().kv.delete(AGENT_PENDING_KEY);
-              setAgentError('agent_already_paired');
-            } else setAgentError('agent_unreachable');
+              setAgentError('printer.agent_already_paired');
+            } else setAgentError('printer.agent_unreachable');
           }
         }
       } else if (health.paired) {
         // A token in this browser was expected but is gone: only the agent's
         // own Unpair can start a new pairing.
-        setAgentError('agent_already_paired');
+        setAgentError('printer.agent_already_paired');
       }
     })();
     return () => {
@@ -294,7 +299,7 @@ export function PrinterWizard({
       setAgentHealth(health);
       setAgentChecking(false);
       if (!agentCompatibleFor(a4 ? 'a4' : 'thermal', health)) {
-        setAgentError('agent_outdated');
+        setAgentError('printer.agent_outdated');
         return;
       }
       if (!health.paired && health.pairingCode)
@@ -322,17 +327,17 @@ export function PrinterWizard({
                 return next;
               });
               await getDb().kv.delete(AGENT_PENDING_KEY);
-              setAgentError('agent_already_paired');
-            } else setAgentError('agent_unreachable');
+              setAgentError('printer.agent_already_paired');
+            } else setAgentError('printer.agent_unreachable');
           }
         } else {
-          setAgentError('agent_already_paired');
+          setAgentError('printer.agent_already_paired');
         }
       }
     } catch {
       setAgentHealth(null);
       setAgentChecking(false);
-      setAgentError('agent_unreachable');
+      setAgentError('printer.agent_unreachable');
     } finally {
       setAgentBusy(false);
     }
@@ -343,12 +348,12 @@ export function PrinterWizard({
     setAgentError(null);
     try {
       if (!agentCompatibleFor(a4 ? 'a4' : 'thermal', agentHealth)) {
-        setAgentError('agent_outdated');
+        setAgentError('printer.agent_outdated');
         return;
       }
       const code = agentCode.trim() || agentHealth?.pairingCode || '';
       if (code.length !== 6) {
-        setAgentError('agent_pair_failed');
+        setAgentError('printer.agent_pair_failed');
         return;
       }
       const url = draft.agent?.url ?? AGENT_URL;
@@ -368,7 +373,7 @@ export function PrinterWizard({
         const health = await agent.health(url);
         setAgentHealth(health);
         if (!agentCompatibleFor(a4 ? 'a4' : 'thermal', health)) {
-          setAgentError('agent_outdated');
+          setAgentError('printer.agent_outdated');
           return;
         }
       } catch {
@@ -395,14 +400,14 @@ export function PrinterWizard({
           patch({ agent: selected });
         }
       } catch {
-        setAgentError('agent_unreachable');
+        setAgentError('printer.agent_unreachable');
       }
       setAgentCode('');
     } catch (err) {
       setAgentError(
         err instanceof AgentRequestError && err.code === 'ALREADY_PAIRED'
-          ? 'agent_already_paired'
-          : 'agent_pair_failed',
+          ? 'printer.agent_already_paired'
+          : 'printer.agent_pair_failed',
       );
     } finally {
       setAgentBusy(false);
@@ -430,7 +435,7 @@ export function PrinterWizard({
         setAgentCode(health.pairingCode ?? '');
       } catch {
         setAgentHealth(null);
-        setAgentError('agent_unreachable');
+        setAgentError('printer.agent_unreachable');
       }
     } catch (err) {
       if (isStaleAgentToken(err)) {
@@ -440,8 +445,8 @@ export function PrinterWizard({
           return next;
         });
         await getDb().kv.delete(AGENT_PENDING_KEY);
-        setAgentError('agent_already_paired');
-      } else setAgentError('agent_unreachable');
+        setAgentError('printer.agent_already_paired');
+      } else setAgentError('printer.agent_unreachable');
     } finally {
       setAgentBusy(false);
     }
@@ -1026,9 +1031,7 @@ export function PrinterWizard({
                     </>
                   )}
                   {agentError ? (
-                    <p className="text-small text-danger">
-                      {t(`printer.${agentError}`)}
-                    </p>
+                    <p className="text-small text-danger">{t(agentError)}</p>
                   ) : null}
                 </div>
               ) : null}

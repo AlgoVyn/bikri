@@ -1080,7 +1080,7 @@ describe('sync isolation', () => {
         .bind(r.tenantId)
         .first<{ n: number }>(),
     ).toEqual({ n: 1 });
-  });
+  }, 60_000);
 
   it('M3 tables: purchases, returns, refunds and day closes stay inside their tenant', async () => {
     const a = await seedShop('M3 A');

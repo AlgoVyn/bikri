@@ -60,6 +60,25 @@ describe('isolateLtrRuns', () => {
   it('does not isolate a bare run of punctuation', () => {
     expect(isolateLtrRuns('جمع -')).toBe('جمع -');
   });
+
+  it('keeps unmatched parentheses outside isolates and preserves percent signs (PRT-M3)', () => {
+    expect(isolateLtrRuns('وارنٹی: Samsung A15 - 365 دن (27-10-2027 تک)')).toBe(
+      `وارنٹی: ${LRI}Samsung A15 - 365${PDI} دن (${LRI}27-10-2027${PDI} تک)`,
+    );
+    expect(isolateLtrRuns('ذیلی کل (2 چیزیں)')).toBe(
+      `ذیلی کل (${LRI}2${PDI} چیزیں)`,
+    );
+    expect(isolateLtrRuns('فون: (042) 35761234')).toBe(
+      `فون: ${LRI}(042) 35761234${PDI}`,
+    );
+    expect(isolateLtrRuns('شامل سیلز ٹیکس 17%:')).toBe(
+      `شامل سیلز ٹیکس ${LRI}17%${PDI}:`,
+    );
+    expect(isolateLtrRuns('سیلز ٹیکس 17%')).toBe(`سیلز ٹیکس ${LRI}17%${PDI}`);
+    expect(isolateLtrRuns('وارنٹی (تک 27-10-2027)')).toBe(
+      `وارنٹی (تک ${LRI}27-10-2027${PDI})`,
+    );
+  });
 });
 
 describe('bidiText', () => {

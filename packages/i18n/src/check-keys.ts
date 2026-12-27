@@ -31,13 +31,19 @@ export function flattenKeys(value: unknown, prefix = ''): Map<string, string> {
 const LRI = '\u2066';
 const PDI = '\u2069';
 
+const URDU_DIGITS = '\\d\\u0660-\\u0669\\u06F0-\\u06F9';
+const URDU_NUMBER = `[${URDU_DIGITS}]+(?:[,\\u066C][${URDU_DIGITS}]+)*`;
+const URDU_VALUE = `(?:${URDU_NUMBER}|\\{\\{[^{}]+\\}\\})`;
+
 /**
- * A number range or `W × H` dimension. U+2013 and U+00D7 are bidi-neutral, so in an
- * RTL paragraph "3–30" renders as "30–3" unless it sits inside an LRI…PDI isolate
- * (CORE-M5). Urdu digits are included because catalogs may use them.
+ * A number range (`3–30`), `W × H` dimension or spaced `/` ratio. U+2013, U+00D7
+ * and a spaced slash are bidi-neutral, so in an RTL paragraph "3–30", "38 × 25"
+ * and "2 / 5" can reverse unless they sit inside an LRI…PDI isolate (CORE-M2/M5).
+ * Urdu digits are included because catalogs may use them.
  */
-const URDU_RANGE =
-  /(?:[\d\u0660-\u0669\u06F0-\u06F9]+|\{\{[^{}]+\}\})\s*[–×-]\s*(?:[\d\u0660-\u0669\u06F0-\u06F9]+|\{\{[^{}]+\}\})/gu;
+const URDU_RANGE = new RegExp(`${URDU_VALUE}\\s*[–×-]\\s*${URDU_VALUE}`, 'gu');
+const URDU_RATIO = new RegExp(`${URDU_VALUE}\\s+/\\s+${URDU_VALUE}`, 'gu');
+const URDU_BIDI_PATTERNS = [URDU_RANGE, URDU_RATIO] as const;
 
 function isolated(text: string, start: number, end: number): boolean {
   let depth = 0;
@@ -56,15 +62,21 @@ function isolated(text: string, start: number, end: number): boolean {
   return false;
 }
 
-/** Keys in a `ur` catalog with a numeric range outside a U+2066…U+2069 isolate. */
+/** Keys in a `ur` catalog with a numeric range, dimension or spaced `/` ratio outside a U+2066…U+2069 isolate. */
 export function unisolatedNumericRanges(value: unknown): string[] {
   const found = new Set<string>();
   for (const [key, text] of flattenKeys(value)) {
-    for (const match of text.matchAll(URDU_RANGE)) {
-      if (
-        !isolated(text, match.index ?? 0, (match.index ?? 0) + match[0].length)
-      )
-        found.add(key);
+    for (const pattern of URDU_BIDI_PATTERNS) {
+      for (const match of text.matchAll(pattern)) {
+        if (
+          !isolated(
+            text,
+            match.index ?? 0,
+            (match.index ?? 0) + match[0].length,
+          )
+        )
+          found.add(key);
+      }
     }
   }
   return [...found].sort();

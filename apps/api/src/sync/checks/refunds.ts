@@ -160,8 +160,10 @@ export function checkRefund(
       sameGroup;
     const remainingPaid = Math.max(sale.paid_total - priorAmount, 0);
     // A normal refund cannot invent a rounding amount; an amount above what is left
-    // is the documented over-refund path and is accepted (and flagged) instead.
-    if (paidExact >= 0 && amount <= remainingPaid) {
+    // is the documented over-refund path and is accepted (and flagged) instead. The
+    // rounding/method shape is still checked on that path so an arbitrary amount can
+    // never be cashed out via an unbounded rounding value.
+    if (paidExact >= 0) {
       const rounding = Number(row.rounding ?? 0);
       const method = row.method;
       if (paidExact === 0) {
@@ -178,7 +180,10 @@ export function checkRefund(
           throw new Reject('CONSTRAINT_FAILED');
       } else if (method === 'card' || method === 'bank_wallet') {
         const expected = Math.min(paidExact, remainingPaid);
-        if (amount !== expected || rounding !== amount - paidExact)
+        if (
+          (amount !== paidExact && amount !== expected) ||
+          rounding !== amount - paidExact
+        )
           throw new Reject('CONSTRAINT_FAILED');
       } else throw new Reject('CONSTRAINT_FAILED');
     }

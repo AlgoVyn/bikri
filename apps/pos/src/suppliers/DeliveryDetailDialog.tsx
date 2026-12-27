@@ -15,6 +15,7 @@ import {
 import { waNumber } from '../data/receipt.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { qtyCsv } from '../lib/csv.ts';
+import { paymentLabelKey } from '../lib/i18nKeys.ts';
 import { SendDialog } from '../print/SendDialog.tsx';
 import {
   deliverFile,
@@ -69,7 +70,7 @@ export function DeliveryDetailDialog({
     ? String(detail.purchase.supplier_invoice_no || detail.purchase.id)
     : '';
   const paidMethod = detail?.purchase.paid_method
-    ? t(`payment.${String(detail.purchase.paid_method)}`)
+    ? t(paymentLabelKey(String(detail.purchase.paid_method)))
     : '';
   const lines = detail?.lines ?? [];
   const returns = detail?.returns ?? [];

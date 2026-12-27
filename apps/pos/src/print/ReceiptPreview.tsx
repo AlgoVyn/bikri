@@ -11,9 +11,11 @@ import {
   itemLayoutFor,
   lineNeedsRtl,
   POWERED_BY,
+  PROPORTIONAL_DOUBLE_HEIGHT_SCALE,
   receiptFontScale,
   receiptLabelsFor,
   receiptTextLines,
+  shopNameSize,
 } from '@bikri/printer';
 import { useTranslation } from 'react-i18next';
 import { resolveReceiptLanguage } from '../data/receipt.ts';
@@ -69,12 +71,14 @@ export function previewBlocks(
       : 0;
   const blocks: Block[] =
     shop.show_logo_on_receipt !== false ? [{ t: 'logo' }] : [];
-  if (shop.show_shop_name_on_receipt !== false && shop.name.trim())
+  const shopName = shop.name.trim();
+  if (shop.show_shop_name_on_receipt !== false && shopName)
     blocks.push({
       t: 'text',
-      text: shop.name.trim().toUpperCase(),
+      text: shopName.toUpperCase(),
       align: 'center',
       bold: true,
+      size: shopNameSize(shopName, charsPerLine),
     });
   if (shop.address.trim())
     blocks.push({ t: 'text', text: shop.address.trim(), align: 'center' });
@@ -164,6 +168,7 @@ export function previewBlocks(
       left: labels.total,
       right: formatReceiptMoney(SAMPLE_PRICE + tax),
       bold: true,
+      size: 'double-height',
     },
   );
   if (shop.tax_rate_bp > 0 && shop.inclusive) {
@@ -246,8 +251,8 @@ export function ReceiptPreview({
       </figcaption>
       {/* The paper width comes from the receipt character grid, never from the
           logo's intrinsic 576 px bitmap: that used to double the card and push
-          the logo out of centre. The dithered bitmap already contains the
-          printer's 60%-wide centred logo, so it is drawn at the paper width. */}
+          the logo out of centre. The colour bitmap already contains the
+          printer's 40%-wide centred logo, so it is drawn at the paper width. */}
       <div
         className={`mx-auto max-w-full font-sans font-medium text-receipt tabular-nums ${largeFont ? 'text-receipt-large' : ''}`}
         style={{ width: `${chars}ch` }}
@@ -279,7 +284,14 @@ export function ReceiptPreview({
                 className={`whitespace-pre ${line.bold ? 'font-bold' : ''}`}
                 style={{
                   textAlign: line.align,
-                  fontSize: line.size === 'small' ? '0.75em' : undefined,
+                  fontSize:
+                    line.size === 'small'
+                      ? '0.75em'
+                      : line.size === 'double'
+                        ? '2em'
+                        : line.size === 'double-height'
+                          ? `${PROPORTIONAL_DOUBLE_HEIGHT_SCALE}em`
+                          : undefined,
                 }}
                 dir={
                   !line.cells?.length && lineNeedsRtl(line.text ?? '')

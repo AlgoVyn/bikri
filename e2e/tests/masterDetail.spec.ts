@@ -1,5 +1,9 @@
 import { expect, type Page, test } from '@playwright/test';
-import { expectNoHorizontalScroll, openReadyShop } from './helpers.ts';
+import {
+  expectNoHorizontalScroll,
+  nextPaint,
+  openReadyShop,
+} from './helpers.ts';
 
 // The reference app keeps the list beside the selected row on desktop (screens 08/10/12/13).
 
@@ -196,8 +200,10 @@ test.describe('desktop master–detail', () => {
   }) => {
     await seedManyProducts(page);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    await page.waitForTimeout(300);
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await expect
+      .poll(() => page.evaluate(() => window.scrollY))
+      .toBeGreaterThan(0);
+    await nextPaint(page);
 
     await page.locator('main a[href*="/products/"]').last().click();
     await expect(page.getByTestId('products-detail')).toBeVisible();
@@ -380,8 +386,10 @@ test('phone products: selecting a row opens the detail at the top', async ({
   test.skip(testInfo.project.name !== 'phone', 'phone layout');
   await seedManyProducts(page);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await page.waitForTimeout(300);
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(0);
+  await nextPaint(page);
   await page.locator('main a[href*="/products/"]').last().click();
   await expect(page.getByTestId('products-detail')).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);

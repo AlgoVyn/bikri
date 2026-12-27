@@ -85,6 +85,7 @@ export function creditLimitCheck(
 ): CreditLimitResult {
   assertSafeInteger(currentBalance, 'currentBalance');
   assertSafeInteger(udhaarPart, 'udhaarPart');
+  if (udhaarPart < 0) throw new RangeError('udhaarPart must be non-negative');
   if (creditLimit !== null) {
     assertSafeInteger(creditLimit, 'creditLimit');
     if (creditLimit < 0)

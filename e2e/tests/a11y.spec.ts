@@ -3,6 +3,7 @@ import {
   expectNoHorizontalScroll,
   expectNoSeriousAxe,
   idbAll,
+  nextPaint,
   openReadyShop,
   setLanguage,
 } from './helpers.ts';
@@ -49,10 +50,19 @@ async function visit(page: import('@playwright/test').Page, path: string) {
   await expect(page.getByText('This page is not available.')).toHaveCount(0);
   await expect(page.locator('main')).toBeVisible();
   await expect(page.locator('main')).not.toBeEmpty();
-  // Let a Radix dialog from the previous route finish its aria-hidden cleanup
-  // before axe runs. Routes with an intended open dialog keep their own hidden
-  // background, so this is a settle delay rather than an assertion.
-  await page.waitForTimeout(500);
+  // Let a Radix dialog from the previous route finish its aria-hidden cleanup and
+  // one paint settle before axe runs; routes with an intended open dialog keep their
+  // own hidden background.
+  await nextPaint(page);
+  if (path.endsWith('/adjust') || path.endsWith('/refund')) {
+    await expect(page.getByRole('dialog')).toBeVisible();
+  } else {
+    // Radix restores aria-hidden on the page background asynchronously after its
+    // portal unmounts. Wait for that cleanup before axe checks focusability.
+    await expect
+      .poll(() => page.locator('[data-aria-hidden="true"]').count())
+      .toBe(0);
+  }
   await expectNoHorizontalScroll(page);
 }
 

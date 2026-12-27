@@ -1,8 +1,16 @@
 import { BASE_PATH, SECURITY_HEADERS } from '@bikri/core';
 
-/** Requests under the content-hashed asset prefix go through the Worker first. */
+const ASSET_PREFIX = `${BASE_PATH}/assets/`;
+const WORKBOX_PREFIX = `${BASE_PATH}/workbox-`;
+
+/** Requests under the content-hashed asset prefixes go through the Worker first. */
 export function isHashedAssetPath(pathname: string): boolean {
-  return pathname.startsWith(`${BASE_PATH}/assets/`);
+  return (
+    pathname.startsWith(ASSET_PREFIX) ||
+    (pathname.startsWith(WORKBOX_PREFIX) &&
+      pathname.endsWith('.js') &&
+      !pathname.slice(WORKBOX_PREFIX.length).includes('/'))
+  );
 }
 
 /**

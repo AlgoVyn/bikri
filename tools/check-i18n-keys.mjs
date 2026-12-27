@@ -266,6 +266,17 @@ for (const file of files) {
       // require the static prefix to name a real catalog branch, so a renamed area
       // or a typo in the prefix still fails.
       const prefix = key.slice(0, key.indexOf('${'));
+      // A bare namespace root (`payment.`, `unit.`) would mark every key in that
+      // namespace as used and blind the unused-key audit. Require a typed key map (or
+      // at least a field prefix) instead of expanding a whole root namespace here.
+      const bareRoot =
+        prefix.endsWith('.') && !prefix.slice(0, -1).includes('.');
+      if (bareRoot) {
+        missing.push(
+          `${relative(ROOT, file)}: ${key} uses a bare namespace root; use a literal key map instead`,
+        );
+        continue;
+      }
       if (
         prefix.includes('.') &&
         ![...keys].some((candidate) => candidate.startsWith(prefix))
@@ -308,6 +319,9 @@ for (const file of files) {
   for (const match of source.matchAll(/`([A-Za-z0-9_.-]+)\$\{/gu)) {
     const prefix = match[1];
     if (prefix === undefined || prefix === '') continue;
+    // A bare namespace root (`printer.`) would blind the unused-key audit to a whole
+    // catalog branch; require a real key prefix with a namespace and a field name.
+    if (!prefix.includes('.') || prefix.endsWith('.')) continue;
     for (const key of keys) if (key.startsWith(prefix)) used.add(key);
   }
 }

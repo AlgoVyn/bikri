@@ -12,6 +12,7 @@ import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
 import { paySupplier, SupplierPaymentError } from '../data/purchases.ts';
 import { ReadOnlyError } from '../data/write.ts';
+import { paymentLabelKey } from '../lib/i18nKeys.ts';
 import { kickDrawerForCash } from '../print/drawer.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 
@@ -135,7 +136,7 @@ export function PaySupplierDialog({
                 }`}
                 onClick={() => setMethod(m)}
               >
-                {t(`payment.${m}`)}
+                {t(paymentLabelKey(m))}
               </button>
             ))}
           </div>

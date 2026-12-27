@@ -1,14 +1,17 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import { app } from '../../src/index.ts';
 import { gcTenantFiles } from '../../src/platform/filesGc.ts';
 import { tenantById } from '../../src/platform/tenantAdmin.ts';
 import {
+  API,
   addSupportDevice,
   api,
   IDS,
   json,
   seedShop,
   setStatus,
+  TEST_ORIGIN,
 } from '../helpers/fixtures.ts';
 
 async function sha(bytes: Uint8Array): Promise<string> {
@@ -286,6 +289,125 @@ describe('files (T-033, I7)', () => {
       file_bytes: IMG.byteLength,
       files_initialized: 1,
     });
+  });
+
+  it('reserves bytes once for concurrent identical uploads (API-L3)', async () => {
+    const a = await seedShop('Files concurrent upload');
+    const digest = await sha(IMG);
+    const path = `product_image/${IDS.product}/${digest}`;
+    const [first, second] = await Promise.all([
+      upload(a.admin.token, path, IMG),
+      upload(a.admin.token, path, IMG),
+    ]);
+    expect(first.status).toBeLessThan(300);
+    expect(second.status).toBeLessThan(300);
+    const usage = await env.DB.prepare(
+      'SELECT file_bytes FROM tenants WHERE id = ?1',
+    )
+      .bind(a.tenantId)
+      .first<{ file_bytes: number }>();
+    expect(usage?.file_bytes).toBe(IMG.byteLength);
+    expect(
+      await env.FILES.head(
+        `t/${a.tenantId}/products/${IDS.product}/${digest}.webp`,
+      ),
+    ).not.toBeNull();
+  });
+
+  it('HTTP GC deletes only stale unreferenced A keys and honours colliding relative keys (TCI-H1)', async () => {
+    const a = await seedShop('Files HTTP GC A');
+    const b = await seedShop('Files HTTP GC B');
+    const relativeLogo = 'shop/logo-shared.png';
+    const aLogo = `t/${a.tenantId}/${relativeLogo}`;
+    const bLogo = `t/${b.tenantId}/${relativeLogo}`;
+    const aOrphan = `t/${a.tenantId}/${'products/01JB0000000000000000000004/orphan.webp'}`;
+    const bOrphan = `t/${b.tenantId}/${'products/01JB0000000000000000000004/orphan.webp'}`;
+    for (const shop of [a, b]) {
+      await env.DB.prepare('UPDATE shop SET logo_key = ?2 WHERE tenant_id = ?1')
+        .bind(shop.tenantId, relativeLogo)
+        .run();
+    }
+    const stored = new Map<string, string>([
+      [aLogo, 'logo-a'],
+      [bLogo, 'logo-b'],
+      [aOrphan, 'orphan-a'],
+      [bOrphan, 'orphan-b'],
+    ]);
+    const files = {
+      async list({ prefix }: { prefix?: string }) {
+        return {
+          objects: [...stored]
+            .filter(([key]) => key.startsWith(prefix ?? ''))
+            .map(([key, value]) => ({
+              key,
+              size: value.length,
+              uploaded: new Date(0),
+              etag: 'test',
+              httpMetadata: {},
+              customMetadata: {},
+            })),
+          truncated: false,
+          cursor: '',
+        };
+      },
+      async delete(keys: string | string[]) {
+        for (const key of Array.isArray(keys) ? keys : [keys])
+          stored.delete(key);
+      },
+    } as unknown as Env['FILES'];
+    const mockEnv = new Proxy(env, {
+      get(target, prop, receiver) {
+        if (prop === 'FILES') return files;
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const audits = async (tenantId: string) =>
+      env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM audit_log WHERE tenant_id = ?1 AND action = 'operator_file_gc'",
+      )
+        .bind(tenantId)
+        .first<{ n: number }>();
+    const dryRes = await app.request(
+      `${API}/admin/tenants/${a.tenantId}/files/gc`,
+      {
+        method: 'POST',
+        headers: { origin: TEST_ORIGIN, 'content-type': 'application/json' },
+        body: JSON.stringify({ dry_run: true }),
+      },
+      mockEnv as Env,
+    );
+    expect(dryRes.status, await dryRes.clone().text()).toBe(200);
+    expect(await json(dryRes)).toMatchObject({
+      examined: 2,
+      unreferenced: 1,
+      deleted: 0,
+    });
+    expect(stored.has(aLogo)).toBe(true);
+    expect(stored.has(aOrphan)).toBe(true);
+    expect(stored.has(bLogo)).toBe(true);
+    expect(stored.has(bOrphan)).toBe(true);
+    expect(await audits(a.tenantId)).toEqual({ n: 1 });
+    const res = await app.request(
+      `${API}/admin/tenants/${a.tenantId}/files/gc`,
+      {
+        method: 'POST',
+        headers: { origin: TEST_ORIGIN, 'content-type': 'application/json' },
+        body: JSON.stringify({ dry_run: false }),
+      },
+      mockEnv as Env,
+    );
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await json(res)).toMatchObject({
+      examined: 2,
+      unreferenced: 1,
+      deleted: 1,
+    });
+    expect(stored.has(aLogo)).toBe(true);
+    expect(stored.has(aOrphan)).toBe(false);
+    expect(stored.has(bLogo)).toBe(true);
+    expect(stored.has(bOrphan)).toBe(true);
+    expect(await audits(a.tenantId)).toEqual({ n: 2 });
+    expect(await audits(b.tenantId)).toEqual({ n: 0 });
   });
 
   it('accounts upload usage atomically and initializes once from the R2 prefix', async () => {

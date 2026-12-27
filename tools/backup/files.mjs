@@ -114,7 +114,11 @@ function retryable(error) {
   if (error instanceof R2DownloadError)
     return error.status === 429 || error.status >= 500;
   // Network failures (DNS, reset, timeout) are worth retrying; other errors are bugs.
-  return error instanceof TypeError;
+  if (error instanceof TypeError && !(error instanceof RangeError)) return true;
+  return (
+    error instanceof Error &&
+    (error.name === 'TimeoutError' || error.name === 'AbortError')
+  );
 }
 
 export async function withRetry(fn, { attempts = 3, baseMs = 250 } = {}) {

@@ -3,8 +3,9 @@ import type { OutboxEntry } from '@bikri/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { finishInitialSync } from '../data/enrol.ts';
 import { getKv, getRuntimeKv, setKv } from '../data/kv.ts';
+import { retryReplacementSale } from '../data/saleRecovery.ts';
 import { dropTestDbs } from '../data/testDb.ts';
-import { NOW, readyDb } from '../data/testShop.ts';
+import { addShop, NOW, readyDb } from '../data/testShop.ts';
 import { writeAction } from '../data/write.ts';
 import {
   OfflineError,
@@ -1322,6 +1323,43 @@ describe('pull (03 §4.2)', () => {
     expect((await db.sales.get('s-new'))?.status).toBe('refunded');
   });
 
+  it('leaves unrelated legacy outbox rows intact after a void collision', async () => {
+    const db = await enrolled('legacy-void');
+    const local = { id: 'local', sale_id: 'original', created_at: 1 };
+    const other = { id: 'other', device_id: 'dev-1', created_at: 2 };
+    await db.sale_voids.add(local);
+    await db.sales.add(other);
+    for (const [tbl, row] of [
+      ['sales', other],
+      ['sale_voids', local],
+    ] as const) {
+      await db.table<Omit<OutboxEntry, 'tx_id'>, number>('outbox').add({
+        tbl,
+        row,
+        op_id: newId(),
+        kind: 'insert',
+        row_id: row.id,
+        status: 'pending',
+        attempts: 0,
+        created_at: row.created_at,
+      });
+    }
+    server.changes = [
+      {
+        tbl: 'sale_voids',
+        seq: 1,
+        op: 'upsert',
+        row: { ...local, id: 'winner' },
+      },
+    ];
+    await pullAll(db);
+    expect(await db.outbox.toArray()).toMatchObject([
+      { row_id: 'other', status: 'pending' },
+    ]);
+    expect(await db.sale_voids.toArray()).toMatchObject([{ id: 'winner' }]);
+    expect(await db.sales.get('other')).toBeDefined();
+  });
+
   it('drops the losing local void transaction when the server has a winning void (SYNC-H1)', async () => {
     const db = await enrolled('pull-void-race');
     const sale = {
@@ -1431,6 +1469,259 @@ describe('pull (03 §4.2)', () => {
     // Caches are rebuilt without the discarded void: no double restock/credit.
     expect(await db.stock_levels.get('p1')).toBeUndefined();
     expect(await db.party_balances.get(['customer', 'c1'])).toBeUndefined();
+  });
+
+  it('keeps a queued replacement sale when the server void wins (POS-C1)', async () => {
+    const db = await enrolled('pull-void-reissue-race');
+    const base = {
+      device_id: 'dev-1',
+      branch_id: 'br-1',
+      staff_id: 'st-1',
+      business_date: '2026-10-27',
+      created_at: 2,
+    };
+    await db.sales.bulkAdd([
+      {
+        ...base,
+        id: 'orig',
+        status: 'paid',
+        total: 1000,
+        paid_total: 1000,
+        udhaar_amount: 0,
+        created_at: 1,
+      },
+      {
+        ...base,
+        id: 'repl',
+        status: 'paid',
+        total: 1000,
+        paid_total: 1000,
+        udhaar_amount: 0,
+        replaces_sale_id: 'orig',
+      },
+    ] as never);
+    await db.sale_lines.add({
+      id: 'repl-line',
+      sale_id: 'repl',
+      qty_milli: 1000,
+      created_at: 2,
+    } as never);
+    await db.payments.add({
+      id: 'repl-pay',
+      sale_id: 'repl',
+      direction: 'in',
+      method: 'cash',
+      purpose: 'sale',
+      amount: 1000,
+      ...base,
+    } as never);
+    await db.stock_movements.add({
+      id: 'repl-move',
+      product_id: 'p1',
+      qty_delta_milli: -1000,
+      reason_code: 'sale',
+      ref_id: 'repl',
+      ref_type: 'sale',
+      ...base,
+    } as never);
+    const payment = {
+      ...base,
+      id: 'local-payout',
+      sale_id: 'orig',
+      purpose: 'void',
+      direction: 'out',
+      method: 'cash',
+      amount: 500,
+    };
+    const ledger = {
+      ...base,
+      id: 'local-credit',
+      party_type: 'customer',
+      party_id: 'c1',
+      amount: -500,
+      source_type: 'void',
+      source_id: 'local-void',
+    };
+    const restock = {
+      ...base,
+      id: 'local-return',
+      product_id: 'p1',
+      reason_code: 'void_return',
+      ref_type: 'void',
+      ref_id: 'local-void',
+      qty_delta_milli: 1000,
+    };
+    const audit = {
+      ...base,
+      id: 'local-audit',
+      entity: 'sale_voids',
+      entity_id: 'local-void',
+      action: 'reissue',
+    };
+    await db.payments.add(payment);
+    await db.ledger_entries.add(ledger);
+    await db.stock_movements.add(restock);
+    await db.audit_log.add(audit);
+    const txId = 'tx-local-reissue';
+    await db.sale_voids.add({
+      ...base,
+      id: 'local-void',
+      sale_id: 'orig',
+      reason: 'local',
+      replacement_sale_id: 'repl',
+    } as never);
+    for (const [tbl, id] of [
+      ['sale_voids', 'local-void'],
+      ['payments', payment.id],
+      ['ledger_entries', ledger.id],
+      ['stock_movements', restock.id],
+      ['audit_log', audit.id],
+      ['sales', 'repl'],
+      ['sale_lines', 'repl-line'],
+      ['payments', 'repl-pay'],
+      ['stock_movements', 'repl-move'],
+    ] as const)
+      await db.outbox.add({
+        op_id: newId(),
+        tx_id: txId,
+        tbl,
+        kind: 'insert',
+        row_id: id,
+        row: await db.table(tbl).get(id),
+        created_at: 2,
+        status: 'pending',
+        attempts: 0,
+      });
+    server.changes = [
+      {
+        seq: 1,
+        tbl: 'sale_voids',
+        op: 'upsert',
+        row: {
+          id: 'server-void',
+          sale_id: 'orig',
+          reason: 'server',
+          replacement_sale_id: null,
+          device_id: 'dev-2',
+          staff_id: 'st-1',
+          business_date: '2026-10-27',
+          created_at: 3,
+        },
+      },
+      {
+        seq: 2,
+        tbl: 'payments',
+        op: 'upsert',
+        row: { ...payment, id: 'server-payout', device_id: 'dev-2' },
+      },
+      {
+        seq: 3,
+        tbl: 'ledger_entries',
+        op: 'upsert',
+        row: {
+          ...ledger,
+          id: 'server-credit',
+          device_id: 'dev-2',
+          source_id: 'server-void',
+        },
+      },
+      {
+        seq: 4,
+        tbl: 'stock_movements',
+        op: 'upsert',
+        row: {
+          ...restock,
+          id: 'server-return',
+          device_id: 'dev-2',
+          ref_id: 'server-void',
+        },
+      },
+    ];
+    await pullAll(db);
+    expect(await db.payments.get(payment.id)).toBeUndefined();
+    expect(await db.payments.get('server-payout')).toBeDefined();
+    expect(await db.ledger_entries.get(ledger.id)).toBeUndefined();
+    expect(await db.stock_movements.get(restock.id)).toBeUndefined();
+    expect(await db.audit_log.get(audit.id)).toBeUndefined();
+    expect((await db.party_balances.get(['customer', 'c1']))?.balance).toBe(
+      -500,
+    );
+    expect((await db.stock_levels.get('p1'))?.on_hand_milli).toBe(0);
+    expect(await db.sale_voids.get('server-void')).toMatchObject({
+      reason: 'server',
+    });
+    expect(await db.sale_voids.get('local-void')).toBeUndefined();
+    // The replacement bill and its children stay visible and queued for review.
+    expect(await db.sales.get('repl')).toBeDefined();
+    expect(await db.sale_lines.get('repl-line')).toBeDefined();
+    expect(await db.payments.get('repl-pay')).toBeDefined();
+    expect(await db.stock_movements.get('repl-move')).toBeDefined();
+    const kept = await db.outbox.orderBy('seq').toArray();
+    expect(kept).toHaveLength(4);
+    expect(
+      kept.every(
+        (entry) =>
+          entry.status === 'failed' &&
+          entry.last_error === 'SALE_VOID_CONFLICT',
+      ),
+    ).toBe(true);
+    const header = kept.find((e) => e.tbl === 'sales');
+    if (!header?.seq) throw new Error('missing replacement');
+    await expect(retryFailed(db, [header.seq])).rejects.toThrow(
+      'SALE_VOID_CONFLICT',
+    );
+    await expect(retryReplacementSale(db, 'unknown', header)).rejects.toThrow(
+      'FORBIDDEN',
+    );
+    await retryReplacementSale(
+      db,
+      'st-1',
+      header,
+      'Owner confirmed the replacement',
+    );
+    await expect(retryReplacementSale(db, 'st-1', header)).rejects.toThrow(
+      'OUTBOX_CHANGED',
+    );
+    const pending = await db.outbox.toArray();
+    expect(
+      pending.find((e) => e.tbl === 'sales')?.row?.replaces_sale_id,
+    ).toBeNull();
+    expect((await db.sales.get('repl'))?.replaces_sale_id).toBeNull();
+    expect(
+      pending.every((e) => e.status === 'pending' && e.tx_id !== txId),
+    ).toBe(true);
+    expect(new Set(pending.map((e) => e.tx_id)).size).toBe(1);
+    const auditEntry = pending.find(
+      (e) => e.tbl === 'audit_log' && e.row?.action === 'sale_backdated',
+    );
+    expect(auditEntry?.row).toMatchObject({
+      action: 'sale_backdated',
+      entity: 'sales',
+      entity_id: 'repl',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+    });
+    expect(JSON.parse(String(auditEntry?.row?.after_json))).toMatchObject({
+      attributed_staff_id: 'st-1',
+      business_date: '2026-10-27',
+      reason: 'Owner confirmed the replacement',
+    });
+    expect(pending.map((e) => e.row_id)).toEqual([
+      'repl',
+      'repl-line',
+      'repl-pay',
+      'repl-move',
+      String(auditEntry?.row_id),
+    ]);
+    const seqs = pending
+      .map((e) => e.seq)
+      .filter((seq): seq is number => typeof seq === 'number')
+      .sort((a, b) => a - b);
+    expect(seqs).toEqual(
+      Array.from({ length: seqs.length }, (_, i) => (seqs[0] ?? 0) + i),
+    );
+    await pushAll(db);
+    expect(await db.outbox.count()).toBe(0);
   });
 
   it('quarantines a malformed row and a unique collision without wedging the cursor', async () => {
@@ -1617,6 +1908,44 @@ describe('pull (03 §4.2)', () => {
     expect(await db.outbox.count()).toBe(0);
     expect(await getKv(db, 'snapshot_state', null)).toBeNull();
     expect(await getKv(db, 'pull_cursor', 0)).toBe(70);
+  });
+
+  it('recovers a synced sale recorded after a backup containing a faster till’s sale', async () => {
+    const db = await enrolled('restore-skew');
+    await addShop(db);
+    await setKv(db, 'restore_epoch', '1');
+    const fast = { id: 'fast', device_id: 'dev-2', created_at: NOW + 3600000 };
+    const line = {
+      id: 'fast-line',
+      sale_id: 'fast',
+      created_at: fast.created_at,
+    };
+    await db.sales.add(fast);
+    await db.sale_lines.add(line);
+    const { buildShopExport } = await import('../data/shopExport.ts');
+    const { parseExportFile } = await import('../admin/restore.ts');
+    const backup = await parseExportFile(
+      (await buildShopExport(db, { now: NOW + 1 })).blob,
+    );
+    await db.sales.add({
+      id: 'later',
+      device_id: 'dev-1',
+      created_at: NOW + 600000,
+    });
+    await db.sale_lines.add({
+      id: 'later-line',
+      sale_id: 'later',
+      created_at: NOW + 600000,
+    });
+    server.restoreEpoch = '2';
+    server.restorePointAt = backup.exported_at;
+    server.tables = { sales: [fast], sale_lines: [line] };
+    await pullAll(db);
+    expect((await db.outbox.toArray()).map((op) => op.row_id)).toEqual([
+      'later',
+      'later-line',
+    ]);
+    expect(await db.sales.count()).toBe(2);
   });
 
   it('restore recovery re-sends own ledger rows since the restore point and re-downloads', async () => {
@@ -2739,6 +3068,16 @@ describe('pull (03 §4.2)', () => {
       rev: 3,
       updated_by: null,
     } as never);
+    await db.customers.put({
+      id: 'c-ordinary',
+      name: 'Restored ordinary',
+      phone: '1',
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      rev: 2,
+      updated_by: null,
+    } as never);
     await db.outbox.bulkAdd([
       {
         op_id: newId(),
@@ -2829,6 +3168,13 @@ describe('pull (03 §4.2)', () => {
     // rejection can be discarded back to the restored row.
     expect(await db.pull_shadow.get(['customers', 'c1'])).toBeDefined();
     expect(await db.pull_shadow.get(['customers', 'c-new'])).toBeUndefined();
+    // A pre-existing pending edit (not a restore-recovery op) also gets its
+    // restore-point shadow back for a possible rejection (POS-H2).
+    expect(await db.pull_shadow.get(['customers', 'c-ordinary'])).toMatchObject(
+      {
+        row: { name: 'Restored ordinary' },
+      },
+    );
   });
 
   it('replays recovered deletes and master inserts locally', async () => {
@@ -2919,6 +3265,65 @@ describe('pull (03 §4.2)', () => {
     expect((await db.categories.get('c-existing'))?.name_en).toBe('After');
     expect((await db.categories.get('c-existing'))?.rev).toBe(4);
     expect(await db.categories.get('c-failed')).toBeUndefined();
+  });
+
+  it('recomputes sales.status for replayed refunds and voids (POS-H2)', async () => {
+    const db = await readyDb('replay-status');
+    await db.sales.bulkAdd([
+      {
+        id: 's-refund',
+        status: 'paid',
+        total: 1000,
+        paid_total: 1000,
+        udhaar_amount: 0,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+      {
+        id: 's-void',
+        status: 'paid',
+        total: 1000,
+        paid_total: 1000,
+        udhaar_amount: 0,
+        created_at: NOW,
+        updated_at: NOW,
+      },
+    ] as never);
+    await db.sale_lines.add({
+      id: 'l-refund',
+      sale_id: 's-refund',
+      qty_milli: 1000,
+      created_at: NOW,
+    } as never);
+    await db.outbox.bulkAdd([
+      {
+        op_id: newId(),
+        tx_id: newId(),
+        tbl: 'refunds',
+        kind: 'insert',
+        row_id: 'r1',
+        row: { id: 'r1', sale_id: 's-refund', amount: 500, created_at: NOW },
+        created_at: NOW,
+        status: 'pending',
+        attempts: 0,
+      },
+      {
+        op_id: newId(),
+        tx_id: newId(),
+        tbl: 'sale_voids',
+        kind: 'insert',
+        row_id: 'v1',
+        row: { id: 'v1', sale_id: 's-void', created_at: NOW },
+        created_at: NOW,
+        status: 'pending',
+        attempts: 0,
+      },
+    ] as never);
+    await replayOutboxLocally(db);
+    expect(await db.refunds.get('r1')).toBeDefined();
+    expect(await db.sale_voids.get('v1')).toBeDefined();
+    expect((await db.sales.get('s-refund'))?.status).toBe('part_refunded');
+    expect((await db.sales.get('s-void'))?.status).toBe('void');
   });
 
   it('runSnapshot from scratch on a new device', async () => {
@@ -3074,6 +3479,14 @@ describe('status, me and engine (03 §6–7)', () => {
     expect(await isReadOnly(db)).toBe(true);
     expect(await db.outbox.where('status').equals('pending').count()).toBe(1);
 
+    // Routine polls keep pulling while read-only is known instead of pushing the
+    // held outbox again on every tick.
+    server.override = null;
+    server.log = [];
+    await engine?.run('full');
+    expect(server.log.some((entry) => entry.path === '/sync/push')).toBe(false);
+    expect(server.log.some((entry) => entry.path === '/sync/pull')).toBe(true);
+
     server.override = ({ path }) =>
       path === '/sync/push'
         ? {
@@ -3081,7 +3494,7 @@ describe('status, me and engine (03 §6–7)', () => {
             json: { error: { code: 'TENANT_SUSPENDED', message: 's' } },
           }
         : undefined;
-    await engine?.run('full');
+    await engine?.run('full', true);
     expect(useSyncState.getState().phase).toBe('suspended');
 
     server.override = ({ path }) =>
@@ -3091,7 +3504,7 @@ describe('status, me and engine (03 §6–7)', () => {
             json: { error: { code: 'INTERNAL', message: 'boom' } },
           }
         : undefined;
-    await engine?.run('push');
+    await engine?.run('push', true);
     expect(useSyncState.getState().phase).toBe('error');
 
     server.override = null;
@@ -3107,7 +3520,7 @@ describe('status, me and engine (03 §6–7)', () => {
             json: { error: { code: 'SCHEMA_OUTDATED', message: 'o' } },
           }
         : undefined;
-    await engine?.run('full');
+    await engine?.run('full', true);
     expect(useSyncState.getState().phase).toBe('outdated');
     useSyncState.getState().set({ phase: 'idle' });
 
@@ -3118,7 +3531,7 @@ describe('status, me and engine (03 §6–7)', () => {
             json: { error: { code: 'DEVICE_REVOKED', message: 'r' } },
           }
         : undefined;
-    await engine?.run('full');
+    await engine?.run('full', true);
     expect(useSyncState.getState().phase).toBe('revoked');
     expect(await getKv(db, 'revoked', null)).toMatchObject({
       code: 'DEVICE_REVOKED',
@@ -3135,6 +3548,34 @@ describe('status, me and engine (03 §6–7)', () => {
     const engine = await SyncEngine.start(db);
     expect(engine).not.toBeNull();
     engine?.stop();
+  });
+
+  it('drains pre-acknowledgement writes after a push-first read-only reconnect', async () => {
+    const db = await enrolled('ro-reconnect');
+    await writeAction(db, (w) =>
+      w.create('categories', { name_en: 'Offline' }),
+    );
+    server.tenantStatus = { status: 'read_only', since: 7 };
+    let attempts = 0;
+    server.override = ({ path }) => {
+      if (path === '/sync/push' && ++attempts === 1)
+        return {
+          status: 403,
+          json: {
+            error: {
+              code: 'TENANT_READ_ONLY',
+              message: 'ro',
+              details: { since: 7 },
+            },
+          },
+        };
+    };
+    const engine = new SyncEngine(db);
+    await engine.run('full');
+    expect(attempts).toBe(2);
+    expect(await db.outbox.count()).toBe(0);
+    expect(await isReadOnly(db)).toBe(true);
+    engine.stop();
   });
 
   it('keeps the read-only learned age, records the fallback pull and skips file uploads (SYNC-M6)', async () => {
@@ -3184,8 +3625,25 @@ describe('status, me and engine (03 §6–7)', () => {
       false,
     );
 
-    // A later poll whose push succeeds (before the reactivation pull arrives) still
-    // keeps the pending file: uploading it would only earn another 403.
+    expect(
+      server.log.filter((entry) => entry.path === '/sync/push'),
+    ).toHaveLength(2);
+    // Two refusals hold the unchanged queue. A new recovery op must unblock it.
+    await engine.run('full');
+    expect(
+      server.log.filter((entry) => entry.path === '/sync/push'),
+    ).toHaveLength(2);
+    await db.outbox.add({
+      op_id: newId(),
+      tx_id: newId(),
+      tbl: 'sales',
+      kind: 'insert',
+      row_id: 'recovered',
+      row: { id: 'recovered' },
+      status: 'pending',
+      attempts: 0,
+      created_at: 1,
+    });
     server.override = null;
     server.results = () => ({ result: 'applied', server_rev: 1 });
     server.log = [];
@@ -3194,6 +3652,7 @@ describe('status, me and engine (03 §6–7)', () => {
       false,
     );
     expect(await db.file_queue.count()).toBe(1);
+    expect(await db.outbox.count()).toBe(0);
     engine.stop();
   });
 

@@ -156,6 +156,7 @@ function planOp(
   op: PushOp,
   avg: CostMap,
   recovery?: SaleRecovery,
+  productRevBumps?: Map<string, number>,
 ): Planned {
   const { db, now } = ctx;
   const deviceId = ctx.device.id;
@@ -351,7 +352,7 @@ function planOp(
       // runs (API-H4).
       guardAssert(db),
       changeLog(db, tbl, id, 'upsert', deviceId, now, true),
-      ...sideEffects(ctx, tbl, row, avg, group, op.tx_id),
+      ...sideEffects(ctx, tbl, row, avg, group, op.tx_id, productRevBumps),
     ];
     if (recovery) {
       stmts.push(
@@ -384,7 +385,16 @@ function planOp(
       tbl === 'sale_voids'
     )
       stmts.push(
-        ...stockRepairStatements(ctx, look, group, tbl, row, avg, op.tx_id),
+        ...stockRepairStatements(
+          ctx,
+          look,
+          group,
+          tbl,
+          row,
+          avg,
+          op.tx_id,
+          productRevBumps,
+        ),
       );
     if (
       tbl === 'refunds' ||
@@ -1210,6 +1220,7 @@ export async function applyOps(
               prior.get(ops[0]?.tx_id ?? ''),
             )
           : undefined;
+        const productRevBumps = new Map<string, number>();
         const planned = ops.map((op) =>
           planOp(
             ctx,
@@ -1218,6 +1229,7 @@ export async function applyOps(
             op,
             groupAvg,
             recovery?.sale === op ? recovery : undefined,
+            productRevBumps,
           ),
         );
         // A stored parent must not receive new children from a duplicate row. If every
@@ -1241,6 +1253,18 @@ export async function applyOps(
           .map((entry) => entry.op);
         applyLookupChanges(look, appliedOps, ctx.now);
         applyCurrentChanges(look, appliedOps, ctx.now);
+        // Standalone costed movements bump products.rev in D1 without a products op;
+        // apply that revision to the planning overlay so a later transaction touching
+        // the same product plans its guard and server_rev against the real rev.
+        for (const [productId, bumps] of productRevBumps) {
+          const at = key('products', productId);
+          const cur = look.current.get(at);
+          if (cur)
+            look.current.set(at, {
+              ...cur,
+              rev: cur.rev + bumps,
+            });
+        }
         applyProductChanges(look, groupAvg, appliedOps);
         applyBundleChanges(look, appliedOps);
         applyStaffChanges(look, appliedOps);
@@ -1264,9 +1288,59 @@ export async function applyOps(
     }
 
     const lost: PushOp[][] = [];
+    const productTouches = (group: Group): Set<string> => {
+      const touched = new Set<string>();
+      for (const { op } of group.planned) {
+        if (op.tbl === 'products') {
+          const id = op.kind === 'delete' ? op.row_id : op.row?.id;
+          if (typeof id === 'string' && id !== '') touched.add(id);
+        } else if (
+          op.tbl === 'purchase_lines' &&
+          op.kind === 'insert' &&
+          typeof op.row?.product_id === 'string' &&
+          op.row.product_id !== ''
+        )
+          // A purchase transaction may omit its stock movement and receive a
+          // server-generated costed one in stockRepairStatements.
+          touched.add(op.row.product_id);
+        else if (
+          op.tbl === 'stock_movements' &&
+          op.kind === 'insert' &&
+          op.row &&
+          Number(op.row.qty_delta_milli) > 0 &&
+          movementChangesAvgCost(String(op.row.reason_code)) &&
+          Number.isSafeInteger(op.row.unit_cost) &&
+          Number(op.row.unit_cost) >= 0 &&
+          typeof op.row.product_id === 'string'
+        )
+          touched.add(op.row.product_id);
+      }
+      return touched;
+    };
+    const sharesProduct = (list: Group[]): boolean => {
+      const seen = new Set<string>();
+      for (const group of list) {
+        for (const id of productTouches(group)) {
+          if (seen.has(id)) return true;
+          seen.add(id);
+        }
+      }
+      return false;
+    };
     const run = async (list: Group[]): Promise<void> => {
       if (list.length === 0) return;
       if (ctx.budget.used >= ctx.budget.max - 1) return; // keep one call for the final batch
+      if (list.length > 1 && sharesProduct(list)) {
+        // A standalone costed movement updates products.rev/last_cost while a products
+        // upsert in another transaction writes the same row. Rank sorting would reorder
+        // them and a single batch could not honour the sequential planning revs, so
+        // apply these conflicting transactions one by one in outbox order.
+        for (const group of list) {
+          if (ctx.budget.used >= ctx.budget.max - 1) return;
+          await run([group]);
+        }
+        return;
+      }
       ctx.budget.take();
       try {
         // Parents first (stable), so references inside one push resolve without deferred FKs.

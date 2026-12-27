@@ -68,6 +68,7 @@ import { belowCataloguePrices } from '../data/sale.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { beep } from '../lib/beep.ts';
 import { composing, flushFocusedField, useHotkey } from '../lib/hotkeys.ts';
+import { unitLabelKey } from '../lib/i18nKeys.ts';
 import { loadDevicePrefs } from '../shell/devicePrefs.ts';
 import {
   getLoadedCatalogueMaster,
@@ -256,7 +257,7 @@ export function SellPage() {
     // the cart and a fractional stock movement on the wire (UI-H6).
     if (qtyRejectsFraction(unit, qtyMilli)) {
       toast.push(
-        t('sell.qty_whole_only', { unit: t(`unit.${unit}`) }),
+        t('sell.qty_whole_only', { unit: t(unitLabelKey(unit)) }),
         'error',
       );
       focusSearch();
@@ -863,7 +864,9 @@ export function SellPage() {
       toast.push(
         err instanceof QuoteError && err.code === 'stale'
           ? t('sell.quote_changed')
-          : t('errors.generic'),
+          : err instanceof QuoteError && err.code === 'customer'
+            ? t('sell.quote_customer')
+            : t('errors.generic'),
         'error',
       );
     } finally {
@@ -1135,7 +1138,7 @@ export function SellPage() {
 
   return (
     <div
-      className={`fixed inset-x-0 top-topbar bottom-tabbar flex lg:start-rail lg:top-0 lg:bottom-0 ${sheet ? 'z-40' : ''}`}
+      className={`fixed inset-x-0 top-[calc(var(--spacing-topbar)_+_var(--bikri-banner-height,0px))] bottom-tabbar flex lg:start-rail lg:top-[var(--bikri-banner-height,0px)] lg:bottom-0 ${sheet ? 'z-40' : ''}`}
     >
       <section
         aria-label={t('sell.find_products')}

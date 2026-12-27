@@ -26,6 +26,7 @@ import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { supplierBalance } from '../data/suppliers.ts';
 import { ReadOnlyError } from '../data/write.ts';
 import { composing } from '../lib/hotkeys.ts';
+import { paymentLabelKey, unitLabelKey } from '../lib/i18nKeys.ts';
 import { isLatinName } from '../lib/productFormat.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 
@@ -362,8 +363,9 @@ export function DeliveryPage({ supplierId }: { supplierId: string }) {
                         {String(line.product.name_en)}
                       </p>
                       <p className="text-small text-text-muted">
-                        {t(`unit.${unit}`)} · {t('office.suppliers.line_total')}
-                        : <MoneyText paisa={lineResult?.line_total ?? 0} />
+                        {t(unitLabelKey(unit))} ·{' '}
+                        {t('office.suppliers.line_total')}:{' '}
+                        <MoneyText paisa={lineResult?.line_total ?? 0} />
                       </p>
                     </div>
                     <button
@@ -502,7 +504,7 @@ export function DeliveryPage({ supplierId }: { supplierId: string }) {
                 className={`${buttonQuiet} px-3 aria-pressed:bg-primary-subtle aria-pressed:text-primary-subtle-ink`}
                 onClick={() => setPaidMethod(m)}
               >
-                {t(`payment.${m}`)}
+                {t(paymentLabelKey(m))}
               </button>
             ))}
           </div>

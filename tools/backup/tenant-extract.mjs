@@ -247,7 +247,10 @@ async function resolveD1DatabaseId(dbName) {
   if (!account || !token) return null;
   const res = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${account}/d1/database?name=${encodeURIComponent(dbName)}`,
-    { headers: { authorization: `Bearer ${token}` } },
+    {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(30_000),
+    },
   );
   const body = await res.json().catch(() => null);
   if (!res.ok || !body?.success) {
@@ -277,6 +280,7 @@ async function query({ db, local, sql }) {
             'content-type': 'application/json',
           },
           body: JSON.stringify({ sql }),
+          signal: AbortSignal.timeout(30_000),
         },
       );
       const body = await res.json().catch(() => null);

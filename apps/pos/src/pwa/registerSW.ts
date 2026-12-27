@@ -51,9 +51,13 @@ export function registerAppUpdate(): void {
   // and drops the old precache; reload controlled tabs so their old chunk names do
   // not request the new deployment's SPA fallback HTML. The first install does not
   // reload a page that was never controlled.
-  const hadController = Boolean(navigator.serviceWorker?.controller);
+  let hasController = Boolean(navigator.serviceWorker?.controller);
   navigator.serviceWorker?.addEventListener('controllerchange', () => {
-    if (hadController && !applying) reloadForUpdate();
+    if (!hasController) {
+      hasController = true;
+      return;
+    }
+    if (!applying) reloadForUpdate();
   });
   registerSW({
     immediate: true,

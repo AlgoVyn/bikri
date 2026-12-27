@@ -152,7 +152,16 @@ export async function putFile(c: Context<AppEnv>): Promise<Response> {
       'This shop has reached its file storage limit',
     );
   try {
-    await c.env.FILES.put(key, body, { httpMetadata: { contentType: type } });
+    const stored = await c.env.FILES.put(key, body, {
+      httpMetadata: { contentType: type },
+      // Two concurrent uploads of the same content-addressed key must reserve bytes
+      // once: only the writer that creates the object keeps its reservation.
+      onlyIf: { etagDoesNotMatch: '*' },
+    });
+    if (stored === null) {
+      await releaseFileBytes(c.env, tenant.id, body.byteLength);
+      return c.json({ key: relative, size: body.byteLength }, 200);
+    }
   } catch (error) {
     await releaseFileBytes(c.env, tenant.id, body.byteLength);
     throw error;

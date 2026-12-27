@@ -314,10 +314,10 @@ function ShopForm() {
     }
   };
   const changeShop = (patch: Partial<ShopSettings>, immediate = false) => {
+    if (readOnlyRef.current) return;
     const next = { ...formRef.current, ...patch };
     formRef.current = next;
     setForm(next);
-    if (readOnlyRef.current) return;
     if (immediate) {
       if (shopTimer.current !== null) {
         clearTimeout(shopTimer.current);
@@ -411,10 +411,10 @@ function ShopForm() {
     if (Object.keys(validPatch).length > 0) void persistBranch(validPatch);
   };
   const changeBranch = (patch: Partial<BranchSettings>) => {
+    if (readOnlyRef.current) return;
     const next = { ...branchRef.current, ...patch };
     branchRef.current = next;
     setBranch(next);
-    if (readOnlyRef.current) return;
     pendingBranch.current = { ...pendingBranch.current, ...patch };
     if (branchTimer.current !== null) clearTimeout(branchTimer.current);
     branchTimer.current = setTimeout(() => {
@@ -501,487 +501,516 @@ function ShopForm() {
   return (
     <SettingsPageLayout title={t('office.settings.title')} icon={<StoreIcon />}>
       <section className="flex flex-col gap-2 rounded-card border border-divider bg-surface p-4">
-        <h2 className="text-title font-semibold">{t('setup.shop_title')}</h2>
-        <label className="flex flex-col gap-1 text-small">
-          {t('setup.shop_name')}
-          <input
-            className={fieldClass}
-            maxLength={60}
-            value={form.name}
-            onChange={(event) => changeShop({ name: event.target.value })}
-            onBlur={() => flushShop(true)}
-          />
-        </label>
-        <fieldset>
-          <legend className="mb-1 text-small">
-            {t('setup.business_type')}
-          </legend>
-          <select
-            className={`${fieldClass} sm:hidden`}
-            aria-label={t('setup.business_type')}
-            value={form.business_type}
-            onChange={(event) =>
-              changeShop({ business_type: event.target.value }, true)
-            }
-          >
-            {BUSINESS_TYPES.map((type) => (
-              <option key={type} value={type}>
-                {t(`setup.biz.${type}`)}
-              </option>
-            ))}
-          </select>
-          <div className="hidden flex-wrap gap-2 sm:flex">
-            {BUSINESS_TYPES.map((type) => (
-              <button
-                key={type}
-                type="button"
-                aria-pressed={form.business_type === type}
-                className={`${buttonQuiet} px-3 aria-pressed:border-primary aria-pressed:bg-primary-subtle aria-pressed:text-primary-subtle-ink`}
-                onClick={() => changeShop({ business_type: type }, true)}
-              >
-                {t(`setup.biz.${type}`)}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <PhoneInput
-            label={t('setup.phone')}
-            showWhatsApp={false}
-            value={form.phone}
-            onChange={(phone) => changeShop({ phone: phone ?? '' })}
-            onBlur={() => flushShop(true)}
-          />
+        <fieldset disabled={readOnly} className="contents">
+          <h2 className="text-title font-semibold">{t('setup.shop_title')}</h2>
           <label className="flex flex-col gap-1 text-small">
-            {t('setup.city')}
+            {t('setup.shop_name')}
             <input
               className={fieldClass}
-              maxLength={40}
-              value={form.city}
-              onChange={(event) => changeShop({ city: event.target.value })}
+              maxLength={60}
+              value={form.name}
+              onChange={(event) => changeShop({ name: event.target.value })}
               onBlur={() => flushShop(true)}
             />
           </label>
-        </div>
-        <label className="flex flex-col gap-1 text-small">
-          {t('setup.address')}
-          <input
-            className={fieldClass}
-            maxLength={120}
-            value={form.address}
-            onChange={(event) => changeShop({ address: event.target.value })}
-            onBlur={() => flushShop(true)}
-          />
-        </label>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <label className="flex flex-col gap-1 text-small">
-            {t('setup.ntn')}
-            <input
-              dir="ltr"
-              inputMode="numeric"
-              className={monoFieldClass}
-              maxLength={SHOP_GOVT_ID_MAX}
-              value={form.ntn}
+          <fieldset>
+            <legend className="mb-1 text-small">
+              {t('setup.business_type')}
+            </legend>
+            <select
+              className={`${fieldClass} sm:hidden`}
+              aria-label={t('setup.business_type')}
+              value={form.business_type}
               onChange={(event) =>
-                changeShop({
-                  ntn: event.target.value.slice(0, SHOP_GOVT_ID_MAX),
-                })
+                changeShop({ business_type: event.target.value }, true)
               }
+            >
+              {BUSINESS_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {t(`setup.biz.${type}`)}
+                </option>
+              ))}
+            </select>
+            <div className="hidden flex-wrap gap-2 sm:flex">
+              {BUSINESS_TYPES.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  aria-pressed={form.business_type === type}
+                  className={`${buttonQuiet} px-3 aria-pressed:border-primary aria-pressed:bg-primary-subtle aria-pressed:text-primary-subtle-ink`}
+                  onClick={() => changeShop({ business_type: type }, true)}
+                >
+                  {t(`setup.biz.${type}`)}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <PhoneInput
+              label={t('setup.phone')}
+              showWhatsApp={false}
+              disabled={readOnly}
+              value={form.phone}
+              onChange={(phone) => changeShop({ phone: phone ?? '' })}
               onBlur={() => flushShop(true)}
             />
-          </label>
+            <label className="flex flex-col gap-1 text-small">
+              {t('setup.city')}
+              <input
+                className={fieldClass}
+                maxLength={40}
+                value={form.city}
+                onChange={(event) => changeShop({ city: event.target.value })}
+                onBlur={() => flushShop(true)}
+              />
+            </label>
+          </div>
           <label className="flex flex-col gap-1 text-small">
-            {t('setup.strn')}
+            {t('setup.address')}
             <input
-              dir="ltr"
-              inputMode="numeric"
-              className={monoFieldClass}
-              maxLength={SHOP_GOVT_ID_MAX}
-              value={form.strn}
-              onChange={(event) =>
-                changeShop({
-                  strn: event.target.value.slice(0, SHOP_GOVT_ID_MAX),
-                })
-              }
+              className={fieldClass}
+              maxLength={120}
+              value={form.address}
+              onChange={(event) => changeShop({ address: event.target.value })}
               onBlur={() => flushShop(true)}
             />
           </label>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/png,image/jpeg,image/svg+xml"
-            aria-label={t('office.settings.logo')}
-            data-testid="logo-input"
-            disabled={readOnly || logoProcessing}
-            className="sr-only"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) chooseLogo(file);
-              event.target.value = '';
-            }}
-          />
-          <button
-            type="button"
-            className={buttonQuiet}
-            disabled={readOnly || logoProcessing}
-            onClick={() => fileRef.current?.click()}
-          >
-            {t('setup.logo_choose')}
-          </button>
-          {logoUrl ? (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-small">
+              {t('setup.ntn')}
+              <input
+                dir="ltr"
+                inputMode="numeric"
+                className={monoFieldClass}
+                maxLength={SHOP_GOVT_ID_MAX}
+                value={form.ntn}
+                onChange={(event) =>
+                  changeShop({
+                    ntn: event.target.value.slice(0, SHOP_GOVT_ID_MAX),
+                  })
+                }
+                onBlur={() => flushShop(true)}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-small">
+              {t('setup.strn')}
+              <input
+                dir="ltr"
+                inputMode="numeric"
+                className={monoFieldClass}
+                maxLength={SHOP_GOVT_ID_MAX}
+                value={form.strn}
+                onChange={(event) =>
+                  changeShop({
+                    strn: event.target.value.slice(0, SHOP_GOVT_ID_MAX),
+                  })
+                }
+                onBlur={() => flushShop(true)}
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/svg+xml"
+              aria-label={t('office.settings.logo')}
+              data-testid="logo-input"
+              disabled={readOnly || logoProcessing}
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) chooseLogo(file);
+                event.target.value = '';
+              }}
+            />
             <button
               type="button"
               className={buttonQuiet}
               disabled={readOnly || logoProcessing}
-              onClick={() => void removeLogo()}
+              onClick={() => fileRef.current?.click()}
             >
-              {t('setup.logo_remove')}
+              {t('setup.logo_choose')}
             </button>
-          ) : null}
-          {logoUrl ? (
-            <img
-              src={logoUrl}
-              alt={t('setup.logo_preview')}
-              data-testid="logo-preview"
-              className="h-10 w-auto object-contain"
-            />
-          ) : null}
-        </div>
+            {logoUrl ? (
+              <button
+                type="button"
+                className={buttonQuiet}
+                disabled={readOnly || logoProcessing}
+                onClick={() => void removeLogo()}
+              >
+                {t('setup.logo_remove')}
+              </button>
+            ) : null}
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={t('setup.logo_preview')}
+                data-testid="logo-preview"
+                className="h-10 w-auto object-contain"
+              />
+            ) : null}
+          </div>
+        </fieldset>
       </section>
 
       <section className="flex flex-col gap-2 rounded-card border border-divider bg-surface p-4">
-        <h2 className="text-title font-semibold">{t('setup.receipt_title')}</h2>
-        <label className="flex flex-col gap-1 text-small">
-          {t('setup.header')}
-          <textarea
-            className={textareaClass}
-            maxLength={120}
-            value={form.receipt_header}
-            onChange={(event) =>
-              changeShop({ receipt_header: event.target.value })
-            }
-            onBlur={() => flushShop(true)}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-small">
-          {t('setup.footer')}
-          <textarea
-            className={textareaClass}
-            maxLength={160}
-            value={form.receipt_footer}
-            onChange={(event) =>
-              changeShop({ receipt_footer: event.target.value })
-            }
-            onBlur={() => flushShop(true)}
-          />
-        </label>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <fieldset disabled={readOnly} className="contents">
+          <h2 className="text-title font-semibold">
+            {t('setup.receipt_title')}
+          </h2>
           <label className="flex flex-col gap-1 text-small">
-            {t('setup.tax')}
-            <input
-              type="text"
-              inputMode="decimal"
-              className={fieldClass}
-              value={taxText}
-              onChange={(event) => {
-                const text = event.target.value;
-                setTaxText(text);
-                const bp = parsePercentToBp(text);
-                if (bp !== null)
-                  changeShop({
-                    tax_rate_bp: Math.max(0, Math.min(5000, bp)),
-                  });
-              }}
-              onBlur={() => {
-                // Empty means "no tax" (screens/17), not a silent revert to the old rate.
-                if (taxText.trim() === '') {
-                  setTaxText('0');
-                  changeShop({ tax_rate_bp: 0 }, true);
-                  return;
-                }
-                setTaxText(String(formRef.current.tax_rate_bp / 100));
-                flushShop(true);
-              }}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-small">
-            {t('office.settings.tax_label')}
-            <input
-              className={fieldClass}
-              maxLength={30}
-              value={form.tax_label}
+            {t('setup.header')}
+            <textarea
+              className={textareaClass}
+              maxLength={120}
+              value={form.receipt_header}
               onChange={(event) =>
-                changeShop({ tax_label: event.target.value })
+                changeShop({ receipt_header: event.target.value })
               }
               onBlur={() => flushShop(true)}
             />
           </label>
           <label className="flex flex-col gap-1 text-small">
-            {t('office.settings.round_total')}
-            <select
-              className={fieldClass}
-              value={form.round_total_to}
+            {t('setup.footer')}
+            <textarea
+              className={textareaClass}
+              maxLength={160}
+              value={form.receipt_footer}
               onChange={(event) =>
-                changeShop(
-                  {
-                    round_total_to: Number(event.target.value) as
-                      | 1
-                      | 100
-                      | 500
-                      | 1000,
-                  },
-                  true,
-                )
+                changeShop({ receipt_footer: event.target.value })
               }
-            >
-              <option value={1}>{t('setup.round_none')}</option>
-              <option value={100}>{t('setup.round_rs', { n: 1 })}</option>
-              <option value={500}>{t('setup.round_rs', { n: 5 })}</option>
-              <option value={1000}>{t('setup.round_rs', { n: 10 })}</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-small">
-            {t('office.settings.refund_rounding')}
-            <select
-              className={fieldClass}
-              value={form.refund_rounding}
-              onChange={(event) =>
-                changeShop(
-                  {
-                    refund_rounding: event.target.value as
-                      | 'nearest'
-                      | 'down'
-                      | 'none',
-                  },
-                  true,
-                )
-              }
-            >
-              <option value="nearest">
-                {t('office.settings.round_nearest')}
-              </option>
-              <option value="down">{t('office.settings.round_down')}</option>
-              <option value="none">{t('office.settings.round_exact')}</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-small">
-            {t('office.settings.receipt_language')}
-            <select
-              className={fieldClass}
-              value={form.receipt_language}
-              onChange={(event) =>
-                changeShop(
-                  {
-                    receipt_language: event.target.value as 'app' | 'en' | 'ur',
-                  },
-                  true,
-                )
-              }
-            >
-              <option value="app">{t('office.settings.lang_app')}</option>
-              <option value="en">{t('office.settings.lang_en')}</option>
-              <option value="ur">{t('office.settings.lang_ur')}</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-small">
-            {t('office.settings.number_grouping')}
-            <select
-              className={fieldClass}
-              value={form.number_grouping}
-              onChange={(event) =>
-                changeShop(
-                  {
-                    number_grouping: event.target.value as 'intl' | 'lakh',
-                  },
-                  true,
-                )
-              }
-            >
-              <option value="intl">{t('office.settings.grouping_intl')}</option>
-              <option value="lakh">{t('office.settings.grouping_lakh')}</option>
-            </select>
-          </label>
-        </div>
-        {form.tax_rate_bp > 0 ? (
-          <label className="flex min-h-11 items-center gap-3 text-small">
-            <input
-              type="checkbox"
-              className="size-5 shrink-0"
-              checked={form.tax_mode === 'inclusive'}
-              onChange={(event) =>
-                changeShop(
-                  {
-                    tax_mode: event.target.checked ? 'inclusive' : 'exclusive',
-                  },
-                  true,
-                )
-              }
+              onBlur={() => flushShop(true)}
             />
-            {t('setup.inclusive')}
           </label>
-        ) : (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-small">
+              {t('setup.tax')}
+              <input
+                type="text"
+                inputMode="decimal"
+                className={fieldClass}
+                value={taxText}
+                onChange={(event) => {
+                  if (readOnlyRef.current) return;
+                  const text = event.target.value;
+                  setTaxText(text);
+                  const bp = parsePercentToBp(text);
+                  if (bp !== null)
+                    changeShop({
+                      tax_rate_bp: Math.max(0, Math.min(5000, bp)),
+                    });
+                }}
+                onBlur={() => {
+                  if (readOnlyRef.current) return;
+                  // Empty means "no tax" (screens/17), not a silent revert to the old rate.
+                  if (taxText.trim() === '') {
+                    setTaxText('0');
+                    changeShop({ tax_rate_bp: 0 }, true);
+                    return;
+                  }
+                  setTaxText(String(formRef.current.tax_rate_bp / 100));
+                  flushShop(true);
+                }}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-small">
+              {t('office.settings.tax_label')}
+              <input
+                className={fieldClass}
+                maxLength={30}
+                value={form.tax_label}
+                onChange={(event) =>
+                  changeShop({ tax_label: event.target.value })
+                }
+                onBlur={() => flushShop(true)}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-small">
+              {t('office.settings.round_total')}
+              <select
+                className={fieldClass}
+                value={form.round_total_to}
+                onChange={(event) =>
+                  changeShop(
+                    {
+                      round_total_to: Number(event.target.value) as
+                        | 1
+                        | 100
+                        | 500
+                        | 1000,
+                    },
+                    true,
+                  )
+                }
+              >
+                <option value={1}>{t('setup.round_none')}</option>
+                <option value={100}>{t('setup.round_rs', { n: 1 })}</option>
+                <option value={500}>{t('setup.round_rs', { n: 5 })}</option>
+                <option value={1000}>{t('setup.round_rs', { n: 10 })}</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-small">
+              {t('office.settings.refund_rounding')}
+              <select
+                className={fieldClass}
+                value={form.refund_rounding}
+                onChange={(event) =>
+                  changeShop(
+                    {
+                      refund_rounding: event.target.value as
+                        | 'nearest'
+                        | 'down'
+                        | 'none',
+                    },
+                    true,
+                  )
+                }
+              >
+                <option value="nearest">
+                  {t('office.settings.round_nearest')}
+                </option>
+                <option value="down">{t('office.settings.round_down')}</option>
+                <option value="none">{t('office.settings.round_exact')}</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-small">
+              {t('office.settings.receipt_language')}
+              <select
+                className={fieldClass}
+                value={form.receipt_language}
+                onChange={(event) =>
+                  changeShop(
+                    {
+                      receipt_language: event.target.value as
+                        | 'app'
+                        | 'en'
+                        | 'ur',
+                    },
+                    true,
+                  )
+                }
+              >
+                <option value="app">{t('office.settings.lang_app')}</option>
+                <option value="en">{t('office.settings.lang_en')}</option>
+                <option value="ur">{t('office.settings.lang_ur')}</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-small">
+              {t('office.settings.number_grouping')}
+              <select
+                className={fieldClass}
+                value={form.number_grouping}
+                onChange={(event) =>
+                  changeShop(
+                    {
+                      number_grouping: event.target.value as 'intl' | 'lakh',
+                    },
+                    true,
+                  )
+                }
+              >
+                <option value="intl">
+                  {t('office.settings.grouping_intl')}
+                </option>
+                <option value="lakh">
+                  {t('office.settings.grouping_lakh')}
+                </option>
+              </select>
+            </label>
+          </div>
+          {form.tax_rate_bp > 0 ? (
+            <label className="flex min-h-11 items-center gap-3 text-small">
+              <input
+                type="checkbox"
+                className="size-5 shrink-0"
+                checked={form.tax_mode === 'inclusive'}
+                onChange={(event) =>
+                  changeShop(
+                    {
+                      tax_mode: event.target.checked
+                        ? 'inclusive'
+                        : 'exclusive',
+                    },
+                    true,
+                  )
+                }
+              />
+              {t('setup.inclusive')}
+            </label>
+          ) : (
+            <p className="text-small text-text-muted">
+              {t('office.settings.tax_off_hint')}
+            </p>
+          )}
           <p className="text-small text-text-muted">
-            {t('office.settings.tax_off_hint')}
+            {t('office.settings.applies_new')}
           </p>
-        )}
-        <p className="text-small text-text-muted">
-          {t('office.settings.applies_new')}
-        </p>
-        <div className="grid gap-1 sm:grid-cols-2">
-          <label className="flex min-h-11 items-center gap-3 text-small">
-            <input
-              type="checkbox"
-              className="size-5 shrink-0"
-              checked={form.show_logo_on_receipt}
-              onChange={(event) =>
-                changeShop({ show_logo_on_receipt: event.target.checked }, true)
-              }
+          <div className="grid gap-1 sm:grid-cols-2">
+            <label className="flex min-h-11 items-center gap-3 text-small">
+              <input
+                type="checkbox"
+                className="size-5 shrink-0"
+                checked={form.show_logo_on_receipt}
+                onChange={(event) =>
+                  changeShop(
+                    { show_logo_on_receipt: event.target.checked },
+                    true,
+                  )
+                }
+              />
+              {t('office.settings.show_logo')}
+            </label>
+            <label className="flex min-h-11 items-center gap-3 text-small">
+              <input
+                type="checkbox"
+                className="size-5 shrink-0"
+                checked={form.show_shop_name_on_receipt}
+                onChange={(event) =>
+                  changeShop(
+                    { show_shop_name_on_receipt: event.target.checked },
+                    true,
+                  )
+                }
+              />
+              {t('office.settings.show_shop_name')}
+            </label>
+            <label className="flex min-h-11 items-center gap-3 text-small">
+              <input
+                type="checkbox"
+                className="size-5 shrink-0"
+                checked={form.show_cashier_on_receipt}
+                onChange={(event) =>
+                  changeShop(
+                    { show_cashier_on_receipt: event.target.checked },
+                    true,
+                  )
+                }
+              />
+              {t('office.settings.show_cashier')}
+            </label>
+            <label className="flex min-h-11 items-center gap-3 text-small">
+              <input
+                type="checkbox"
+                className="size-5 shrink-0"
+                checked={form.show_payment_details}
+                onChange={(event) =>
+                  changeShop(
+                    { show_payment_details: event.target.checked },
+                    true,
+                  )
+                }
+              />
+              {t('office.settings.show_payment_details')}
+            </label>
+            <label className="flex min-h-11 items-center gap-3 text-small">
+              <input
+                type="checkbox"
+                className="size-5 shrink-0"
+                checked={form.show_bundle_items}
+                onChange={(event) =>
+                  changeShop({ show_bundle_items: event.target.checked }, true)
+                }
+              />
+              {t('office.settings.show_bundle_items')}
+            </label>
+            <label className="flex min-h-11 items-center gap-3 text-small">
+              <input
+                type="checkbox"
+                className="size-5 shrink-0"
+                checked={form.show_you_saved}
+                onChange={(event) =>
+                  changeShop({ show_you_saved: event.target.checked }, true)
+                }
+              />
+              {t('office.settings.show_you_saved')}
+            </label>
+            <label className="flex min-h-11 items-center gap-3 text-small">
+              <input
+                type="checkbox"
+                className="size-5 shrink-0"
+                checked={form.print_warranty}
+                onChange={(event) =>
+                  changeShop({ print_warranty: event.target.checked }, true)
+                }
+              />
+              {t('office.settings.print_warranty')}
+            </label>
+          </div>
+          <Suspense fallback={null}>
+            <ReceiptPreview
+              shop={preview}
+              logoUrl={logoUrl}
+              paperMm={previewPaper.paperMm}
+              charsPerLine={previewPaper.charsPerLine}
             />
-            {t('office.settings.show_logo')}
-          </label>
-          <label className="flex min-h-11 items-center gap-3 text-small">
-            <input
-              type="checkbox"
-              className="size-5 shrink-0"
-              checked={form.show_shop_name_on_receipt}
-              onChange={(event) =>
-                changeShop(
-                  { show_shop_name_on_receipt: event.target.checked },
-                  true,
-                )
-              }
-            />
-            {t('office.settings.show_shop_name')}
-          </label>
-          <label className="flex min-h-11 items-center gap-3 text-small">
-            <input
-              type="checkbox"
-              className="size-5 shrink-0"
-              checked={form.show_cashier_on_receipt}
-              onChange={(event) =>
-                changeShop(
-                  { show_cashier_on_receipt: event.target.checked },
-                  true,
-                )
-              }
-            />
-            {t('office.settings.show_cashier')}
-          </label>
-          <label className="flex min-h-11 items-center gap-3 text-small">
-            <input
-              type="checkbox"
-              className="size-5 shrink-0"
-              checked={form.show_payment_details}
-              onChange={(event) =>
-                changeShop({ show_payment_details: event.target.checked }, true)
-              }
-            />
-            {t('office.settings.show_payment_details')}
-          </label>
-          <label className="flex min-h-11 items-center gap-3 text-small">
-            <input
-              type="checkbox"
-              className="size-5 shrink-0"
-              checked={form.show_bundle_items}
-              onChange={(event) =>
-                changeShop({ show_bundle_items: event.target.checked }, true)
-              }
-            />
-            {t('office.settings.show_bundle_items')}
-          </label>
-          <label className="flex min-h-11 items-center gap-3 text-small">
-            <input
-              type="checkbox"
-              className="size-5 shrink-0"
-              checked={form.show_you_saved}
-              onChange={(event) =>
-                changeShop({ show_you_saved: event.target.checked }, true)
-              }
-            />
-            {t('office.settings.show_you_saved')}
-          </label>
-          <label className="flex min-h-11 items-center gap-3 text-small">
-            <input
-              type="checkbox"
-              className="size-5 shrink-0"
-              checked={form.print_warranty}
-              onChange={(event) =>
-                changeShop({ print_warranty: event.target.checked }, true)
-              }
-            />
-            {t('office.settings.print_warranty')}
-          </label>
-        </div>
-        <Suspense fallback={null}>
-          <ReceiptPreview
-            shop={preview}
-            logoUrl={logoUrl}
-            paperMm={previewPaper.paperMm}
-            charsPerLine={previewPaper.charsPerLine}
-          />
-        </Suspense>
+          </Suspense>
+        </fieldset>
       </section>
 
       {data.branch ? (
         <section className="flex flex-col gap-2 rounded-card border border-divider bg-surface p-4">
-          <h2 className="text-title font-semibold">
-            {t('office.settings.branch')}
-          </h2>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <label className="flex flex-col gap-1 text-small">
-              {t('office.settings.branch_name')}
-              <input
-                className={fieldClass}
-                value={branch.name}
-                onChange={(event) => changeBranch({ name: event.target.value })}
+          <fieldset disabled={readOnly} className="contents">
+            <h2 className="text-title font-semibold">
+              {t('office.settings.branch')}
+            </h2>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-small">
+                {t('office.settings.branch_name')}
+                <input
+                  className={fieldClass}
+                  value={branch.name}
+                  onChange={(event) =>
+                    changeBranch({ name: event.target.value })
+                  }
+                  onBlur={() => flushBranch(true)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-small">
+                {t('office.settings.bill_prefix')}
+                <input
+                  className={fieldClass}
+                  maxLength={6}
+                  value={branch.bill_prefix}
+                  onChange={(event) =>
+                    changeBranch({
+                      bill_prefix: event.target.value.toUpperCase(),
+                    })
+                  }
+                  onBlur={() => flushBranch(true)}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-small">
+                {t('setup.address')}
+                <input
+                  className={fieldClass}
+                  value={branch.address}
+                  onChange={(event) =>
+                    changeBranch({ address: event.target.value })
+                  }
+                  onBlur={() => flushBranch(true)}
+                />
+              </label>
+              <PhoneInput
+                label={t('setup.phone')}
+                showWhatsApp={false}
+                disabled={readOnly}
+                value={branch.phone}
+                onChange={(phone) => changeBranch({ phone: phone ?? '' })}
                 onBlur={() => flushBranch(true)}
               />
-            </label>
-            <label className="flex flex-col gap-1 text-small">
-              {t('office.settings.bill_prefix')}
-              <input
-                className={fieldClass}
-                maxLength={6}
-                value={branch.bill_prefix}
-                onChange={(event) =>
-                  changeBranch({
-                    bill_prefix: event.target.value.toUpperCase(),
-                  })
-                }
-                onBlur={() => flushBranch(true)}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-small">
-              {t('setup.address')}
-              <input
-                className={fieldClass}
-                value={branch.address}
-                onChange={(event) =>
-                  changeBranch({ address: event.target.value })
-                }
-                onBlur={() => flushBranch(true)}
-              />
-            </label>
-            <PhoneInput
-              label={t('setup.phone')}
-              showWhatsApp={false}
-              value={branch.phone}
-              onChange={(phone) => changeBranch({ phone: phone ?? '' })}
-              onBlur={() => flushBranch(true)}
-            />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={buttonQuiet}
-              disabled
-              title={t('office.settings.add_branch_soon')}
-            >
-              {t('office.settings.add_branch')}
-            </button>
-          </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={buttonQuiet}
+                disabled
+                title={t('office.settings.add_branch_soon')}
+              >
+                {t('office.settings.add_branch')}
+              </button>
+            </div>
+          </fieldset>
         </section>
       ) : null}
 

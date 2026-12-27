@@ -198,6 +198,9 @@ export function checkStockMovement(
 ): void {
   const reason = String(row.reason_code);
   const qty = Number(row.qty_delta_milli);
+  // A retry round re-plans the same op/row object; never keep a previous round's
+  // excess (it would prepend a bogus negative entry_fix to a now-valid restock).
+  restockExcessByRow.delete(row);
   if (!Number.isInteger(qty) || qty === 0)
     throw new Reject('CONSTRAINT_FAILED');
   if (

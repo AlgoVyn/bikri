@@ -3,6 +3,9 @@ import { fitPageCss, renderReceiptHtml } from './html.ts';
 import { buildSaleReceipt, resolvePaper, urduReceiptLabels } from './index.ts';
 import { saleBasicInput } from './templates/saleBasicFixture.ts';
 
+const LRI = '\u2066';
+const PDI = '\u2069';
+
 describe('renderReceiptHtml (06 §5.3)', () => {
   for (const mm of [58, 80] as const) {
     it(`renders sale-basic for ${mm} mm with page CSS and the Powered by footer`, () => {
@@ -238,7 +241,7 @@ describe('renderReceiptHtml (06 §5.3)', () => {
       { widthMm: 80, charsPerLine: 48, itemLayout: 'columns' },
     );
     expect(html).toContain(
-      '<span class="rtl" dir="rtl" lang="ur">کیبل 1m</span>',
+      `<span class="rtl" dir="rtl" lang="ur">کیبل ${LRI}1m${PDI}</span>`,
     );
     expect(html).toContain(
       '<span class="v">450</span><span class="v">2</span><span class="v">900</span>',
@@ -324,10 +327,69 @@ describe('renderReceiptHtml (06 §5.3)', () => {
     ])
       expect(render(unsafe)).not.toContain('<img');
     expect(render('brand/logo.png')).toContain(
-      '<img class="logo" style="max-width:40%" alt="" src="brand/logo.png">',
+      '<img class="logo" style="max-width:40%;max-height:10mm;width:auto;height:auto" alt="" src="brand/logo.png">',
     );
     expect(render('/bikri/brand/logo.png')).toContain(
       'src="/bikri/brand/logo.png"',
+    );
+  });
+
+  it('isolates Latin/digit runs in Urdu RTL lines and cells', () => {
+    const html = renderReceiptHtml(
+      [
+        { t: 'text', text: 'فون: 0300 1234567' },
+        { t: 'text', text: 'تاریخ 08-12-2026 02:43' },
+        { t: 'text', text: 'رقم Rs 1,200' },
+        {
+          t: 'pair',
+          left: 'کل بیلنس 08-12-2026',
+          right: 'Rs 1,250',
+        },
+        {
+          t: 'text',
+          text: 'چائے <&> 2',
+          align: 'center',
+        },
+      ],
+      { widthMm: 80, charsPerLine: 48, itemLayout: 'columns' },
+    );
+    expect(html).toContain(
+      `<div class="l urdu" dir="rtl" lang="ur">فون: ${LRI}0300 1234567${PDI}</div>`,
+    );
+    expect(html).toContain(
+      `<div class="l urdu" dir="rtl" lang="ur">تاریخ ${LRI}08-12-2026 02:43${PDI}</div>`,
+    );
+    expect(html).toContain(
+      `<div class="l urdu" dir="rtl" lang="ur">رقم ${LRI}Rs 1,200${PDI}</div>`,
+    );
+    expect(html).toContain(
+      `<span class="rtl" dir="rtl" lang="ur">کل بیلنس ${LRI}08-12-2026${PDI}</span><span class="v">Rs 1,250</span>`,
+    );
+    expect(html).toContain(
+      `<div class="l center urdu" dir="rtl" lang="ur">چائے &lt;&amp;&gt; ${LRI}2${PDI}</div>`,
+    );
+  });
+
+  it('caps logo height in mm for the paper rather than CSS bitmap pixels', () => {
+    const html = renderReceiptHtml([{ t: 'logo' }], {
+      widthMm: 80,
+      charsPerLine: 48,
+      itemLayout: 'columns',
+      logoUrl: 'data:image/png;base64,AAAA',
+      logoMaxHeightMm: 8,
+    });
+    expect(html).toContain(
+      'style="max-width:40%;max-height:8mm;width:auto;height:auto"',
+    );
+    const narrow = renderReceiptHtml([{ t: 'logo' }], {
+      widthMm: 58,
+      charsPerLine: 32,
+      itemLayout: 'stacked',
+      logoUrl: 'data:image/png;base64,AAAA',
+      logoMaxHeightMm: 10,
+    });
+    expect(narrow).toContain(
+      'style="max-width:40%;max-height:10mm;width:auto;height:auto"',
     );
   });
 });

@@ -123,7 +123,7 @@ export type AgentConfig = {
 };
 
 export type AgentClient = {
-  health(url?: string): Promise<AgentHealth>;
+  health(url?: string, signal?: AbortSignal): Promise<AgentHealth>;
   pair(
     url: string,
     code: string,
@@ -134,8 +134,14 @@ export type AgentClient = {
     url: string,
     token: string,
     request: AgentPrintRequest,
+    signal?: AbortSignal,
   ): Promise<AgentJob>;
-  job(url: string, token: string, id: string): Promise<AgentJob>;
+  job(
+    url: string,
+    token: string,
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<AgentJob>;
   cancel(url: string, token: string, id: string): Promise<AgentJob>;
   unpair(url: string, token: string): Promise<void>;
   diagnostics(url: string, token: string): Promise<unknown>;
@@ -248,17 +254,36 @@ function base(url: string): string {
   return loopbackBase(url);
 }
 
+function combineSignals(
+  timeout: AbortSignal,
+  signal?: AbortSignal,
+): AbortSignal {
+  if (!signal) return timeout;
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([timeout, signal]);
+  }
+  const merged = new AbortController();
+  const abort = () => merged.abort();
+  if (timeout.aborted || signal.aborted) merged.abort();
+  else {
+    timeout.addEventListener('abort', abort, { once: true });
+    signal.addEventListener('abort', abort, { once: true });
+  }
+  return merged.signal;
+}
+
 async function request<T>(
   url: string,
   init: RequestInit,
   timeoutMs: number,
-  options: { expectJson?: boolean } = {},
+  options: { expectJson?: boolean; signal?: AbortSignal } = {},
 ): Promise<T> {
   const expectJson = options.expectJson ?? true;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const signal = combineSignals(controller.signal, options.signal);
   try {
-    const response = await fetch(url, { ...init, signal: controller.signal });
+    const response = await fetch(url, { ...init, signal });
     // Reading the body belongs to the request: a stalled body used to outlive
     // the timeout and hang the caller forever.
     const text = await response.text();
@@ -297,6 +322,11 @@ async function request<T>(
     return body as T;
   } catch (err) {
     if (err instanceof AgentRequestError) throw err;
+    if (options.signal?.aborted) {
+      const cancelled = new Error('print cancelled');
+      cancelled.name = 'AbortError';
+      throw cancelled;
+    }
     if (controller.signal.aborted) {
       // Our own deadline, not an unreachable agent: the queue maps TIMEOUT to a
       // retryable state instead of DISCONNECTED + "install the agent".
@@ -323,11 +353,12 @@ function headers(token?: string, json = false): Record<string, string> {
 
 /** The real loopback client. Tests can inject a fake AgentClient instead. */
 export const httpAgentClient: AgentClient = {
-  async health(url = AGENT_URL) {
+  async health(url = AGENT_URL, signal?: AbortSignal) {
     return request<AgentHealth>(
       `${base(url)}/v1/health`,
       {},
       HEALTH_TIMEOUT_MS,
+      { signal },
     );
   },
   async pair(url, code, clientName = 'Bikri') {
@@ -348,7 +379,7 @@ export const httpAgentClient: AgentClient = {
       REQUEST_TIMEOUT_MS,
     );
   },
-  async print(url, token, body) {
+  async print(url, token, body, signal?: AbortSignal) {
     return request<AgentJob>(
       `${base(url)}/v1/jobs`,
       {
@@ -357,13 +388,15 @@ export const httpAgentClient: AgentClient = {
         body: JSON.stringify(body),
       },
       PRINT_TIMEOUT_MS,
+      { signal },
     );
   },
-  async job(url, token, id) {
+  async job(url, token, id, signal?: AbortSignal) {
     return request<AgentJob>(
       `${base(url)}/v1/jobs/${encodeURIComponent(id)}`,
       { headers: headers(token) },
       STATUS_TIMEOUT_MS,
+      { signal },
     );
   },
   async cancel(url, token, id) {

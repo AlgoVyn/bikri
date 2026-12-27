@@ -30,6 +30,7 @@ import {
   ImageCropDialog,
 } from '../components/ImageCropDialog.tsx';
 import { CloseIcon, ProductsIcon } from '../components/icons.tsx';
+import { KeyBadge } from '../components/KeyBadge.tsx';
 import { MoneyInput } from '../components/MoneyInput.tsx';
 import { MoneyText } from '../components/MoneyText.tsx';
 import { PageLoading } from '../components/PageLoading.tsx';
@@ -62,6 +63,7 @@ import { getDb } from '../data/db.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { categoryName } from '../lib/category.ts';
 import { composing, useHotkey } from '../lib/hotkeys.ts';
+import { unitLabelKey } from '../lib/i18nKeys.ts';
 import { qtyWithUnit } from '../lib/productFormat.ts';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCatalogueMaster, useStockLevels } from '../state/catalogue.ts';
@@ -290,9 +292,12 @@ function ProductFormPageContent({
   useEffect(() => {
     const sourceId = editId ?? duplicateOf;
     if (!sourceId) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     void (async () => {
       const db = getDb();
       const p = await db.products.get(sourceId);
+      if (!alive) return;
       if (!p || p.deleted_at) {
         setDraft(EMPTY);
         setDirty(false);
@@ -301,9 +306,12 @@ function ProductFormPageContent({
       const base = duplicateDraft(p);
       if (p.kind === 'bundle') {
         base.kind = 'bundle';
-        base.bundle_items = (
-          await db.bundle_items.where('bundle_id').equals(p.id).toArray()
-        )
+        const items = await db.bundle_items
+          .where('bundle_id')
+          .equals(p.id)
+          .toArray();
+        if (!alive) return;
+        base.bundle_items = items
           .filter((row) => !row.deleted_at)
           .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0))
           .map((row) => ({
@@ -317,19 +325,25 @@ function ProductFormPageContent({
         )
           .filter((b) => !b.deleted_at)
           .map((b) => String(b.barcode));
+        if (!alive) return;
         base.sku = String(p.sku);
         base.barcodes = codes;
         setExistingKey(typeof p.image_key === 'string' ? p.image_key : null);
       }
+      if (!alive) return;
       const loaded = draftFrom(base);
       setDraft(loaded);
       setInitial(loaded);
       setDirty(false);
-      setTimeout(() => {
+      timer = setTimeout(() => {
         nameRef.current?.focus();
         if (duplicateOf) nameRef.current?.select();
       }, 0);
     })();
+    return () => {
+      alive = false;
+      if (timer !== undefined) clearTimeout(timer);
+    };
   }, [editId, duplicateOf]);
 
   useEffect(() => {
@@ -1131,7 +1145,7 @@ function ProductFormPageContent({
               >
                 {QTY_UNITS.map((u) => (
                   <option key={u} value={u}>
-                    {t(`unit.${u}`)}
+                    {t(unitLabelKey(u))}
                   </option>
                 ))}
               </select>
@@ -1315,7 +1329,9 @@ function ProductFormPageContent({
               onClick={() => void submit(true)}
             >
               {t('form.save_another')}
-              <span className="max-lg:hidden"></span>
+              <span className="max-lg:hidden">
+                <KeyBadge keys="Ctrl+Shift+S" />
+              </span>
             </button>
           )}
           <button
@@ -1324,7 +1340,9 @@ function ProductFormPageContent({
             disabled={saving || photoProcessing}
           >
             {t('form.save')}
-            <span className="max-lg:hidden"></span>
+            <span className="max-lg:hidden">
+              <KeyBadge keys="Ctrl+S" />
+            </span>
           </button>
         </div>
       </div>

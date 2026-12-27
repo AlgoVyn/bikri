@@ -313,6 +313,10 @@ export async function deleteCustomer(
   await writeAction(
     db,
     async (w) => {
+      const balance = (await w.table('party_balances').get(['customer', id])) as
+        | { balance?: number }
+        | undefined;
+      if (Number(balance?.balance ?? 0) !== 0) throw new CustomerBalanceError();
       const before = await w.table<MasterRow, string>('customers').get(id);
       await w.remove('customers', id);
       if (before?.deleted_at == null)
@@ -329,6 +333,10 @@ export async function deleteCustomer(
           created_at: now,
         });
     },
-    { now, actor, tables: writeScope('customers', 'audit_log') },
+    {
+      now,
+      actor,
+      tables: writeScope('customers', 'audit_log', 'party_balances'),
+    },
   );
 }

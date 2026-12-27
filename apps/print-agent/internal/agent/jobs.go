@@ -357,8 +357,9 @@ func (m *Manager) Get(ctx context.Context, id string) (*JobStatus, bool) {
 			rec.Detail = err.Error()
 			rec.UpdatedAt = m.now().UnixMilli()
 		}
+		copy, found := m.statusLocked(id)
 		m.mu.Unlock()
-		return m.GetNoPoll(id)
+		return copy, found
 	}
 	// A cancel that landed while the spooler was polled is terminal: do not
 	// overwrite "canceled" with a spooler snapshot ("printing"/"done"). The
@@ -372,20 +373,30 @@ func (m *Manager) Get(ctx context.Context, id string) (*JobStatus, bool) {
 		// retried on the next till request, not hidden for a full TTL.
 		rec.polledAt = m.now()
 	}
+	copy, found := m.statusLocked(id)
 	m.mu.Unlock()
-	return m.GetNoPoll(id)
+	return copy, found
+}
+
+// statusLocked returns a stored job or its retained completed status. Callers
+// must hold m.mu.
+func (m *Manager) statusLocked(id string) (*JobStatus, bool) {
+	if rec := m.jobs[id]; rec != nil {
+		copy := rec.JobStatus
+		return &copy, true
+	}
+	if done, ok := m.completed[id]; ok {
+		copy := done
+		return &copy, true
+	}
+	return nil, false
 }
 
 // GetNoPoll returns a stored job without contacting the OS.
 func (m *Manager) GetNoPoll(id string) (*JobStatus, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	rec := m.jobs[id]
-	if rec == nil {
-		return nil, false
-	}
-	copy := rec.JobStatus
-	return &copy, true
+	return m.statusLocked(id)
 }
 
 // Cancel asks the OS to cancel a job and records the result. A job that the
@@ -395,6 +406,11 @@ func (m *Manager) Cancel(ctx context.Context, id string) (*JobStatus, bool, erro
 	m.mu.Lock()
 	rec := m.jobs[id]
 	if rec == nil {
+		if done, ok := m.completed[id]; ok {
+			copy := done
+			m.mu.Unlock()
+			return &copy, true, nil
+		}
 		m.mu.Unlock()
 		return nil, false, nil
 	}

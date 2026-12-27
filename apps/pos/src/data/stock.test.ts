@@ -400,6 +400,84 @@ describe('stock count (screens/09)', () => {
     expect(await onHand(db, p.id)).toBe(total);
   });
 
+  it('repairing a level keeps a missing last_sold_date undefined for backfill (POS-M2)', async () => {
+    const { db, ctx, p } = await shop('cnt-last-sold');
+    const draft = await startCount(db, { kind: 'all' }, NOW);
+    draft.counted[p.id] = 10000;
+    await saveCountDraft(db, draft);
+    // Level drifted and has no last_sold_date (undefined, not null).
+    await db.stock_levels.put({ product_id: p.id, on_hand_milli: 8000 });
+    await finishCount(db, draft, { zeroUncounted: false }, ctx, NOW);
+    expect(await onHand(db, p.id)).toBe(10000);
+    const repaired = await db.stock_levels.get(p.id);
+    expect(repaired?.last_sold_date).toBeUndefined();
+    expect('last_sold_date' in (repaired ?? {})).toBe(false);
+    // Matching on-hand leaves the missing date absent instead of rewriting null.
+    const match = await startCount(db, { kind: 'all' }, NOW);
+    match.counted[p.id] = 10000;
+    await saveCountDraft(db, match);
+    await finishCount(db, match, { zeroUncounted: false }, ctx, NOW);
+    const untouched = await db.stock_levels.get(p.id);
+    expect(untouched?.on_hand_milli).toBe(10000);
+    expect(untouched?.last_sold_date).toBeUndefined();
+    expect('last_sold_date' in (untouched ?? {})).toBe(false);
+  });
+
+  it('waits for an in-flight scan update before finishing (POS-M4)', async () => {
+    const { db, ctx, p } = await shop('stk-finish-race');
+    const draft = await startCount(db, { kind: 'all' }, NOW);
+    const pending = updateCount(db, p.id, () => 9000);
+    const r = await finishCount(db, draft, { zeroUncounted: false }, ctx, NOW);
+    await pending;
+    expect(r.movements).toBe(1);
+    expect(r.counted).toBe(1);
+    expect(await onHand(db, p.id)).toBe(9000);
+    // Let any stale debounced write fire; the finished draft must stay cleared.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await db.kv.get(DRAFT_KEY)).toBeUndefined();
+    expect(await loadCountDraft(db)).toBeNull();
+  });
+
+  it.each([true, false])(
+    'respects a cleared count on Finish (flushed=%s)',
+    async (flush) => {
+      const { db, ctx, p } = await shop('stk-clear');
+      const draft = await startCount(db, { kind: 'all' }, NOW);
+      draft.counted[p.id] = 5000;
+      await saveCountDraft(db, draft);
+      const clear = updateCount(db, p.id, () => null);
+      if (flush) {
+        await clear;
+        await flushCountDraft(db);
+      }
+      const result = await finishCount(
+        db,
+        draft,
+        { zeroUncounted: false },
+        ctx,
+        NOW,
+      );
+      await clear;
+      expect(result).toEqual({ counted: 0, movements: 0, valueDiff: 0 });
+      expect(await onHand(db, p.id)).toBe(12000);
+    },
+  );
+
+  it('keeps a newer stored count over a stale screen draft (POS-M4)', async () => {
+    const { db, ctx, p } = await shop('stk-finish-stale');
+    const draft = await startCount(db, { kind: 'all' }, NOW);
+    const stale = {
+      ...draft,
+      counted: { ...draft.counted, [p.id]: 5000 },
+    };
+    await saveCountDraft(db, stale);
+    const pending = updateCount(db, p.id, () => 9000);
+    const r = await finishCount(db, stale, { zeroUncounted: false }, ctx, NOW);
+    await pending;
+    expect(r.counted).toBe(1);
+    expect(await onHand(db, p.id)).toBe(9000);
+  });
+
   it('finishes a multi-chunk count and honours already-applied chunks', async () => {
     const { db, ctx } = await shop('cnt-chunks', 0);
     await db.products.clear();

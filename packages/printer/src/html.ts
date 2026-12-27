@@ -1,3 +1,4 @@
+import { isolateLtrRuns } from './bidi.ts';
 import {
   columnWidths,
   hasNonAscii,
@@ -23,6 +24,8 @@ export type HtmlOptions = {
   logoUrl?: string | null;
   /** Logo width as a fraction of the printable width. Default 0.4. */
   logoWidthPct?: number;
+  /** Explicit logo height cap in mm (dots mapped to paper mm, not CSS px). Default 10. */
+  logoMaxHeightMm?: number;
   /** Document title (shown in the print dialog). */
   title?: string;
 };
@@ -98,7 +101,8 @@ function cellHtml(cell: LaidCell): string {
   // `dir="rtl"` keeps an Urdu label inside its own cell instead of flipping the row;
   // the structured row, not `.urdu`'s `white-space`, preserves the column spacing.
   const dir = rtl ? ' dir="rtl" lang="ur"' : '';
-  return `<span${classAttr}${span}${dir}>${escapeHtml(cell.text)}</span>`;
+  const text = rtl ? isolateLtrRuns(cell.text) : cell.text;
+  return `<span${classAttr}${span}${dir}>${escapeHtml(text)}</span>`;
 }
 
 /**
@@ -179,8 +183,16 @@ export function renderReceiptHtml(
           const widthPct = Math.round(
             Math.min(1, Math.max(0.1, options.logoWidthPct ?? 0.4)) * 100,
           );
+          const maxHeightRaw = options.logoMaxHeightMm;
+          const maxHeightMm =
+            maxHeightRaw !== undefined &&
+            Number.isFinite(maxHeightRaw) &&
+            maxHeightRaw > 0
+              ? maxHeightRaw
+              : 10;
+          const maxHeight = Number(maxHeightMm.toFixed(2));
           body.push(
-            `<div class="logo-wrap"><img class="logo" style="max-width:${widthPct}%" alt="" src="${escapeHtml(logoUrl)}"></div>`,
+            `<div class="logo-wrap"><img class="logo" style="max-width:${widthPct}%;max-height:${maxHeight}mm;width:auto;height:auto" alt="" src="${escapeHtml(logoUrl)}"></div>`,
           );
         }
         break;
@@ -214,14 +226,16 @@ export function renderReceiptHtml(
         if (command.size === 'double-height') classes.push('dh');
         if (command.size === 'small') classes.push('sm');
         let attrs = '';
+        let text = command.text;
         if (hasNonAscii(command.text)) {
           if (lineNeedsRtl(command.text)) {
             classes.push('urdu');
             attrs = ' dir="rtl" lang="ur"';
+            text = isolateLtrRuns(command.text);
           }
         }
         body.push(
-          `<div class="${classes.join(' ')}"${attrs}>${escapeHtml(command.text)}</div>`,
+          `<div class="${classes.join(' ')}"${attrs}>${escapeHtml(text)}</div>`,
         );
         break;
       }

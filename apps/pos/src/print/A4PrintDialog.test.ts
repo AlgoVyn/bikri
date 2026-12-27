@@ -202,4 +202,31 @@ describe('A4 print fallback', () => {
     ).rejects.toMatchObject({ code: 'DISCONNECTED' });
     expect(printHtmlViaSystem).not.toHaveBeenCalled();
   });
+
+  it('reports abort, not DISCONNECTED, when a retry is cancelled during health', async () => {
+    await a4Agent();
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const agent = fakeAgent({
+      health: (_url?: string, signal?: AbortSignal) => {
+        entered();
+        return new Promise<AgentHealth>((_resolve, reject) => {
+          const abort = () => reject(new DOMException('aborted', 'AbortError'));
+          if (signal?.aborted) abort();
+          else signal?.addEventListener('abort', abort, { once: true });
+        });
+      },
+    });
+    const controller = new AbortController();
+    const pending = printA4Preview([page(), page()], ['blob:1', 'blob:2'], {
+      startPage: 1,
+      signal: controller.signal,
+      deps: { usb: null, serial: null, agent },
+    });
+    await started;
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
 });

@@ -1,40 +1,9 @@
+import { hasRtlScript, isolateLtrRuns } from '@bikri/printer';
+
+export { hasRtlScript, isolateLtrRuns };
+
 const LRI = '\u2066';
 const PDI = '\u2069';
-
-/**
- * True when the string contains Arabic-script letters (including Urdu, Arabic
- * presentation forms and the Arabic supplement blocks).
- */
-export function hasRtlScript(value: string): boolean {
-  return /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/u.test(value);
-}
-
-/** A maximal Latin/digit run: optional +/( , a letter/digit, then inner chars. */
-const LTR_RUN = /[+(]?[A-Za-z0-9][A-Za-z0-9 .,:/+()#&'@-]*/gu;
-
-function trimRunEnd(match: string): string {
-  let end = match.length;
-  while (end > 0) {
-    const char = match[end - 1] ?? '';
-    if (/[A-Za-z0-9)]/u.test(char)) break;
-    end -= 1;
-  }
-  return match.slice(0, end);
-}
-
-/**
- * Wraps every maximal Latin/digit run in an LTR isolate so an RTL paragraph does
- * not reorder phones, dates or amounts. Trailing spaces/punctuation stay outside
- * the isolate; pure-RTL strings are returned unchanged.
- */
-export function isolateLtrRuns(value: string): string {
-  if (!hasRtlScript(value)) return value;
-  return value.replace(LTR_RUN, (match) => {
-    const run = trimRunEnd(match);
-    if (run.length === 0) return match;
-    return `${LRI}${run}${PDI}${match.slice(run.length)}`;
-  });
-}
 
 /** Balanced isolate count (never leave an LRI without its PDI). */
 function balanceIsolates(value: string): string {

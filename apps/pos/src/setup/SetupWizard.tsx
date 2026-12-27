@@ -49,7 +49,7 @@ import {
 } from '../data/setup.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { isLocale, setLanguage } from '../i18n/i18n.ts';
-import { composing } from '../lib/hotkeys.ts';
+import { composing, dialogOpen } from '../lib/hotkeys.ts';
 import {
   isValidLogoFile,
   type ProcessedLogo,
@@ -347,6 +347,7 @@ function SetupWizardContent() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (composing(event)) return;
+      if (event.defaultPrevented || dialogOpen()) return;
       if (
         event.ctrlKey &&
         event.shiftKey &&

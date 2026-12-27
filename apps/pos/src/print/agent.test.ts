@@ -88,6 +88,24 @@ describe('http agent client (docs/14 §6)', () => {
     ).rejects.toMatchObject({ code: 'UNAUTHORIZED', status: 401 });
   });
 
+  it('aborts an in-flight request when the caller signal aborts', async () => {
+    let seen: AbortSignal | null | undefined;
+    vi.stubGlobal('fetch', ((_url: string, init: RequestInit) => {
+      seen = init.signal;
+      return new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(abortError()));
+      });
+    }) as unknown as typeof fetch);
+    const controller = new AbortController();
+    const pending = httpAgentClient.health(
+      'http://127.0.0.1:17890',
+      controller.signal,
+    );
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(seen?.aborted).toBe(true);
+  });
+
   it('accepts the empty 204 body of an unpair', async () => {
     vi.stubGlobal('fetch', (async () => ({
       ok: true,

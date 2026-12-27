@@ -278,6 +278,30 @@ describe('item columns (06 §4.1)', () => {
     expect(lines.join('\n')).toContain('Rs 12,34,56,789.00');
     expect(lines.join('\n')).not.toContain('Rs 1,00,000 each');
     for (const line of lines) expect(line.length).toBeLessThanOrEqual(48);
+    const laid = layOut(
+      [
+        {
+          t: 'item',
+          name: 'Rice bag',
+          qty: '12.345',
+          price: '1,00,000',
+          amount: 'Rs 12,34,56,789.00',
+        },
+      ],
+      { charsPerLine: 48, itemLayout: 'columns' },
+    );
+    const pair = laid.find(
+      (command) =>
+        command.kind === 'text' &&
+        command.cells !== undefined &&
+        command.text.includes('12.345'),
+    );
+    if (pair?.kind !== 'text') throw new Error('no stacked pair line');
+    expect(pair.text).toContain(' 12.345  1,00,000');
+    expect(pair.cells).toEqual([
+      { text: ' 12.345  1,00,000' },
+      { text: 'Rs 12,34,56,789.00', align: 'end' },
+    ]);
   });
 
   it('never prints the qty x price detail line in columns mode', () => {

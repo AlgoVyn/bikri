@@ -28,7 +28,7 @@ async function addExpense(
     .click();
   const d = dialog(page, 'New Expense');
   await d
-    .getByRole('button', { name: input.category ?? 'Tea & snacks' })
+    .getByRole('button', { name: input.category ?? 'Tea & Snacks' })
     .click();
   await d.getByLabel('Amount').fill(input.amount);
   if (input.payee) await d.getByLabel('Payee (Optional)').fill(input.payee);

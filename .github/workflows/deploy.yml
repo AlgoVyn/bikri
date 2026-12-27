@@ -141,14 +141,6 @@ jobs:
         if: failure() && steps.migrate.outcome == 'success'
         run: |
           echo "::error::Worker deploy failed after remote D1 migrations were applied. Do not rerun migrate blindly. See the job summary for the pre-migration Time Travel bookmark and docs/09 §3.1."
-      - name: Set Email Routing token (optional)
-        working-directory: apps/api
-        env:
-          EMAIL_ROUTING_TOKEN: ${{ secrets.EMAIL_ROUTING_TOKEN }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        if: env.EMAIL_ROUTING_TOKEN != ''
-        run: printf '%s' "$EMAIL_ROUTING_TOKEN" | pnpm exec wrangler secret put EMAIL_ROUTING_TOKEN
       - name: Smoke test
         run: |
           curl -fsS https://algovyn.com/bikri/api/health | tee /dev/stderr | grep -q '"ok":true'

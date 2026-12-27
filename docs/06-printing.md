@@ -44,7 +44,7 @@ flowchart LR
   P -->|thermal ESC/POS (raster on, default)| R[raster text (Inter/Noto) + logo + rules → GS v 0]
   P -->|thermal text-only (raster=false)| T[encodeEscPosText + logo raster]
   P -->|system / A4| H[renderReceiptHtml → window.print]
-  P -->|share| I[renderReceiptBitmap → PNG → Web Share / download]
+  P -->|share| I[renderReceiptCanvas → PNG → Web Share / download]
   T --> X[transport: WebUSB or Web Serial]
   R --> X
 ```
@@ -54,14 +54,16 @@ flowchart LR
 ```ts
 type Block =
   | { t: 'logo' }
-  | { t: 'text'; text: string; align?: 'left'|'center'|'right'; bold?: boolean; size?: 'small'|'normal'|'double' }  // 'small' = Font B (§4.4)
-  | { t: 'pair'; left: string; right: string; bold?: boolean }       // label ... value
-  | { t: 'item'; name: string; qty: string; amount: string; detail?: string }
+  | { t: 'text'; text: string; align?: 'left'|'center'|'right'; bold?: boolean; size?: 'small'|'normal'|'double'|'double-height'; nowrap?: boolean; cells?: { text: string; align?: 'start'|'end' }[] }  // 'small' = Font B (§4.4)
+  | { t: 'pair'; left: string; right: string; bold?: boolean; size?: 'small'|'normal'|'double'|'double-height' }       // label ... value
+  | { t: 'entry'; left: string; right: string; bold?: boolean; size?: 'small'|'normal'|'double'|'double-height' }
+  | { t: 'item'; name: string; qty: string; price?: string; amount: string; spanPrice?: boolean; detail?: string; breakdown?: string; bold?: boolean }
   | { t: 'rule'; char: '-'|'=' }
   | { t: 'qr'; data: string }
   | { t: 'feed'; lines: number }
   | { t: 'cut' }
-  | { t: 'drawer' };
+  | { t: 'drawer' }
+  | { t: 'image'; source: RasterSource; dither?: boolean };
 ```
 
 Separator rules (`{ t: 'rule', char: '-' | '=' }`) are solid full-width lines in every output: ESC/POS prints a 2-dot (thin) or 4-dot (double) full-width `GS v 0` raster line plus a one-line feed, HTML/system print and the on-screen preview draw a CSS border, and shared images/PDFs draw a filled canvas line. Repeated ASCII dashes are never sent to a printer. Printer settings default to raster output so every text line, logo and rule reaches the printer as an Inter/Noto bitmap and matches the preview's font and spacing. Printers that answered **No** to the wizard's Urdu-raster question save `kv.printer.raster = false`; their ASCII text lines and rules fall back to ESC/POS text mode and PC437 horizontal box-drawing bytes (`0xC4` / `0xCD`) repeated to `chars_per_line`, so text-only printers still print full lines without `GS v 0`.
@@ -202,6 +204,7 @@ Date            27-10-2026 14:05
 Cashier                    Adnan
 --------------------------------
 ITEM                      AMOUNT
+--------------------------------
 Samsung A15 4/128 Blue
     1 x 42,000 -2,000  Rs 40,000
 USB-C cable 1m
@@ -305,7 +308,7 @@ v1 does not implement a Bluetooth transport. Android users use System printing w
 ## 6. Logo and Urdu raster rendering
 
 - Before drawing, `await document.fonts.load('24px "Noto Naskh Arabic UI"')` (and Inter); canvas text silently falls back to a system font if the web font is not loaded yet. Render on the main thread's `OffscreenCanvas` (fonts loaded in the document are available there; a worker would need its own `FontFace`).
-- `renderReceiptBitmap(model, { dots, font })` draws the receipt on an `OffscreenCanvas` `dots` wide: Inter for Latin in the shared image/PDF, receipt preview, system HTML print and raster lines (JetBrains Mono is no longer used for thermal receipts), Noto Naskh Arabic UI for Urdu (line height 2), black on white, RTL text aligned right. Default raw ESC/POS receipts rasterise every text line with Inter/Noto so their printed font, weight and `RECEIPT_LINE_HEIGHT = 1.5` (2 for Urdu) match the preview; only `kv.printer.raster = false` keeps ASCII lines in the printer's built-in text font with `ESC 3 36` spacing. 42+ column thermal profiles (80 mm 42/48, 112 mm 69) draw the body at 20 px (1.25× the 16 px legacy size) across raster, shared image/PDF, system HTML and preview; 58 mm/32 and 80 mm/32/24 keep 16 px. Rules are raster in both modes. Naskh Urdu rows use `RECEIPT_RTL_LINE_HEIGHT = 2` across thermal raster, system HTML and shared image/PDF. Proportional renderers (shared image/PDF, thermal raster and system HTML) draw `double` at 2× and `double-height` at 1.5× width and height, and shared image/PDF rows reserve the matching 1.5× row height (2× for `double`), so glyph proportions stay natural without extra gaps or dominating the receipt; only raw ESC/POS text mode uses height-only (`1D 21 01`) double-height with unchanged column width.
+- `renderReceiptCanvas(blocks, { dots, paperDots, charsPerLine, itemLayout, logo, padding })` draws the receipt on an HTML canvas `paperDots` wide (plus padding): Inter for Latin in the shared image/PDF, receipt preview, system HTML print and raster lines (JetBrains Mono is no longer used for thermal receipts), Noto Naskh Arabic UI for Urdu (line height 2), black on white, RTL text aligned right. Default raw ESC/POS receipts rasterise every text line with Inter/Noto so their printed font, weight and `RECEIPT_LINE_HEIGHT = 1.5` (2 for Urdu) match the preview; only `kv.printer.raster = false` keeps ASCII lines in the printer's built-in text font with `ESC 3 36` spacing. 42+ column thermal profiles (80 mm 42/48, 112 mm 69) draw the body at 20 px (1.25× the 16 px legacy size) across raster, shared image/PDF, system HTML and preview; 58 mm/32 and 80 mm/32/24 keep 16 px. Rules are raster in both modes. Naskh Urdu rows use `RECEIPT_RTL_LINE_HEIGHT = 2` across thermal raster, system HTML and shared image/PDF. Proportional renderers (shared image/PDF, thermal raster and system HTML) draw `double` at 2× and `double-height` at 1.5× width and height, and shared image/PDF rows reserve the matching 1.5× row height (2× for `double`), so glyph proportions stay natural without extra gaps or dominating the receipt; only raw ESC/POS text mode uses height-only (`1D 21 01`) double-height with unchanged column width.
 - Logo (REQ-B03): uploaded in Settings → Receipt; on device it is cropped/resized to ≤ 576 px wide and stored as a colour RGBA bitmap on white (`kv.logo_bitmap`) with the colour PNG sent to `file_queue`/R2 and cached locally for repair. Thermal ESC/POS output scales the logo to max 40% of `dots` width and max 80 px height and Floyd–Steinberg dithers it to 1-bit at print time (the packed `GS v 0` bytes are cached in memory by logo pixels and dot width); thermal statements use a smaller 25% / 64 px mark. A4 documents/statements, shared receipt images/PDFs and on-screen previews draw the colour logo; physical thermal printers remain monochrome. Legacy grey `kv.logo_bitmap` values are upgraded automatically from the cached/queued/R2 PNG when available; a missing bitmap is lazily repaired from the cached PNG without waiting on the network. The shop-level **Show logo on receipts** switch can hide it from every receipt without deleting the upload.
 - Text rasters use a simple threshold at 50% luminance (crisper than dithering). Opaque grayscale pixels (including the normal black/white Urdu canvas) use a single-channel fast path instead of the general alpha-blended luma path, and `GS v 0` bands are written straight into the ESC/POS buffer; both keep the bytes identical to the general path.
 - 1-bit conversion: each row packed MSB-first, 1 = black, row length = `dots/8` bytes. Sent as `GS v 0` bands of at most 255 rows.
@@ -327,7 +330,7 @@ Wizard steps:
 1. **Paper width:** 80 mm (recommended) or 58 mm, with a picture of each roll; sets chars/line 48/32 and dots 576/384.
 2. **Connection:** `Print service (recommended)` → local agent, OS print queue (raw ESC/POS or driver image); `USB (direct)` → WebUSB `requestDevice({ filters: [{ classCode: 7 }] })`, with "Show all USB devices" if nothing appears; `Serial / COM port` → `navigator.serial.requestPort()` + baud; `No direct connection` → System printing. Browsers without WebUSB/Web Serial (Firefox, Safari) see only System printing, with a note to use Chrome or Edge.
 3. **Test print:** sends the test page (§4.3): ruler `1234567890…` exactly `chars_per_line` wide, bold/double sample, logo, Urdu raster line, QR, cut, then drawer kick if enabled. The screen asks three yes/no questions: *Did the ruler fit on one line?* (no → offer 42 chars / 512 dots for 80 mm, or the 58 mm preset), *Is the Urdu line readable?* (no → raster unsupported: switch receipt language to English; Save stores `raster: false` so ASCII lines and rules use the ESC/POS / PC437 text fallback), *Did the paper cut / drawer open?* (no → set cut to none / check drawer pin 2↔5).
-4. **Save:** stores `kv.printer = { kind: 'thermal'|'a4', transport: 'usb'|'serial'|'system'|'agent', thermal_transport?: 'usb'|'serial'|'system'|'agent', thermal_agent?: { printerName, mode: 'raw'|'driver' }, a4_agent?: { printerName, mode: 'raw'|'driver' }, paper_mm, chars_per_line, dots, usb?: {vendorId, productId, serialNumber}, serial?: {usbVendorId, usbProductId, baudRate, flowControl}, agent?: {url, token, agentId, printerName, mode: 'raw'|'driver'}, a4?: { amount_words?: boolean }, cut: 'partial'|'full'|'none', qr: boolean, drawer_pin: 2|5, status_query: boolean, auto_print: boolean, copies: 1|2|3, print_logo: boolean, print_day_close: boolean }`.
+4. **Save:** stores `kv.printer = { kind: 'thermal'|'a4', transport: 'usb'|'serial'|'system'|'agent', thermal_transport?: 'usb'|'serial'|'system'|'agent', thermal_agent?: { printerName, mode: 'raw'|'driver' }, a4_agent?: { printerName, mode: 'raw'|'driver' }, paper_mm, chars_per_line, dots, raster?: boolean, usb?: {vendorId, productId, serialNumber}, serial?: {usbVendorId, usbProductId, baudRate, flowControl}, agent?: {url, token, agentId, printerName, mode: 'raw'|'driver'}, a4?: { amount_words?: boolean }, cut: 'partial'|'full'|'none', qr: boolean, drawer_pin: 2|5, status_query: boolean, auto_print: boolean, copies: 1|2|3, print_logo: boolean, print_day_close: boolean }`.
 
 A successful agent pairing stores its token in `kv.printer_agent_pending` immediately (before Save): the agent has already consumed the one-time pairing code, so the wizard recovers this token after a cancel or reload instead of leaving the shop locked out with `agent_already_paired`. Save clears the pending copy.
 

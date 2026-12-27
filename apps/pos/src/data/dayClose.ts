@@ -82,7 +82,12 @@ export type DayCloseInfo = {
   refunds: number;
 };
 
-type PeriodSales = { sales: SyncedRow[]; refunds: SyncedRow[] };
+type PeriodSales = {
+  sales: SyncedRow[];
+  refunds: SyncedRow[];
+  /** Udhaar reversed on this till, regardless of when or where the sale was made. */
+  voidUdhaar: number;
+};
 
 async function loadPeriodSales(
   src: TableSource,
@@ -90,7 +95,7 @@ async function loadPeriodSales(
   start: number,
   end: number,
 ): Promise<PeriodSales> {
-  const [sales, refunds] = await Promise.all([
+  const [sales, refunds, voids] = await Promise.all([
     (src.table('sales') as Table<SyncedRow>)
       .where('[device_id+created_at]')
       .between([deviceId, start], [deviceId, end], false, true)
@@ -99,14 +104,38 @@ async function loadPeriodSales(
       .where('[device_id+created_at]')
       .between([deviceId, start], [deviceId, end], false, true)
       .toArray(),
+    (src.table('sale_voids') as Table<SyncedRow>)
+      .where('created_at')
+      .between(start, end, false, true)
+      .filter((voidRow) => voidRow.device_id === deviceId)
+      .toArray(),
   ]);
-  return { sales, refunds };
+  const voidedSaleIds = [
+    ...new Set(
+      voids
+        .map((voidRow) => String(voidRow.sale_id ?? ''))
+        .filter((id) => id !== ''),
+    ),
+  ];
+  const voidedSales =
+    voidedSaleIds.length > 0
+      ? ((await (src.table('sales') as Table<SyncedRow>).bulkGet(
+          voidedSaleIds,
+        )) as (SyncedRow | undefined)[])
+      : [];
+  let voidUdhaar = 0;
+  for (const sale of voidedSales) {
+    if (!sale) continue;
+    voidUdhaar += n(sale.udhaar_amount);
+  }
+  return { sales, refunds, voidUdhaar };
 }
 
 function infoFromPeriod(
   sales: readonly SyncedRow[],
   refunds: readonly SyncedRow[],
   payments: readonly SyncedRow[],
+  voidUdhaar = 0,
 ): DayCloseInfo {
   const saleSum = (method: string) => {
     const inflow = payments
@@ -133,8 +162,9 @@ function infoFromPeriod(
     cardTotal: saleSum('card'),
     bankTotal: saleSum('bank_wallet'),
     udhaarGiven:
-      liveSales.reduce((sum, s) => sum + n(s.udhaar_amount), 0) -
-      refunds.reduce((sum, r) => sum + n(r.udhaar_part), 0),
+      sales.reduce((sum, s) => sum + n(s.udhaar_amount), 0) -
+      refunds.reduce((sum, r) => sum + n(r.udhaar_part), 0) -
+      voidUdhaar,
     bills: liveSales.length,
     refunds: refunds.length,
   };
@@ -150,8 +180,13 @@ export async function dayCloseInfo(
   paid?: readonly SyncedRow[],
 ): Promise<DayCloseInfo> {
   const payments = paid ?? (await sumPayments(src, deviceId, start, end));
-  const { sales, refunds } = await loadPeriodSales(src, deviceId, start, end);
-  return infoFromPeriod(sales, refunds, payments);
+  const { sales, refunds, voidUdhaar } = await loadPeriodSales(
+    src,
+    deviceId,
+    start,
+    end,
+  );
+  return infoFromPeriod(sales, refunds, payments, voidUdhaar);
 }
 
 const DAY_MS = 86_400_000;
@@ -231,7 +266,12 @@ export async function dayCloseData(
       .toArray(),
     loadPeriodSales(src, deviceId, periodStart, periodEnd),
   ]);
-  const info = infoFromPeriod(periodSales.sales, periodSales.refunds, payments);
+  const info = infoFromPeriod(
+    periodSales.sales,
+    periodSales.refunds,
+    payments,
+    periodSales.voidUdhaar,
+  );
   const cash = payments.filter((p) => p.method === 'cash');
   const pick = (direction: string, purposes: string[], rows = cash) =>
     rows
@@ -469,6 +509,7 @@ export async function closeDay(
         'expenses',
         'sales',
         'refunds',
+        'sale_voids',
         'shop',
         'audit_log',
       ),

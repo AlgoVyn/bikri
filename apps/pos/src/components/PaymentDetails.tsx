@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { getDb } from '../data/db.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { formatBusinessDate } from '../lib/date.ts';
+import { paymentLabelKey } from '../lib/i18nKeys.ts';
 import { isLatinName } from '../lib/productFormat.ts';
 import { buttonQuiet } from './classes.ts';
 import { DialogFooter } from './DialogFooter.tsx';
@@ -115,7 +116,9 @@ export function PaymentDetailDialog({
           </div>
           <div>
             <dt className="text-text-muted">{t('office.payments.method')}</dt>
-            <dd className="mt-1">{t(`payment.${String(payment.method)}`)}</dd>
+            <dd className="mt-1">
+              {t(paymentLabelKey(String(payment.method)))}
+            </dd>
           </div>
           <div>
             <dt className="text-text-muted">{t('office.payments.date')}</dt>

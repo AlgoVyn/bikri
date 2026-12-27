@@ -24,7 +24,7 @@ An offline-first, **multi-tenant** POS PWA: many independent shops (tenants), ea
 | 11 | [11-roadmap](docs/11-roadmap.md) | **Ordered task list with acceptance criteria — your build plan** |
 | 12 | [12-fbr-later](docs/12-fbr-later.md) | Optional FBR module (do not build in v1) |
 | 13 | [13-multi-tenancy](docs/13-multi-tenancy.md) | Tenancy model, tenant scoping rules, per-shop budget, onboarding, read-only/suspended status, export/restore/delete, operator support access, migration from M0, open questions |
-| 14 | [14-print-agent](docs/14-print-agent.md) | **Implemented (Phase 1)** local print agent: cross-platform Go service, raw ESC/POS via the OS queue, driver-rendered fallback, pairing/security, rollout; installers/signing remain release tasks |
+| 14 | [14-print-agent](docs/14-print-agent.md) | **Implemented (Phase 1)** local print agent: cross-platform Go service, raw ESC/POS via the OS queue, driver-rendered fallback, pairing/security, rollout; signing/notarization remain release tasks (unsigned installers ship) |
 | — | [fixtures/](docs/fixtures/money-totals.json) | Machine-readable test vectors: money (`money-*.json`, including the bundle vectors) used by `packages/core` tests, and Code 128 (`barcode-code128.json`) used by `packages/printer` |
 | — | [decisions](docs/decisions.md) | Design decisions log — append here when you resolve an unclear point |
 | — | [screens/](docs/screens/README.md) | One spec per screen: layout, fields, validation, states, hotkeys, acceptance criteria |
@@ -60,7 +60,7 @@ Follow [docs/11-roadmap.md](docs/11-roadmap.md) task by task (T-001, T-002, …)
 - Money is **integer paisa** (`number`, always an integer; 1 rupee = 100 paisa). Never use floats for money. Column and field names end in `_paisa` only where ambiguity exists; all `amount`, `price`, `total` fields are paisa.
 - Quantities are **integer milli-units** (`qty_milli`, 1 piece = 1000).
 - Percentages are **basis points** (`*_bp`, 1% = 100 bp).
-- All money arithmetic goes through `packages/core/money.ts` helpers (`mulDivRound`, `allocate`, `roundTo`). Never inline `Math.round(a * b / c)` in UI code.
+- All money arithmetic goes through `packages/core/src/money/money.ts` helpers (`mulDivRound`, `allocate`, `roundTo`). Never inline `Math.round(a * b / c)` in UI code.
 
 **IDs and time**
 - Every row ID is a **ULID** string generated on the client (`ulidx` with monotonic factory).
@@ -80,7 +80,7 @@ Follow [docs/11-roadmap.md](docs/11-roadmap.md) task by task (T-001, T-002, …)
 - Money and stock records are **append-only**: `sales`, `sale_lines`, `payments`, `refunds`, `refund_lines`, `ledger_entries`, `stock_movements`, `purchases`, `purchase_lines`, `expenses`, `cash_moves`, `day_closes`, `audit_log`. Never UPDATE or DELETE them; correct with a new row (refund, void, reversal, adjustment). The only allowed update on `sales` is the `status` field via a refund/void op.
 - Stock on hand and party balances are **derived** (sums), never edited directly.
 - Soft delete (`deleted_at`) for master data. Never hard-delete.
-- **Bundles (v1.1):** a bundle is a `products` row with `kind='bundle'`, `track_stock=0` and a fixed `bundle_items` recipe (1–20 simple components, no nesting). A bundle sale writes one ordinary `sale_lines` row per component with the `bundle_*` fields; never write a synthetic bundle sale line and never give the bundle its own stock movement. `priceBundle()` in `packages/core` does the cost-weighted split; bundle savings and rounding residuals are not staff discounts. Returns are whole-bundle units only and must include every component line of the group with the same `k`; never refund one component of a bundle. Receipts print one bundle header and component names/quantities, not component prices. Reuse the existing tile, cart line, product-detail cards and refund row; the only new visual markers are a neutral `Bundle` pill and the muted `Bundle · N items` tile line ([D-229](docs/decisions.md#decisions-log)).
+- **Bundles (v1.1):** a bundle is a `products` row with `kind='bundle'`, `track_stock=0` and a fixed `bundle_items` recipe (1–20 simple components, no nesting). A bundle sale writes one ordinary `sale_lines` row per component with the `bundle_*` fields; never write a synthetic bundle sale line and never give the bundle its own stock movement. `priceBundle()` in `packages/core` does the cost-weighted split; bundle savings and rounding residuals are not staff discounts. Returns are whole-bundle units only and must include every component line of the group with the same `k`; never refund one component of a bundle. Receipts print one bundle header and component names/quantities, not component prices; the synced shop setting `show_bundle_items` (`D-391`, default 1) hides component rows on all customer-facing documents and shares while keeping the priced bundle header. Reuse the existing tile, cart line, product-detail cards and refund row; the only new visual markers are a neutral `Bundle` pill and the muted `Bundle · N items` tile line ([D-229](docs/decisions.md#decisions-log)).
 - Every write on the till goes through a repository function in `apps/pos/src/data/` that writes the row(s) **and** the matching outbox ops in one Dexie transaction.
 
 **Code organisation**

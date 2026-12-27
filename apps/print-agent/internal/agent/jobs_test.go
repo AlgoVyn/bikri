@@ -856,6 +856,42 @@ func TestManagerRetainsCompletedIdAfterEviction(t *testing.T) {
 	}
 }
 
+func TestManagerCompletedLookupAfterEviction(t *testing.T) {
+	fake := &fakeBackend{spoolID: ""}
+	manager := NewManager(fake)
+	clock := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	manager.now = func() time.Time { return clock }
+	for i := 0; i < maxJobs+2; i++ {
+		clock = clock.Add(5 * time.Second)
+		req := validRequest()
+		req.JobID = fmt.Sprintf("evict-%03d", i)
+		if _, err := submitJob(manager, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	manager.mu.Lock()
+	_, inJobs := manager.jobs["evict-000"]
+	_, inCompleted := manager.completed["evict-000"]
+	manager.mu.Unlock()
+	if inJobs || !inCompleted {
+		t.Fatalf("eviction state inJobs=%v inCompleted=%v", inJobs, inCompleted)
+	}
+	if got, ok := manager.GetNoPoll("evict-000"); !ok || got.Status != "done" {
+		t.Fatalf("GetNoPoll completed = %+v, ok = %v", got, ok)
+	}
+	if got, ok := manager.Get(context.Background(), "evict-000"); !ok || got.Status != "done" {
+		t.Fatalf("Get completed = %+v, ok = %v", got, ok)
+	}
+	canceled, found, err := manager.Cancel(context.Background(), "evict-000")
+	if err != nil || !found || canceled.Status != "done" {
+		t.Fatalf("Cancel completed = %+v, found = %v, err = %v", canceled, found, err)
+	}
+	calls, canceledIDs := fake.cancelSnapshot()
+	if calls != 0 || len(canceledIDs) != 0 {
+		t.Fatalf("completed cancel contacted backend: calls=%d ids=%v", calls, canceledIDs)
+	}
+}
+
 func TestManagerExpiresCompletedIdAfterWindow(t *testing.T) {
 	fake := &fakeBackend{spoolID: ""}
 	manager := NewManager(fake)

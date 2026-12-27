@@ -145,6 +145,26 @@ export function assertDumpShape(
  * trusted migration history, a missing table is always an error so a truncated dump
  * cannot pass.
  */
+function hasTenantInsert(sql) {
+  for (const statement of sqlStatements(sql)) {
+    const text = stripLeadingComments(statement);
+    const match =
+      /^INSERT\s+INTO\s+["`[]?tenants["`\]]?\s*\(([^)]*)\)\s*VALUES/iu.exec(
+        text,
+      );
+    if (!match) continue;
+    const columns = (match[1] ?? '').split(',').map((column) =>
+      column
+        .trim()
+        .replace(/^["`[]/u, '')
+        .replace(/["`\]]$/u, '')
+        .toLowerCase(),
+    );
+    if (columns.includes('id')) return true;
+  }
+  return false;
+}
+
 export function assertSqlDump(sql, { strict = false } = {}) {
   assertDumpShape(
     {
@@ -152,7 +172,7 @@ export function assertSqlDump(sql, { strict = false } = {}) {
       created: createdTables(sql),
       applied: parseAppliedMigrations(sql),
       dumpSchema: parseDumpSchemaVersion(sql),
-      hasTenants: /INSERT INTO\s+["`[]?tenants\b/iu.test(sql),
+      hasTenants: hasTenantInsert(sql),
     },
     { strict },
   );

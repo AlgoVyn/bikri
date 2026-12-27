@@ -73,6 +73,12 @@ describe('day close (T-047)', () => {
         created_at: NOW - 800,
       } as SyncedRow,
     ]);
+    await db.sale_voids.add({
+      id: 'void',
+      sale_id: 's-void',
+      device_id: 'dev-1',
+      created_at: NOW - 850,
+    });
     await db.payments.bulkAdd([
       payment('void-in', {
         method: 'card',
@@ -136,6 +142,69 @@ describe('day close (T-047)', () => {
       udhaarGiven: 80000,
       bills: 1,
       refunds: 2,
+    });
+  });
+
+  it('credits the selling till and debits the voiding till across overlapping periods', async () => {
+    const { db } = await setup('cross-till-void');
+    await db.sales.add({
+      id: 'sale',
+      status: 'void',
+      udhaar_amount: 10000,
+      device_id: 'a',
+      created_at: NOW - 30,
+    });
+    await db.sale_voids.add({
+      id: 'void',
+      sale_id: 'sale',
+      device_id: 'b',
+      created_at: NOW - 10,
+    });
+    expect((await dayCloseInfo(db, 'a', NOW - 40, NOW - 20)).udhaarGiven).toBe(
+      10000,
+    );
+    expect((await dayCloseInfo(db, 'b', NOW - 40, NOW)).udhaarGiven).toBe(
+      -10000,
+    );
+    expect((await dayCloseInfo(db, 'a', NOW - 20, NOW)).udhaarGiven).toBe(0);
+  });
+
+  it('nets udhaar from a prior-period sale voided in this period (POS-M5)', async () => {
+    const { db } = await setup('info-prior-void');
+    const start = NOW - 100_000;
+    await db.sales.bulkAdd([
+      {
+        id: 'prior-sale',
+        status: 'void',
+        device_id: 'dev-1',
+        business_date: TODAY,
+        udhaar_amount: 120_000,
+        created_at: start - 5_000,
+      } as SyncedRow,
+      {
+        id: 'live-sale',
+        status: 'paid',
+        device_id: 'dev-1',
+        business_date: TODAY,
+        udhaar_amount: 50_000,
+        created_at: start + 100,
+      } as SyncedRow,
+    ]);
+    await db.sale_voids.add({
+      id: 'prior-void',
+      sale_id: 'prior-sale',
+      reason: 'Wrong item',
+      replacement_sale_id: null,
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: TODAY,
+      created_at: start + 200,
+    } as SyncedRow);
+    const info = await dayCloseInfo(db, 'dev-1', start, NOW);
+    expect(info).toMatchObject({
+      udhaarGiven: 50_000 - 120_000,
+      bills: 1,
+      refunds: 0,
     });
   });
 

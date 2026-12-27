@@ -4,6 +4,7 @@
  * sales; `checkOp` stays the dispatcher and structural boundary.
  */
 import {
+  addDays,
   businessDate,
   can,
   isLedgerTable,
@@ -178,6 +179,33 @@ function voidIdForSale(group: PushOp[], saleId: string): string {
   return row && typeof row.id === 'string' ? row.id : saleId;
 }
 
+function assertBranchDeletable(
+  look: Lookups,
+  group: readonly PushOp[],
+  branchId: string,
+): void {
+  const target = look.branches.get(branchId);
+  if (!target || target.deleted_at !== null) return;
+  if ((target.active_devices ?? 0) > 0) throw new Reject('CONSTRAINT_FAILED');
+  const active = new Set<string>();
+  for (const [id, branch] of look.branches) {
+    if (branch.deleted_at === null || branch.deleted_at === undefined)
+      active.add(id);
+  }
+  for (const candidate of group) {
+    if (candidate.tbl !== 'branches') continue;
+    if (candidate.kind === 'delete') active.delete(String(candidate.row_id));
+    else if (
+      candidate.row &&
+      (candidate.row.deleted_at === null ||
+        candidate.row.deleted_at === undefined)
+    )
+      active.add(String(candidate.row.id));
+    else if (candidate.row) active.delete(String(candidate.row.id));
+  }
+  if (active.size < 1) throw new Reject('CONSTRAINT_FAILED');
+}
+
 export function checkOp(
   ctx: ApplyContext,
   look: Lookups,
@@ -213,6 +241,9 @@ export function checkOp(
   if (op.kind === 'delete') {
     if (!op.row_id) throw new Reject('CONSTRAINT_FAILED');
     if (op.tbl === 'quotations') throw new Reject('CONSTRAINT_FAILED');
+    // The shop row itself is never deleted through sync; operator status changes
+    // own the shop lifecycle. Deleting the last branch breaks enrolment/admin.
+    if (op.tbl === 'shop') throw new Reject('CONSTRAINT_FAILED');
     if (op.tbl === 'quotation_lines') {
       checkQuoteLineDelete(ctx, look, group, op);
       return;
@@ -220,6 +251,9 @@ export function checkOp(
     if (['staff', 'branches', 'shop'].includes(op.tbl)) {
       if (staffOf(look, group, op.updated_by)?.role !== 'owner')
         throw new Reject('FORBIDDEN');
+    }
+    if (op.tbl === 'branches') {
+      assertBranchDeletable(look, group, String(op.row_id));
     }
     const need: Partial<Record<string, Permission>> = {
       products: 'catalog.delete',
@@ -296,6 +330,15 @@ export function checkOp(
   if (typeof row.created_at === 'number' && row.created_at > ctx.now + DAY_MS)
     throw new Reject('CONSTRAINT_FAILED');
   if ('business_date' in row && !isBusinessDate(row.business_date))
+    throw new Reject('CONSTRAINT_FAILED');
+  // No ledger document may be dated in the future relative to the server's shop day.
+  if (
+    op.kind === 'insert' &&
+    isLedgerTable(op.tbl) &&
+    'business_date' in row &&
+    String(row.business_date) >
+      businessDate(ctx.now, look.shop?.timezone || 'Asia/Karachi')
+  )
     throw new Reject('CONSTRAINT_FAILED');
   // A value the op will actually write (an insert, or an edit that lists the field).
   // `planOp` writes only `changed_fields` for an existing master row.
@@ -760,6 +803,23 @@ export function checkOp(
           // rows for the same payment would erase arbitrary khata debt.
           if (ledger.length !== 1) throw new Reject('CONSTRAINT_FAILED');
         }
+        if (purpose === 'customer_payment') {
+          const tz = look.shop?.timezone || 'Asia/Karachi';
+          const today = businessDate(ctx.now, tz);
+          const createdAt = Number(row.created_at);
+          const actionDay = businessDate(createdAt, tz);
+          const date = String(row.business_date ?? '');
+          if (date > today || date > actionDay || date < addDays(actionDay, -7))
+            throw new Reject('CONSTRAINT_FAILED');
+          const trustedDay = inRestoreRecovery(ctx, createdAt)
+            ? actionDay
+            : trustedBusinessDay(ctx, tz);
+          if (
+            (date < actionDay || date < trustedDay) &&
+            staff?.role !== 'owner'
+          )
+            throw new Reject('FORBIDDEN');
+        }
         break;
       }
       case 'day_closes': {
@@ -929,13 +989,24 @@ export function checkOp(
       throw new Reject('FORBIDDEN');
   }
   if (op.tbl === 'branches') {
+    const branchId = String(row.id);
     if (
-      writesColumn('branches', String(row.id), 'bill_prefix') &&
+      writesColumn('branches', branchId, 'bill_prefix') &&
       !/^[A-Z0-9]{1,6}$/u.test(String(row.bill_prefix ?? ''))
     )
       throw new Reject('CONSTRAINT_FAILED');
+    if (
+      row.deleted_at != null &&
+      writesColumn('branches', branchId, 'deleted_at')
+    )
+      assertBranchDeletable(look, group, branchId);
   }
   if (op.tbl === 'shop') {
+    if (
+      row.deleted_at != null &&
+      writesColumn('shop', String(row.id), 'deleted_at')
+    )
+      throw new Reject('CONSTRAINT_FAILED');
     const cur = look.current.get(key('shop', 'shop'));
     if ((op.base_rev ?? 0) === 0 && cur?.setup_completed_at)
       throw new Reject('SETUP_ALREADY_DONE');
@@ -1220,7 +1291,7 @@ export function checkOp(
     // 05 §6: a cashier may create a party, but not edit an existing one or set a limit.
     const isNew = !look.current.has(key(op.tbl, partyId));
     if (updater.role === 'cashier' && !isNew) throw new Reject('FORBIDDEN');
-    if (updater.role === 'cashier' && isNew) {
+    if (op.tbl === 'customers' && updater.role === 'cashier' && isNew) {
       const defaultLimit = look.shop?.default_credit_limit ?? null;
       // An omitted `credit_limit` means "no limit" for D1, so it must be compared as
       // null too; otherwise a cashier bypasses a non-null shop default (API-L1).

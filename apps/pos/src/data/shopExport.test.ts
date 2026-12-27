@@ -25,6 +25,68 @@ async function sample() {
 }
 
 describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
+  it('isolates bundle and void references across shops with colliding sale and movement ids', async () => {
+    const a = await readyDb('archive-a');
+    const b = await readyDb('archive-b');
+    const product = {
+      created_at: NOW,
+      updated_at: NOW,
+      deleted_at: null,
+      rev: 1,
+    };
+    for (const db of [a, b]) {
+      await addShop(db);
+      await db.products.put({ ...product, id: 'p' });
+      await db.sales.add({ id: 's', created_at: NOW });
+      await db.sale_lines.add({
+        id: 'line',
+        sale_id: 's',
+        product_id: 'p',
+        bundle_id: 'bundle',
+        created_at: NOW,
+      });
+      await db.stock_movements.bulkAdd([
+        {
+          id: 'sale-move',
+          product_id: 'p',
+          reason_code: 'sale',
+          ref_id: 's',
+          qty_delta_milli: -1000,
+          created_at: NOW,
+        },
+        {
+          id: 'return',
+          product_id: 'p',
+          reason_code: 'void_return',
+          ref_id: 'v',
+          qty_delta_milli: 1000,
+          created_at: NOW,
+        },
+      ]);
+    }
+    await b.products.put({ ...product, id: 'bundle' });
+    await b.sale_voids.add({ id: 'v', sale_id: 's', created_at: NOW });
+    const { parseExportFile, validateRestoreReferences } = await import(
+      '../admin/restore.ts'
+    );
+    const archive = await parseExportFile(
+      (await buildShopExport(b, { now: NOW })).blob,
+    );
+    await expect(validateRestoreReferences(archive)).resolves.toBeUndefined();
+    // B's valid archive cannot supply either missing parent in A.
+    await expect(buildShopExport(a, { now: NOW })).rejects.toThrow(
+      'inconsistent',
+    );
+    await a.products.put({ ...product, id: 'bundle' });
+    await expect(buildShopExport(a, { now: NOW })).rejects.toThrow(
+      'inconsistent',
+    );
+    await a.sale_voids.add({ id: 'v', sale_id: 's', created_at: NOW });
+    await expect(buildShopExport(a, { now: NOW })).resolves.toMatchObject({
+      manifest: { tenant: { id: a.tenantId } },
+    });
+  });
+
   it('zips every synced table with matching manifest counts, JSON paisa and CSV rupees', async () => {
     const db = await sample();
     const progress: string[] = [];
@@ -103,8 +165,8 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
     expect(rows.some((row) => row.includes(',50000,'))).toBe(false);
     expect(rows[0]).toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+05:00/u);
 
-    // A row created after the export start is left out with its children, so a
-    // restore never receives an orphan line.
+    // Rows already stored with a future timestamp (another till's fast clock) are
+    // included whole by retrying with the cutoff advanced to the newest row seen.
     await db.sales.put({
       id: 'late-sale',
       invoice_no: 'L-1',
@@ -145,8 +207,9 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
           ?.data,
       ),
     ) as { id: string }[];
-    expect(laterSales.map((sale) => sale.id)).not.toContain('late-sale');
-    expect(laterLines.map((line) => line.id)).not.toContain('late-line');
+    expect(later.manifest.exported_at).toBe(NOW + 1_000);
+    expect(laterSales.map((sale) => sale.id)).toContain('late-sale');
+    expect(laterLines.map((line) => line.id)).toContain('late-line');
     const laterQuotes = JSON.parse(
       laterText.decode(
         laterEntries.find((entry) => entry.name === 'json/quotations.json')
@@ -161,9 +224,9 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
     expect(
       laterQuotes.find((quote) => quote.id === 'late-quote'),
     ).toMatchObject({
-      status: 'open',
-      converted_sale_id: null,
-      converted_at: null,
+      status: 'converted',
+      converted_sale_id: 'late-sale',
+      converted_at: NOW + 1_500,
     });
   });
 
@@ -267,7 +330,7 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
     expect(exported.manifest.tables.payments).toBe(table('payments').length);
   });
 
-  it('streams a table past the page boundary and keeps the point-in-time cut', async () => {
+  it('streams a table past the page boundary and retries a clock-skewed row', async () => {
     const db = await readyDb('shop-export-pages');
     await addShop(db, { name: 'Big Shop' });
     const rows = Array.from({ length: 5_050 }, (_, i) => ({
@@ -277,7 +340,8 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
       total: i,
       created_at: NOW,
     }));
-    // One more row created after the export starts must not appear in either entry.
+    // A complete document already stored with a future timestamp (clock-skewed till)
+    // must be included whole rather than dropped by the initial cutoff.
     rows.push({
       id: 'sale-999999',
       invoice_no: 'INV-999999',
@@ -287,14 +351,15 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
     });
     await db.sales.bulkAdd(rows as never);
     await db.sale_lines.bulkAdd(
-      rows.slice(0, 5_050).map((row, index) => ({
+      rows.map((row, index) => ({
         id: `line-${String(index).padStart(6, '0')}`,
         sale_id: row.id,
-        created_at: NOW,
+        created_at: row.created_at,
       })) as never,
     );
     const exported = await buildShopExport(db, { now: NOW + 1_000 });
-    expect(exported.manifest.tables.sales).toBe(5_050);
+    expect(exported.manifest.exported_at).toBe(NOW + 1_000);
+    expect(exported.manifest.tables.sales).toBe(5_051);
     const entries = await unzip(
       new Uint8Array(await exported.blob.arrayBuffer()),
     );
@@ -304,12 +369,12 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
         entries.find((entry) => entry.name === 'json/sales.json')?.data,
       ),
     ) as { id: string }[];
-    expect(sales).toHaveLength(5_050);
-    expect(sales.map((sale) => sale.id)).not.toContain('sale-999999');
+    expect(sales).toHaveLength(5_051);
+    expect(sales.map((sale) => sale.id)).toContain('sale-999999');
     const csv = text
       .decode(entries.find((entry) => entry.name === 'csv/sales.csv')?.data)
       .replace(/^\uFEFF/u, '');
-    expect(csv.trim().split('\r\n')).toHaveLength(5_051);
+    expect(csv.trim().split('\r\n')).toHaveLength(5_052);
   });
 
   it('uses canonical CSV columns plus local-only ones and hides server columns', () => {
@@ -402,7 +467,7 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
       created_at: NOW + 100,
     } as never);
     const parentSkew = await buildShopExport(db, { now: NOW + 1_000 });
-    expect(parentSkew.manifest.exported_at).toBeGreaterThanOrEqual(NOW + 2_000);
+    expect(parentSkew.manifest.exported_at).toBe(NOW + 1_000);
     expect((await rowsOf(parentSkew))('sales').map((row) => row.id)).toContain(
       'skew-parent',
     );
@@ -426,7 +491,7 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
       created_at: NOW + 3_000,
     } as never);
     const childSkew = await buildShopExport(db, { now: NOW + 1_000 });
-    expect(childSkew.manifest.exported_at).toBeGreaterThanOrEqual(NOW + 3_000);
+    expect(childSkew.manifest.exported_at).toBe(NOW + 1_000);
     expect(
       (await rowsOf(childSkew))('sale_lines').map((row) => row.id),
     ).toContain('skew-child-2');
@@ -446,6 +511,51 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
     await expect(buildShopExport(broken, { now: NOW + 1_000 })).rejects.toThrow(
       'shop export is inconsistent',
     );
+  });
+
+  it('retries when a mutated sale status is missing its newer void row (POS-H3)', async () => {
+    const db = await readyDb('shop-export-derived-status');
+    await addShop(db, { name: 'Derived Status', timezone: TZ });
+    await db.sales.add({
+      id: 'old-voided',
+      status: 'void',
+      total: 1000,
+      paid_total: 1000,
+      udhaar_amount: 0,
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      branch_id: 'br-1',
+      business_date: TODAY,
+      created_at: NOW - 10_000,
+    } as never);
+    await db.sale_lines.add({
+      id: 'old-line',
+      sale_id: 'old-voided',
+      qty_milli: 1000,
+      created_at: NOW - 10_000,
+    } as never);
+    await db.sale_voids.add({
+      id: 'late-void',
+      sale_id: 'old-voided',
+      reason: 'Wrong item',
+      replacement_sale_id: null,
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: TODAY,
+      created_at: NOW + 5_000,
+    } as never);
+    const exported = await buildShopExport(db, { now: NOW });
+    expect(exported.manifest.exported_at).toBe(NOW);
+    const entries = await unzip(
+      new Uint8Array(await exported.blob.arrayBuffer()),
+    );
+    const text = new TextDecoder();
+    const voids = JSON.parse(
+      text.decode(
+        entries.find((entry) => entry.name === 'json/sale_voids.json')?.data,
+      ),
+    ) as { id: string }[];
+    expect(voids.map((row) => row.id)).toContain('late-void');
   });
 
   it('restarts on a late ledger transaction in every table gap and for completeSale with an earlier fixed clock', async () => {

@@ -42,18 +42,20 @@ describe('nightly D1 export', () => {
       ...['meta', 'tenants', ...BACKUP_TABLES, ...PLATFORM_TABLES].map(
         (table) => `CREATE TABLE "${table}" (id TEXT);`,
       ),
-      "INSERT INTO tenants VALUES ('t1');",
+      `INSERT INTO "tenants" ("id") VALUES('t1');`,
     ].join('\n');
     expect(() => assertSqlDump(complete)).not.toThrow();
     expect(() => assertSqlDump('x'.repeat(1100))).toThrow('missing table');
     // A dump that stops after a few tables must not be accepted as complete.
     expect(() =>
       assertSqlDump(
-        `${'x'.repeat(1100)}\nCREATE TABLE "sales" (id TEXT);\nINSERT INTO tenants VALUES ('t1');`,
+        `${'x'.repeat(1100)}\nCREATE TABLE "sales" (id TEXT);\nINSERT INTO "tenants" ("id") VALUES('t1');`,
       ),
     ).toThrow('missing table');
     expect(() =>
-      assertSqlDump(complete.replace("INSERT INTO tenants VALUES ('t1');", '')),
+      assertSqlDump(
+        complete.replace(`INSERT INTO "tenants" ("id") VALUES('t1');`, ''),
+      ),
     ).toThrow('tenant data');
   });
 

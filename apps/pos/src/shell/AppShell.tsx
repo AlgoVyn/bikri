@@ -654,7 +654,7 @@ function AppShellInner({ children }: { children: ReactNode }) {
         } lg:ps-rail lg:pt-0 lg:pb-0`}
       >
         <PrivacyProvider active={privacyActive}>
-          <Banners />
+          <Banners belowTopbar={selling} />
           {blocked ? null : children}
         </PrivacyProvider>
       </main>

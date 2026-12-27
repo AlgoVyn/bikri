@@ -7,9 +7,13 @@ import { pullAll } from '../sync/pull.ts';
 import { pushAll, retryFailed, toWire } from '../sync/push.ts';
 import { setKv } from './kv.ts';
 import { completeSale } from './sale.ts';
-import { recoverSales, recoveryGroups } from './saleRecovery.ts';
+import {
+  recoverSales,
+  recoveryGroups,
+  retryReplacementSale,
+} from './saleRecovery.ts';
 import { dropTestDbs } from './testDb.ts';
-import { NOW, sale, shopWithStock, t2Cart } from './testShop.ts';
+import { NOW, readyDb, sale, shopWithStock, t2Cart } from './testShop.ts';
 
 afterEach(async () => {
   vi.unstubAllGlobals();
@@ -160,5 +164,51 @@ describe('recovery from Settings → Sync', () => {
     expect(
       (await db.outbox.toArray()).some((e) => toWire(e).sale_recovery),
     ).toBe(false);
+  });
+
+  it('retries a replacement without a business date without inventing a backdate', async () => {
+    const db = await readyDb('replace');
+    const txId = newId();
+    await db.outbox.bulkAdd([
+      {
+        op_id: newId(),
+        tx_id: txId,
+        tbl: 'sales',
+        kind: 'insert',
+        row_id: 'sales',
+        row: {
+          id: 'sales',
+          invoice_no: 'INV-A-128',
+          replaces_sale_id: 'original',
+        },
+        created_at: 100,
+        status: 'failed',
+        attempts: 1,
+        last_error: 'SALE_VOID_CONFLICT',
+      },
+      {
+        op_id: newId(),
+        tx_id: txId,
+        tbl: 'sale_lines',
+        kind: 'insert',
+        row_id: 'line',
+        row: { id: 'line', sale_id: 'sales' },
+        created_at: 100,
+        status: 'failed',
+        attempts: 1,
+        last_error: 'SALE_VOID_CONFLICT',
+      },
+    ]);
+    const header = (await db.outbox.where('tx_id').equals(txId).toArray()).find(
+      (entry) => entry.tbl === 'sales',
+    );
+    if (!header) throw new Error('missing sales header');
+    await retryReplacementSale(db, 'st-1', header);
+    const pending = await db.outbox.toArray();
+    expect(pending.every((entry) => entry.status === 'pending')).toBe(true);
+    expect(
+      pending.find((entry) => entry.tbl === 'sales')?.row?.replaces_sale_id,
+    ).toBeNull();
+    expect(pending.some((entry) => entry.tbl === 'audit_log')).toBe(false);
   });
 });
