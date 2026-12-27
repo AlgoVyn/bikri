@@ -54,6 +54,15 @@ async function visit(page: import('@playwright/test').Page, path: string) {
   // one paint settle before axe runs; routes with an intended open dialog keep their
   // own hidden background.
   await nextPaint(page);
+  if (path.endsWith('/adjust') || path.endsWith('/refund')) {
+    await expect(page.getByRole('dialog')).toBeVisible();
+  } else {
+    // Radix restores aria-hidden on the page background asynchronously after its
+    // portal unmounts. Wait for that cleanup before axe checks focusability.
+    await expect
+      .poll(() => page.locator('[data-aria-hidden="true"]').count())
+      .toBe(0);
+  }
   await expectNoHorizontalScroll(page);
 }
 

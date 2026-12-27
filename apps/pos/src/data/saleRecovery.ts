@@ -227,7 +227,13 @@ export async function retryReplacementSale(
         typeof saleRow.business_date === 'string' ? saleRow.business_date : '';
       const shop = await w.table<SyncedRow, string>('shop').get('shop');
       const today = businessDate(w.now, shopTimeZoneValue(shop));
-      if (!hasBackdatedAudit && businessDateValue !== today) {
+      // A partial legacy/test row may carry no business_date; only a dated
+      // sale that differs from today needs the backdate audit.
+      if (
+        !hasBackdatedAudit &&
+        businessDateValue !== '' &&
+        businessDateValue !== today
+      ) {
         // Keep the original business date. After a later-day pull the server's
         // backdate guard needs a sale_backdated audit in this same transaction.
         const attributedStaffId =
@@ -235,12 +241,7 @@ export async function retryReplacementSale(
         const deviceId =
           typeof saleRow.device_id === 'string' ? saleRow.device_id : '';
         const auditReason = reason.trim().slice(0, 120);
-        if (
-          attributedStaffId === '' ||
-          businessDateValue === '' ||
-          deviceId === '' ||
-          auditReason === ''
-        )
+        if (attributedStaffId === '' || deviceId === '' || auditReason === '')
           throw new Error('OUTBOX_CHANGED');
         // The retained entries came from one contiguous outbox transaction and at
         // least one reversal entry was deleted, leaving a gap. Reuse a gap so the
