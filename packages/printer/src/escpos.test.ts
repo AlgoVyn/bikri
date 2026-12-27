@@ -136,6 +136,56 @@ describe('raster cells', () => {
   });
 });
 
+describe('statement entry layout', () => {
+  it('uses proportional wrapping whenever text is rasterised', () => {
+    const seen: string[] = [];
+    const base = createFakeRasterRenderer();
+    const renderer = {
+      renderLine(
+        text: string,
+        options: Parameters<typeof base.renderLine>[1],
+      ): RasterSource {
+        seen.push(text);
+        return base.renderLine(text, options);
+      },
+    };
+    const blocks: Block[] = [
+      {
+        t: 'entry',
+        left: '13/11/26 - Payment - Cash with extra reference',
+        right: '-Rs 250',
+      },
+    ];
+    encodeEscPos(blocks, { charsPerLine: 48, dots: 576, renderer });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toContain('Cash with extra reference');
+    expect(seen[0]).toContain('-Rs 250');
+  });
+
+  it('keeps monospace wrapping when raster text is disabled', () => {
+    const blocks: Block[] = [
+      {
+        t: 'entry',
+        left: '13/11/26 - Payment - Cash with extra reference',
+        right: '-Rs 250',
+      },
+    ];
+    const bytes = encodeEscPos(blocks, {
+      charsPerLine: 48,
+      dots: 576,
+      rasterText: false,
+    });
+    const text = [...bytes].map((b) => String.fromCharCode(b)).join('');
+    // The non-proportional 48-column layout wraps the long entry over two
+    // text-mode lines instead of fitting it on one proportional row.
+    expect(text).not.toContain(
+      '13/11/26 - Payment - Cash with extra reference',
+    );
+    expect(text).toContain('13/11/26 - Payment - Cash with extra');
+    expect(text).toContain('reference');
+  });
+});
+
 describe('raster profile width', () => {
   it('passes the base printer columns alongside the size-adjusted grid', () => {
     const seen: { charsPerLine?: number; baseCharsPerLine?: number }[] = [];

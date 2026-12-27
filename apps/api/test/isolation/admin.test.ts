@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
+import { sha256Hex } from '../../src/auth/crypto.ts';
 import { api, json, seedShop } from '../helpers/fixtures.ts';
 
 const CONFLICT_ID = '01JC0000000000000000000F1';
@@ -15,6 +16,120 @@ async function conflict(tenantId: string, id = CONFLICT_ID): Promise<void> {
 }
 
 describe('operator usage isolation (13 §5, 10 §8)', () => {
+  it('device revoke with a colliding id revokes only the path tenant device', async () => {
+    const a = await seedShop('Revoke A');
+    const b = await seedShop('Revoke B');
+    const sharedDeviceId = '01JC0000000000000000000DV';
+    const now = Date.now();
+    for (const [shop, token] of [
+      [a, 'a-colliding-device-token'],
+      [b, 'b-colliding-device-token'],
+    ] as const) {
+      await env.DB.prepare(
+        `INSERT INTO devices (tenant_id, id, name, branch_id, device_code, token_hash, is_admin, kind, enrolled_at, enrolled_by, created_at, updated_at)
+         VALUES (?1, ?2, 'Colliding', ?3, 'Z', ?4, 0, 'till', ?5, 'operator:test', ?5, ?5)`,
+      )
+        .bind(
+          shop.tenantId,
+          sharedDeviceId,
+          shop.branchId,
+          await sha256Hex(token),
+          now,
+        )
+        .run();
+    }
+    const res = await api(
+      `/admin/tenants/${a.tenantId}/devices/${sharedDeviceId}/revoke`,
+      { method: 'POST' },
+    );
+    expect(res.status).toBe(200);
+    const rows = await env.DB.prepare(
+      'SELECT tenant_id, revoked_at FROM devices WHERE id = ?1 ORDER BY tenant_id',
+    )
+      .bind(sharedDeviceId)
+      .all<{ tenant_id: string; revoked_at: number | null }>();
+    const byTenant = new Map(rows.results.map((r) => [r.tenant_id, r]));
+    expect(byTenant.get(a.tenantId)?.revoked_at).not.toBeNull();
+    expect(byTenant.get(b.tenantId)?.revoked_at).toBeNull();
+    expect(
+      await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM audit_log WHERE tenant_id = ?1 AND action = 'device_revoke'",
+      )
+        .bind(b.tenantId)
+        .first<{ n: number }>(),
+    ).toEqual({ n: 0 });
+  });
+
+  it('lifecycle transitions on A leave B status, seen marks, devices and audit untouched', async () => {
+    const a = await seedShop('Life A');
+    const b = await seedShop('Life B');
+    const seenA = Date.now() - 60_000;
+    const seenB = Date.now() - 30_000;
+    await env.DB.prepare(
+      'UPDATE devices SET read_only_seen_at = ?2 WHERE tenant_id = ?1 AND id = ?3',
+    )
+      .bind(a.tenantId, seenA, a.till.id)
+      .run();
+    await env.DB.prepare(
+      'UPDATE devices SET read_only_seen_at = ?2 WHERE tenant_id = ?1 AND id = ?3',
+    )
+      .bind(b.tenantId, seenB, b.till.id)
+      .run();
+    const setStatus = async (id: string, action: string, reason: string) =>
+      api(`/admin/tenants/${id}/${action}`, {
+        method: 'POST',
+        json: { reason },
+      });
+    expect((await setStatus(a.tenantId, 'read-only', 'Unpaid')).status).toBe(
+      200,
+    );
+    expect((await setStatus(a.tenantId, 'suspend', 'Gone')).status).toBe(200);
+    const react = await setStatus(a.tenantId, 'reactivate', 'Paid');
+    expect(react.status).toBe(200);
+    expect(
+      (await json<{ tenant: { status: string } }>(react)).tenant.status,
+    ).toBe('active');
+    const bState = await env.DB.prepare(
+      'SELECT t.status, (SELECT COUNT(*) FROM devices d WHERE d.tenant_id = t.id AND d.read_only_seen_at IS NOT NULL) AS seen, (SELECT COUNT(*) FROM devices d WHERE d.tenant_id = t.id AND d.revoked_at IS NULL) AS active FROM tenants t WHERE t.id = ?1',
+    )
+      .bind(b.tenantId)
+      .first<{ status: string; seen: number; active: number }>();
+    expect(bState).toEqual({ status: 'active', seen: 1, active: 2 });
+    const aSeen = await env.DB.prepare(
+      'SELECT COUNT(*) AS n FROM devices WHERE tenant_id = ?1 AND read_only_seen_at IS NOT NULL',
+    )
+      .bind(a.tenantId)
+      .first<{ n: number }>();
+    expect(aSeen?.n).toBe(0);
+    expect(
+      await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM audit_log WHERE tenant_id = ?1 AND action LIKE 'tenant_status_change'",
+      )
+        .bind(b.tenantId)
+        .first<{ n: number }>(),
+    ).toEqual({ n: 0 });
+    expect(
+      (
+        await env.DB.prepare(
+          "SELECT COUNT(*) AS n FROM audit_log WHERE tenant_id = ?1 AND action LIKE 'tenant_status_change'",
+        )
+          .bind(a.tenantId)
+          .first<{ n: number }>()
+      )?.n,
+    ).toBe(3);
+    const deleted = await api(`/admin/tenants/${a.tenantId}/delete`, {
+      method: 'POST',
+      json: { confirm_slug: a.slug, reason: 'Closed' },
+    });
+    expect(deleted.status).toBe(202);
+    const after = await env.DB.prepare(
+      'SELECT t.status, (SELECT COUNT(*) FROM devices d WHERE d.tenant_id = t.id AND d.revoked_at IS NULL) AS active FROM tenants t WHERE t.id = ?1',
+    )
+      .bind(b.tenantId)
+      .first<{ status: string; active: number }>();
+    expect(after).toEqual({ status: 'active', active: 2 });
+  });
+
   it('reports colliding conflict ids per shop, never merged', async () => {
     const a = await seedShop('Usage A');
     const b = await seedShop('Usage B');

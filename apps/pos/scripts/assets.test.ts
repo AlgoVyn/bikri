@@ -58,7 +58,7 @@ describe('self-hosted PWA assets', () => {
     }
   });
 
-  it('ships the ledger mark at the manifest and Apple touch sizes (D-216)', async () => {
+  it('ships the ledger-and-sales-bars mark at the manifest and Apple touch sizes (D-406)', async () => {
     for (const [name, size] of [
       ['icons/app-icon-192.png', 192],
       ['icons/app-icon-512.png', 512],

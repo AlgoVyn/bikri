@@ -237,7 +237,10 @@ export type BundleItemRow = {
 
 export type Lookups = {
   staff: Map<string, StaffRow>;
-  branches: Map<string, { bill_prefix: string }>;
+  branches: Map<
+    string,
+    { bill_prefix: string; deleted_at?: number | null; active_devices?: number }
+  >;
   current: Map<string, Current>;
   /** Ledger rows already stored (append-only tables have no rev column). */
   existingLedger: Set<string>;

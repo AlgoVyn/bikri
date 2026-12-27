@@ -10,6 +10,14 @@ export type Align = 'left' | 'center' | 'right';
  */
 export type TextSize = 'small' | 'normal' | 'double' | 'double-height';
 
+/** One column of a laid text line; `end` means right-aligned (value column). */
+export type LaidCell = {
+  text: string;
+  align?: 'start' | 'end';
+  /** Grid columns spanned by this cell (2 for a bundle name over item+price). */
+  span?: number;
+};
+
 export type RasterFormat = 'rgba' | 'gray';
 
 /** Unpacked bitmap. Gray is one byte per pixel; RGBA is four. 0 is black, 255 is white. */
@@ -41,7 +49,7 @@ export type RenderLineOptions = {
    * (start → end) regardless of the line direction. Renderers apply bidi per
    * cell; HTML already draws these.
    */
-  cells?: readonly { text: string; align?: 'start' | 'end' }[];
+  cells?: readonly LaidCell[];
 };
 
 /**
@@ -74,7 +82,7 @@ export type Block =
        * Structured columns for HTML/raster renderers (column headers, items and
        * pairs). `text` stays the space-padded ESC/POS source of truth.
        */
-      cells?: { text: string; align?: 'start' | 'end' }[];
+      cells?: LaidCell[];
     }
   | {
       t: 'pair';

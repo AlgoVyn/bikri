@@ -337,12 +337,12 @@ function countByTenant(db, id) {
 
 const EXPENSE_CATEGORIES = [
   ['electricity', 'Electricity', 'بجلی', 'bolt', 1],
-  ['tea_snacks', 'Tea & snacks', 'چائے پانی', 'cup', 2],
+  ['tea_snacks', 'Tea & Snacks', 'چائے پانی', 'cup', 2],
   ['transport', 'Transport', 'کرایہ', 'truck', 3],
   ['salary', 'Salary', 'تنخواہ', 'users', 4],
   ['rent', 'Rent', 'کرایہ دکان', 'home', 5],
   ['repairs', 'Repairs', 'مرمت', 'wrench', 6],
-  ['internet_phone', 'Internet & phone', 'انٹرنیٹ و فون', 'wifi', 7],
+  ['internet_phone', 'Internet & Phone', 'انٹرنیٹ و فون', 'wifi', 7],
   ['other', 'Other', 'دیگر', 'dots', 99],
 ];
 

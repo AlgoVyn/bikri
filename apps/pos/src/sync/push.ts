@@ -565,6 +565,9 @@ export async function retryFailed(db: BikriDb, seqs: number[]): Promise<void> {
         .anyOf([...txIds])
         .toArray()
     ).filter((entry) => entry.status === 'failed' && entry.seq !== undefined);
+    // A replacement without its losing void needs explicit owner review.
+    if (entries.some((entry) => entry.last_error === 'SALE_VOID_CONFLICT'))
+      throw new Error('SALE_VOID_CONFLICT');
     if (entries.length === 0) return;
     await db.outbox.bulkPut(
       entries.map((entry) => ({
@@ -584,7 +587,7 @@ export async function retryFailed(db: BikriDb, seqs: number[]): Promise<void> {
  * discarded. The status is normally changed in the same transaction as the refund or
  * void (03 §6); discarding one reverses that change but leaves the cache behind.
  */
-async function recomputeDiscardedStatuses(
+export async function recomputeSaleStatuses(
   tx: Transaction,
   saleIds: ReadonlySet<string>,
 ): Promise<void> {
@@ -879,7 +882,7 @@ export async function discardFailed(
       await tx.table('pull_shadow').bulkDelete(shadowDeletes);
     for (const [tbl, ids] of ledgerDeletes) await tx.table(tbl).bulkDelete(ids);
     if (deleteSeqs.length > 0) await outbox.bulkDelete(deleteSeqs);
-    await recomputeDiscardedStatuses(tx, saleIds);
+    await recomputeSaleStatuses(tx, saleIds);
     await bumpDataRevision(tx);
     return { removed: entries, ledgerChanged };
   });

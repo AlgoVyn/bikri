@@ -1,6 +1,7 @@
 /** Receipt layout and ESC/POS encoder (T-019). Transports are T-020. */
 export const packageName = '@bikri/printer';
 
+export { hasRtlScript, isolateLtrRuns } from './bidi.ts';
 export { type EncodeOptions, encodeEscPos, qrModuleSizeFor } from './escpos.ts';
 export {
   calendarDaysBetween,
@@ -43,7 +44,6 @@ export {
   type ItemFields,
   type ItemLayout,
   itemLayoutFor,
-  type LaidCell,
   type LaidCommand,
   type LaidText,
   type LayoutOptions,
@@ -131,6 +131,7 @@ export type {
   Align,
   Block,
   CutMode,
+  LaidCell,
   RasterFormat,
   RasterRenderer,
   RasterSource,

@@ -9,7 +9,7 @@ export const EXPENSE_CATEGORY_TEMPLATES = [
   },
   {
     code: 'tea_snacks',
-    name_en: 'Tea & snacks',
+    name_en: 'Tea & Snacks',
     name_ur: 'چائے پانی',
     icon: 'cup',
     sort_order: 2,
@@ -44,7 +44,7 @@ export const EXPENSE_CATEGORY_TEMPLATES = [
   },
   {
     code: 'internet_phone',
-    name_en: 'Internet & phone',
+    name_en: 'Internet & Phone',
     name_ur: 'انٹرنیٹ و فون',
     icon: 'wifi',
     sort_order: 7,

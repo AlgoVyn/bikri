@@ -544,3 +544,27 @@ test.describe('Products (T-014)', () => {
     await expect(category).toHaveAttribute('data-sort-direction', 'asc');
   });
 });
+
+test.describe('ProductForm save bar', () => {
+  test('the notes field stays fully above the fixed save bar', async ({
+    page,
+  }) => {
+    await openReadyShop(page, '/bikri/products/new');
+    const notes = page.getByRole('textbox', { name: 'Notes', exact: true });
+    await expect(notes).toBeVisible();
+    await page.evaluate(() =>
+      window.scrollTo(0, document.documentElement.scrollHeight),
+    );
+    const saveBar = page.locator('.fixed.inset-x-0.bottom-tabbar');
+    await expect(saveBar).toBeVisible();
+    const [fieldBox, barBox] = await Promise.all([
+      notes.boundingBox(),
+      saveBar.boundingBox(),
+    ]);
+    expect(fieldBox).not.toBeNull();
+    expect(barBox).not.toBeNull();
+    expect((fieldBox?.y ?? 0) + (fieldBox?.height ?? 0)).toBeLessThanOrEqual(
+      (barBox?.y ?? 0) + 1,
+    );
+  });
+});

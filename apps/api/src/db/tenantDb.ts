@@ -159,25 +159,118 @@ const ALIAS_KEYWORDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Refs and aliases per statement scope (`SELECT` starts a new scope, so a subquery's own
- * `tenant_id = ?1` predicate covers its own tables). A comma is a table separator too, so
- * an aliased comma join is checked like an explicit `JOIN` (API-L7).
+ * Split a statement into its outer scope and each nested SELECT/WITH subquery scope,
+ * replacing subqueries with `()` in the outer text and treating UNION branches as
+ * separate scopes. Parentheses inside quoted strings or comments are ignored.
  */
-function scopeRefs(sql: string): Array<{ refs: number; aliased: number }> {
-  return sql.split(/\bSELECT\b/iu).map((part) => {
-    const refs = tenantTablesIn(part).length + commaJoinedTables(part).length;
-    let aliased = 0;
-    for (const match of part.matchAll(ALIAS_REF)) {
-      const table = (match[1] ?? '').toLowerCase();
-      const alias = (match[2] ?? '').replace(/"/gu, '').toLowerCase();
-      if (!TENANT_SET.has(table) || !alias || ALIAS_KEYWORDS.has(alias))
+function statementScopes(sql: string): string[] {
+  const scopes: string[] = [];
+  const splitBranches = (text: string): string[] => {
+    const branches: string[] = [];
+    let start = 0;
+    let depth = 0;
+    let quote = '';
+    for (let index = 0; index < text.length; index += 1) {
+      const ch = text[index];
+      if (quote !== '') {
+        if (ch === quote) {
+          if (text[index + 1] === quote) index += 1;
+          else quote = '';
+        }
         continue;
-      aliased += 1;
+      }
+      if (ch === "'" || ch === '"' || ch === '`') {
+        quote = ch;
+        continue;
+      }
+      if (ch === '(') depth += 1;
+      else if (ch === ')' && depth > 0) depth -= 1;
+      if (depth === 0 && /^union(?:\s+all)?\b/iu.test(text.slice(index))) {
+        branches.push(text.slice(start, index));
+        const match = /^union(?:\s+all)?\b/iu.exec(text.slice(index));
+        index += (match?.[0].length ?? 5) - 1;
+        start = index + 1;
+      }
     }
-    return { refs, aliased };
-  });
+    branches.push(text.slice(start));
+    return branches;
+  };
+  const walkBranch = (text: string): void => {
+    let outer = '';
+    let index = 0;
+    while (index < text.length) {
+      const ch = text[index];
+      if (ch === "'" || ch === '"' || ch === '`') {
+        const quote = ch;
+        let at = index + 1;
+        while (at < text.length) {
+          if (text[at] === quote) {
+            if (text[at + 1] === quote) {
+              at += 2;
+              continue;
+            }
+            at += 1;
+            break;
+          }
+          at += 1;
+        }
+        outer += text.slice(index, at);
+        index = at;
+        continue;
+      }
+      if (ch === '-' && text[index + 1] === '-') {
+        const at = text.indexOf('\n', index);
+        const end = at < 0 ? text.length : at;
+        outer += text.slice(index, end);
+        index = end;
+        continue;
+      }
+      if (ch === '/' && text[index + 1] === '*') {
+        const at = text.indexOf('*/', index + 2);
+        const end = at < 0 ? text.length : at + 2;
+        outer += text.slice(index, end);
+        index = end;
+        continue;
+      }
+      if (ch === '(' && /^\s*(?:SELECT|WITH)\b/iu.test(text.slice(index + 1))) {
+        let depth = 1;
+        let at = index + 1;
+        let quote = '';
+        for (; at < text.length; at += 1) {
+          const current = text[at];
+          if (quote !== '') {
+            if (current === quote) {
+              if (text[at + 1] === quote) at += 1;
+              else quote = '';
+            }
+            continue;
+          }
+          if (current === "'" || current === '"' || current === '`') {
+            quote = current;
+            continue;
+          }
+          if (current === '(') depth += 1;
+          else if (current === ')') {
+            depth -= 1;
+            if (depth === 0) break;
+          }
+        }
+        walk(text.slice(index + 1, at));
+        outer += '()';
+        index = at + 1;
+        continue;
+      }
+      outer += ch;
+      index += 1;
+    }
+    scopes.push(outer);
+  };
+  const walk = (text: string): void => {
+    for (const branch of splitBranches(text)) walkBranch(branch);
+  };
+  walk(sql);
+  return scopes;
 }
-
 export function assertTenantScoped(sql: string): void {
   const cacheKey = scopeCacheKey(sql);
   const cached = SCOPE_CACHE.get(cacheKey);
@@ -245,16 +338,56 @@ export function assertTenantScoped(sql: string): void {
   // per `SELECT`: a subquery's predicate only covers its own tables.
   const target = (INSERT_TARGET.exec(sql)?.[1] ?? '').toLowerCase();
   const insertTarget = TENANT_SET.has(target) ? target : null;
-  let insertTargetSeen = false;
-  for (const scope of scopeRefs(sql)) {
-    const targetHere = !insertTargetSeen && insertTarget !== null ? 1 : 0;
-    insertTargetSeen = true;
-    if (scope.refs - scope.aliased - targetHere > 1) {
+  const scopes = statementScopes(sql);
+  for (const scopeSql of scopes) {
+    const refsInScope =
+      tenantTablesIn(scopeSql).length + commaJoinedTables(scopeSql).length;
+    const aliases = new Set<string>();
+    let aliasedRefs = 0;
+    for (const match of scopeSql.matchAll(ALIAS_REF)) {
+      const table = (match[1] ?? '').toLowerCase();
+      const alias = (match[2] ?? '').replace(/"/gu, '').toLowerCase();
+      if (!TENANT_SET.has(table) || !alias || ALIAS_KEYWORDS.has(alias))
+        continue;
+      if (alias !== table) {
+        aliases.add(alias);
+        aliasedRefs += 1;
+      }
+    }
+    const predicates = [...scopeSql.matchAll(TENANT_PREDICATE)];
+    let aliasScoped = 0;
+    let missingAlias = false;
+    for (const alias of aliases) {
+      const prefix = `${alias}.tenant_id`;
+      const own = predicates.filter(
+        (match) =>
+          match[0].toLowerCase().startsWith(prefix) &&
+          /=\s*\?1\b/u.test(match[0]),
+      ).length;
+      if (own === 0) missingAlias = true;
+      aliasScoped += own;
+    }
+    if (missingAlias)
+      throw new TenantScopeError(
+        'a joined table alias has no tenant_id = ?1 predicate in its scope',
+        sql,
+      );
+    const targetHere =
+      /^\s*INSERT\b/iu.test(scopeSql) && insertTarget !== null ? 1 : 0;
+    const unaliased = refsInScope - aliasedRefs - targetHere;
+    if (unaliased > 1) {
       throw new TenantScopeError(
         'a statement with several tenant tables must alias every one of them',
         sql,
       );
     }
+    // Each scope needs its own predicate for its unaliased tenant tables: a duplicate
+    // predicate on the outer table cannot cover an unscoped subquery.
+    if (predicates.length - aliasScoped < Math.max(0, unaliased))
+      throw new TenantScopeError(
+        'a SELECT scope has tenant table(s) without tenant_id = ?1',
+        sql,
+      );
   }
   rememberScoped(cacheKey);
 }

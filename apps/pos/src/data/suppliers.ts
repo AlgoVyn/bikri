@@ -290,6 +290,10 @@ export async function deleteSupplier(
   await writeAction(
     db,
     async (w) => {
+      const balance = (await w.table('party_balances').get(['supplier', id])) as
+        | { balance?: number }
+        | undefined;
+      if (Number(balance?.balance ?? 0) !== 0) throw new SupplierBalanceError();
       const before = await w.table<MasterRow, string>('suppliers').get(id);
       await w.remove('suppliers', id);
       if (before?.deleted_at == null)
@@ -306,7 +310,11 @@ export async function deleteSupplier(
           created_at: now,
         });
     },
-    { now, actor, tables: writeScope('suppliers', 'audit_log') },
+    {
+      now,
+      actor,
+      tables: writeScope('suppliers', 'audit_log', 'party_balances'),
+    },
   );
 }
 

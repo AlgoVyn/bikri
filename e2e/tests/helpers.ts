@@ -13,16 +13,44 @@ export async function openReadyShop(
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 }
 
+/** Waits for two animation frames so layout and paint settle without a fixed sleep. */
+export async function nextPaint(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => resolve());
+        });
+      }),
+  );
+}
+
+/** Client-side navigation, waiting for the URL, the lazy chunk and one paint. */
+export async function navigateTo(page: Page, to: string): Promise<void> {
+  await page.evaluate((path) => window.__bikriTest?.navigate(path), to);
+  const expected = to === '/' ? '/bikri/' : `/bikri${to}`;
+  await expect
+    .poll(() => new URL(page.url()).pathname, { message: to })
+    .toBe(expected);
+  await expect(page.locator('main')).toBeVisible();
+  await page.waitForFunction(
+    () => !document.querySelector('[aria-busy="true"]'),
+  );
+  await nextPaint(page);
+}
+
 /** Switch language through the app (the picker lives in the staff menu). */
 export async function setLanguage(
   page: Page,
   locale: 'en' | 'ur' | 'roman-ur',
 ): Promise<void> {
-  await page.evaluate(
-    (value) => window.__bikriTest?.setLanguage(value),
-    locale,
-  );
-  await page.waitForTimeout(120);
+  await page.evaluate(async (value) => {
+    await window.__bikriTest?.setLanguage(value);
+  }, locale);
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.lang))
+    .toBe(locale);
+  await nextPaint(page);
 }
 
 /** Date presets collapse into one range control on phone layouts. */

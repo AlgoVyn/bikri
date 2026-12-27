@@ -151,6 +151,7 @@ export const SERVER_MANAGED_COLUMNS: Readonly<
     'bundle_since',
     'has_stock_movements',
   ],
+  stock_movements: ['corrects_id'],
   sales: ['status'],
 };
 

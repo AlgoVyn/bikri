@@ -92,6 +92,36 @@ describe('quotes (D-305)', () => {
     expect(tables.has('payments')).toBe(false);
   });
 
+  it('rejects a new quote for a deleted customer without writing documents (POS-M6)', async () => {
+    const fx = await quoteFixture('quote-deleted-customer');
+    const customer = await createCustomer(
+      fx.db,
+      { name: 'Gone Customer', phone: '+923001112233' },
+      'st-1',
+      NOW,
+    );
+    await fx.db.customers.update(customer.id, { deleted_at: NOW + 1 });
+    const cart = { ...fx.cart, customer_id: customer.id };
+    await fx.db.carts.put(cart);
+    await expect(
+      saveQuote(fx.db, {
+        cartId: 'c1',
+        cart,
+        money: fx.money,
+        validUntil: VALID,
+        terms: '',
+        staffId: 'st-1',
+        now: NOW + 2,
+      }),
+    ).rejects.toMatchObject({ code: 'customer' });
+    expect(await fx.db.quotations.count()).toBe(0);
+    expect(
+      (await fx.db.outbox.toArray()).some(
+        (entry) => entry.tbl === 'quotations',
+      ),
+    ).toBe(false);
+  });
+
   it('edits the quote in place and keeps its number', async () => {
     const fx = await quoteFixture('quote-edit');
     const { quote } = await saveQuote(fx.db, {

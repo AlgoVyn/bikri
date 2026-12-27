@@ -8,6 +8,8 @@
 import {
   type Block,
   type ItemLayout,
+  isolateLtrRuns,
+  type LaidCell,
   layOut,
   lineNeedsRtl,
   PROPORTIONAL_DOUBLE_HEIGHT_SCALE,
@@ -44,7 +46,7 @@ type Row =
       bold: boolean;
       size: string;
       height: number;
-      cells?: readonly { text: string; align?: 'start' | 'end' }[];
+      cells?: readonly LaidCell[];
     }
   | {
       kind: 'rule';
@@ -254,7 +256,7 @@ export async function renderReceiptCanvas(
         ctx.font = `${row.bold ? 700 : cellRtl ? 400 : 500} ${px}px ${cellRtl ? URDU : SANS}`;
         ctx.direction = cellRtl ? 'rtl' : 'ltr';
         ctx.textAlign = cellAlign;
-        ctx.fillText(value, cellX, y, maxWidth);
+        ctx.fillText(isolateLtrRuns(value), cellX, y, maxWidth);
         ctx.restore();
       };
       if (row.cells !== undefined && row.cells.length > 0) {
@@ -292,7 +294,7 @@ export async function renderReceiptCanvas(
               : leftPad;
         // Keep deliberate indentation and let the canvas condense an over-wide
         // line instead of clipping it at the paper edge.
-        ctx.fillText(row.text, x, y, Math.max(1, options.dots));
+        ctx.fillText(isolateLtrRuns(row.text), x, y, Math.max(1, options.dots));
         ctx.restore();
       }
     }

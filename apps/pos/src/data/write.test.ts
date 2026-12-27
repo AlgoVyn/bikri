@@ -152,6 +152,55 @@ describe('writeAction (03 §3)', () => {
     expect(seen).toEqual([{ count: 1, tables: ['products'] }]);
   });
 
+  it('retains changed fields when an earlier offline action created the row', async () => {
+    const db = freshDb();
+    await writeAction(db, (w) =>
+      w.create('products', { id: 'p', name_en: 'P', price: 100 }),
+    );
+    await writeAction(db, async (w) => {
+      await w.updateMany('products', [
+        { id: 'p', patch: { price: 200 } },
+        { id: 'p', patch: { name_en: 'P2' } },
+      ]);
+      await w.update('products', 'p', { sku: 'new' });
+    });
+    expect(await db.outbox.toArray()).toMatchObject([
+      { base_rev: 0, changed_fields: [] },
+      {
+        base_rev: 0,
+        changed_fields: ['price', 'name_en', 'sku'],
+        row: { price: 200, name_en: 'P2', sku: 'new' },
+      },
+    ]);
+  });
+
+  it('coalesces duplicate ids inside one updateMany call (POS-L2)', async () => {
+    const db = freshDb();
+    await db.products.put({
+      id: 'p1',
+      name_en: 'P',
+      sku: 'P-1',
+      price: 1,
+      created_at: 1,
+      updated_at: 1,
+      deleted_at: null,
+      rev: 2,
+    });
+    await writeAction(
+      db,
+      (w) =>
+        w.updateMany('products', [
+          { id: 'p1', patch: { price: 2 } },
+          { id: 'p1', patch: { price: 3 } },
+        ]),
+      { actor: 's1', now: NOW, tables: writeScope('products') },
+    );
+    const ops = await db.outbox.toArray();
+    expect(ops).toHaveLength(1);
+    expect(ops[0]?.row?.price).toBe(3);
+    expect((await db.products.get('p1'))?.price).toBe(3);
+  });
+
   it('an aborted action leaves neither rows, ops nor cache changes', async () => {
     const db = freshDb();
     await expect(

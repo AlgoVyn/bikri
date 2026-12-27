@@ -45,16 +45,21 @@ function sqlLiterals(source: string): string[] {
   return out;
 }
 
-/** Interpolated SQL whose literal text does not bind the tenant. */
-function unscopedInterpolated(source: string): string[] {
+/** Every interpolated SQL template literal in a source file. */
+function interpolatedSql(source: string): string[] {
   const out: string[] = [];
   for (const m of source.matchAll(SQL_LITERAL)) {
     const sql = m[2] ?? '';
     if (m[1] !== '`' || !sql.includes('${')) continue;
     if (!/\b(FROM|INTO|UPDATE)\b/i.test(sql)) continue;
-    if (!interpolatedSqlScoped(sql)) out.push(sql);
+    out.push(sql);
   }
   return out;
+}
+
+/** Interpolated SQL whose literal text does not bind the tenant. */
+function unscopedInterpolated(source: string): string[] {
+  return interpolatedSql(source).filter((sql) => !interpolatedSqlScoped(sql));
 }
 
 describe('I19 static check', () => {
@@ -97,6 +102,7 @@ describe('I19 static check', () => {
     // tenant context until their row's owner is read.
     const globalAllowed = [
       /^SELECT \* FROM enrolment_codes WHERE code_hash = \?1$/u,
+      /^SELECT \* FROM enrolment_codes WHERE code_hash IN \(\$\{/u,
       /^DELETE FROM enrolment_codes WHERE expires_at < \?1$/u,
       /^DELETE FROM owner_email_codes WHERE expires_at < \?1$/u,
       /^DELETE FROM owner_export_restarts WHERE created_at < \?1$/u,
@@ -106,12 +112,13 @@ describe('I19 static check', () => {
       `\\b(?:FROM|JOIN|INTO|UPDATE)\\s+\\(?\\s*"?(?:${TENANT_TABLES.join('|')})"?\\b`,
       'iu',
     );
+    const dynamicTenantRef = /\b(?:FROM|JOIN|INTO|UPDATE)\s+\(?\s*\$\{/iu;
     const offenders: string[] = [];
     for (const [p, src] of Object.entries(SOURCES)) {
       const file = rel(p);
       if (!file.startsWith('platform/')) continue;
-      for (const sql of sqlLiterals(src)) {
-        if (!tenantRef.test(sql)) continue;
+      for (const sql of [...sqlLiterals(src), ...interpolatedSql(src)]) {
+        if (!tenantRef.test(sql) && !dynamicTenantRef.test(sql)) continue;
         if (/\btenant_id\b/iu.test(sql)) continue;
         if (globalAllowed.some((allowed) => allowed.test(sql.trim()))) continue;
         offenders.push(`${file}: ${sql}`);

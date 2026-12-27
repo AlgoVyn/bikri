@@ -18,7 +18,7 @@ Top: date range Today / 7 days / 30 days / This month / Last month / Custom (fro
 
 | Field | Rules |
 |---|---|
-| Category | chips from `expense_categories` (seed: Electricity, Tea & snacks, Transport, Salary, Rent, Repairs, Internet & phone, Other); `+ Category` (owner). **No Supplier category** — a hint under the chips: "Paying a supplier? Use Suppliers → Pay supplier" |
+| Category | chips from `expense_categories` (seed: Electricity, Tea & Snacks, Transport, Salary, Rent, Repairs, Internet & Phone, Other); `+ Category` (owner). **No Supplier category** — a hint under the chips: "Paying a supplier? Use Suppliers → Pay supplier" |
 | Amount | `MoneyInput` > 0; cashier max Rs 2,000 → "Ask a manager for bigger expenses" (override possible) |
 | Method | Cash (default) / Bank-wallet / Card |
 | Payee | optional 0–60 (suggestions from history) |
@@ -33,7 +33,7 @@ Dialog with tabs `Put cash in` / `Take cash out`; amount, reason (required 1–1
 
 ## Acceptance criteria
 
-1. Cash expense Rs 300 "Tea & snacks" reduces that device's expected cash by Rs 300.
+1. Cash expense Rs 300 "Tea & Snacks" reduces that device's expected cash by Rs 300.
 2. Bank-wallet expense does not change expected cash.
 3. Cashier entering Rs 2,500 sees the limit message and the override option.
 4. Category totals for a month export to CSV with columns `date,category,payee,note,amount,method,staff,device`.

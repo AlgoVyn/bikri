@@ -353,12 +353,12 @@ function PayStep({
   useHotkey(
     (ev) => /^[1-4]$/u.test(ev.key) && !ev.ctrlKey && !ev.altKey && !ev.metaKey,
     (ev) => chooseMethod(PAY_METHODS[Number(ev.key) - 1] as PayMethod),
-    { inDialog: true },
+    { inDialog: true, enabled: !picker },
   );
   useHotkey(
     (ev) => ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey),
     addSplit,
-    { inFields: true, inDialog: true },
+    { inFields: true, inDialog: true, enabled: !picker },
   );
 
   const splitId = useId();
@@ -409,8 +409,11 @@ function PayStep({
       ) : null}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
         <div className="order-2 flex flex-col gap-4 lg:order-none">
-          <fieldset className="grid grid-cols-2 gap-2 border-0 p-0">
-            <legend className="sr-only">{t('pay.method')}</legend>
+          <div
+            role="radiogroup"
+            aria-label={t('pay.method')}
+            className="grid grid-cols-2 gap-2"
+          >
             {PAY_METHODS.map((m) => {
               const Icon = METHOD_ICON[m];
               const active = row?.method === m;
@@ -458,7 +461,7 @@ function PayStep({
                 </button>
               );
             })}
-          </fieldset>
+          </div>
 
           {row ? (
             <MethodPanel

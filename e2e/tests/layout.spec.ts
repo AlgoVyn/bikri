@@ -2,6 +2,8 @@ import { expect, test } from '@playwright/test';
 import {
   expectNoHorizontalScroll,
   idbAll,
+  navigateTo,
+  nextPaint,
   openReadyShop,
   setLanguage,
 } from './helpers.ts';
@@ -47,11 +49,7 @@ test.describe('design layout invariants', () => {
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
       for (const route of ROUTES) {
-        await page.evaluate((to) => window.__bikriTest?.navigate(to), route);
-        await page.waitForFunction(
-          () => !document.querySelector('[aria-busy="true"]'),
-        );
-        await page.waitForTimeout(route === '/reports' ? 250 : 120);
+        await navigateTo(page, route);
         await expectNoHorizontalScroll(page);
         if (process.env.VISUAL === '1') {
           await test
@@ -148,7 +146,7 @@ test.describe('design layout invariants', () => {
     const rows = page.locator('[data-testid="udhaar-list-header"] ~ li a');
     await expect.poll(() => rows.count()).toBeGreaterThan(20);
     await page.evaluate(() => window.scrollTo(0, 900));
-    await page.waitForTimeout(120);
+    await nextPaint(page);
     const target = await page.evaluate(() => {
       const h = document.querySelector('[data-testid="udhaar-list-header"]');
       if (!h) return null;
@@ -196,8 +194,7 @@ test.describe('design layout invariants', () => {
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
       for (const route of ['/', '/sell', '/products', '/sales'] as const) {
-        await page.evaluate((to) => window.__bikriTest?.navigate(to), route);
-        await page.waitForTimeout(250);
+        await navigateTo(page, route);
         await expectNoHorizontalScroll(page);
       }
     }
@@ -214,8 +211,7 @@ test.describe('design layout invariants', () => {
       '/products',
       '/settings/shop',
     ] as const) {
-      await page.evaluate((to) => window.__bikriTest?.navigate(to), route);
-      await page.waitForTimeout(250);
+      await navigateTo(page, route);
       await expectNoHorizontalScroll(page);
     }
   });
@@ -235,15 +231,14 @@ test.describe('design layout invariants', () => {
       ),
     ).toBe(true);
 
-    await page.evaluate(() => window.__bikriTest?.navigate('/sales'));
-    await page.waitForTimeout(250);
+    await navigateTo(page, '/sales');
     const billsTab = page.getByRole('tab', { name: /Bills/ });
+    await expect(billsTab).toBeVisible();
     expect((await billsTab.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(
       44,
     );
 
-    await page.evaluate(() => window.__bikriTest?.navigate('/sell'));
-    await page.waitForTimeout(300);
+    await navigateTo(page, '/sell');
     await page.getByTestId('sell-tile').first().click();
     await page.getByRole('button', { name: /View Cart/ }).click();
     await page.getByRole('button', { name: 'Sell', exact: true }).click();
@@ -288,8 +283,8 @@ test.describe('design layout invariants', () => {
   }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await seedVisualShop(page);
-    await page.evaluate(() => window.__bikriTest?.navigate('/reports'));
-    await page.waitForTimeout(500);
+    await navigateTo(page, '/reports');
+    await expect(page.getByRole('button', { name: 'Today' })).toBeVisible();
     const today = await page
       .getByRole('button', { name: 'Today' })
       .boundingBox();
@@ -309,11 +304,10 @@ test.describe('design layout invariants', () => {
   test('every till control is at least 44 px on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await seedVisualShop(page);
-    await page.evaluate(() => window.__bikriTest?.navigate('/sell'));
-    await page.waitForTimeout(300);
+    await navigateTo(page, '/sell');
     await page.getByTestId('sell-tile').first().click();
     await page.getByTestId('cart-bar').click();
-    await page.waitForTimeout(300);
+    await nextPaint(page);
     const small = await page.evaluate(() => {
       const main = document.querySelector('main');
       if (!main) return [];
@@ -354,8 +348,7 @@ test.describe('design layout invariants', () => {
     await seedVisualShop(page);
     for (const width of [360, 390, 1024, 1280] as const) {
       await page.setViewportSize({ width, height: width < 500 ? 800 : 768 });
-      await page.evaluate(() => window.__bikriTest?.navigate('/sell'));
-      await page.waitForTimeout(300);
+      await navigateTo(page, '/sell');
       await page.getByTestId('sell-tile').first().click();
       // Below lg the cart is a sheet behind the "View cart" bar; open it once it renders.
       const bar = page.getByTestId('cart-bar');
@@ -408,8 +401,7 @@ test.describe('design layout invariants', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await seedVisualShop(page);
     for (const route of ['/', '/sales', '/products', '/udhaar'] as const) {
-      await page.evaluate((to) => window.__bikriTest?.navigate(to), route);
-      await page.waitForTimeout(250);
+      await navigateTo(page, route);
       const left = await page.evaluate(() => {
         const lefts = Array.from(
           document.querySelectorAll<HTMLElement>('main *'),
@@ -547,8 +539,7 @@ test.describe('design layout invariants', () => {
   test('list density holds at 1280', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await seedVisualShop(page);
-    await page.evaluate(() => window.__bikriTest?.navigate('/products'));
-    await page.waitForTimeout(300);
+    await navigateTo(page, '/products');
     const rows = page.locator('[aria-posinset]');
     await expect(rows.first()).toBeVisible();
     const height = await rows
@@ -582,8 +573,8 @@ test.describe('typography and RTL identifiers', () => {
   }) => {
     await seedVisualShop(page);
     await setLanguage(page, 'ur');
-    await page.evaluate(() => window.__bikriTest?.navigate('/settings/shop'));
-    await page.waitForTimeout(600);
+    await navigateTo(page, '/settings/shop');
+    await expect(page.locator('.text-receipt').first()).toBeVisible();
 
     // `text-receipt` is 9 px with a 1.5 line-height; the old universal Urdu rule
     // forced 1.7 and made the printed-size preview too tall.

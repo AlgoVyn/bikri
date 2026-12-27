@@ -114,8 +114,12 @@ export function barcodeLabelSvg(
 /** A4 sheet cell order with a start-position skip (screens/20 AC 3). */
 export function a4Slots(start = 0): { column: number; row: number }[] {
   const size = LABEL_SIZES.a4;
+  const total = size.columns * size.rows;
+  const first = Number.isFinite(start)
+    ? Math.min(total, Math.max(0, Math.trunc(start)))
+    : 0;
   const slots: { column: number; row: number }[] = [];
-  for (let index = start; index < size.columns * size.rows; index += 1) {
+  for (let index = first; index < total; index += 1) {
     slots.push({
       column: index % size.columns,
       row: Math.floor(index / size.columns),

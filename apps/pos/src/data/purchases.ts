@@ -511,6 +511,11 @@ export async function paySupplier(
         | SyncedRow
         | undefined;
       if (duplicate) return duplicate;
+      const liveSupplier = await w
+        .table<SyncedRow, string>('suppliers')
+        .get(input.supplierId);
+      if (!liveSupplier || liveSupplier.deleted_at)
+        throw new SupplierPaymentError('supplier');
       const payment: SyncedRow = {
         id: input.paymentId,
         direction: 'out',
@@ -541,7 +546,7 @@ export async function paySupplier(
         amount: -input.amount,
         source_type: 'payment',
         source_id: input.paymentId,
-        note: String(supplier.name),
+        note: String(liveSupplier.name),
         branch_id: ctx.branch_id,
         device_id: ctx.device_id,
         staff_id: ctx.staff_id,
@@ -553,7 +558,12 @@ export async function paySupplier(
     {
       now,
       actor: ctx.staff_id,
-      tables: writeScope('payments', 'ledger_entries', 'party_balances'),
+      tables: writeScope(
+        'payments',
+        'ledger_entries',
+        'party_balances',
+        'suppliers',
+      ),
     },
   );
 }

@@ -172,13 +172,37 @@ describe('receipt picture (screens/07 AC 2)', () => {
         call.maxWidth,
       ]),
     ).toEqual([
-      ['کیبل 1m', 0, 'left', 'rtl', 276],
+      ['کیبل \u20661m\u2069', 0, 'left', 'rtl', 276],
       ['450', 396, 'right', 'ltr', 120],
       ['2', 456, 'right', 'ltr', 60],
       ['900', 576, 'right', 'ltr', 120],
     ]);
     expect(calls[0]?.font).toContain('Noto Naskh Arabic UI');
     expect(calls[1]?.font).toContain('Inter');
+  });
+
+  it('isolates LTR phone, date and price runs in Urdu RTL canvas rows', async () => {
+    const { doc, calls } = fakeCanvasDocument();
+    await renderReceiptCanvas(
+      [
+        { t: 'text', text: 'فون: 0300 1234567', align: 'center' },
+        { t: 'text', text: 'تاریخ 08-12-2026 02:43' },
+        { t: 'text', text: 'رقم Rs 1,200' },
+      ],
+      {
+        dots: 576,
+        charsPerLine: 48,
+        itemLayout: 'columns',
+        logo: null,
+        padding: 0,
+      },
+      doc,
+    );
+    expect(calls.map((call) => call.text)).toEqual([
+      'فون: \u20660300 1234567\u2069',
+      'تاریخ \u206608-12-2026 02:43\u2069',
+      'رقم \u2066Rs 1,200\u2069',
+    ]);
   });
 
   it('reserves 1.5x height for double-height rows and 2x for double rows', () => {

@@ -111,7 +111,10 @@ export async function printA4Preview(
       let probeError: unknown = null;
       let health: AgentHealth | null = null;
       try {
-        health = await (deps.agent ?? httpAgentClient).health(config.url);
+        health = await (deps.agent ?? httpAgentClient).health(
+          config.url,
+          options.signal,
+        );
         agentReady =
           health.paired === true &&
           agentCompatible(health) &&
@@ -129,6 +132,8 @@ export async function printA4Preview(
         });
         return;
       }
+      if (options.signal?.aborted)
+        throw new DOMException('print cancelled', 'AbortError');
       if (start > 0) {
         throw new PrintError(probeError ? 'DISCONNECTED' : 'UNSUPPORTED');
       }

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openReadyShop } from './helpers.ts';
+import { navigateTo, nextPaint, openReadyShop } from './helpers.ts';
 
 // Deterministic visual snapshots: fixed seed and SKUs, reduced motion, dynamic dates/times masked.
 // A fixed diff budget absorbs text rasterisation noise without hiding a button-sized change.
@@ -151,10 +151,10 @@ test.describe('deterministic visual snapshots', () => {
         });
       };
 
-      await page.evaluate(() => window.__bikriTest?.navigate('/'));
+      await navigateTo(page, '/');
       await page.locator('main h1').first().waitFor();
       await readyFonts(page);
-      await page.waitForTimeout(400);
+      await nextPaint(page);
       await shot('home', [
         // Both the section label and the calendar date change with the run.
         page.locator('main header p'),
@@ -162,8 +162,8 @@ test.describe('deterministic visual snapshots', () => {
         page.locator('section[aria-labelledby="recent-heading"] bdi'),
       ]);
 
-      await page.evaluate(() => window.__bikriTest?.navigate('/sell'));
-      await page.waitForTimeout(500);
+      await navigateTo(page, '/sell');
+      await expect(page.getByTestId('sell-tile').first()).toBeVisible();
       await shot('sell');
 
       await page.locator('[data-testid="sell-tile"]').first().click();
@@ -171,15 +171,15 @@ test.describe('deterministic visual snapshots', () => {
         await page.getByRole('button', { name: /View Cart/ }).click();
       }
       await page.getByRole('button', { name: 'Sell', exact: true }).click();
-      await page.waitForTimeout(250);
+      await expect(page.getByTestId('pay-done')).toBeVisible();
       await shot('pay');
       await page.keyboard.press('Escape');
 
-      await page.evaluate(() => window.__bikriTest?.navigate('/products'));
-      await page.waitForTimeout(500);
+      await navigateTo(page, '/products');
+      await expect(page.locator('[aria-posinset]').first()).toBeVisible();
       await shot('products');
 
-      await page.evaluate(() => window.__bikriTest?.navigate('/reports'));
+      await navigateTo(page, '/reports');
       // Wait for the seeded figures and chart, including a cold lazy-route load.
       await expect(page.getByTestId('report-sold')).toContainText('Rs 1,000');
       await expect(page.getByTestId('report-chart')).toBeVisible();
@@ -193,12 +193,14 @@ test.describe('deterministic visual snapshots', () => {
       // (no tenant rows or backup dates) so they can be snapshotted.
       await page.goto('/bikri/admin/tenants/new');
       await page.evaluate(() => document.fonts.ready);
-      await page.waitForTimeout(500);
+      await expect(page.locator('main')).not.toBeEmpty();
+      await nextPaint(page);
       await shot('admin-new');
 
       await page.goto('/bikri/admin/backups');
       await page.evaluate(() => document.fonts.ready);
-      await page.waitForTimeout(700);
+      await expect(page.locator('main')).not.toBeEmpty();
+      await nextPaint(page);
       await shot('admin-backups');
     });
   }

@@ -19,6 +19,7 @@ import {
 } from '../data/expenses.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { ReadOnlyError } from '../data/write.ts';
+import { paymentLabelKey } from '../lib/i18nKeys.ts';
 import { kickDrawerForCash } from '../print/drawer.ts';
 import { ApprovalDialog } from '../sales/ApprovalDialog.tsx';
 import { useCurrentStaff } from '../state/currentStaff.ts';
@@ -231,7 +232,7 @@ export function ExpenseDialog({
                     setOverride(null);
                   }}
                 >
-                  {t(`payment.${m}`)}
+                  {t(paymentLabelKey(m))}
                 </button>
               ))}
             </div>

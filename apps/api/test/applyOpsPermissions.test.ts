@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { newId } from '@bikri/core';
+import { businessDate, newId } from '@bikri/core';
 import { describe, expect, it } from 'vitest';
 import { IDS, seedShop } from './helpers/fixtures.ts';
 import { op, productRow, pushOk, saleOps } from './helpers/ops.ts';
@@ -324,7 +324,7 @@ describe('derived-ledger permissions (05 §5, 07 §5)', () => {
       branch_id: shop.branchId,
       device_id: shop.admin.id,
       staff_id: IDS.owner,
-      business_date: '2026-10-29',
+      business_date: businessDate(now),
       created_at: now,
     };
     const createTx = newId(now);

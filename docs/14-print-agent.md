@@ -175,7 +175,6 @@ Base URL: `http://127.0.0.1:17890/v1`. JSON is UTF-8; binary payloads are base64
 | `GET` | `/jobs/{id}` | Job status |
 | `DELETE` | `/jobs/{id}` | Cancel a queued/spooled job if the OS allows it |
 | `GET` | `/diagnostics` | Version, platform, printers, recent job metadata (no payloads) |
-| `GET` | `/events` | Optional SSE stream of job status changes |
 
 ### Job request
 

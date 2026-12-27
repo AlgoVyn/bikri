@@ -37,6 +37,7 @@ import {
 } from './applyOpsCollectors.ts';
 import {
   type ApplyContext,
+  changedField,
   key,
   type Lookups,
   type QuoteLineInfo,
@@ -391,7 +392,13 @@ export async function loadLookups(
     db.prepare(
       'SELECT id, role, permissions_json, max_discount_bp, active, deleted_at, created_at, updated_at, rev FROM staff WHERE tenant_id = ?1',
     ),
-    db.prepare('SELECT id, bill_prefix FROM branches WHERE tenant_id = ?1'),
+    db.prepare(
+      `SELECT b.id, b.bill_prefix, b.deleted_at,
+         (SELECT COUNT(*) FROM devices d
+          WHERE d.tenant_id = ?1 AND d.branch_id = b.id
+            AND d.revoked_at IS NULL) AS active_devices
+       FROM branches b WHERE b.tenant_id = ?1`,
+    ),
     // Shop rules travel in the same batch: a separate `db.first` after it cost one D1
     // round trip (and one budget slot) on every push and retry round.
     db.prepare(
@@ -776,8 +783,14 @@ export async function loadLookups(
   for (const b of (res[1]?.results ?? []) as {
     id: string;
     bill_prefix: string;
+    deleted_at: number | null;
+    active_devices: number;
   }[])
-    look.branches.set(b.id, { bill_prefix: b.bill_prefix });
+    look.branches.set(b.id, {
+      bill_prefix: b.bill_prefix,
+      deleted_at: b.deleted_at,
+      active_devices: Number(b.active_devices ?? 0),
+    });
   // A sale/purchase may reference a party created in a later transaction of this push;
   // the batch orders parents first, and the real FK rejects a parent whose create was
   // rejected. Payments/ledger rows have no such FK and deliberately do not use this set.
@@ -902,11 +915,44 @@ export function applyLookupChanges(
     if (op.tbl === 'branches') {
       const id = op.kind === 'delete' ? op.row_id : op.row?.id;
       if (typeof id !== 'string' || id === '') continue;
-      if (op.kind === 'delete') look.branches.delete(id);
-      else if (!look.branches.has(id))
+      if (op.kind === 'delete') {
+        look.branches.delete(id);
+        continue;
+      }
+      const row = op.row;
+      if (!row) continue;
+      const previous = look.branches.get(id);
+      if (!previous) {
         look.branches.set(id, {
-          bill_prefix: String(op.row?.bill_prefix ?? ''),
+          bill_prefix: String(row.bill_prefix ?? ''),
+          deleted_at:
+            row.deleted_at === undefined || row.deleted_at === null
+              ? null
+              : Number(row.deleted_at),
+          active_devices: 0,
         });
+        continue;
+      }
+      const billPrefix =
+        changedField(op, 'bill_prefix') && typeof row.bill_prefix === 'string'
+          ? row.bill_prefix
+          : previous.bill_prefix;
+      let deletedAt = previous.deleted_at;
+      // planOp never resurrects a soft-deleted branch; only a live branch can
+      // become deleted through an edit later in the same push.
+      if (
+        (deletedAt === null || deletedAt === undefined) &&
+        changedField(op, 'deleted_at')
+      )
+        deletedAt =
+          row.deleted_at === undefined || row.deleted_at === null
+            ? null
+            : Number(row.deleted_at);
+      look.branches.set(id, {
+        bill_prefix: billPrefix,
+        deleted_at: deletedAt,
+        active_devices: previous.active_devices,
+      });
       continue;
     }
     if (op.kind === 'delete' || typeof op.row?.id !== 'string') continue;

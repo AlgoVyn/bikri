@@ -132,7 +132,7 @@ Pin exact versions in `package.json` at scaffold time. The table lists the lates
 - tsconfig: `strict: true`, `module: "preserve"`, `moduleResolution: "bundler"`, `target: "es2024"`, `verbatimModuleSyntax: true`, `noUncheckedIndexedAccess: true`. Do not use options deprecated in TS 6.0 (e.g. `baseUrl`, `moduleResolution: "node"`/`"node10"`, `target: "es5"`, `outFile`); 7.0 removes them. Use `paths` relative to the tsconfig and pnpm workspace packages instead of `baseUrl`.
 - Editors: use the workspace TypeScript version.
 
-Fonts (self-hosted, precached): **Inter** (UI Latin, tabular numerals), **Noto Naskh Arabic UI** (Urdu UI and receipts), **JetBrains Mono** (receipt preview only). All are SIL OFL.
+Fonts (self-hosted, precached): **Inter** (UI Latin, tabular numerals), **Noto Naskh Arabic UI** (Urdu UI and receipts), **JetBrains Mono** (barcode labels and A4 document monospace). All are SIL OFL.
 
 ## 4. Repository layout
 
@@ -181,9 +181,13 @@ bikri/
 │   └─ i18n/              en.json, ur.json, roman-ur.json, check-keys.ts
 ├─ tools/backup/           export.mjs, files.mjs, retention.mjs, tenant-extract.mjs, zip.mjs (09 §2–§3.4), README.md
 ├─ tools/check-website.mjs  go-live gate: no third-party scripts, no service worker on algovyn.com (§5.5)
-├─ tools/check-docs.mjs    links, anchors, schema/doc sync
+├─ tools/check-docs.mjs    links, anchors, schema/Dexie-doc sync
 ├─ tools/check-versions.mjs  APP_VERSION/schema parity across code, docs and changelog
 ├─ tools/check-migrations-safe.mjs  destructive-D1 guard
+├─ tools/check-i18n-keys.mjs  locale key parity and unused-key audit
+├─ tools/check-bundle-size.mjs  route-closure JS/CSS budget gate
+├─ tools/contrast-check.ts     WCAG AA token-pair contrast check
+├─ tools/gen-tables.mjs         regenerates packages/db/src/tables.ts from migrations
 ├─ e2e/                   Playwright tests + fixtures
 └─ docs/                  this specification
 ```
@@ -200,10 +204,10 @@ bikri/
 | `/bikri/api/shop/*` | `deviceAuth`, `tenantGate`, `shopAdmin` | shop admin on admin devices ([05 §3](05-auth-and-roles.md#3-shop-admin-on-admin-devices)) |
 | `/bikri/api/admin/*` | `sameOrigin`, `accessAuth` | platform operator console (Cloudflare Access JWT) |
 | any other `/bikri/api/*` | — | `404 NOT_FOUND` JSON (never the SPA) |
-| `/bikri/assets/*` | — | Worker first: serves the Assets binding, but missing hashed chunks return `404` `no-store` instead of the SPA HTML (`D-408`) |
+| `/bikri/assets/*`, `/bikri/workbox-*.js` | — | Worker first: serves the Assets binding, but missing hashed chunks return `404` `no-store` instead of the SPA HTML (`D-408`) |
 | everything else under `/bikri/` | — | static assets (SPA); the Worker script does not run (`run_worker_first` covers only the API and hashed assets) |
 
-The Hono app is created with `new Hono().basePath('/bikri/api')`, so route files declare `/health`, `/sync/push` etc. The Worker's default export is `{ fetch: app.fetch, scheduled }`; `scheduled()` runs the nightly prune ([03 §4.4](03-sync.md#44-retention-pruning-and-stale-tills)).
+The Hono app is created with `new Hono().basePath('/bikri/api')`, so route files declare `/health`, `/sync/push` etc. The Worker's default export is `{ fetch, scheduled }`: `fetch` runs `assertSafeEnv(env)`, serves hashed asset paths through `serveHashedAsset` (missing chunks return `404` `no-store`) and otherwise delegates to `app.fetch`; `scheduled()` runs the nightly prune ([03 §4.4](03-sync.md#44-retention-pruning-and-stale-tills)).
 
 `deviceAuth`: reads `Authorization: Bearer <token>`, computes SHA-256, looks up `devices.token_hash` joined with `tenants` (one query), rejects if missing, `revoked_at` not null, or a support device past `expires_at` (`401 DEVICE_REVOKED`), sets `c.var.device` and **`c.var.tenant`** (id, status, db_shard, budget, restore_epoch). Nothing else in a till request can choose the tenant. `devices.last_seen_at` means “last completed download” and `devices.prev_seen_at` keeps the one before it; only pull advances them, and this middleware never writes them. The pending-app/version report is throttled to at most once per 15 minutes.
 
@@ -234,7 +238,7 @@ CPU budget: the free plan allows **10 ms CPU per request**. Rules: no bcrypt/scr
     "directory": "../pos/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/bikri/api/*", "/bikri/assets/*"]
+    "run_worker_first": ["/bikri/api/*", "/bikri/assets/*", "/bikri/workbox-*.js"]
   },
   // Path routes on the existing algovyn.com zone (NOT a custom domain: that would take over the whole hostname)
   "routes": [

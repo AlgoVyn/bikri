@@ -65,6 +65,10 @@ describe('assertTenantScoped', () => {
     'WITH x AS (SELECT * FROM products WHERE tenant_id = ?1) SELECT * FROM x WHERE x.tenant_id = ?1',
     'SELECT * FROM (SELECT * FROM products) p WHERE p.tenant_id = ?1',
     'SELECT * FROM (SELECT * FROM products WHERE tenant_id = ?1) p WHERE p.tenant_id = ?1',
+    // A duplicate outer predicate cannot cover an unscoped subquery (API-L1).
+    'SELECT * FROM sales WHERE tenant_id = ?1 AND tenant_id = ?1 AND EXISTS (SELECT 1 FROM products WHERE id = ?2)',
+    // Duplicate alias predicates cannot cover an unaliased joined table.
+    'SELECT * FROM products JOIN sales s ON s.tenant_id = ?1 WHERE s.tenant_id = ?1',
   ])('refuses %s', (sql) => {
     expect(() => assertTenantScoped(sql)).toThrow(TenantScopeError);
   });
@@ -73,6 +77,14 @@ describe('assertTenantScoped', () => {
     expect(() =>
       assertTenantScoped(
         'SELECT p.id FROM products AS "p" JOIN product_barcodes AS "b" ON b.tenant_id = ?1 AND b.product_id = p.id WHERE p.tenant_id = ?1',
+      ),
+    ).not.toThrow();
+  });
+
+  it('accepts a subquery that binds its own tenant predicate', () => {
+    expect(() =>
+      assertTenantScoped(
+        'SELECT * FROM sales WHERE tenant_id = ?1 AND EXISTS (SELECT 1 FROM products WHERE tenant_id = ?1 AND id = ?2)',
       ),
     ).not.toThrow();
   });

@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import type { SupplierStatementEntry } from '../data/suppliers.ts';
 import { shortDeliveryRef } from '../lib/deliveryFormat.ts';
+import { paymentLabelKey } from '../lib/i18nKeys.ts';
 
 export function supplierBalanceLabel(
   t: TFunction,
@@ -31,7 +32,7 @@ export function supplierEntryDescription(
     });
   if (row.kind === 'payment')
     return t('office.suppliers.entry_paid', {
-      method: row.method ? t(`payment.${row.method}`) : '',
+      method: row.method ? t(paymentLabelKey(row.method)) : '',
     });
   if (row.kind === 'return')
     return t('office.suppliers.entry_return', {
@@ -40,7 +41,7 @@ export function supplierEntryDescription(
     });
   if (row.kind === 'refund')
     return t('office.suppliers.entry_refund', {
-      method: row.method ? t(`payment.${row.method}`) : '',
+      method: row.method ? t(paymentLabelKey(row.method)) : '',
     });
   if (row.kind === 'opening') return t('office.suppliers.entry_opening');
   return row.note || t('office.suppliers.entry_adjustment');

@@ -15,6 +15,7 @@ import { getDb } from '../data/db.ts';
 import { PaymentError, receivePayment } from '../data/udhaar.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { ReadOnlyError } from '../data/write.ts';
+import { paymentLabelKey } from '../lib/i18nKeys.ts';
 import { kickDrawerForCash } from '../print/drawer.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 
@@ -199,7 +200,7 @@ export function ReceivePaymentDialog({
                   }`}
                   onClick={() => setMethod(m)}
                 >
-                  {t(`payment.${m}`)}
+                  {t(paymentLabelKey(m))}
                 </button>
               ))}
             </div>

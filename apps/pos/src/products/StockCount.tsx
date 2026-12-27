@@ -56,6 +56,7 @@ function StockCountBody() {
   const [zero, setZero] = useState(false);
   const [scan, setScan] = useState('');
   const [finishing, setFinishing] = useState(false);
+  const finishingRef = useRef(false);
   const finishGuard = useSubmitGuard();
   const scanId = useId();
 
@@ -116,8 +117,9 @@ function StockCountBody() {
   }, []);
 
   const setCounted = useCallback(async (id: string, milli: number | null) => {
+    if (finishingRef.current) return;
     const updated = await updateCount(getDb(), id, () => milli);
-    if (updated) setDraft(updated);
+    if (updated && !finishingRef.current) setDraft(updated);
   }, []);
   const onCounted = useCallback(
     (id: string, milli: number | null) => {
@@ -204,6 +206,7 @@ function StockCountBody() {
   const counted = Object.keys(draft.counted).length;
   const finish = async () => {
     if (!finishGuard.lock()) return;
+    finishingRef.current = true;
     setFinishing(true);
     try {
       await flushCountDraft(getDb());
@@ -215,12 +218,15 @@ function StockCountBody() {
     } catch {
       toast.push(t('count.save_failed'), 'error');
     } finally {
+      finishingRef.current = false;
       finishGuard.unlock();
       setFinishing(false);
     }
   };
   const onScan = async (code: string) => {
+    if (finishingRef.current) return;
     const product = await findByCode(getDb(), code.trim());
+    if (finishingRef.current) return;
     if (!product || !(product.id in draft.expected)) {
       toast.push(t('count.not_in_count', { code }), 'error');
       return;
@@ -231,7 +237,7 @@ function StockCountBody() {
       product.id,
       (current) => (current ?? 0) + 1000,
     );
-    if (updated) setDraft(updated);
+    if (updated && !finishingRef.current) setDraft(updated);
   };
 
   return (
@@ -251,6 +257,7 @@ function StockCountBody() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (finishingRef.current) return;
           if (scan.trim()) void onScan(scan);
           setScan('');
         }}
@@ -262,6 +269,7 @@ function StockCountBody() {
           id={scanId}
           className="h-11 w-full rounded-control border border-border-strong bg-surface px-3 font-mono"
           value={scan}
+          disabled={finishing}
           onChange={(e) => setScan(e.target.value)}
           autoComplete="off"
         />
@@ -280,6 +288,7 @@ function StockCountBody() {
         <input
           type="checkbox"
           checked={zero}
+          disabled={finishing}
           onChange={(e) => setZero(e.target.checked)}
         />
         {t('count.zero_uncounted')}
@@ -296,7 +305,9 @@ function StockCountBody() {
         <button
           type="button"
           className={buttonQuiet}
+          disabled={finishing}
           onClick={() => {
+            if (finishingRef.current) return;
             void discardCount(getDb()).then(() => {
               setDraft(null);
               setProducts([]);

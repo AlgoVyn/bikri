@@ -66,3 +66,35 @@ test('the lock keypad switches between phone and computer layouts', async ({
   await expect.poll(() => digits.allTextContents()).toEqual(phone);
   await till.ctx.close();
 });
+
+test('Urdu: lock screen renders RTL labels and keypad controls', async ({
+  browser,
+  request,
+}) => {
+  const shop = await createShop(request, `lock-ur-${Date.now()}@e2e.test`);
+  const till = await newTill(browser);
+  const page = till.page;
+  await enrol(page, shop.owner_code.code);
+  await page.waitForFunction(() => window.__bikriTest !== undefined);
+  await page.evaluate(() => window.__bikriTest?.finishSetupHere());
+  await page.goto('/bikri/');
+  const lock = page.getByTestId('lock-screen');
+  await expect(lock).toBeVisible({ timeout: 20_000 });
+  await page.evaluate(async () => {
+    await window.__bikriTest?.setLanguage('ur');
+  });
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(
+    page.getByRole('heading', { name: 'کون بیچ رہا ہے؟' }),
+  ).toBeVisible();
+  await expect(
+    lock.getByRole('button', { name: 'فون کی پیڈ (1 2 3 اوپر)' }),
+  ).toBeVisible();
+  await expect(
+    lock.getByRole('button', { name: 'کمپیوٹر کی پیڈ (7 8 9 اوپر)' }),
+  ).toBeVisible();
+  await expect(
+    lock.getByRole('button', { name: 'آخری ہندسہ مٹائیں' }),
+  ).toBeVisible();
+  await till.ctx.close();
+});

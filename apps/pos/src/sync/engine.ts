@@ -87,6 +87,7 @@ export class SyncEngine {
   /** One coalesced follow-up for work requested while a cycle is in flight. */
   private queued: 'first' | 'full' | 'push' | 'pull' | null = null;
   private queuedProbeOffline = false;
+  private queuedForce = false;
   private failures = 0;
   /** Consecutive pulls that returned no rows; drives the idle back-off. */
   private emptyPolls = 0;
@@ -95,6 +96,17 @@ export class SyncEngine {
   private lastSyncKvAt = 0;
   /** A cycle was skipped because the till was hidden; flush it when the till returns. */
   private deferredCycle = false;
+  /** Hold only a queue rejected twice in the same read-only period. */
+  private readOnlyRejection: { queue: string; held: boolean } | null = null;
+
+  private async pendingQueueKey(): Promise<string> {
+    const pending = () => this.db.outbox.where('status').equals('pending');
+    const [first, last] = await Promise.all([
+      pending().first(),
+      pending().last(),
+    ]);
+    return [first?.op_id, last?.op_id].join(':');
+  }
   private readonly onOnline = () => {
     this.emptyPolls = 0;
     void this.run('full');
@@ -217,30 +229,36 @@ export class SyncEngine {
       // cycle in flight, because that cycle may have passed its push already.
       this.queued = mergeRun(this.queued, kind);
       this.queuedProbeOffline = this.queuedProbeOffline || probeOffline;
+      this.queuedForce = this.queuedForce || _force;
       return this.running;
     }
-    return this.startLoop(kind, probeOffline);
+    return this.startLoop(kind, probeOffline, _force);
   }
 
   private startLoop(
     kind: 'first' | 'full' | 'push' | 'pull',
     probeOffline: boolean,
+    force: boolean,
   ): Promise<void> {
     const loop = async (): Promise<void> => {
       let next: 'first' | 'full' | 'push' | 'pull' | null = kind;
       let nextProbeOffline = probeOffline;
+      let nextForce = force;
       try {
         while (next !== null && !this.stopped) {
-          await this.cycle(next, nextProbeOffline);
+          await this.cycle(next, nextProbeOffline, nextForce);
           next = this.queued;
           nextProbeOffline = this.queuedProbeOffline;
+          nextForce = this.queuedForce;
           this.queued = null;
           this.queuedProbeOffline = false;
+          this.queuedForce = false;
         }
       } finally {
         this.running = null;
         this.queued = null;
         this.queuedProbeOffline = false;
+        this.queuedForce = false;
       }
     };
     this.running = loop();
@@ -250,6 +268,7 @@ export class SyncEngine {
   private async cycle(
     kind: 'first' | 'full' | 'push' | 'pull',
     probeOffline = false,
+    force = false,
   ): Promise<void> {
     const state = useSyncState.getState();
     if (this.stopped) return;
@@ -283,9 +302,42 @@ export class SyncEngine {
       let pulledRows = 0;
       if (kind === 'first') serverTime = (await refreshMe(this.db)).server_time;
       if (kind !== 'pull') {
-        const pushed = await pushAll(this.db);
-        pushedOps = pushed.sent;
-        serverTime = pushed.serverTime ?? serverTime;
+        if (
+          this.readOnlyRejection?.held &&
+          !force &&
+          kind !== 'first' &&
+          this.readOnlyRejection.queue === (await this.pendingQueueKey())
+        ) {
+          // A changed queue (including restore recovery) gets a fresh attempt.
+          if (kind === 'push') kind = 'pull';
+        } else {
+          try {
+            const pushed = await pushAll(this.db);
+            this.readOnlyRejection = null;
+            pushedOps = pushed.sent;
+            serverTime = pushed.serverTime ?? serverTime;
+          } catch (error) {
+            if (
+              !(error instanceof SyncHttpError) ||
+              error.code !== 'TENANT_READ_ONLY'
+            )
+              throw error;
+            await applyStatus(this.db, {
+              tenant_status: {
+                status: 'read_only',
+                since: (error.details.since as number | undefined) ?? null,
+              },
+            });
+            // The first push-first 403 records read_only_seen_at on the server.
+            // Retry once with that acknowledged cutoff before holding this queue.
+            const queue = await this.pendingQueueKey();
+            this.readOnlyRejection = {
+              queue,
+              held: this.readOnlyRejection?.queue === queue,
+            };
+            if (kind === 'push') kind = 'full';
+          }
+        }
       }
       if (kind !== 'push') {
         let received = 0;
@@ -306,9 +358,13 @@ export class SyncEngine {
         this.emptyPolls = received > 0 ? 0 : this.emptyPolls + 1;
         serverTime = pulled ?? serverTime;
       }
+      const readOnly = await isReadOnly(this.db);
+      if (!readOnly) this.readOnlyRejection = null;
+      else if (this.readOnlyRejection?.held === false)
+        this.queued = mergeRun(this.queued, 'push');
       // Run media uploads after data push and pull so slow image transfers cannot
       // delay stock/delivery sync or fail the cycle before pullAll runs.
-      if (kind !== 'pull' && !(await isReadOnly(this.db))) {
+      if (kind !== 'pull' && !readOnly) {
         // A read-only shop rejects every upload with 403; the queue stays pending and
         // resumes once the shop is active again (13 §7.2). Transient transport errors
         // leave the remaining files pending without invalidating the completed data sync.
@@ -411,8 +467,8 @@ export class SyncEngine {
         return;
       }
       if (error.code === 'TENANT_READ_ONLY') {
-        // Keep the learned age of the status: this branch runs on every poll while the
-        // shop is read-only, and `applyStatus` preserves `learned_at` when nothing changed.
+        // Push catches this inside `cycle` so pull errors still flow through `handle`.
+        // Keep this fallback for any other request path: record status and retry later.
         await applyStatus(this.db, {
           tenant_status: {
             status: 'read_only',
@@ -420,18 +476,6 @@ export class SyncEngine {
           },
         });
         set({ phase: 'idle', progress: null });
-        // Pulls continue in read-only mode.
-        try {
-          let received = 0;
-          const serverTime = await pullAll(this.db, undefined, (count) => {
-            received += count;
-          });
-          this.emptyPolls = received > 0 ? 0 : this.emptyPolls + 1;
-          this.failures = 0;
-          set(await this.recordSyncTime(serverTime, received > 0));
-        } catch {
-          /* next tick */
-        }
         await this.scheduleNext();
         return;
       }

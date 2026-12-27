@@ -106,8 +106,8 @@ describe('packMono', () => {
     expect([...fromRgba.data]).toEqual([...fromGray.data]);
     expect(fromRgba.widthBytes).toBe(2);
 
-    // Mid-greys (antialiased glyph edges) use the same operand order as
-    // blendedLuma; 128 evaluates to 127.999… and must stay black.
+    // Mid-greys (antialiased glyph edges) use exact integer weighting so 128
+    // stays white on both the opaque-grey fast path and the general RGBA path.
     const shades = new Uint8Array([0, 64, 127, 128, 200, 255]);
     const shadeRgba = new Uint8Array(shades.length * 4);
     for (let i = 0; i < shades.length; i += 1) {
@@ -119,13 +119,44 @@ describe('packMono', () => {
       'threshold',
     );
     const expected = shades.map((value) =>
-      0.299 * value + 0.587 * value + 0.114 * value < 128 ? 1 : 0,
+      (299 * value + 587 * value + 114 * value) / 1000 < 128 ? 1 : 0,
     );
     const bits: number[] = [];
     for (let x = 0; x < shades.length; x += 1) {
       bits.push(((packed.data[0] ?? 0) >> (7 - x)) & 1);
     }
     expect(bits).toEqual([...expected]);
+
+    // 127 is black and 128 is white in the opaque-grey fast path, direct gray
+    // threshold, and general blendedLuma fallback (triggered by a colour pixel).
+    const boundary = packMono(
+      {
+        width: 2,
+        height: 1,
+        data: Uint8Array.from([127, 127, 127, 255, 128, 128, 128, 255]),
+        format: 'rgba',
+      },
+      'threshold',
+    );
+    expect([...boundary.data]).toEqual([0x80]);
+    const boundaryFallback = packMono(
+      {
+        width: 3,
+        height: 1,
+        data: Uint8Array.from([
+          127, 127, 127, 255, 128, 128, 128, 255, 255, 0, 0, 255,
+        ]),
+        format: 'rgba',
+      },
+      'threshold',
+    );
+    expect(((boundaryFallback.data[0] ?? 0) >> 7) & 1).toBe(1);
+    expect(((boundaryFallback.data[0] ?? 0) >> 6) & 1).toBe(0);
+    const boundaryGray = packMono(
+      gray(2, 1, (x) => (x === 0 ? 127 : 128)),
+      'threshold',
+    );
+    expect([...boundaryGray.data]).toEqual([0x80]);
   });
 
   it('packs opaque black/white Gray directly and falls back for other greys', () => {

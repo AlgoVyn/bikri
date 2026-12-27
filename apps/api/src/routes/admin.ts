@@ -48,7 +48,11 @@ import {
   usagePage,
 } from '../platform/tenantAdmin.ts';
 import { auditStatements } from '../sync/audit.ts';
-import { changeLogStatement, latestDataSeq } from '../sync/changeLog.ts';
+import {
+  changeLogStatement,
+  latestDataChange,
+  latestDataSeq,
+} from '../sync/changeLog.ts';
 import { importOps } from '../sync/importOps.ts';
 import { ImportOpsBody } from '../sync/opSchema.ts';
 import { endSupportAccessStatements, supportPayload } from '../sync/status.ts';
@@ -795,18 +799,19 @@ admin.get('/tenants/:id/owners', async (c) => {
 // Export (I17) and restore (I18), 09 §3.4.
 admin.get('/tenants/:id/export', async (c) => {
   const { tenant, db } = c.var;
-  const exportedAt = Date.now();
   if (c.req.query('tbl') && !c.req.query('before'))
     throw new ApiError(
       'VALIDATION_FAILED',
       400,
       'Export pages need the exported_at cutoff',
     );
+  let pageSnapshotSeq: number | null = null;
   if (c.req.query('tbl')) {
     const seqRaw = c.req.query('snapshot_seq');
     if (seqRaw !== undefined && Number.isSafeInteger(Number(seqRaw))) {
+      pageSnapshotSeq = Number(seqRaw);
       const latest = await latestDataSeq(db, tenant.change_log_floor);
-      if (latest > Number(seqRaw))
+      if (latest > pageSnapshotSeq)
         throw new ApiError(
           'EXPORT_CHANGED',
           409,
@@ -829,7 +834,10 @@ admin.get('/tenants/:id/export', async (c) => {
     }
   }
   const payload = await snapshotPayload(
-    (k) => c.req.query(k) ?? (k === 'before' ? String(exportedAt) : undefined),
+    (k) =>
+      pageSnapshotSeq !== null && k === 'before'
+        ? undefined
+        : (c.req.query(k) ?? (k === 'before' ? String(Date.now()) : undefined)),
     db,
     tenant,
     1000,
@@ -838,6 +846,9 @@ admin.get('/tenants/:id/export', async (c) => {
     true,
   );
   if (!c.req.query('tbl')) {
+    const latest = await latestDataChange(db, tenant.change_log_floor);
+    const exportedAt = Math.max(Date.now(), latest.at);
+    const snapshotSeq = Math.max(Number(payload.snapshot_seq ?? 0), latest.seq);
     await db.batch(
       auditStatements(db, {
         action: 'operator_export',
@@ -853,7 +864,17 @@ admin.get('/tenants/:id/export', async (c) => {
       },
       exported_at: exportedAt,
       ...payload,
+      snapshot_seq: snapshotSeq,
     });
+  }
+  if (pageSnapshotSeq !== null) {
+    const latestAfter = await latestDataSeq(db, tenant.change_log_floor);
+    if (latestAfter > pageSnapshotSeq)
+      throw new ApiError(
+        'EXPORT_CHANGED',
+        409,
+        'The shop changed during export; restart the export',
+      );
   }
   return c.json(payload);
 });

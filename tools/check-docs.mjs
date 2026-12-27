@@ -173,6 +173,110 @@ for (const match of doc.matchAll(/^### 2\.\d+\s/gmu))
       `docs/02-data-model.md: ${match[0].trim()} is under the Dexie section`,
     );
 
+// Keep the latest Dexie schema block in docs/02-data-model.md §3 in sync with
+// packages/db/src/dexie.ts (the till's exact index strings, TCI-L3).
+function parseSchemaObject(body) {
+  const clean = body
+    .replace(/\/\*[\s\S]*?\*\//gu, '')
+    .replace(/\/\/.*$/gmu, '');
+  const out = new Map();
+  let pendingKey = null;
+  for (const line of clean.split('\n')) {
+    const spread = /^\s*\.\.\.([A-Za-z0-9_]+)\s*,?\s*$/u.exec(line);
+    if (spread?.[1]) {
+      const base = schemaObjects.get(spread[1]);
+      if (base) for (const [k, v] of base) out.set(k, v);
+      continue;
+    }
+    const kv = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*'([^']*)'\s*,?\s*$/u.exec(
+      line,
+    );
+    if (kv?.[1] !== undefined && kv[2] !== undefined) {
+      out.set(kv[1], kv[2]);
+      pendingKey = null;
+      continue;
+    }
+    const keyOnly = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*$/u.exec(line);
+    if (keyOnly?.[1]) {
+      pendingKey = keyOnly[1];
+      continue;
+    }
+    const valueOnly = /^\s*'([^']*)'\s*,?\s*$/u.exec(line);
+    if (valueOnly?.[1] !== undefined && pendingKey !== null) {
+      out.set(pendingKey, valueOnly[1]);
+      pendingKey = null;
+    }
+  }
+  return out;
+}
+const schemaObjects = new Map();
+const schemaBodies = new Map();
+const schemaAliases = new Map();
+const dexieSource = readFileSync(
+  join(ROOT, 'packages/db/src/dexie.ts'),
+  'utf8',
+);
+for (const match of dexieSource.matchAll(
+  /export const (DEXIE_SCHEMA_V\d+)\s*=\s*\{([\s\S]*?)\n\}\s*as const;/gu,
+))
+  if (match[1]) schemaBodies.set(match[1], match[2] ?? '');
+for (const match of dexieSource.matchAll(
+  /export const (DEXIE_SCHEMA_V\d+)\s*=\s*(DEXIE_SCHEMA_V\d+);/gu,
+))
+  if (match[1] && match[2]) schemaAliases.set(match[1], match[2]);
+const schemaVersions = [
+  ...new Set(
+    [...schemaBodies.keys(), ...schemaAliases.keys()].map((name) =>
+      Number(name.slice('DEXIE_SCHEMA_V'.length)),
+    ),
+  ),
+].sort((a, b) => a - b);
+for (const version of schemaVersions) {
+  const name = `DEXIE_SCHEMA_V${version}`;
+  const body = schemaBodies.get(name);
+  if (body !== undefined) {
+    schemaObjects.set(name, parseSchemaObject(body));
+    continue;
+  }
+  const alias = schemaAliases.get(name);
+  const source = alias ? schemaObjects.get(alias) : undefined;
+  if (source) schemaObjects.set(name, new Map(source));
+}
+const dexieVersion = /export const DEXIE_SCHEMA_VERSION\s*=\s*(\d+);/u.exec(
+  dexieSource,
+)?.[1];
+const actualSchema = dexieVersion
+  ? schemaObjects.get(`DEXIE_SCHEMA_V${dexieVersion}`)
+  : null;
+const dexieSection = doc.slice(
+  doc.indexOf('\n## 3. Dexie schema'),
+  doc.indexOf('\n### 3.1', doc.indexOf('\n## 3. Dexie schema')),
+);
+const docSchemaBlock = /```ts\n([\s\S]*?)```/u.exec(dexieSection)?.[1] ?? '';
+const docSchemaMatch =
+  /export const DEXIE_SCHEMA_V\d+\s*=\s*\{([\s\S]*?)\};/u.exec(docSchemaBlock);
+const documentedSchema = docSchemaMatch
+  ? parseSchemaObject(docSchemaMatch[1] ?? '')
+  : null;
+if (!actualSchema || !documentedSchema || !dexieVersion) {
+  problems.push(
+    'docs/02-data-model.md: missing Dexie schema block or DEXIE_SCHEMA_VERSION',
+  );
+} else {
+  for (const [table, indexes] of actualSchema) {
+    if (documentedSchema.get(table) !== indexes)
+      problems.push(
+        `docs/02-data-model.md §3: Dexie table ${table} differs from packages/db/src/dexie.ts`,
+      );
+  }
+  for (const table of documentedSchema.keys()) {
+    if (!actualSchema.has(table))
+      problems.push(
+        `docs/02-data-model.md §3: Dexie table ${table} is not in packages/db/src/dexie.ts`,
+      );
+  }
+}
+
 // Reviews keep finding duplicate decision numbers (L10); fail CI the next time.
 const decisions = readFileSync(join(ROOT, 'docs/decisions.md'), 'utf8');
 const seenDecisions = new Set();

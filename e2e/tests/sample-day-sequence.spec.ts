@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openReadyShop } from './helpers.ts';
+import { navigateTo, openReadyShop } from './helpers.ts';
 
 test('a sale after the sample day uses the next invoice number', async ({
   page,
@@ -14,8 +14,8 @@ test('a sale after the sample day uses the next invoice number', async ({
   );
   await page.reload();
   await page.waitForFunction(() => window.__bikriTest !== undefined);
-  await page.evaluate(() => window.__bikriTest?.navigate('/sell'));
-  await page.waitForTimeout(500);
+  await navigateTo(page, '/sell');
+  await expect(page.locator('[data-testid="sell-tile"]').last()).toBeVisible();
   await page.locator('[data-testid="sell-tile"]').last().click();
   await page.getByRole('button', { name: 'Sell', exact: true }).click();
   await page.getByTestId('pay-done').click();

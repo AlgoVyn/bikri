@@ -86,6 +86,31 @@ describe('unisolatedNumericRanges', () => {
     expect(unisolatedNumericRanges({ a: '\u20663–30 حروف' })).toEqual(['a']);
     expect(unisolatedNumericRanges({ a: '3–30\u2069 حروف' })).toEqual(['a']);
   });
+
+  it('flags bare spaced-slash ratios but allows isolated ratios and tight fractions', () => {
+    expect(
+      unisolatedNumericRanges({
+        home: {
+          steps_progress: '{{done}} / {{total}} مکمل',
+          isolated: '\u2066{{done}} / {{total}}\u2069 مکمل',
+          tight: '3/5 حصے',
+        },
+        admin: {
+          quota: '120 / 7,000',
+          isolated_quota: '\u2066120 / 7,000\u2069',
+        },
+      }),
+    ).toEqual(['admin.quota', 'home.steps_progress']);
+  });
+
+  it('flags a spaced-slash ratio with an unterminated isolate', () => {
+    expect(
+      unisolatedNumericRanges({ a: '\u2066{{done}} / {{total}}' }),
+    ).toEqual(['a']);
+    expect(
+      unisolatedNumericRanges({ a: '{{done}} / {{total}}\u2069' }),
+    ).toEqual(['a']);
+  });
 });
 
 describe('crossAreaDuplicates', () => {

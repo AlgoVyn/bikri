@@ -592,6 +592,25 @@ describe('pre-purge reference validation (R17)', () => {
     expect(released.sort()).toEqual(['categories', 'products', 'shop']);
   });
 
+  it('checks bundle parents and component products before purge', async () => {
+    const check = (product_id: string | null, bundle_id: string) =>
+      validateRestoreReferences({
+        tables: [
+          { tbl: 'products', rows: [{ id: 'product' }, { id: 'bundle' }] },
+          { tbl: 'sales', rows: [{ id: 'sale' }] },
+          {
+            tbl: 'sale_lines',
+            rows: [{ id: 'line', sale_id: 'sale', product_id, bundle_id }],
+          },
+        ],
+      });
+    await expect(check('product', 'bundle')).resolves.toBeUndefined();
+    await expect(check(null, 'bundle')).rejects.toBeInstanceOf(ExportZipError);
+    await expect(check('product', 'missing')).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+  });
+
   it('plans sale movements before returns and corrections before positive returns', async () => {
     const movement = (
       id: string,
@@ -695,6 +714,26 @@ describe('pre-purge reference validation (R17)', () => {
       'z-void',
     ]);
     await expect(validateRestoreReferences(parsed)).resolves.toBeUndefined();
+
+    for (const bad of [
+      movement('bad', 'refund_return', 'refund', 'missing', 1000),
+      movement('bad', 'void_return', 'void', '', 1000),
+      movement('bad', 'void_return', 'void', 'v1', -1000),
+      {
+        ...movement('bad', 'entry_fix', 'refund', 'r1', -1000),
+        ref_type: null,
+        corrects_id: 'y-refund',
+      },
+      {
+        ...movement('bad', 'entry_fix', 'refund', 'r1', -1000),
+        corrects_id: 'x'.repeat(65),
+      },
+    ]) {
+      const broken = await parseExportFile(stockArchive([rows[3] ?? {}, bad]));
+      await expect(validateRestoreReferences(broken)).rejects.toBeInstanceOf(
+        ExportZipError,
+      );
+    }
 
     const invalid = await parseExportFile(
       stockArchive(rows.filter((row) => row.id !== 'w-fix')),

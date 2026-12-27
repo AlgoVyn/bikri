@@ -212,7 +212,7 @@ func TestCupsPrintUsesValidatedDimensionsAndReleasesThePayload(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := string(data)
-	for _, want := range []string{"natural-scaling=100", "ppi=183", "media=Custom.80x282mm", "Bikri job-1"} {
+	for _, want := range []string{"natural-scaling=100", "ppi=203", "media=Custom.80x254mm", "Bikri job-1"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("lp arguments %q missing %q", args, want)
 		}
@@ -421,19 +421,24 @@ func TestContainsJob(t *testing.T) {
 
 func TestDriverGeometryKeepsTheDotGrid(t *testing.T) {
 	ppi, media, ok := driverGeometry(576, 2030, 80)
-	if !ok || ppi != 183 || media != "Custom.80x282mm" {
+	if !ok || ppi != 203 || media != "Custom.80x254mm" {
 		t.Fatalf("80 mm geometry = %d, %q, %v", ppi, media, ok)
 	}
 	ppi, media, ok = driverGeometry(384, 1600, 58)
-	if !ok || ppi != 168 || media != "Custom.58x242mm" {
+	if !ok || ppi != 203 || media != "Custom.58x200mm" {
 		t.Fatalf("58 mm geometry = %d, %q, %v", ppi, media, ok)
+	}
+	// 512-dot 80 mm (42-column) profile spans the same 72 mm printable area.
+	ppi, media, ok = driverGeometry(512, 2030, 80)
+	if !ok || ppi != 181 || media != "Custom.80x285mm" {
+		t.Fatalf("80 mm 512-dot geometry = %d, %q, %v", ppi, media, ok)
 	}
 	ppi, media, ok = driverGeometry(1240, 1754, 210)
 	if !ok || ppi != 151 || media != "iso_a4_210x297mm" {
 		t.Fatalf("A4 geometry = %d, %q, %v", ppi, media, ok)
 	}
 	// Unknown paper falls back to the 80 mm default, missing dots disable it.
-	if _, media, ok := driverGeometry(576, 2030, 0); !ok || media != "Custom.80x282mm" {
+	if _, media, ok := driverGeometry(576, 2030, 0); !ok || media != "Custom.80x254mm" {
 		t.Fatalf("default paper media = %q, %v", media, ok)
 	}
 	if _, _, ok := driverGeometry(0, 2030, 80); ok {
@@ -449,7 +454,7 @@ func TestCupsDriverArgsAreNotPageRelative(t *testing.T) {
 	// `scaling=100` is page-relative and distorts receipts; the driver path must
 	// keep the image at its real ppi and give CUPS a page tall enough for it.
 	args := strings.Join(cupsDriverArgs(Job{WidthDots: 576, PaperMM: 80}, 2030), " ")
-	want := "-o natural-scaling=100 -o ppi=183 -o media=Custom.80x282mm"
+	want := "-o natural-scaling=100 -o ppi=203 -o media=Custom.80x254mm"
 	if args != want {
 		t.Fatalf("driver args = %q, want %q", args, want)
 	}
@@ -510,6 +515,74 @@ func TestListPrintersRefreshOutlivesTheFirstCaller(t *testing.T) {
 	}
 	if len(list) != 1 || list[0].Name != "Bixolon" {
 		t.Fatalf("printers = %#v", list)
+	}
+}
+
+func TestListPrintersWaitsForFreshListOnExpiredCache(t *testing.T) {
+	original := cupsRun
+	defer func() { cupsRun = original }()
+	var mu sync.Mutex
+	name := "Old"
+	cupsRun = func(_ context.Context, _ string, args ...string) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch args[0] {
+		case "-e":
+			return name + "\n", nil
+		case "-d":
+			return "", nil
+		case "-v":
+			return "", nil
+		}
+		return "", nil
+	}
+	b := &cupsBackend{}
+	list, err := b.ListPrinters(context.Background())
+	if err != nil || len(list) != 1 || list[0].Name != "Old" {
+		t.Fatalf("initial list = %#v, err = %v", list, err)
+	}
+	mu.Lock()
+	name = "New"
+	mu.Unlock()
+	b.printersMu.Lock()
+	b.printersAt = time.Now().Add(-2 * cupsPrinterTTL)
+	b.printersMu.Unlock()
+	list, err = b.ListPrinters(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Name != "New" {
+		t.Fatalf("expired cache returned stale list = %#v, want New", list)
+	}
+}
+
+func TestListPrintersJoiningWaiterReceivesRefreshedList(t *testing.T) {
+	done := make(chan struct{})
+	b := &cupsBackend{
+		printers:    []Printer{{Name: "Old"}},
+		printersAt:  time.Now().Add(-2 * cupsPrinterTTL),
+		refreshing:  true,
+		refreshDone: done,
+	}
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		b.printersMu.Lock()
+		b.printers = []Printer{{Name: "New"}}
+		b.printersAt = time.Now()
+		b.refreshErr = nil
+		b.refreshing = false
+		b.refreshDone = nil
+		close(done)
+		b.printersMu.Unlock()
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	list, err := b.ListPrinters(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Name != "New" {
+		t.Fatalf("joined list = %#v, want New", list)
 	}
 }
 

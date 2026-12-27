@@ -115,6 +115,12 @@ export interface Writer {
   ): Promise<MasterRow[]>;
   /** Soft delete (deleted_at) of a master row. */
   remove(tbl: MasterTable, id: string): Promise<void>;
+  /**
+   * Mark a direct write that did not go through queue/create/update/remove (for example
+   * recovering existing failed outbox entries) as a local mutation, so the data revision
+   * and sync listeners see it.
+   */
+  markMutated(): void;
 }
 
 export type AuditLogInput = {
@@ -234,6 +240,13 @@ export async function writeAction<T>(
 
   const run = async (tx: Transaction): Promise<T> => {
     const outbox = tx.table('outbox') as Table<OutboxEntry, number>;
+    // A revision-zero row may have been created by a different offline action.
+    // Only a create queued in this action can omit its changed field list.
+    const createdHere = new Set<string>();
+    const mergedFields = (pending: OutboxEntry, changed: string[]) =>
+      createdHere.has(`${pending.tbl}:${pending.row_id}`)
+        ? []
+        : [...new Set([...(pending.changed_fields ?? []), ...changed])];
     const queue = async (
       entry: Omit<
         OutboxEntry,
@@ -350,6 +363,7 @@ export async function writeAction<T>(
           rev: 0,
         };
         await master(tbl).add(row);
+        createdHere.add(`${tbl}:${row.id}`);
         await queue({
           tbl,
           kind: 'upsert',
@@ -375,6 +389,7 @@ export async function writeAction<T>(
           rev: 0,
         }));
         await master(tbl).bulkAdd(rows);
+        for (const row of rows) createdHere.add(`${tbl}:${row.id}`);
         await outbox.bulkAdd(
           rows.map((row) => ({
             tbl,
@@ -473,20 +488,20 @@ export async function writeAction<T>(
           localCurrent.set(id, row);
           putRows.push(row);
           results.push(row);
-          if (pending?.seq !== undefined) {
-            const creating = pending.base_rev === 0;
-            const fields = creating
-              ? []
-              : [...new Set([...(pending.changed_fields ?? []), ...changed])];
+          if (pending) {
+            // A duplicate id in this call still lives in queuedOps until bulkAdd.
+            const fields = mergedFields(pending, changed);
             const wireRow = opRow(tbl, row);
-            coalescedUpdates.push({
-              seq: pending.seq,
-              row: wireRow,
-              changed_fields: fields,
-            });
+            if (pending.seq !== undefined) {
+              coalescedUpdates.push({
+                seq: pending.seq,
+                row: wireRow,
+                changed_fields: fields,
+              });
+              mutated = true;
+            }
             pending.row = wireRow;
             pending.changed_fields = fields;
-            mutated = true;
           } else {
             const wireRow = opRow(tbl, row);
             const entry: OutboxEntry = {
@@ -563,10 +578,7 @@ export async function writeAction<T>(
           if (k !== 'updated_at' && k !== 'updated_by') row[k] = existing[k];
         await master(tbl).put(row);
         if (pending?.seq !== undefined) {
-          const creating = pending.base_rev === 0;
-          const fields = creating
-            ? []
-            : [...new Set([...(pending.changed_fields ?? []), ...changed])];
+          const fields = mergedFields(pending, changed);
           await outbox.update(pending.seq, {
             row: opRow(tbl, row),
             changed_fields: fields,
@@ -605,6 +617,9 @@ export async function writeAction<T>(
           updated_by: actor,
         });
         markReportDate(tbl, existing);
+      },
+      markMutated() {
+        mutated = true;
       },
     };
 

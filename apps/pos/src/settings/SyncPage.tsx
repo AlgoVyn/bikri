@@ -22,6 +22,7 @@ import {
   type RecoveryGroup,
   recoverSales,
   recoveryGroups,
+  retryReplacementSale,
 } from '../data/saleRecovery.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { auditLog, writeAction, writeScope } from '../data/write.ts';
@@ -69,6 +70,7 @@ function SyncPageContent() {
   const [busy, setBusy] = useState(false);
   const [rebuildBusy, setRebuildBusy] = useState(false);
   const [rebuildOpen, setRebuildOpen] = useState(false);
+  const [replacement, setReplacement] = useState<OutboxEntry | null>(null);
   const [review, setReview] = useState<RecoveryGroup[] | null>(null);
   const [storage, setStorage] = useState<{
     usage: number;
@@ -364,19 +366,31 @@ function SyncPageContent() {
                     <span className="text-danger">{e.last_error ?? '—'}</span>
                   </span>
                   <span className="flex gap-2">
-                    <button
-                      type="button"
-                      className={buttonQuiet}
-                      onClick={() => {
-                        const seq = e.seq;
-                        if (typeof seq === 'number')
-                          void retryFailed(db, [seq]).catch(() =>
-                            setError(t('errors.generic')),
-                          );
-                      }}
-                    >
-                      {t('syncpage.retry')}
-                    </button>
+                    {e.last_error === 'SALE_VOID_CONFLICT' ? (
+                      owner && !readOnly && e.tbl === 'sales' ? (
+                        <button
+                          type="button"
+                          className={buttonQuiet}
+                          onClick={() => setReplacement(e)}
+                        >
+                          {t('syncpage.retry_replacement')}
+                        </button>
+                      ) : null
+                    ) : (
+                      <button
+                        type="button"
+                        className={buttonQuiet}
+                        onClick={() => {
+                          const seq = e.seq;
+                          if (typeof seq === 'number')
+                            void retryFailed(db, [seq]).catch(() =>
+                              setError(t('errors.generic')),
+                            );
+                        }}
+                      >
+                        {t('syncpage.retry')}
+                      </button>
+                    )}
                     {owner ? (
                       <button
                         type="button"
@@ -492,6 +506,31 @@ function SyncPageContent() {
         </section>
         {dialog}
       </div>
+      <ConfirmDialog
+        open={replacement !== null && owner && !readOnly}
+        onOpenChange={(open) => {
+          if (!open) setReplacement(null);
+        }}
+        title={t('syncpage.retry_replacement')}
+        body={t('syncpage.retry_replacement_body', {
+          invoice: replacement ? discardLabel(replacement) : '',
+        })}
+        confirmLabel={t('syncpage.retry_replacement')}
+        onConfirm={() => {
+          if (!replacement || !owner || !staffId || readOnly) return;
+          setBusy(true);
+          setError(null);
+          void retryReplacementSale(
+            db,
+            staffId,
+            replacement,
+            t('syncpage.retry_replacement_reason'),
+          )
+            .then(() => syncNow())
+            .catch(() => setError(t('errors.generic')))
+            .finally(() => setBusy(false));
+        }}
+      />
       <ConfirmDialog
         open={review !== null && owner && !readOnly}
         onOpenChange={(open) => {

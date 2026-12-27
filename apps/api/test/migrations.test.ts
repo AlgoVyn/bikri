@@ -172,7 +172,7 @@ function validRows(t: TenantFixture): ReadonlyArray<readonly [string, Row]> {
       {
         id: 'tea_snacks',
         code: 'tea_snacks',
-        name_en: 'Tea & snacks',
+        name_en: 'Tea & Snacks',
         is_system: 1,
         sort_order: 2,
         created_at: 0,

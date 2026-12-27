@@ -36,7 +36,12 @@ system's installed print queues. It does not send shop data to Algovyn.
 EOF
 }
 
-build windows amd64 bikri-print-agent.exe "-H=windowsgui"
+if [[ -n "${PREBUILT_WINDOWS_EXE:-}" ]]; then
+  echo "using prebuilt windows executable: ${PREBUILT_WINDOWS_EXE}"
+  cp "${PREBUILT_WINDOWS_EXE}" dist/bikri-print-agent.exe
+else
+  build windows amd64 bikri-print-agent.exe "-H=windowsgui"
+fi
 build linux amd64 bikri-print-agent
 build linux arm64 bikri-print-agent-linux-arm64
 build darwin amd64 bikri-print-agent-darwin-amd64

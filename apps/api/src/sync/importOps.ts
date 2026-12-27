@@ -52,6 +52,7 @@ export async function importOps(
           ops,
           device.read_only_seen_at,
           tenant.status_changed_at,
+          now,
         )
       : ops;
   if (

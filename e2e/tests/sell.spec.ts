@@ -377,7 +377,6 @@ test.describe('Sell (T-016)', () => {
     await setLanguage(page, 'ur');
     await showCart(page);
     await expect(page.getByTestId('cart-line')).toHaveCount(2);
-    await page.waitForTimeout(100);
     expectFits(await measure());
     if (isPhone(page)) await showProducts(page);
     await setLanguage(page, 'en');

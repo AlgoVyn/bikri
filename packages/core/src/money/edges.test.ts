@@ -910,6 +910,7 @@ describe('ledger and stock', () => {
 
   it('warns and hard-blocks a credit limit', () => {
     expect(() => creditLimitCheck(1_000, 500, -1, true)).toThrow(RangeError);
+    expect(() => creditLimitCheck(1_000, -1, null, true)).toThrow(RangeError);
     expect(creditLimitCheck(1_000, 500, null, true)).toEqual({
       balance_after: 1_500,
       over_by: 0,

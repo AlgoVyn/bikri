@@ -33,4 +33,14 @@ describe('label layout (screens/20)', () => {
       { column: 2, row: 2 },
     ]);
   });
+
+  it('clamps A4 start to a 0–24 integer', () => {
+    expect(a4Slots(-3)).toEqual(a4Slots(0));
+    expect(a4Slots(0)).toHaveLength(24);
+    expect(a4Slots(2.9)).toEqual(a4Slots(2));
+    expect(a4Slots(24)).toEqual([]);
+    expect(a4Slots(99)).toEqual([]);
+    expect(a4Slots(Number.NaN)).toEqual(a4Slots(0));
+    expect(a4Slots(Number.POSITIVE_INFINITY)).toEqual(a4Slots(0));
+  });
 });

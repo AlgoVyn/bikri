@@ -60,14 +60,17 @@ func (b *cupsBackend) ListPrinters(ctx context.Context) ([]Printer, error) {
 		hasStale := b.printers != nil
 		stale := clonePrinters(b.printers)
 		b.printersMu.Unlock()
-		if hasStale {
-			return stale, nil
-		}
 		list, refreshErr, waitErr := b.wait(ctx, done)
 		if waitErr != nil {
+			if hasStale {
+				return stale, nil
+			}
 			return nil, waitErr
 		}
-		if list == nil && refreshErr != nil {
+		if refreshErr != nil {
+			if hasStale {
+				return stale, nil
+			}
 			return nil, refreshErr
 		}
 		return list, nil
@@ -89,17 +92,20 @@ func (b *cupsBackend) ListPrinters(ctx context.Context) ([]Printer, error) {
 		b.refresh(refreshCtx, done)
 	}()
 
-	// Stale-while-revalidate: once we have a prior snapshot, return it at once
-	// while the background refresh catches new queues (M15).
-	if hasStale {
-		return stale, nil
-	}
-
+	// Wait up to the caller's deadline for the refresh so an explicit
+	// GET /v1/printers sees newly installed queues; fall back to the last known
+	// list if the deadline expires or lpstat fails (M15).
 	list, refreshErr, waitErr := b.wait(ctx, done)
 	if waitErr != nil {
+		if hasStale {
+			return stale, nil
+		}
 		return nil, waitErr
 	}
 	if refreshErr != nil {
+		if hasStale {
+			return stale, nil
+		}
 		return nil, refreshErr
 	}
 	return list, nil
@@ -306,9 +312,10 @@ func cupsDriverArgs(job Job, heightDots int) []string {
 }
 
 // driverGeometry derives the image resolution and page length. The PNG is the
-// full paper-width dot grid (576 dots for 80 mm, 384 for 58 mm), so the physical
-// paper width fixes the ppi. Unknown or implausible values fall back to 203 dpi,
-// the common thermal head.
+// printable head width (576 dots for 80 mm paper, 384 for 58 mm), which spans
+// 72 mm / 48 mm of imageable width, so the printable width fixes the ppi. The
+// media keeps the full physical roll width. Unknown or implausible values fall
+// back to 203 dpi, the common thermal head.
 func driverGeometry(widthDots, heightDots, paperMm int) (ppi int, media string, ok bool) {
 	if widthDots < 1 || heightDots < 1 {
 		return 0, "", false
@@ -330,7 +337,11 @@ func driverGeometry(widthDots, heightDots, paperMm int) (ppi int, media string, 
 	if paperMm != 58 && paperMm != 80 {
 		paperMm = 80
 	}
-	ppi = int(math.Round(float64(widthDots) * 25.4 / float64(paperMm)))
+	printableMm := 72
+	if paperMm == 58 {
+		printableMm = 48
+	}
+	ppi = int(math.Round(float64(widthDots) * 25.4 / float64(printableMm)))
 	if ppi < 50 || ppi > 600 {
 		ppi = 203
 	}

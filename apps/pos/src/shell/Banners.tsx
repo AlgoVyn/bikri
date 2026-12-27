@@ -13,8 +13,12 @@ import { useCurrentStaff } from '../state/currentStaff.ts';
 type TenantStatus = { status: string; since?: number; learned_at?: number };
 type Support = { until: number; reason: string };
 
-/** Read-only (13 §7.2) and support-access (13 §7.5) banners on every screen. */
-export function Banners() {
+/**
+ * Read-only (13 §7.2) and support-access (13 §7.5) banners on every screen.
+ * `belowTopbar` pads the banner below the fixed mobile top bar without including that
+ * padding in `--bikri-banner-height`, so fixed screens can offset to the banner's edge.
+ */
+export function Banners({ belowTopbar = false }: { belowTopbar?: boolean }) {
   const { t, i18n } = useTranslation();
   const timeZone = useShopTimeZone();
   const { staff, role } = useCurrentStaff();
@@ -95,7 +99,7 @@ export function Banners() {
   const time = support
     ? formatTimestamp(support.until, i18n.language, timeZone, 'datetime')
     : '';
-  return (
+  const content = (
     <div ref={bannerRef} className="flex flex-col">
       {readOnly ? (
         <p
@@ -130,6 +134,11 @@ export function Banners() {
           ) : null}
         </p>
       ) : null}
+    </div>
+  );
+  return (
+    <div className={belowTopbar ? 'max-lg:pt-topbar' : undefined}>
+      {content}
     </div>
   );
 }

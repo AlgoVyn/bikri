@@ -1,5 +1,6 @@
 /** Pull, snapshot and restore recovery (03 §4.2–4.3). */
 import {
+  isLedgerTable,
   isServerRestockCorrection,
   type LedgerTable,
   MASTER_TABLES,
@@ -9,7 +10,7 @@ import {
   opRow,
   SYNC_IMPORT_ORDER,
 } from '@bikri/core';
-import type { BikriDb, SyncedRow } from '@bikri/db';
+import type { BikriDb, OutboxEntry, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
 import { rebuildCaches } from '../data/caches.ts';
 import { bumpDataRevision } from '../data/exportRevision.ts';
@@ -25,8 +26,9 @@ import { clearSoldCache, invalidateWarmCatalogue } from '../state/catalogue.ts';
 import { SyncHttpError, tillAuth, tillRequest } from './client.ts';
 import { withSyncLock } from './lock.ts';
 import { mergeRows, mergeScope, type ServerRow } from './merge.ts';
+import { recomputeSaleStatuses } from './push.ts';
 import { applyStatus, type StatusPayload } from './status.ts';
-import { isLedgerTable, PULLED_TABLES } from './tables.ts';
+import { PULLED_TABLES } from './tables.ts';
 
 type PullResponse = {
   changes: {
@@ -214,10 +216,8 @@ function isRowError(error: unknown): boolean {
 /**
  * A pulled `sale_voids` row collides with a local void for the same sale on the unique
  * `sale_id`: two tills voided the bill offline and the other till won on the server.
- * The server row is authoritative, so drop the whole losing local action (its void row,
- * reversal payments, ledger entries, stock movements and audits) together with its
- * outbox ops. Quarantining the server row instead would leave those local rows counted
- * in the caches and later discard them again as a duplicate refund/void.
+ * Drop the losing reversal and its outbox ops so the winning payout, credit and
+ * restock are counted once. Keep the replacement sale failed for owner review.
  *
  * Returns true when a losing local transaction was removed; the caller can retry the
  * write and must rebuild the derived caches.
@@ -229,46 +229,98 @@ async function dropLosingSaleVoid(
   const saleId = typeof row.sale_id === 'string' ? row.sale_id : '';
   if (saleId === '' || typeof row.id !== 'string' || row.id === '')
     return false;
-  const local = (await db.sale_voids.where('sale_id').equals(saleId).first()) as
-    | SyncedRow
-    | undefined;
-  if (!local || String(local.id) === row.id) return false;
-  // Only a locally created void can lose: an already-serving server void has no outbox
-  // op, and a duplicate server row for one sale is a malformed page, not this race.
-  const claims = await db.outbox
-    .where('[tbl+row_id]')
-    .equals(['sale_voids', String(local.id)])
-    .toArray();
-  if (claims.length === 0) return false;
-  const txIds = new Set(claims.map((entry) => String(entry.tx_id)));
-  // V14 added `outbox.tx_id` without backfilling existing rows. A pre-V14 pending
-  // claim has no tx_id and is not in the index; fall back to a filter so its losing
-  // transaction is still dropped.
-  const legacyClaim = claims.some((entry) => typeof entry.tx_id !== 'string');
-  const losers = legacyClaim
-    ? await db.outbox
-        .filter((entry) => txIds.has(String(entry.tx_id)))
-        .toArray()
-    : await db.outbox
-        .where('tx_id')
-        .anyOf([...txIds])
+  return db.transaction('rw', db.tables, async (tx) => {
+    const local = await db.sale_voids.where('sale_id').equals(saleId).first();
+    if (!local || local.id === row.id) return false;
+    // Re-read claims under the same write lock as the cleanup. A concurrent
+    // owner discard must never be undone by putting stale failed ops back.
+    const outbox = db.outbox;
+    const claims = await outbox
+      .where('[tbl+row_id]')
+      .equals(['sale_voids', local.id])
+      .toArray();
+    if (!claims.length) return false;
+    const txIds = new Set(
+      claims.map((entry) => entry.tx_id).filter((id) => typeof id === 'string'),
+    );
+    const losers = txIds.size
+      ? await outbox
+          .where('tx_id')
+          .anyOf([...txIds])
+          .toArray()
+      : [];
+    if (claims.some((entry) => typeof entry.tx_id !== 'string')) {
+      // A pre-V14 claim has no indexed tx_id. Reconstruct just its document
+      // from its references, never group all unindexed transactions together.
+      const legacy = await outbox
+        .filter(
+          (entry) => typeof entry.tx_id !== 'string' && entry.kind === 'insert',
+        )
         .toArray();
-  await db.transaction('rw', db.tables, async (tx) => {
-    for (const entry of losers) {
-      await db.table(entry.tbl).delete(entry.row_id);
-      await db.pull_shadow.delete([entry.tbl, entry.row_id]);
+      const rows: RecoveredOp[] = [];
+      for (const entry of legacy) {
+        if (!isLedgerTable(entry.tbl)) continue;
+        const stored = await tx
+          .table<SyncedRow, string>(entry.tbl)
+          .get(entry.row_id);
+        if (stored) rows.push({ tbl: entry.tbl, row: stored });
+      }
+      const group = recoveryGroups(rows).find((items) =>
+        items.some(
+          (item) => item.tbl === 'sale_voids' && item.row.id === local.id,
+        ),
+      );
+      if (!group) return false;
+      const keys = new Set(group.map((item) => `${item.tbl}:${item.row.id}`));
+      const txId = newId();
+      for (const entry of legacy)
+        if (keys.has(`${entry.tbl}:${entry.row_id}`))
+          losers.push({ ...entry, tx_id: txId });
     }
-    const seqs = losers
-      .map((entry) => entry.seq)
-      .filter((seq): seq is number => seq !== undefined);
-    if (seqs.length > 0) await db.outbox.bulkDelete(seqs);
-    // The void row itself can be missing from `losers` only if its op was coalesced
-    // away; delete the stored row either way so the unique index is free.
-    await db.sale_voids.delete(String(local.id));
-    await db.pull_shadow.delete(['sale_voids', String(local.id)]);
+    const hasReplacementSale = losers.some((entry) => entry.tbl === 'sales');
+    const retained: OutboxEntry[] = [];
+    const remove: number[] = [];
+    for (const entry of losers) {
+      // writeVoidRows and the replacement share one transaction. Only the
+      // local reversal duplicates the winning server document. Never leave
+      // those rows in the active ledger or requeue them on Retry.
+      const item = hasReplacementSale
+        ? ((await tx.table<SyncedRow, string>(entry.tbl).get(entry.row_id)) ??
+          entry.row)
+        : undefined;
+      const reversal =
+        (entry.tbl === 'sale_voids' && entry.row_id === local.id) ||
+        (entry.tbl === 'payments' &&
+          item?.purpose === 'void' &&
+          item.sale_id === saleId) ||
+        (entry.tbl === 'ledger_entries' &&
+          item?.source_type === 'void' &&
+          item.source_id === local.id) ||
+        (entry.tbl === 'stock_movements' &&
+          item?.reason_code === 'void_return' &&
+          item.ref_id === local.id) ||
+        (entry.tbl === 'audit_log' &&
+          item?.entity === 'sale_voids' &&
+          item.entity_id === local.id);
+      if (hasReplacementSale && !reversal) {
+        retained.push({
+          ...entry,
+          status: 'failed',
+          last_error: 'SALE_VOID_CONFLICT',
+          sending_at: undefined,
+          claim_token: undefined,
+        });
+        continue;
+      }
+      await tx.table(entry.tbl).delete(entry.row_id);
+      await tx.table('pull_shadow').delete([entry.tbl, entry.row_id]);
+      if (entry.seq !== undefined) remove.push(entry.seq);
+    }
+    if (remove.length) await outbox.bulkDelete(remove);
+    if (retained.length) await outbox.bulkPut(retained);
     await bumpDataRevision(tx);
+    return true;
   });
-  return true;
 }
 
 /** True when the server row lost its write race with a local void of the same sale. */
@@ -617,8 +669,9 @@ export async function reconcileRecoveredMasterFields(
         .map((entry) => entry.tx_id),
     );
     for (const entry of entries) {
+      const pending = entry.status === 'pending' || entry.status === 'sending';
       if (
-        entry.recovery !== true ||
+        (entry.recovery !== true && !pending) ||
         entry.kind === 'insert' ||
         isLedgerTable(entry.tbl)
       )
@@ -626,14 +679,17 @@ export async function reconcileRecoveredMasterFields(
       const local = (await db.table(entry.tbl).get(entry.row_id)) as
         | Record<string, unknown>
         | undefined;
-      // The pre-restore shadow is cleared with the local tables. Keep it for any recovered
-      // edit/delete so a rejection can be discarded back to the restored row.
+      // The pre-restore shadow is cleared with the local tables. Rebuild it from the
+      // restored snapshot row for every pending edit/delete (and recovered edit), so a
+      // later rejection can be discarded back to the restored row.
       if (local && !(await db.pull_shadow.get([entry.tbl, entry.row_id])))
         await db.pull_shadow.put({
           tbl: entry.tbl,
           id: entry.row_id,
           row: local,
+          source: 'local',
         });
+      if (entry.recovery !== true) continue;
       if (entry.kind !== 'upsert' || !entry.row) {
         // A recovered delete is valid only when the restored row still exists and is
         // not already deleted. The restore snapshot may not contain a row created
@@ -715,6 +771,7 @@ export async function replayOutboxLocally(db: BikriDb): Promise<void> {
     const entries = (await db.outbox.orderBy('seq').toArray()).filter(
       (entry) => entry.status === 'pending' || entry.status === 'sending',
     );
+    const saleIds = new Set<string>();
     for (const entry of entries) {
       const table = db.table(entry.tbl);
       if (!entry.row) {
@@ -731,6 +788,11 @@ export async function replayOutboxLocally(db: BikriDb): Promise<void> {
         }
         continue;
       }
+      if (
+        (entry.tbl === 'refunds' || entry.tbl === 'sale_voids') &&
+        typeof entry.row.sale_id === 'string'
+      )
+        saleIds.add(entry.row.sale_id);
       if (isLedgerTable(entry.tbl)) {
         if (entry.tbl === 'refund_lines') {
           // The outbox row was stripped of the till-only business_date; restore it
@@ -756,6 +818,7 @@ export async function replayOutboxLocally(db: BikriDb): Promise<void> {
         rev: current?.rev ?? 0,
       });
     }
+    if (saleIds.size > 0) await recomputeSaleStatuses(tx, saleIds);
     if (entries.length > 0) await bumpDataRevision(tx);
   });
   await rebuildCaches(db);

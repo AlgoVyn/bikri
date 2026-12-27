@@ -23,7 +23,11 @@ describe('canvas raster cells (PRT-M1)', () => {
         { text: 'Rs 900', align: 'end' },
       ],
     });
-    expect(calls.map((call) => call.text)).toEqual(['کیبل 1m', '2', 'Rs 900']);
+    expect(calls.map((call) => call.text)).toEqual([
+      'کیبل \u20661m\u2069',
+      '2',
+      'Rs 900',
+    ]);
     expect(calls.map((call) => call.x)).toEqual([0, 396, 576]);
     expect(calls.map((call) => call.align)).toEqual(['left', 'right', 'right']);
     // The line is RTL because of the name; qty and amount stay LTR inside
@@ -31,8 +35,9 @@ describe('canvas raster cells (PRT-M1)', () => {
     expect(calls.map((call) => call.direction)).toEqual(['rtl', 'ltr', 'ltr']);
     // Each cell is capped at its real column, not the full 576-dot paper.
     expect(calls.map((call) => call.maxWidth)).toEqual([336, 60, 180]);
-    expect(calls[0]?.font).toContain('Noto Naskh Arabic UI');
-    expect(calls[1]?.font).toContain('Inter');
+    expect(calls[0]?.font).toContain("400 20px 'Noto Naskh Arabic UI'");
+    expect(calls[1]?.font).toContain("500 20px 'Inter'");
+    expect(calls[2]?.font).toContain("500 20px 'Inter'");
   });
 
   it('keeps the four-column header order for a fully Urdu row', () => {
@@ -79,8 +84,8 @@ describe('canvas raster cells (PRT-M1)', () => {
       size: 'double-height',
       rtl: true,
     });
-    expect(rtl.height).toBe(72);
-    expect(calls[1]?.font).toContain('36px');
+    expect(rtl.height).toBe(48);
+    expect(calls[1]?.font).toContain('24px');
   });
 
   it('gives Urdu rows a taller 2x line box than Latin rows', () => {
@@ -99,7 +104,7 @@ describe('canvas raster cells (PRT-M1)', () => {
       rtl: true,
     });
     expect(latin.height).toBe(24);
-    expect(urdu.height).toBe(48);
+    expect(urdu.height).toBe(32);
   });
 
   it('draws the pair row in start/end order when the label is Urdu', () => {
@@ -141,16 +146,16 @@ describe('canvas raster cells (PRT-M1)', () => {
       ...options,
       rtl: true,
     });
-    expect(urduWide.height).toBe(60);
-    expect(calls[3]?.font).toContain("400 30px 'Noto Naskh Arabic UI'");
+    expect(urduWide.height).toBe(40);
+    expect(calls[3]?.font).toContain("400 20px 'Noto Naskh Arabic UI'");
     const urduNarrow = renderer.renderLine('کل', {
       ...options,
       dots: 384,
       charsPerLine: 32,
       rtl: true,
     });
-    expect(urduNarrow.height).toBe(48);
-    expect(calls[4]?.font).toContain("400 24px 'Noto Naskh Arabic UI'");
+    expect(urduNarrow.height).toBe(32);
+    expect(calls[4]?.font).toContain("400 16px 'Noto Naskh Arabic UI'");
   });
 
   it('keys the large font off the base profile width, not small/double grids', () => {
@@ -184,7 +189,62 @@ describe('canvas raster cells (PRT-M1)', () => {
       size: 'double',
       rtl: true,
     });
-    expect(double80Rtl.height).toBe(120);
-    expect(calls[2]?.font).toContain("400 60px 'Noto Naskh Arabic UI'");
+    expect(double80Rtl.height).toBe(80);
+    expect(calls[2]?.font).toContain("400 40px 'Noto Naskh Arabic UI'");
+  });
+
+  it('isolates LTR phone, date and price runs in Urdu RTL lines and cells', () => {
+    const { doc, calls } = fakeCanvasDocument();
+    const renderer = createCanvasRasterRenderer(doc);
+    renderer.renderLine('فون: 0300 1234567', {
+      ...options,
+      rtl: true,
+      align: 'center',
+    });
+    renderer.renderLine('تاریخ 08-12-2026 02:43', {
+      ...options,
+      rtl: true,
+    });
+    renderer.renderLine('رقم Rs 1,200', {
+      ...options,
+      rtl: true,
+    });
+    renderer.renderLine('', {
+      ...options,
+      rtl: true,
+      cells: [{ text: 'تاریخ 08-12-2026' }, { text: 'Rs 1,200', align: 'end' }],
+    });
+    expect(calls.map((call) => call.text)).toEqual([
+      'فون: \u20660300 1234567\u2069',
+      'تاریخ \u206608-12-2026 02:43\u2069',
+      'رقم \u2066Rs 1,200\u2069',
+      'تاریخ \u206608-12-2026\u2069',
+      'Rs 1,200',
+    ]);
+  });
+
+  it('matches receiptImage proportional Urdu font scaling at 44/58/80 mm', () => {
+    const { doc, calls } = fakeCanvasDocument();
+    const renderer = createCanvasRasterRenderer(doc);
+    const cases = [
+      { dots: 576, columns: 48 },
+      { dots: 512, columns: 42 },
+      { dots: 384, columns: 32 },
+      { dots: 288, columns: 24 },
+    ];
+    for (const { dots, columns } of cases) {
+      renderer.renderLine('کل', {
+        ...options,
+        dots,
+        charsPerLine: columns,
+        rtl: true,
+      });
+    }
+    expect(calls.map((call) => call.font)).toEqual([
+      "400 20px 'Noto Naskh Arabic UI', serif",
+      "400 20px 'Noto Naskh Arabic UI', serif",
+      "400 16px 'Noto Naskh Arabic UI', serif",
+      "400 16px 'Noto Naskh Arabic UI', serif",
+    ]);
   });
 });

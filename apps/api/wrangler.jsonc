@@ -10,7 +10,11 @@
     "directory": "../pos/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/bikri/api/*", "/bikri/assets/*"]
+    "run_worker_first": [
+      "/bikri/api/*",
+      "/bikri/assets/*",
+      "/bikri/workbox-*.js"
+    ]
   },
   // Path routes on the existing algovyn.com zone (NOT a custom domain: that would take over the whole hostname)
   "routes": [

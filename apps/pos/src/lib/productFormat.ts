@@ -1,5 +1,6 @@
 import { formatQtyFromMilli } from '@bikri/core';
 import type { TFunction } from 'i18next';
+import { unitLabelKey } from './i18nKeys.ts';
 
 /** True when a name has no Arabic-script characters, so it can use the Latin face. */
 export function isLatinName(name: string): boolean {
@@ -8,7 +9,7 @@ export function isLatinName(name: string): boolean {
 
 /** "12 pc" with the unit in the UI language. */
 export function qtyWithUnit(t: TFunction, milli: number, unit: string): string {
-  return `${formatQtyFromMilli(milli, unit)} ${t(`unit.${unit}`)}`;
+  return `${formatQtyFromMilli(milli, unit)} ${t(unitLabelKey(unit))}`;
 }
 
 /** (price − avg) / price as "25.3%"; null when price is 0 or cost unknown. */

@@ -41,6 +41,7 @@ import {
 } from '../data/supplierReturns.ts';
 import { supplierBalance } from '../data/suppliers.ts';
 import { ReadOnlyError } from '../data/write.ts';
+import { paymentLabelKey, unitLabelKey } from '../lib/i18nKeys.ts';
 import { isLatinName } from '../lib/productFormat.ts';
 import { useA4PrintAction } from '../print/A4PrintDialog.tsx';
 import { kickDrawerForCash } from '../print/drawer.ts';
@@ -518,7 +519,7 @@ export function SupplierReturnPage({
                           {line.name}
                         </p>
                         <p className="text-small text-text-muted">
-                          {t(`unit.${unit}`)} ·{' '}
+                          {t(unitLabelKey(unit))} ·{' '}
                           {t('office.suppliers.line_total')}:{' '}
                           <MoneyText
                             paisa={mulDivRound(
@@ -645,7 +646,7 @@ export function SupplierReturnPage({
                 className={`${buttonQuiet} px-3 aria-pressed:bg-primary-subtle aria-pressed:text-primary-subtle-ink`}
                 onClick={() => setRefundMethod(method)}
               >
-                {t(`payment.${method}`)}
+                {t(paymentLabelKey(method))}
               </button>
             ))}
           </div>

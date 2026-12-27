@@ -13,11 +13,14 @@ export function isLocale(value: string | null): value is LocaleCode {
 }
 
 export function readStoredLanguage(): LocaleCode {
-  if (typeof localStorage === 'undefined') {
+  try {
+    if (typeof localStorage === 'undefined') return 'en';
+    const stored = localStorage.getItem(LANGUAGE_KEY);
+    return isLocale(stored) ? stored : 'en';
+  } catch {
+    // Storage can be blocked (private webviews, quota/security errors); use English.
     return 'en';
   }
-  const stored = localStorage.getItem(LANGUAGE_KEY);
-  return isLocale(stored) ? stored : 'en';
 }
 
 /** i18next canonicalises `roman-ur` to `roman-UR`; keep both keys so lookups work. */
@@ -64,7 +67,11 @@ export async function ensureLanguage(locale: LocaleCode): Promise<void> {
 }
 
 export async function setLanguage(locale: LocaleCode): Promise<void> {
-  localStorage.setItem(LANGUAGE_KEY, locale);
+  try {
+    localStorage.setItem(LANGUAGE_KEY, locale);
+  } catch {
+    // Storage can be blocked; the in-session language switch still applies.
+  }
   await ensureLanguage(locale);
   // Load the areas used by the current page before changing the language, so a
   // switch inside a form does not flash raw keys or unmount the page tree.

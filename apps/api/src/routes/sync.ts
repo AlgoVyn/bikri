@@ -25,6 +25,8 @@ import { tenantReadOnlyError } from './readOnly.ts';
 const MAX_PUSH_BYTES = 1_000_000;
 /** Allowance for a slow device clock after the device learned the shop is read-only (13 §7.2). */
 export const READ_ONLY_GRACE_MS = 10 * 60_000;
+/** Server-clock bound on how long a device that learned read-only may keep draining ops. */
+export const READ_ONLY_DRAIN_MS = 24 * 60 * 60_000;
 
 /**
  * Ops eligible in a read-only shop: whole transactions created before the device knew (13 §7.2).
@@ -38,7 +40,10 @@ export function readOnlyEligible(
   ops: PushOp[],
   seenAt: number | null,
   statusChangedAt: number | null = null,
+  now?: number,
 ): PushOp[] {
+  if (seenAt !== null && now !== undefined && now > seenAt + READ_ONLY_DRAIN_MS)
+    return [];
   const origin = seenAt ?? statusChangedAt;
   if (origin === null) return ops;
   return opsCreatedAtOrBefore(ops, origin + READ_ONLY_GRACE_MS);
@@ -151,7 +156,7 @@ export async function push(c: Context<AppEnv>): Promise<Response> {
   const tail: D1PreparedStatement[] = [];
   if (tenant.status === 'read_only') {
     const seenBefore = device.read_only_seen_at;
-    ops = readOnlyEligible(ops, seenBefore, tenant.status_changed_at);
+    ops = readOnlyEligible(ops, seenBefore, tenant.status_changed_at, now);
     const seen = readOnlySeenStatement(db, tenant, device, now);
     if (ops.length === 0) {
       // Persist the acknowledgement even on the 403, so a push-first till uses the same

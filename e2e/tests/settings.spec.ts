@@ -4,6 +4,8 @@ import {
   expectNoHorizontalScroll,
   idbAll,
   idbPut,
+  navigateTo,
+  nextPaint,
   openReadyShop,
   setLanguage,
 } from './helpers.ts';
@@ -11,7 +13,7 @@ import {
 // T-050: remaining Settings sections, tax mode and Activity (screens/17 ACs 1–3, 8; journey 19).
 
 async function navigate(page: Page, path: string) {
-  await page.evaluate((to) => window.__bikriTest?.navigate(to), path);
+  await navigateTo(page, path);
 }
 
 async function logoPng(page: Page): Promise<Buffer> {
@@ -39,6 +41,54 @@ test('an unpaired device does not claim server backup coverage', async ({
 });
 
 for (const locale of ['en', 'ur'] as const) {
+  test(`review a conflicting replacement offline in ${locale}`, async ({
+    page,
+    context,
+  }) => {
+    await openReadyShop(page);
+    await setLanguage(page, locale);
+    for (const tbl of ['sales', 'sale_lines', 'payments']) {
+      await idbPut(page, 'outbox', {
+        tbl,
+        kind: 'insert',
+        tx_id: 'reissue',
+        op_id: tbl,
+        row_id: tbl,
+        status: 'failed',
+        last_error: 'SALE_VOID_CONFLICT',
+        attempts: 1,
+        created_at: 100,
+        row:
+          tbl === 'sales'
+            ? { id: tbl, invoice_no: 'INV-A-128', replaces_sale_id: 'original' }
+            : { id: tbl, sale_id: 'sales' },
+      });
+    }
+    await navigate(page, '/settings/sync');
+    const name =
+      locale === 'en'
+        ? 'Submit as separate sale'
+        : 'الگ فروخت کے طور پر بھیجیں';
+    const review = page.getByRole('button', { name });
+    await expect(review).toBeVisible();
+    await context.setOffline(true);
+    await review.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('INV-A-128');
+    await expectNoHorizontalScroll(page);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('failed-op')).toHaveCount(3);
+    await review.click();
+    await dialog.getByRole('button', { name }).click();
+    await expect(page.getByTestId('failed-op')).toHaveCount(0);
+    const queued = (await idbAll(page, 'outbox')).filter(
+      (e) => e.row_id === 'sales',
+    );
+    expect(queued).toMatchObject([
+      { status: 'pending', row: { replaces_sale_id: null } },
+    ]);
+  });
+
   test(`review rejected sales offline in ${locale}`, async ({
     page,
     context,
@@ -620,7 +670,7 @@ test.describe('Settings (T-050)', () => {
   }) => {
     await openReadyShop(page, '/bikri/settings');
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-    await page.waitForTimeout(300);
+    await nextPaint(page);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await expect
       .poll(() => page.evaluate(() => window.scrollY))
@@ -853,13 +903,11 @@ test.describe('Settings (T-050)', () => {
     await openReadyShop(page, '/bikri/settings/shop');
     const shopName = page.getByLabel('Shop Name', { exact: true });
     await shopName.fill('');
-    await page.waitForTimeout(500);
     await shopName.blur();
     await expect(page.getByText('Enter a valid name.')).toBeVisible();
 
     const prefix = page.getByLabel('Bill Prefix');
     await prefix.fill('M');
-    await page.waitForTimeout(500);
     await prefix.blur();
     await expect(
       page.getByText('Bill prefix must be 2–6 uppercase letters.'),

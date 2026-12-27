@@ -11,11 +11,15 @@ const assetsReturning = (response: Response): Pick<Fetcher, 'fetch'> => ({
 });
 
 describe('hashed asset serving', () => {
-  it('matches only paths under /bikri/assets/', () => {
+  it('matches only paths under /bikri/assets/ and hashed workbox files', () => {
     expect(isHashedAssetPath('/bikri/assets/index-abc123.js')).toBe(true);
     expect(isHashedAssetPath('/bikri/assets/admin/admin.lazy.js')).toBe(true);
     expect(isHashedAssetPath('/bikri/assets')).toBe(false);
     expect(isHashedAssetPath('/bikri/assetsx/index.js')).toBe(false);
+    expect(isHashedAssetPath('/bikri/workbox-1234abcd.js')).toBe(true);
+    expect(isHashedAssetPath('/bikri/workbox-1234abcd.js.map')).toBe(false);
+    expect(isHashedAssetPath('/bikri/workbox-1234abcd/nested.js')).toBe(false);
+    expect(isHashedAssetPath('/bikri/workbox-')).toBe(false);
     expect(isHashedAssetPath('/bikri/')).toBe(false);
     expect(isHashedAssetPath('/bikri/api/health')).toBe(false);
   });
@@ -41,6 +45,19 @@ describe('hashed asset serving', () => {
       expect(response.headers.get(name)).toBe(value);
     }
     expect(await response.text()).toBe('Not found');
+  });
+
+  it('turns an SPA HTML fallback for a missing workbox chunk into a no-store 404', async () => {
+    const fallback = new Response('<!doctype html><title>Bikri Pos</title>', {
+      status: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    });
+    const response = await serveHashedAsset(
+      new Request('https://algovyn.com/bikri/workbox-missing123.js'),
+      assetsReturning(fallback),
+    );
+    expect(response.status).toBe(404);
+    expect(response.headers.get('cache-control')).toBe('no-store');
   });
 
   it('sends no body for a HEAD request on a missing asset', async () => {

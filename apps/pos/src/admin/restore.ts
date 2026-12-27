@@ -8,6 +8,11 @@ import {
   SYNC_IMPORT_ORDER,
 } from '@bikri/core';
 import { TABLE_COLUMNS } from '@bikri/db/tables';
+import {
+  ARCHIVE_REFERENCES,
+  restockParent,
+  validArchiveRow,
+} from '../lib/archiveReferences.ts';
 import type { ExportRow } from './types.ts';
 import { ZipFileReader } from './zipReader.ts';
 
@@ -307,6 +312,7 @@ function parseManifestText(manifestText: string): ManifestPlan {
   }
   const body = manifest as Record<string, unknown>;
   if (body.format !== 'bikri-export') throw new ExportZipError();
+  if (body.version !== 1 && body.version !== 2) throw new ExportZipError();
   const tenant = body.tenant;
   if (tenant === null || typeof tenant !== 'object') throw new ExportZipError();
   const tenantRow = tenant as Record<string, unknown>;
@@ -703,109 +709,6 @@ export function missingRestoreTables(
 }
 
 /**
- * Composite foreign keys enforced by D1 for the restored tables. `devices` and
- * `audit_log` are server-owned and skipped by the restore importer; every other
- * relationship is checked before the wizard allows maintenance/purge/import.
- */
-const RESTORE_REFERENCES: Readonly<
-  Record<string, readonly { column: string; table: string }[]>
-> = {
-  products: [{ column: 'category_id', table: 'categories' }],
-  bundle_items: [
-    { column: 'bundle_id', table: 'products' },
-    { column: 'component_product_id', table: 'products' },
-  ],
-  product_barcodes: [{ column: 'product_id', table: 'products' }],
-  promises: [{ column: 'customer_id', table: 'customers' }],
-  sales: [
-    { column: 'branch_id', table: 'branches' },
-    { column: 'staff_id', table: 'staff' },
-    { column: 'customer_id', table: 'customers' },
-    { column: 'replaces_sale_id', table: 'sales' },
-  ],
-  quotations: [
-    { column: 'branch_id', table: 'branches' },
-    { column: 'staff_id', table: 'staff' },
-    { column: 'customer_id', table: 'customers' },
-    { column: 'converted_sale_id', table: 'sales' },
-  ],
-  quotation_lines: [
-    { column: 'quote_id', table: 'quotations' },
-    { column: 'product_id', table: 'products' },
-  ],
-  sale_lines: [
-    { column: 'sale_id', table: 'sales' },
-    { column: 'product_id', table: 'products' },
-  ],
-  refunds: [
-    { column: 'sale_id', table: 'sales' },
-    { column: 'branch_id', table: 'branches' },
-    { column: 'staff_id', table: 'staff' },
-  ],
-  refund_lines: [
-    { column: 'refund_id', table: 'refunds' },
-    { column: 'sale_line_id', table: 'sale_lines' },
-  ],
-  sale_voids: [
-    { column: 'sale_id', table: 'sales' },
-    { column: 'replacement_sale_id', table: 'sales' },
-    { column: 'branch_id', table: 'branches' },
-    { column: 'staff_id', table: 'staff' },
-  ],
-  purchases: [
-    { column: 'supplier_id', table: 'suppliers' },
-    { column: 'branch_id', table: 'branches' },
-    { column: 'staff_id', table: 'staff' },
-  ],
-  purchase_lines: [
-    { column: 'purchase_id', table: 'purchases' },
-    { column: 'product_id', table: 'products' },
-  ],
-  supplier_returns: [
-    { column: 'purchase_id', table: 'purchases' },
-    { column: 'supplier_id', table: 'suppliers' },
-    { column: 'branch_id', table: 'branches' },
-    { column: 'staff_id', table: 'staff' },
-  ],
-  supplier_return_lines: [
-    { column: 'return_id', table: 'supplier_returns' },
-    { column: 'product_id', table: 'products' },
-    { column: 'purchase_line_id', table: 'purchase_lines' },
-  ],
-  payments: [
-    { column: 'sale_id', table: 'sales' },
-    { column: 'refund_id', table: 'refunds' },
-    { column: 'purchase_id', table: 'purchases' },
-    { column: 'supplier_return_id', table: 'supplier_returns' },
-    { column: 'branch_id', table: 'branches' },
-    { column: 'staff_id', table: 'staff' },
-  ],
-  ledger_entries: [
-    { column: 'branch_id', table: 'branches' },
-    { column: 'staff_id', table: 'staff' },
-  ],
-  stock_movements: [
-    { column: 'product_id', table: 'products' },
-    { column: 'branch_id', table: 'branches' },
-    { column: 'staff_id', table: 'staff' },
-  ],
-  expenses: [
-    { column: 'category_id', table: 'expense_categories' },
-    { column: 'branch_id', table: 'branches' },
-    { column: 'staff_id', table: 'staff' },
-    { column: 'reverses_id', table: 'expenses' },
-  ],
-  cash_moves: [
-    { column: 'branch_id', table: 'branches' },
-    { column: 'staff_id', table: 'staff' },
-  ],
-  day_closes: [
-    { column: 'branch_id', table: 'branches' },
-    { column: 'staff_id', table: 'staff' },
-  ],
-};
-
-/**
  * Disk-backed id index (temporary IndexedDB database) for validating an archive's
  * foreign keys without keeping every parent id set in memory. Removed when closed.
  */
@@ -939,22 +842,8 @@ async function validateRestockCompatibility(
 ): Promise<void> {
   const needed = new Set<string>();
   for (const row of rows) {
-    const reason = String(row.reason_code ?? '');
-    const qty = Number(row.qty_delta_milli ?? 0);
-    const refId = typeof row.ref_id === 'string' ? row.ref_id : '';
-    if (refId === '') continue;
-    if (reason === 'refund_return') needed.add(saleRefKey('refunds', refId));
-    else if (reason === 'void_return')
-      needed.add(saleRefKey('sale_voids', refId));
-    else if (
-      reason === 'entry_fix' &&
-      qty < 0 &&
-      (row.ref_type === 'refund' || row.ref_type === 'void')
-    ) {
-      needed.add(
-        saleRefKey(row.ref_type === 'refund' ? 'refunds' : 'sale_voids', refId),
-      );
-    }
+    const parent = restockParent(row);
+    if (parent) needed.add(saleRefKey(parent, String(row.ref_id)));
   }
   const resolved = await index.getValues([...needed]);
   const sold = new Map<string, number>();
@@ -975,27 +864,11 @@ async function validateRestockCompatibility(
       if (qty < 0 && refId !== '') add(sold, key(refId, productId), -qty);
       continue;
     }
-    if (reason === 'refund_return' || reason === 'void_return') {
-      if (refId === '') continue;
-      const saleId = resolved.get(
-        saleRefKey(
-          reason === 'refund_return' ? 'refunds' : 'sale_voids',
-          refId,
-        ),
-      );
-      if (saleId !== undefined) add(returns, key(saleId, productId), qty);
-      continue;
-    }
-    if (
-      reason === 'entry_fix' &&
-      qty < 0 &&
-      refId !== '' &&
-      (row.ref_type === 'refund' || row.ref_type === 'void')
-    ) {
-      const saleId = resolved.get(
-        saleRefKey(row.ref_type === 'refund' ? 'refunds' : 'sale_voids', refId),
-      );
-      if (saleId !== undefined) add(returns, key(saleId, productId), qty);
+    const parent = restockParent(row);
+    if (parent) {
+      const saleId = resolved.get(saleRefKey(parent, refId));
+      if (!saleId) throw new ExportZipError();
+      add(returns, key(saleId, productId), qty);
     }
   }
   for (const [saleProduct, net] of returns) {
@@ -1029,8 +902,14 @@ export async function validateRestoreReferences(
         if (selfColumn !== undefined && hasSelfReferenceCycle(rows, selfColumn))
           throw new ExportZipError();
         const ids: string[] = [];
+        const seenIds = new Set<string>();
         for (const row of rows) {
-          if (typeof row.id === 'string' && row.id !== '') ids.push(row.id);
+          if (!validArchiveRow(tbl, row)) throw new ExportZipError();
+          if (typeof row.id === 'string' && row.id !== '') {
+            if (seenIds.has(row.id)) throw new ExportZipError();
+            seenIds.add(row.id);
+            ids.push(row.id);
+          }
         }
         await index.add(tbl, ids);
         if (tbl === 'refunds' || tbl === 'sale_voids') {
@@ -1043,23 +922,23 @@ export async function validateRestoreReferences(
         }
         if (tbl === 'stock_movements')
           await validateRestockCompatibility(index, rows);
-        const refs = RESTORE_REFERENCES[tbl] ?? [];
+        const refs = ARCHIVE_REFERENCES[tbl] ?? [];
         if (refs.length > 0) {
-          for (const ref of refs) {
+          for (const [column, parent] of refs) {
             const keys: string[] = [];
             for (const row of rows) {
-              const value = row[ref.column];
+              const value = row[column];
               if (value === null || value === undefined) continue;
               keys.push(String(value));
             }
             const missing = new Set<string>();
             for (let at = 0; at < keys.length; at += 200) {
               const chunk = keys.slice(at, at + 200);
-              const present = await index.hasAll(ref.table, chunk);
+              const present = await index.hasAll(parent, chunk);
               if (!present) {
                 // Narrow down to report up to one broken value for tests/debugging.
                 for (const key of chunk) {
-                  if (!(await index.hasAll(ref.table, [key]))) missing.add(key);
+                  if (!(await index.hasAll(parent, [key]))) missing.add(key);
                 }
                 if (missing.size > 0) break;
               }

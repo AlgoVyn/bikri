@@ -34,6 +34,7 @@ import {
 } from '../data/refunds.ts';
 import { billDetail } from '../data/salesHistory.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
+import { unitLabelKey } from '../lib/i18nKeys.ts';
 import {
   METHOD_KEYS,
   REFUND_REASONS,
@@ -735,7 +736,7 @@ export function RefundDialog({
                     {t('office.refund.sold', {
                       qty: formatQtyFromMilli(Number(line.qty_milli), qtyUnit),
                     })}{' '}
-                    {t(`unit.${qtyUnit}`)}
+                    {t(unitLabelKey(qtyUnit))}
                     {refundedMilli > 0
                       ? ` · ${t('office.refund.already', {
                           qty: formatQtyFromMilli(refundedMilli, qtyUnit),
@@ -769,7 +770,7 @@ export function RefundDialog({
                           <bdi dir="ltr">
                             {formatQtyFromMilli(keptMilli, qtyUnit)}
                           </bdi>{' '}
-                          {t(`unit.${qtyUnit}`)}
+                          {t(unitLabelKey(qtyUnit))}
                         </p>
                       )}
                       <p className="ms-auto text-end">

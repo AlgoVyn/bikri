@@ -516,23 +516,25 @@ export async function finishCount(
   ctx: LedgerContext,
   now = Date.now(),
 ): Promise<CountResult> {
+  // Let an in-flight scan update finish before snapshotting/cancelling the debounce:
+  // otherwise it could resolve after Finish cancels the timer and schedule a fresh
+  // save with stale or empty applied ids over the cleared draft (POS-M4).
+  await draftChain.catch(() => undefined);
+  // Persist the complete snapshot for retries. A missing key in a newer draft
+  // means the operator cleared that count, so merging maps would resurrect it.
+  await flushCountDraft(db);
+  await saveChain;
+  await draftChain;
   const stored = await loadCountDraft(db);
-  // Stop the 350 ms debounce before the first chunk commits. If it fired while a chunk
-  // was being written it would restore `applied: []` over the ids the chunk just
-  // committed, and a retry would apply those movements twice (SYNC-M7).
-  cancelScheduledSave(db);
-  // The timer is cancelled, but a debounced write already running on saveChain must
-  // finish before the first chunk commits (POS-M4).
-  await saveChain.catch(() => undefined);
+  if (!stored || countAppliedKey(stored) !== countAppliedKey(draft))
+    throw new Error('Stock count draft changed');
   const storedApplied = (await db.kv.get(countAppliedKey(draft)))?.value;
   const source = {
-    ...draft,
-    expected: { ...draft.expected, ...(stored?.expected ?? {}) },
-    counted: { ...(stored?.counted ?? {}), ...draft.counted },
+    ...stored,
     applied: [
       ...new Set([
         ...(draft.applied ?? []),
-        ...(stored?.applied ?? []),
+        ...(stored.applied ?? []),
         ...(Array.isArray(storedApplied) ? (storedApplied as string[]) : []),
       ]),
     ],
@@ -622,20 +624,17 @@ export async function finishCount(
           const repaired = levelIds.flatMap((id, index) => {
             const level = levels[index];
             const onHand = finalQty.get(id) ?? 0;
-            if (
-              level &&
-              Number(level.on_hand_milli) === onHand &&
-              level.last_sold_date !== undefined
-            )
-              return [];
+            // Leaving a matching level alone also preserves a missing last_sold_date so
+            // slowMoversReport can backfill it from sales history (POS-M2).
+            if (level && Number(level.on_hand_milli) === onHand) return [];
             return [
               {
                 product_id: id,
                 on_hand_milli: onHand,
-                last_sold_date:
-                  level && level.last_sold_date !== undefined
-                    ? level.last_sold_date
-                    : null,
+                // Keep an absent date absent: writing null would suppress the backfill.
+                ...(level && level.last_sold_date !== undefined
+                  ? { last_sold_date: level.last_sold_date }
+                  : {}),
               },
             ];
           });

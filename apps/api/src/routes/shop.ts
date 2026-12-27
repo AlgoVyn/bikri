@@ -818,17 +818,27 @@ shop.get('/export', async (c) => {
       409,
       'The shop changed during export; restart the export',
     );
-  return c.json(
-    await snapshotPayload(
-      (k) => (k === 'before' ? String(t.before ?? now) : c.req.query(k)),
-      db,
-      tenant,
-      500,
-      CLIENT_SCHEMA_VERSION,
-      true,
-      true,
-    ),
+  // Concurrent writes are forbidden by the snapshot_seq guard, so do not slice rows
+  // by their client-authored created_at (a fast till clock would silently drop them).
+  const page = await snapshotPayload(
+    (k) => (k === 'before' ? undefined : c.req.query(k)),
+    db,
+    tenant,
+    500,
+    CLIENT_SCHEMA_VERSION,
+    true,
+    true,
   );
+  // Re-check after the page read: a write that raced the SELECT must not be exported
+  // under the old snapshot_seq; the client restarts from a fresh snapshot.
+  const latestAfter = await latestDataSeq(db, tenant.change_log_floor);
+  if (latestAfter > (t.snapshot_seq ?? 0))
+    throw new ApiError(
+      'EXPORT_CHANGED',
+      409,
+      'The shop changed during export; restart the export',
+    );
+  return c.json(page);
 });
 
 // Restart an in-progress owner export with a fresh cutoff after concurrent edits,

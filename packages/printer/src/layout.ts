@@ -1,4 +1,6 @@
-import type { Align, Block, TextSize } from './types.ts';
+import type { Align, Block, LaidCell, TextSize } from './types.ts';
+
+export type { LaidCell } from './types.ts';
 
 export type PaperMm = 44 | 58 | 76 | 80 | 112;
 
@@ -546,7 +548,7 @@ function itemParts(
     );
     return {
       lines: [...nameLines, ...pairLines],
-      cells: pairCells(meta, pairLines),
+      cells: pairCells(meta.length > 0 ? ` ${meta}` : '', pairLines),
       cellIndex: nameLines.length,
     };
   }
@@ -621,14 +623,6 @@ export type LaidText = {
   rule?: '-' | '=';
 };
 
-/** One column of a laid text line; `end` means right-aligned (value column). */
-export type LaidCell = {
-  text: string;
-  align?: 'start' | 'end';
-  /** Grid columns spanned by this cell (2 for a bundle name over item+price). */
-  span?: number;
-};
-
 export type LaidCommand =
   | LaidText
   | { kind: 'logo' }
@@ -656,7 +650,7 @@ function pushText(
   size: TextSize,
   charsPerLine: number,
   nowrap = false,
-  cells?: { text: string; align?: 'start' | 'end' }[],
+  cells?: LaidCell[],
 ): void {
   const paragraphs = text.split('\n');
   const width = textColumns(size, charsPerLine);

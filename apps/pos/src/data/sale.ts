@@ -741,6 +741,12 @@ export async function completeSale(
             unitCostOf(current, money.cost_method)
         )
           throw new SaleInvalidError('cost changed');
+        if (
+          before &&
+          current &&
+          Number(before.track_stock ?? 0) !== Number(current.track_stock ?? 0)
+        )
+          throw new SaleInvalidError('product changed');
       }
       let lineNo = 0;
       const saleLineIds = new Map<string, string>();
@@ -758,7 +764,9 @@ export async function completeSale(
         const unitCost = currentProduct
           ? unitCostOf(currentProduct, money.cost_method)
           : line.unit_cost;
-        const warranty = Number(product?.warranty_days ?? 0);
+        const warranty = Number(
+          (currentProduct ?? product)?.warranty_days ?? 0,
+        );
         const discounted = line.discount_type && line.discount_value > 0;
         const bundleBasePrice =
           line.bundle_base_price ?? line.bundle_price ?? 0;
@@ -809,11 +817,15 @@ export async function completeSale(
             : {}),
           created_at: now,
         });
-        if (product && product.track_stock === 1) {
+        const tracked =
+          currentProduct !== undefined
+            ? Number(currentProduct.track_stock ?? 0) === 1
+            : Number(product?.track_stock ?? 0) === 1;
+        if (tracked) {
           movementRows.push({
             ...base,
             id: newId(now),
-            product_id: product.id,
+            product_id: String(currentProduct?.id ?? product?.id ?? ''),
             qty_delta_milli: -line.qty_milli,
             reason_code: 'sale',
             ref_type: 'sale',

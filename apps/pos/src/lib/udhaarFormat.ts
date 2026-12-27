@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import type { StatementEntry } from '../data/udhaar.ts';
 import { formatBusinessDate, formatTimestamp } from './date.ts';
+import { paymentLabelKey } from './i18nKeys.ts';
 
 const SHORT_DATE_FORMATS = new Map<string, Intl.DateTimeFormat>();
 
@@ -84,7 +85,7 @@ export function entryDescription(t: TFunction, row: StatementEntry): string {
   if (row.kind === 'payment')
     return row.method
       ? t('office.udhaar.entry_payment', {
-          method: t(`payment.${row.method}`),
+          method: t(paymentLabelKey(String(row.method))),
         })
       : t('office.udhaar.entry_payment_plain');
   if (row.kind === 'refund')
@@ -107,7 +108,7 @@ export function entryDescriptionShort(
   if (row.kind === 'payment')
     return row.method
       ? t('office.udhaar.short_payment', {
-          method: t(`payment.${row.method}`),
+          method: t(paymentLabelKey(String(row.method))),
         })
       : t('office.udhaar.short_payment_plain');
   if (row.kind === 'refund')

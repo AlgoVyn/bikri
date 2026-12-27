@@ -4,7 +4,7 @@ import { BikriMark } from './BikriMark.tsx';
 
 afterEach(cleanup);
 
-describe('BikriMark (D-216)', () => {
+describe('BikriMark (D-406)', () => {
   it('is decorative and follows the theme by default', () => {
     const { container } = render(<BikriMark className="size-8" />);
     const svg = container.querySelector('svg');

@@ -726,8 +726,9 @@ describe('operator tenants (04 §3.7, screens/19)', () => {
     // the plan still counts it but never deletes it.
     const logo = `t/${a.tenantId}/shop/logo-test.png`;
     await env.FILES.put(logo, 'logo');
+    // shop.logo_key stores the tenant-relative key the file GC compares against.
     await env.DB.prepare('UPDATE shop SET logo_key = ?2 WHERE tenant_id = ?1')
-      .bind(a.tenantId, logo)
+      .bind(a.tenantId, 'shop/logo-test.png')
       .run();
     await env.FILES.put(`t/${a.tenantId}/orphan-a.png`, 'a');
     await env.FILES.put(`t/${b.tenantId}/orphan-b.png`, 'b');

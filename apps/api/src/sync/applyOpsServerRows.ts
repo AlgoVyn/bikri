@@ -63,6 +63,7 @@ export function sideEffects(
   avg: CostMap,
   group: PushOp[],
   txId: string,
+  productRevBumps?: Map<string, number>,
 ): D1PreparedStatement[] {
   const { db, now } = ctx;
   const out: D1PreparedStatement[] = [];
@@ -219,8 +220,11 @@ export function sideEffects(
         Number.isSafeInteger(row.unit_cost) &&
         Number(row.unit_cost) >= 0
       ) {
+        const beforeAvg = state.avg_cost;
+        const beforeLast = state.last_cost;
+        let nextAvg: number;
         try {
-          state.avg_cost = nextAvgCost({
+          nextAvg = nextAvgCost({
             on_hand_milli: state.on_hand,
             avg_cost: state.avg_cost,
             qty_milli: qty,
@@ -229,6 +233,7 @@ export function sideEffects(
         } catch {
           throw new Reject('CONSTRAINT_FAILED');
         }
+        state.avg_cost = nextAvg;
         state.last_cost = Number(row.unit_cost);
         state.cost_changed_at = Math.max(
           state.cost_changed_at,
@@ -242,6 +247,14 @@ export function sideEffects(
         const companion =
           rowInGroupAny(group, 'products', String(row.product_id)) !==
           undefined;
+        if (
+          !companion &&
+          (nextAvg !== beforeAvg || state.last_cost !== beforeLast)
+        )
+          productRevBumps?.set(
+            String(row.product_id),
+            (productRevBumps.get(String(row.product_id)) ?? 0) + 1,
+          );
         out.push(
           guardedUpdate(
             ctx,
@@ -441,6 +454,7 @@ export function stockRepairStatements(
   row: Record<string, unknown>,
   avg: CostMap,
   txId: string,
+  productRevBumps?: Map<string, number>,
 ): D1PreparedStatement[] {
   const out: D1PreparedStatement[] = [];
   const number = (value: unknown): number => Number(value ?? 0);
@@ -505,7 +519,15 @@ export function stockRepairStatements(
       Number.isSafeInteger(unitCost)
     )
       out.push(
-        ...sideEffects(ctx, 'stock_movements', movement, avg, group, txId),
+        ...sideEffects(
+          ctx,
+          'stock_movements',
+          movement,
+          avg,
+          group,
+          txId,
+          productRevBumps,
+        ),
       );
     else {
       // A non-costed repair still moves stock. Later costed movements in the same push

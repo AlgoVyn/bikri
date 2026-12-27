@@ -41,7 +41,7 @@ pnpm exec wrangler r2 bucket create bikri-backups
    ```
    `EMAIL_ROUTING_TOKEN` lets the Requests page add a requester's email to Cloudflare Email Routing and check its verification. If it is not set, the console falls back to a manual "verified in Cloudflare" note. The Worker also uses the `CLOUDFLARE_ACCOUNT_ID` var from `wrangler.jsonc`.
 6. GitHub → Settings → Secrets and variables → Actions:
-   - secrets `CLOUDFLARE_API_TOKEN` (Workers, D1, R2 edit; also needs R2 object list/delete for retention), `CLOUDFLARE_ACCOUNT_ID`, `BACKUP_AGE_RECIPIENT` (the `age1…` public key), optional `EMAIL_ROUTING_TOKEN` (Email Routing:Edit; deploy sets the Worker secret when present);
+   - secrets `CLOUDFLARE_API_TOKEN` (Workers, D1, R2 edit; also needs R2 object list/delete for retention), `CLOUDFLARE_ACCOUNT_ID`, `BACKUP_AGE_RECIPIENT` (the `age1…` public key);
    - variable `DEPLOY_ENABLED=true`;
    - branch protection: require the `ci` check on `main`.
 7. Apply migrations and deploy once:

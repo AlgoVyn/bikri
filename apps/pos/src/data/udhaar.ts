@@ -808,6 +808,11 @@ export async function receivePayment(
         | SyncedRow
         | undefined;
       if (duplicate) return duplicate;
+      const liveCustomer = await w
+        .table<SyncedRow, string>('customers')
+        .get(input.customerId);
+      if (!liveCustomer || liveCustomer.deleted_at)
+        throw new PaymentError('customer');
       const payment: SyncedRow = {
         id: input.paymentId,
         direction: 'in',
@@ -841,7 +846,7 @@ export async function receivePayment(
         amount: -input.amount,
         source_type: 'payment',
         source_id: input.paymentId,
-        note: String(customer.name),
+        note: String(liveCustomer.name),
         branch_id: ctx.branch_id,
         device_id: ctx.device_id,
         staff_id: ctx.staff_id,
@@ -875,6 +880,7 @@ export async function receivePayment(
         'party_balances',
         'promises',
         'staff',
+        'customers',
       ),
     },
   );
@@ -1066,9 +1072,27 @@ export async function refreshPromises(
     await writeAction(
       db,
       async (w) => {
+        const current = (await w
+          .table<SyncedRow, string>('promises')
+          .bulkGet(chunk.map((update) => update.id))) as (
+          | SyncedRow
+          | undefined
+        )[];
+        const open = new Map(
+          current
+            .filter(
+              (row): row is SyncedRow =>
+                row !== undefined &&
+                !row.deleted_at &&
+                String(row.status) === 'open',
+            )
+            .map((row) => [String(row.id), row] as const),
+        );
+        const stillOpen = chunk.filter((update) => open.has(update.id));
+        if (stillOpen.length === 0) return;
         await w.updateMany(
           'promises',
-          chunk.map((update) => ({
+          stillOpen.map((update) => ({
             id: update.id,
             patch: { status: update.status },
           })),

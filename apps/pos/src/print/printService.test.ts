@@ -286,6 +286,40 @@ describe('transports (06 §10)', () => {
     expect(seenHeight).toBe(80);
   });
 
+  it('caps the system-print logo height in mm for statements', async () => {
+    const { db } = await soldShop('psSystemLogoMm');
+    await db.kv.put({
+      key: 'logo_bitmap',
+      value: {
+        width: 400,
+        height: 400,
+        data: new Uint8Array(400 * 400).fill(255),
+        format: 'gray',
+      },
+    });
+    let html = '';
+    await printBlocks(
+      db,
+      [{ t: 'logo' }, { t: 'text', text: 'Statement' }],
+      { transport: 'system', paper_mm: 80 },
+      {
+        usb: null,
+        serial: null,
+        logoUrl: () => 'data:image/png;base64,AA==',
+        system: async (doc) => {
+          html = doc;
+          return { ok: true };
+        },
+      },
+      1,
+      undefined,
+      undefined,
+      { logoWidthPct: 0.25, logoMaxHeight: 64 },
+    );
+    expect(html).toContain('max-width:25%');
+    expect(html).toContain('max-height:8mm');
+  });
+
   it('chunks USB writes at 4096 bytes', async () => {
     const big = new Uint8Array(10_000).fill(7);
     expect(chunks(big).map((c) => c.length)).toEqual([4096, 4096, 1808]);
@@ -859,6 +893,85 @@ describe('print agent transport (docs/14)', () => {
       ),
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(requests).toHaveLength(0);
+  });
+
+  it('aborts an in-flight agent print request when the preview closes', async () => {
+    let seenSignal: AbortSignal | undefined;
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const agent = fakeAgent({
+      print: (_url, _token, _request, signal) =>
+        new Promise((_resolve, reject) => {
+          seenSignal = signal;
+          const onAbort = () =>
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+          if (signal?.aborted) onAbort();
+          else signal?.addEventListener('abort', onAbort, { once: true });
+          entered();
+        }),
+    });
+    const controller = new AbortController();
+    const pending = printA4PagesWithAgent(
+      agentPrinter({
+        kind: 'a4',
+        agent: {
+          url: 'http://127.0.0.1:17890',
+          token: 'test-token',
+          agentId: 'agent-1',
+          printerName: 'Office',
+          mode: 'driver',
+        },
+      }),
+      [new Blob([new Uint8Array([1])], { type: 'image/png' })],
+      { usb: null, serial: null, agent, renderer },
+      { signal: controller.signal },
+    );
+    await started;
+    expect(seenSignal).toBe(controller.signal);
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(seenSignal?.aborted).toBe(true);
+  });
+
+  it('stops polling an agent job when the preview closes', async () => {
+    let printed!: () => void;
+    const printStarted = new Promise<void>((resolve) => {
+      printed = resolve;
+    });
+    let jobCalls = 0;
+    const agent = fakeAgent({
+      print: async () => {
+        printed();
+        return agentJob('spooled');
+      },
+      job: async () => {
+        jobCalls += 1;
+        return agentJob('spooled');
+      },
+    });
+    const controller = new AbortController();
+    const pending = printA4PagesWithAgent(
+      agentPrinter({
+        kind: 'a4',
+        agent: {
+          url: 'http://127.0.0.1:17890',
+          token: 'test-token',
+          agentId: 'agent-1',
+          printerName: 'Office',
+          mode: 'driver',
+        },
+      }),
+      [new Blob([new Uint8Array([1])], { type: 'image/png' })],
+      { usb: null, serial: null, agent, renderer },
+      { signal: controller.signal },
+    );
+    await printStarted;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(jobCalls).toBe(0);
   });
 
   it('batches multi-page A4 jobs when the agent advertises multiPage', async () => {

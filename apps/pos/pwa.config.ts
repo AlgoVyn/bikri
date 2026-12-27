@@ -29,7 +29,7 @@ export const pwaOptions = {
     theme_color: '#006BB3',
     background_color: '#F1F5F9',
     orientation: 'any',
-    /* The ledger-and-tick mark (D-216); masters and generator in scripts/. */
+    /* The ledger-and-sales-bars mark (D-406); masters and generator in scripts/. */
     icons: [
       {
         src: `${scope}icons/app-icon-192.png`,

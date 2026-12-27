@@ -52,6 +52,7 @@ import { VoidNotAllowedError, voidBlocker, voidSale } from '../data/voids.ts';
 import { ReadOnlyError } from '../data/write.ts';
 import { formatBusinessDate, formatTimestamp } from '../lib/date';
 import { plainKey, useHotkey } from '../lib/hotkeys.ts';
+import { unitLabelKey } from '../lib/i18nKeys.ts';
 import { isLatinName } from '../lib/productFormat.ts';
 import {
   METHOD_KEYS,
@@ -986,7 +987,7 @@ export function BillDetail({
                           {embedded || group ? null : (
                             <span className="block text-text-muted sm:hidden">
                               {t('office.bill.qty_price', {
-                                qty: `${formatQtyFromMilli(qty, unit)} ${t(`unit.${unit}`)}`,
+                                qty: `${formatQtyFromMilli(qty, unit)} ${t(unitLabelKey(unit))}`,
                                 price: money(Number(line.unit_price)),
                               })}
                             </span>
@@ -1008,7 +1009,7 @@ export function BillDetail({
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-start tabular-nums">
                           <bdi dir="ltr">{formatQtyFromMilli(qty, unit)}</bdi>{' '}
-                          {t(`unit.${unit}`)}
+                          {t(unitLabelKey(unit))}
                         </td>
                         <td
                           className={

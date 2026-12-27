@@ -189,7 +189,7 @@ function SettingsNavContent({
       icon: <DisplayIcon />,
       title: t('office.settings.nav_display'),
       hint: t('office.settings.nav_display_hint'),
-      show: true,
+      show: can('settings.device'),
     },
     {
       group: 'data',
