@@ -9,12 +9,15 @@
  *     [--bucket bikri-files] [--prefix t/] [--concurrency 8] [--dry-run]
  */
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import {
-  downloadObject,
   listObjects,
+  openObject,
   R2DownloadError,
   r2Auth,
 } from './cloudflare.mjs';
@@ -110,9 +113,28 @@ export async function mapPool(items, limit, fn) {
   return results;
 }
 
+const RETRYABLE_CODES = new Set([
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ETIMEDOUT',
+  'EPIPE',
+  'ERR_STREAM_PREMATURE_CLOSE',
+  'UND_ERR_SOCKET',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+function retryableCode(error, depth = 0) {
+  if (depth > 3 || error === null || typeof error !== 'object') return false;
+  if (typeof error.code === 'string' && RETRYABLE_CODES.has(error.code))
+    return true;
+  return 'cause' in error && retryableCode(error.cause, depth + 1);
+}
+
 function retryable(error) {
   if (error instanceof R2DownloadError)
     return error.status === 429 || error.status >= 500;
+  if (retryableCode(error)) return true;
   // Network failures (DNS, reset, timeout) are worth retrying; other errors are bugs.
   if (error instanceof TypeError && !(error instanceof RangeError)) return true;
   return (
@@ -218,27 +240,70 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   await mkdir(join(outDir, 'files'), { recursive: true });
+  const dirs = new Map();
+  const ensureDir = (dir) => {
+    let pending = dirs.get(dir);
+    if (pending === undefined) {
+      pending = mkdir(dir, { recursive: true });
+      dirs.set(dir, pending);
+    }
+    return pending;
+  };
   const files = await mapPool(objects, concurrency, async (object) => {
-    const bytes = await withRetry(
-      () => downloadObject(bucket, object.key, auth),
-      { baseMs: retryBaseMs },
-    );
-    const expected = Number(object.size);
-    if (
-      Number.isFinite(expected) &&
-      expected >= 0 &&
-      bytes.byteLength !== expected
-    )
-      throw new Error('R2 object size does not match the listing');
     const dest = join(outDir, 'files', ...object.key.split('/'));
-    await mkdir(dirname(dest), { recursive: true });
-    await writeFile(dest, bytes);
-    return {
-      key: object.key,
-      bytes: bytes.byteLength,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-      etag: typeof object.etag === 'string' ? object.etag : null,
-    };
+    const temp = `${dest}.part`;
+    await ensureDir(dirname(dest));
+    try {
+      return await withRetry(
+        async () => {
+          const res = await openObject(bucket, object.key, auth);
+          const expected = Number(object.size);
+          const hash = createHash('sha256');
+          let bytes = 0;
+          if (res.body) {
+            const counter = new Transform({
+              transform(chunk, _encoding, callback) {
+                const buffer = Buffer.isBuffer(chunk)
+                  ? chunk
+                  : ArrayBuffer.isView(chunk)
+                    ? Buffer.from(
+                        chunk.buffer,
+                        chunk.byteOffset,
+                        chunk.byteLength,
+                      )
+                    : Buffer.from(chunk);
+                hash.update(buffer);
+                bytes += buffer.length;
+                callback(null, buffer);
+              },
+            });
+            await pipeline(
+              Readable.fromWeb(res.body),
+              counter,
+              createWriteStream(temp),
+            );
+          } else {
+            const data = new Uint8Array(await res.arrayBuffer());
+            hash.update(data);
+            bytes = data.length;
+            await writeFile(temp, data);
+          }
+          if (Number.isFinite(expected) && expected >= 0 && bytes !== expected)
+            throw new Error('R2 object size does not match the listing');
+          await rename(temp, dest);
+          return {
+            key: object.key,
+            bytes,
+            sha256: hash.digest('hex'),
+            etag: typeof object.etag === 'string' ? object.etag : null,
+          };
+        },
+        { baseMs: retryBaseMs },
+      );
+    } catch (error) {
+      await unlink(temp).catch(() => undefined);
+      throw error;
+    }
   });
 
   const manifest = buildFileManifest({ date, bucket, files });

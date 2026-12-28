@@ -31,7 +31,7 @@ import { SortDirectionButton, SortHeader } from '../components/SortHeader.tsx';
 import { searchInputClass, searchWrapperClass } from '../components/search.ts';
 import { useToast } from '../components/Toast.tsx';
 import { addDays, isBusinessDate } from '../data/backdate.ts';
-import { rowsAnyOfTable } from '../data/bulk.ts';
+import { rowsAnyOfChunked } from '../data/bulk.ts';
 import { CART_IDS, findFreeCart } from '../data/cart.ts';
 import { getDb } from '../data/db.ts';
 import {
@@ -41,6 +41,7 @@ import {
   quotesCsv,
   startNewQuote,
 } from '../data/quotes.ts';
+import { clampReportRange } from '../data/reportRange.ts';
 import { rangeFor } from '../data/salesHistory.ts';
 import { useBusinessDates } from '../data/useBusinessDates.ts';
 import {
@@ -271,11 +272,11 @@ function QuotesListContent({
   const limited = !seesAllDates(role, support, can('report.view'));
   const activeFilters =
     (status ? 1 : 0) + (sort === 'date' && direction === 'desc' ? 0 : 1);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `today` changes at midnight and must rebuild the range
-  const range = useMemo(
-    () => rangeFor(preset, Date.now(), timeZone, custom),
-    [preset, custom, timeZone, today],
-  );
+  const rawRange = useMemo(() => {
+    void today;
+    return rangeFor(preset, Date.now(), timeZone, custom);
+  }, [preset, custom, timeZone, today]);
+  const range = clampReportRange(rawRange, null, today).range;
   const rangeError =
     preset === 'custom' &&
     (!isBusinessDate(custom.from) ||
@@ -364,11 +365,12 @@ function QuotesListContent({
     }
     // Line snapshots are only a search aid; do not read them for an empty search.
     if (searchActive && quotes.length > 0) {
-      const lines = await rowsAnyOfTable(
+      // Chunked anyOf: a long quote list must not fall back to scanning every
+      // quotation line in the shop (M7).
+      const lines = await rowsAnyOfChunked(
         db.quotation_lines,
         'quote_id',
         quotes.map((quote) => quote.id),
-        (line) => String(line.quote_id),
       );
       for (const line of lines) {
         if (line.deleted_at !== null && line.deleted_at !== undefined) continue;
@@ -540,13 +542,16 @@ function QuotesListContent({
   const exportCsv = async () => {
     if (!data) return;
     const db = getDb();
+    const hasBundles = (await db.bundle_items.count()) > 0;
     const [staffRows, deviceRows, lineDiscounts] = await Promise.all([
       db.staff.toArray(),
       db.devices.toArray(),
-      loadQuoteLineDiscounts(
-        db,
-        rows.map((row) => String(row.id)),
-      ),
+      hasBundles
+        ? loadQuoteLineDiscounts(
+            db,
+            rows.map((row) => String(row.id)),
+          )
+        : Promise.resolve(undefined),
     ]);
     const staffMap = new Map(
       staffRows.map((row) => [row.id, String(row.name)]),

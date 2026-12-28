@@ -18,7 +18,7 @@ import {
   shopNameSize,
 } from '@bikri/printer';
 import { useTranslation } from 'react-i18next';
-import { resolveReceiptLanguage } from '../data/receipt.ts';
+import { resolveReceiptLanguage } from '../data/printerConfig.ts';
 import { DEFAULT_TAX_LABEL, shopTaxLabel } from '../lib/taxLabel.ts';
 
 export type PreviewShop = {

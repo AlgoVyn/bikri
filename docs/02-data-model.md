@@ -3890,13 +3890,129 @@ UPDATE expense_category_templates SET name_en = 'Internet & Phone'
 WHERE code = 'internet_phone' AND name_en = 'Internet & phone';
 ```
 
+### 2.58 Drop redundant export-session index (migration `0058_drop_redundant_index.sql`)
+
+`owner_export_restarts_session (tenant_id, session_id)` is an exact prefix of
+`UNIQUE (tenant_id, session_id, attempt)`, so every lookup already uses the unique index.
+Operational table only; `SCHEMA_VERSION` and `CLIENT_SCHEMA_VERSION` are unchanged.
+
+```sql
+-- 28 Dec 2026 performance review L6: this index is an exact prefix of the
+-- UNIQUE (tenant_id, session_id, attempt) constraint, so every restart/cap lookup
+-- already uses that unique index. Local/operational table only; schema version unchanged.
+DROP INDEX IF EXISTS owner_export_restarts_session;
+```
+
+### 2.59 Operator tenant-list sort index (migration `0059_tenants_display_name_index.sql`)
+
+The operator console sorts the tenant list by `display_name`; index it instead of building
+a temporary B-tree over every tenant (28 Dec performance review L8).
+
+```sql
+-- 28 Dec 2026 performance review (L8): the operator tenant list sorts by display_name;
+-- index it instead of building a temporary B-tree over every tenant.
+CREATE INDEX IF NOT EXISTS tenants_display_name ON tenants (display_name);
+```
+
+### 2.60 Restock cap resolves the sale id once (migration `0060_restock_cap_single_lookup.sql`)
+
+The `0056` restock-cap trigger repeats the same `CASE NEW.reason_code` lookup in six
+subqueries. A materialised CTE resolves the sale id once for all checks (28 Dec performance
+review M15). Trigger-only; behaviour and `SCHEMA_VERSION` stay unchanged.
+
+```sql
+-- 28 Dec 2026 performance review (M15): resolve the refund/void sale id once through a
+-- materialised CTE instead of repeating the same `CASE NEW.reason_code` lookup in all
+-- six restock-cap subqueries. Behaviour is unchanged; SCHEMA_VERSION stays 12.
+
+DROP TRIGGER IF EXISTS stock_movements_restock_cap;
+CREATE TRIGGER stock_movements_restock_cap
+BEFORE INSERT ON stock_movements
+WHEN NEW.reason_code IN ('refund_return', 'void_return')
+  AND NEW.qty_delta_milli > 0
+  AND NOT EXISTS (
+    SELECT 1 FROM stock_movements e
+    WHERE e.tenant_id = NEW.tenant_id AND e.id = NEW.id
+  )
+BEGIN
+  WITH doc AS (
+    SELECT CASE NEW.reason_code
+      WHEN 'refund_return' THEN (
+        SELECT r.sale_id FROM refunds r
+        WHERE r.tenant_id = NEW.tenant_id AND r.id = NEW.ref_id
+      )
+      WHEN 'void_return' THEN (
+        SELECT v.sale_id FROM sale_voids v
+        WHERE v.tenant_id = NEW.tenant_id AND v.id = NEW.ref_id
+      )
+    END AS sale_id
+  )
+  SELECT CASE
+    WHEN (SELECT sale_id FROM doc) IS NULL
+      THEN RAISE(ABORT, 'constraint failed: restock return has no sale')
+    WHEN (
+      COALESCE((
+        SELECT SUM(m.qty_delta_milli)
+        FROM refunds r CROSS JOIN stock_movements m
+          ON m.tenant_id = r.tenant_id AND m.ref_id = r.id
+         AND m.reason_code = 'refund_return'
+         AND m.qty_delta_milli > 0
+        WHERE r.tenant_id = NEW.tenant_id
+          AND r.sale_id = (SELECT sale_id FROM doc)
+          AND m.product_id = NEW.product_id
+      ), 0)
+      + COALESCE((
+        SELECT SUM(m.qty_delta_milli)
+        FROM refunds r CROSS JOIN stock_movements m
+          ON m.tenant_id = r.tenant_id AND m.ref_type = 'refund'
+         AND m.ref_id = r.id
+         AND m.reason_code = 'entry_fix' AND m.qty_delta_milli < 0
+        WHERE r.tenant_id = NEW.tenant_id
+          AND r.sale_id = (SELECT sale_id FROM doc)
+          AND m.product_id = NEW.product_id
+      ), 0)
+      + COALESCE((
+        SELECT SUM(m.qty_delta_milli)
+        FROM sale_voids v CROSS JOIN stock_movements m
+          ON m.tenant_id = v.tenant_id AND m.ref_id = v.id
+         AND m.reason_code = 'void_return'
+         AND m.qty_delta_milli > 0
+        WHERE v.tenant_id = NEW.tenant_id
+          AND v.sale_id = (SELECT sale_id FROM doc)
+          AND m.product_id = NEW.product_id
+      ), 0)
+      + COALESCE((
+        SELECT SUM(m.qty_delta_milli)
+        FROM sale_voids v CROSS JOIN stock_movements m
+          ON m.tenant_id = v.tenant_id AND m.ref_type = 'void'
+         AND m.ref_id = v.id
+         AND m.reason_code = 'entry_fix' AND m.qty_delta_milli < 0
+        WHERE v.tenant_id = NEW.tenant_id
+          AND v.sale_id = (SELECT sale_id FROM doc)
+          AND m.product_id = NEW.product_id
+      ), 0)
+      + NEW.qty_delta_milli
+    ) > COALESCE((
+      SELECT SUM(-s.qty_delta_milli)
+      FROM stock_movements s
+      WHERE s.tenant_id = NEW.tenant_id
+        AND s.product_id = NEW.product_id
+        AND s.reason_code = 'sale'
+        AND s.qty_delta_milli < 0
+        AND s.ref_id = (SELECT sale_id FROM doc)
+    ), 0)
+      THEN RAISE(ABORT, 'constraint failed: refund restock exceeds sold quantity')
+  END;
+END;
+```
+
 ## 3. Dexie schema (till)
 
 `packages/db/src/dexie.ts`. Same table and column names as D1, **without `tenant_id`**: each tenant has its own Dexie database named **`bikri-<tenant_id>`**, so a till's local data can only ever be one shop's (D-073). `localStorage['bikri.active_tenant']` (non-secret) names the database to open; before enrolment there is none. Index strings list only indexed fields; Dexie stores every column.
 
 ```ts
 // Example only — exact index strings to implement.
-export const DEXIE_SCHEMA_V22 = {
+export const DEXIE_SCHEMA_V23 = {
   // master
   shop: 'id',
   branches: 'id',
@@ -3919,7 +4035,7 @@ export const DEXIE_SCHEMA_V22 = {
 
   payments: 'id, business_date, sale_id, [device_id+created_at], created_at, [purpose+created_at]', // V7 adds created_at for the promise refresh; V18 drops the unused party index; V22 purpose/date
   refunds: 'id, sale_id, business_date, [device_id+created_at], created_at',
-  refund_lines: 'id, refund_id, sale_line_id, business_date', // V10 adds the refund's business date (till-only; reports count refunds on their own date)
+  refund_lines: 'id, refund_id, sale_line_id, business_date, product_id, bundle_id, [product_id+business_date], [bundle_id+business_date]', // V10 business_date; V23 local product_id/bundle_id for Product detail refunds (till-only; stripped from ops)
   sale_voids: 'id, &sale_id, created_at, business_date',
   ledger_entries: 'id, [party_type+party_id+created_at], [party_type+party_id+business_date+created_at], created_at', // V7 date page; V11 created_at; V12 drops source_id
   stock_movements: 'id, [product_id+created_at], [ref_type+ref_id], business_date, created_at', // V4 adds [ref_type+ref_id]; V11 created_at
@@ -3975,17 +4091,19 @@ export const DEXIE_SCHEMA_V22 = {
 
 **Dexie V22 (7 Dec performance review, H11/L5)** adds `payments.[purpose+created_at]`, `sales.[branch_id+business_date]`, and `sales.[device_id+business_date]` for promise/statement and branch/device scans, and drops seven unqueried small-table indexes (`branches.deleted_at`, `devices.branch_id`, `staff.active`, `staff.deleted_at`, `categories.deleted_at`, `expense_categories.code`, `expense_categories.sort_order`). It also stores `local_prune_at` in `kv_runtime` (with a one-time fallback read from the old `kv` key). Index-only local upgrade; D1, money rules, and the wire schema stay unchanged (`CLIENT_SCHEMA_VERSION` remains 11).
 
+**Dexie V23 (28 Dec performance review, H12/M14)** denormalises the refunded sale line's `product_id` and `bundle_id` onto `refund_lines` as **till-only** columns and indexes `[product_id+business_date]` and `[bundle_id+business_date]`. Product detail then reads only this product's (or bundle's) refund lines in the 14-day chart window instead of scanning every shop refund line and loading their original sale lines. Both columns are stripped from pushed ops (`LOCAL_ONLY_COLUMNS`) and re-derived from `sale_lines` when server rows are merged; the upgrade backfills existing rows. The same upgrade also moves a resumable `snapshot_state` checkpoint from `kv` into `kv_runtime`. Local-only; D1, money rules and the wire schema are unchanged.
+
 ### 3.1 Local-only tables
 
 | Table | Shape | Purpose |
 |---|---|---|
 | `outbox` | `{ seq, op_id, tx_id, tbl, kind, row_id, row, base_rev?, changed_fields?, created_at, status: 'pending'|'sending'|'failed', attempts, last_error? }` | Ops waiting to be pushed; acknowledged entries are deleted ([03-sync §3](03-sync.md#3-outbox)) |
-| `kv` | `{ key, value }` | `tenant` (id, display_name; from enrolment and `/api/me`), `device` (id, name, code, branch_id, is_admin), `device_token`, `invoice_seq` (last issued number, never decreases, 03 §5), `quote_seq` (last issued quotation sequence for this device, never decreases), `pull_cursor`, `restore_epoch`, `printer` (shape in [06 §8](06-printing.md#8-printer-setup-and-test-print-per-device)), `logo_bitmap`, `logo_bitmap_key` (the `shop.logo_key` that bitmap was built from), `ui.prefs` (device display: theme, text size, sounds, auto-lock and `privacyMode`), `language`, `locked_staff_id`, `pin_failures` (05 §4), `stock_count_draft` (screens/09), `stock_count_draft_stamp` (cross-tab draft marker), `stock_count_applied:<draft id>` (per-chunk applied ids, screen 09), `setup_draft` (screens/01), `label` (label size and options, [screens/20](screens/20-barcode-labels.md)), `report_day:<YYYY-MM-DD>` (local daily report summary cache: `{ version, timeZone, byDevice }` totals for the Reports summary, invalidated per day on writes/pulls and rebuilt by snapshot/restore), `report_cache_epoch` (monotonic guard so a slow report cannot write stale cache rows after a concurrent change), `snapshot_state` (resumable snapshot progress, 03 §4.3), `initial_sync_pending` (first enrolment has downloaded its snapshot), `pull_errors` (per-table pull failures shown on Sync), `last_full_sync_at`, `poll_after_ms` (from the server, 13 §6), `tenant_status` (`{ status, since, learned_at }` from `/api/me`, pull and push responses; `read_only` puts the till in read-only mode, 13 §7.2), `support` (`{ until, reason }` while operator support access is active, 13 §7.5) |
+| `kv` | `{ key, value }` | `tenant` (id, display_name; from enrolment and `/api/me`), `device` (id, name, code, branch_id, is_admin), `device_token`, `invoice_seq` (last issued number, never decreases, 03 §5), `quote_seq` (last issued quotation sequence for this device, never decreases), `pull_cursor`, `restore_epoch`, `printer` (shape in [06 §8](06-printing.md#8-printer-setup-and-test-print-per-device)), `logo_bitmap`, `logo_bitmap_key` (the `shop.logo_key` that bitmap was built from), `ui.prefs` (device display: theme, text size, sounds, auto-lock and `privacyMode`), `language`, `locked_staff_id`, `pin_failures` (05 §4), `stock_count_draft` (screens/09), `stock_count_draft_stamp` (cross-tab draft marker), `stock_count_applied:<draft id>` (per-chunk applied ids, screen 09), `setup_draft` (screens/01), `label` (label size and options, [screens/20](screens/20-barcode-labels.md)), `report_day:<YYYY-MM-DD>` (local daily report summary cache: `{ version, timeZone, byDevice }` totals for the Reports summary, invalidated per day on writes/pulls and rebuilt by snapshot/restore), `report_cache_epoch` (monotonic guard so a slow report cannot write stale cache rows after a concurrent change), `initial_sync_pending` (first enrolment has downloaded its snapshot), `pull_errors` (per-table pull failures shown on Sync), `last_full_sync_at`, `poll_after_ms` (from the server, 13 §6), `tenant_status` (`{ status, since, learned_at }` from `/api/me`, pull and push responses; `read_only` puts the till in read-only mode, 13 §7.2), `support` (`{ until, reason }` while operator support access is active, 13 §7.5) |
 | `carts` | `{ id: 'c1'|'c2'|'c3', customer_id?, lines: CartLine[], bill_discount?: {type, value}, note, updated_at, overrides?, reissue?, backdate?, quote?: { quote_id, quote_no, valid_until, terms, mode: 'new'|'edit'|'convert' } \| null }` | Open carts, survive reload. `quote` keeps the Sell cart in quotation mode (D-305); `edit` updates that open quote on save, `convert` marks the quote converted in the sale transaction, and `new` (including a duplicate) creates a fresh quote number |
 | `held_bills` | same as cart + `{ held_at, held_by, label }` | Parked bills |
 | `file_queue` | `{ id, kind: 'product_image'|'logo', target_id, blob, sha256, status, created_at? }` | Images waiting for upload; failed entries older than 30 days are trimmed |
 | `print_jobs` | `{ id, sale_id?, refund_id?, quotation_id?, day_close_id?, supplier_return_id?, kind: 'sale'|'refund'|'void'|'test'|'day_close'|'statement'|'supplier'|'quotation', status: 'queued'|'printing'|'done'|'failed', started_at?, error?, reprint?, created_at }` | Print history and retry; `done` jobs older than 90 days are trimmed |
-| `kv_runtime` | `{ key, value }` | Sync, retention and maintenance runtime keys (V20/V22): `last_sync_at`, `last_pull_at`, `last_push_at`, `clock_skew_ms`, `local_prune_at` (with a one-time fallback read from the old `kv` key), `local_cache_check_at`. Kept separate from `kv` so background cycles do not invalidate user-setting live queries |
+| `kv_runtime` | `{ key, value }` | Sync, retention and maintenance runtime keys (V20/V22/V23): `last_sync_at`, `last_pull_at`, `last_push_at`, `clock_skew_ms`, `local_prune_at` (with a one-time fallback read from the old `kv` key), `local_cache_check_at`, `snapshot_state` (resumable snapshot progress, 03 §4.3; moved from `kv` in V23). Kept separate from `kv` so background cycles do not invalidate user-setting live queries |
 | `stock_levels` | `{ product_id, on_hand_milli, last_sold_date? }` | Cache = Σ `stock_movements.qty_delta_milli`; updated in the same transaction as each movement; `last_sold_date` is a non-indexed slow-mover cache; rebuildable |
 | `party_balances` | `{ party_type, party_id, balance, last_activity_at, oldest_unpaid_at, last_payment_at?, last_delivery_date? }` | Cache = Σ `ledger_entries.amount`; rebuildable. `last_delivery_date` (supplier rows, V18) = latest `purchases.business_date`, maintained on write/pull/rebuild |
 

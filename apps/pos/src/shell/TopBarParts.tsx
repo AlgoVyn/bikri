@@ -16,33 +16,14 @@ import { KeyBadge } from '../components/KeyBadge.tsx';
 import { LANGUAGES, LanguageMenu } from '../components/LanguageSelect.tsx';
 import { Modal } from '../components/Modal.tsx';
 import { getDb } from '../data/db.ts';
-import { tenantInfo } from '../data/localTenant.ts';
+import { hasConfiguredPrinter, type PrinterKv } from '../data/printerConfig.ts';
 import { unresolvedFailedCount } from '../data/printJobs.ts';
-import { hasConfiguredPrinter, type PrinterKv } from '../data/receipt.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 import { isLocale } from '../i18n/i18n.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useSession } from '../state/session.ts';
 import { useSyncState } from '../sync/state.ts';
-
-/** The shop's own name (shop row, else the tenant's display name). */
-export function useShopName(): string | null {
-  return (
-    useLiveQuery(
-      () =>
-        safeDbQuery(async () => {
-          const db = getDb();
-          const candidate =
-            (await db.shop.get('shop')) ??
-            (await db.shop.toCollection().first());
-          const shop = candidate && !candidate.deleted_at ? candidate : null;
-          if (shop?.name) return String(shop.name);
-          return (await tenantInfo(db))?.display_name ?? null;
-        }, null),
-      [],
-    ) ?? null
-  );
-}
+import { useOnline } from './useOnline.ts';
 
 /** This till's device name, for the account menu's "where am I?" line. */
 export function useDeviceName(): string | null {
@@ -57,20 +38,6 @@ export function useDeviceName(): string | null {
       [],
     ) ?? null
   );
-}
-
-export function useOnline(): boolean {
-  const [online, setOnline] = useState(() => navigator.onLine);
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
-    };
-  }, []);
-  return online;
 }
 
 /** A pending op older than this turns the avatar dot amber (review L3). */

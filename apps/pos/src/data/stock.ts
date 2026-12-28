@@ -4,6 +4,7 @@
  */
 import { businessDate, mulDivRound, newId, nextAvgCost } from '@bikri/core';
 import type { BikriDb, MasterRow, SyncedRow } from '@bikri/db';
+import type { Collection } from 'dexie';
 import type { LedgerContext } from './products.ts';
 import { auditLog, type Writer, writeAction, writeScope } from './write.ts';
 
@@ -82,27 +83,41 @@ export async function onHandExact(
   db: BikriDb | Writer,
   productId: string,
 ): Promise<number> {
-  const table = (db as Writer).table<
-    { product_id: string; qty_delta_milli: number },
-    string
-  >('stock_movements');
-  const movements = () =>
-    table
-      .where('[product_id+created_at]')
-      .between([productId, -Infinity], [productId, Infinity]);
-  const page = await movements()
-    .limit(MOVEMENT_READ_PAGE + 1)
-    .toArray();
-  if (page.length <= MOVEMENT_READ_PAGE) {
-    let total = 0;
-    for (const row of page) total += Number(row.qty_delta_milli ?? 0);
-    return total;
-  }
-  // Long history: stream row-by-row without keeping the whole product ledger in RAM.
+  type Movement = {
+    product_id: string;
+    qty_delta_milli: number;
+    created_at: number;
+  };
+  const table = (db as Writer).table<Movement, string>('stock_movements');
+  const indexed = () => table.where('[product_id+created_at]');
+  const betweenAll = (fromAt: number): Collection<Movement, string> =>
+    indexed().between([productId, fromAt], [productId, Infinity], true, true);
   let total = 0;
-  await movements().each((row) => {
-    total += Number(row.qty_delta_milli ?? 0);
-  });
+  // Continue strictly past the last timestamp instead of `.offset(offset)` restarts
+  // (H11). Equal timestamps share one non-unique index key, so process all rows at
+  // the boundary timestamp once via `equals` rather than paging through them.
+  let afterAt: number | null = null;
+  for (;;) {
+    const page: Movement[] =
+      afterAt === null
+        ? await betweenAll(-Infinity).limit(MOVEMENT_READ_PAGE).toArray()
+        : await indexed()
+            .between([productId, afterAt], [productId, Infinity], false, true)
+            .limit(MOVEMENT_READ_PAGE)
+            .toArray();
+    if (page.length === 0) break;
+    const lastAt: number = Number(page[page.length - 1]?.created_at ?? 0);
+    for (const row of page) {
+      const at = Number(row.created_at ?? 0);
+      if (at < lastAt) total += Number(row.qty_delta_milli ?? 0);
+    }
+    const sameAt: Movement[] = await indexed()
+      .equals([productId, lastAt])
+      .toArray();
+    for (const row of sameAt) total += Number(row.qty_delta_milli ?? 0);
+    if (page.length < MOVEMENT_READ_PAGE) break;
+    afterAt = lastAt;
+  }
   return total;
 }
 
@@ -440,6 +455,29 @@ function scheduleCountDraft(db: BikriDb, draft: CountDraft): CountDraft {
 }
 
 let draftChain: Promise<unknown> = Promise.resolve();
+const draftCountedCounts = new WeakMap<CountDraft, number>();
+const draftExpectedCounts = new WeakMap<Record<string, number>, number>();
+
+/** Number of SKUs in the frozen count scope without rebuilding Object.keys per render. */
+export function expectedCountOf(draft: CountDraft): number {
+  let count = draftExpectedCounts.get(draft.expected);
+  if (count === undefined) {
+    count = Object.keys(draft.expected).length;
+    draftExpectedCounts.set(draft.expected, count);
+  }
+  return count;
+}
+
+/** Number of counted SKUs without recomputing `Object.keys` on every render. */
+export function countedCountOf(draft: CountDraft | null): number {
+  if (draft === null) return 0;
+  let count = draftCountedCounts.get(draft);
+  if (count === undefined) {
+    count = Object.keys(draft.counted).length;
+    draftCountedCounts.set(draft, count);
+  }
+  return count;
+}
 
 /**
  * Serialised read-modify-write of one product's count on the stored draft, so fast scans
@@ -462,11 +500,21 @@ export function updateCount(
       draftCache.set(db, null);
       return null;
     }
-    const counted = { ...draft.counted };
-    const value = next(counted[productId]);
+    // Mutate the counted map in place: cloning a 5,000-entry object on every tap was
+    // O(N²). The returned draft wrapper is still a fresh object for React.
+    const counted = draft.counted;
+    const previousCount = countedCountOf(draft);
+    const had = Object.hasOwn(counted, productId);
+    const value = next(had ? counted[productId] : undefined);
     if (value === null) delete counted[productId];
     else counted[productId] = value;
-    return scheduleCountDraft(db, { ...draft, counted });
+    const nextDraft = { ...draft, counted };
+    const nowHas = Object.hasOwn(counted, productId);
+    draftCountedCounts.set(
+      nextDraft,
+      previousCount + (nowHas ? 1 : 0) - (had ? 1 : 0),
+    );
+    return scheduleCountDraft(db, nextDraft);
   });
   draftChain = run.catch(() => undefined);
   return run;
@@ -512,7 +560,10 @@ export type CountResult = {
 export async function finishCount(
   db: BikriDb,
   draft: CountDraft,
-  options: { zeroUncounted: boolean },
+  options: {
+    zeroUncounted: boolean;
+    onProgress?: (done: number, total: number) => void;
+  },
   ctx: LedgerContext,
   now = Date.now(),
 ): Promise<CountResult> {
@@ -542,6 +593,8 @@ export async function finishCount(
   const appliedKey = countAppliedKey(source);
   const applied = new Set(source.applied);
   const ids = Object.keys(source.expected).filter((id) => !applied.has(id));
+  const totalCounted = Object.keys(source.expected).length;
+  const resumed = totalCounted - ids.length;
   const result: CountResult = { movements: 0, counted: 0, valueDiff: 0 };
   const chunkSize = 90;
   for (let offset = 0; offset < ids.length; offset += chunkSize) {
@@ -662,6 +715,10 @@ export async function finishCount(
     result.valueDiff += part.valueDiff;
     if (chunkStamp !== '') draftStamps.set(db, chunkStamp);
     for (const id of slice) applied.add(id);
+    options.onProgress?.(
+      Math.min(totalCounted, resumed + offset + slice.length),
+      totalCounted,
+    );
     // writeAction already persisted the applied key/stamp; update the in-memory cache
     // without queuing a second draft write (POS-M4).
     draftCache.set(db, { ...source, applied: [...applied] });

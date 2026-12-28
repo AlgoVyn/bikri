@@ -77,6 +77,8 @@ export type CartPanelProps = {
   backdateStaffName?: string;
   onCancelBackdate: () => void;
   cartOrder: CartOrder;
+  /** Shared customer live query from SellPage (H8). */
+  customer?: ReturnType<typeof useCustomer>;
   toastAnchor?: (node: HTMLDivElement | null) => void;
   /** Bumped when a manager override is dismissed, so a rejected price resets. */
   priceReset?: number;
@@ -84,7 +86,10 @@ export type CartPanelProps = {
 
 export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
   const { t, i18n } = useTranslation();
-  const customer = useCustomer(p.cart.customer_id);
+  const fallbackCustomer = useCustomer(
+    p.customer === undefined ? p.cart.customer_id : null,
+  );
+  const customer = p.customer ?? fallbackCustomer;
   const { totals, cart, money } = p;
   const { itemDiscount, bundleDiscount, displaySubtotal } = cartDisplayTotals(
     cart,
@@ -93,8 +98,13 @@ export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
   // The three tab totals depend only on the carts and the shop money settings, not on
   // the search box or the cart's own line rendering.
   const tabTotals = useMemo(
-    () => CART_IDS.map((id) => cartTotals(p.carts[id], p.money).total),
-    [p.carts, p.money],
+    () =>
+      CART_IDS.map((id) =>
+        id === p.active && p.totals !== undefined
+          ? p.totals.total
+          : cartTotals(p.carts[id], p.money).total,
+      ),
+    [p.carts, p.money, p.active, p.totals],
   );
   // The cart keeps newest first in memory, so only the "bottom" preference reverses.
   const displayLines = cart.lines.map((line, index) => ({ line, index }));

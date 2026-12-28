@@ -40,11 +40,13 @@ import { getDb } from '../data/db.ts';
 import {
   type PrinterKv,
   printerKind,
+  savedCommercialLines,
+} from '../data/printerConfig.ts';
+import {
+  queueRefundPrint,
   queueSalePrint,
   salePrintState,
-  savedCommercialLines,
-} from '../data/receipt.ts';
-import { queueRefundPrint } from '../data/refundReceipt.ts';
+} from '../data/printJobs.ts';
 import { ReissueNotAllowedError, startReissue } from '../data/sale.ts';
 import { type BillDetail as Bill, billDetail } from '../data/salesHistory.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';

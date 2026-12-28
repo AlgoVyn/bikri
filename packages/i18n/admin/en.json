@@ -352,6 +352,8 @@
     "request_approved_existing": "This request is already approved. Issue a new owner registration code from the shop page if needed.",
     "request_rejected": "Request rejected.",
     "request_reopened": "Request reopened.",
-    "request_invite_not_sent": "The shop was created, but the invite email could not be sent. Copy the registration link below and send it to the owner."
+    "request_invite_not_sent": "The shop was created, but the invite email could not be sent. Copy the registration link below and send it to the owner.",
+    "restore_validating": "Validating the export… {{done}} / {{total}}",
+    "restore_validating_start": "Validating the export…"
   }
 }

@@ -47,6 +47,19 @@ export function backoffDelay(failures: number): number {
   );
 }
 
+/** Spread poll retries across ±25% so tills do not stampede after an outage/midnight reset. */
+export function jitterDelay(ms: number, random = Math.random): number {
+  return Math.max(0, Math.round(ms * (0.75 + random() * 0.5)));
+}
+
+/**
+ * Explicit server waits (`Retry-After`, quota reset, backoff) may only be lengthened:
+ * waking 25% early defeats a rate-limit window or quota reset.
+ */
+export function retryJitterDelay(ms: number, random = Math.random): number {
+  return Math.max(0, Math.round(ms * (1 + random() * 0.25)));
+}
+
 type RunKind = 'first' | 'full' | 'push' | 'pull';
 
 /** `full` subsumes `push`/`pull`, `push` subsumes `pull`; `first` behaves like `full`. */
@@ -211,10 +224,12 @@ export class SyncEngine {
         this.emptyPolls,
         document.visibilityState === 'hidden',
       );
+    const delayMs =
+      delay !== undefined ? retryJitterDelay(poll) : jitterDelay(poll);
     this.timer = setTimeout(() => {
       if (this.shareHidden()) void this.scheduleNext();
       else void this.run('full');
-    }, poll);
+    }, delayMs);
   }
 
   run(
@@ -300,6 +315,8 @@ export class SyncEngine {
       let pushedOps = 0;
       let uploaded = 0;
       let pulledRows = 0;
+      let pushHasMore = false;
+      let pullHasMore = false;
       if (kind === 'first') serverTime = (await refreshMe(this.db)).server_time;
       if (kind !== 'pull') {
         if (
@@ -315,6 +332,8 @@ export class SyncEngine {
             const pushed = await pushAll(this.db);
             this.readOnlyRejection = null;
             pushedOps = pushed.sent;
+            pushHasMore =
+              pushed.hasMore && pushed.applied + pushed.rejected > 0;
             serverTime = pushed.serverTime ?? serverTime;
           } catch (error) {
             if (
@@ -355,8 +374,9 @@ export class SyncEngine {
           },
         );
         pulledRows = received;
+        pullHasMore = pulled.hasMore && received > 0;
         this.emptyPolls = received > 0 ? 0 : this.emptyPolls + 1;
-        serverTime = pulled ?? serverTime;
+        serverTime = pulled.serverTime ?? serverTime;
       }
       const readOnly = await isReadOnly(this.db);
       if (!readOnly) this.readOnlyRejection = null;
@@ -405,6 +425,11 @@ export class SyncEngine {
         quotaUntil: null,
         ...sync,
       });
+      // Large backlogs stay bounded per cycle; queue the next chunk immediately
+      // instead of making the till wait a full 60–300 s poll interval.
+      if (pushHasMore)
+        this.queued = mergeRun(this.queued, kind === 'push' ? 'push' : 'full');
+      if (pullHasMore) this.queued = mergeRun(this.queued, 'pull');
       // A write-debounced push must not restart the poll timer: a till that sells
       // more often than the poll interval would otherwise push forever and never
       // pull the other tills' sales, refunds and stock (D-231).

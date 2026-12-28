@@ -20,6 +20,7 @@ import {
   mergeRun,
   nextPollDelay,
   notifyLocalWrite,
+  retryJitterDelay,
   SyncEngine,
   syncNow,
 } from './engine.ts';
@@ -27,6 +28,7 @@ import { FakeServer } from './fakeServer.ts';
 import { uploadQueued } from './files.ts';
 import { refreshMe } from './me.ts';
 import {
+  expandPullTables,
   fixInvoiceSeq,
   pullAll,
   reconcileRecoveredMasterFields,
@@ -34,6 +36,7 @@ import {
   restoreRecovery,
   runSnapshot,
 } from './pull.ts';
+import { onPullTables } from './pullEvents.ts';
 import {
   discardFailed,
   MAX_BATCH_OPS,
@@ -847,8 +850,35 @@ describe('push (03 §3, §4.1)', () => {
         },
       };
     };
-    await pullAll(db);
+    const notified: Array<ReadonlySet<string> | null> = [];
+    const stop = onPullTables((tables) => notified.push(tables));
+    try {
+      await pullAll(db);
+    } finally {
+      stop();
+    }
     expect(await getRuntimeKv(db, 'last_pull_at', null)).toBeNull();
+    expect(notified).toHaveLength(1);
+    expect(notified[0]?.has('products')).toBe(true);
+  });
+
+  it('maps pulled tables to derived stores, conflicts and completion refresh', () => {
+    expect(
+      [
+        ...expandPullTables(
+          new Set(['stock_movements', 'ledger_entries', 'products']),
+          true,
+        ),
+      ].sort(),
+    ).toEqual([
+      'kv',
+      'ledger_entries',
+      'party_balances',
+      'products',
+      'stock_levels',
+      'stock_movements',
+      'sync_conflicts',
+    ]);
   });
 
   it('serialises a push through navigator.locks when the browser provides it', async () => {
@@ -1824,7 +1854,7 @@ describe('pull (03 §4.2)', () => {
     await expect(pullAll(db, (d) => seen.push(d))).rejects.toBeInstanceOf(
       SyncHttpError,
     );
-    expect(await getKv(db, 'snapshot_state', null)).toMatchObject({
+    expect(await getRuntimeKv(db, 'snapshot_state', null)).toMatchObject({
       index: 0,
       after: 'p0499',
     });
@@ -1833,7 +1863,7 @@ describe('pull (03 §4.2)', () => {
     expect(await db.products.count()).toBe(1200);
     expect((await db.products.get('p0001'))?.name_en).toBe('Latest');
     expect((await db.stock_levels.get('p0001'))?.on_hand_milli).toBe(3000);
-    expect(await getKv(db, 'snapshot_state', null)).toBeNull();
+    expect(await getRuntimeKv(db, 'snapshot_state', null)).toBeNull();
     expect(await getKv(db, 'pull_cursor', 0)).toBe(60);
     expect(seen.at(-1)).toBe(1201);
   });
@@ -1906,7 +1936,7 @@ describe('pull (03 §4.2)', () => {
     expect(await db.sale_voids.get('local-void')).toBeUndefined();
     expect(await db.payments.get('local-reversal')).toBeUndefined();
     expect(await db.outbox.count()).toBe(0);
-    expect(await getKv(db, 'snapshot_state', null)).toBeNull();
+    expect(await getRuntimeKv(db, 'snapshot_state', null)).toBeNull();
     expect(await getKv(db, 'pull_cursor', 0)).toBe(70);
   });
 
@@ -2094,6 +2124,61 @@ describe('pull (03 §4.2)', () => {
     expect(failed).toHaveLength(1);
     expect(failed[0]?.status).toBe('failed');
     expect(failed[0]?.recovery).not.toBe(true);
+  });
+
+  it('keeps pending siblings of a partially failed transaction during restore recovery', async () => {
+    const db = await enrolled('restore-failed-sibling');
+    await setKv(db, 'restore_epoch', '1');
+    const txId = newId();
+    const sale = {
+      id: 's-failed-parent',
+      device_id: 'dev-1',
+      invoice_seq: 5,
+      invoice_no: 'A-A-5',
+      created_at: NOW + 1000,
+    };
+    const line = {
+      id: 'l-failed-sibling',
+      sale_id: 's-failed-parent',
+      created_at: NOW + 1000,
+    };
+    await db.sales.add(sale);
+    await db.sale_lines.add(line);
+    await db.outbox.bulkAdd([
+      {
+        op_id: newId(),
+        tx_id: txId,
+        tbl: 'sales',
+        kind: 'insert',
+        row_id: sale.id,
+        row: sale,
+        status: 'failed',
+        last_error: 'CONSTRAINT_FAILED',
+        attempts: 1,
+        created_at: NOW + 1000,
+      },
+      {
+        op_id: newId(),
+        tx_id: txId,
+        tbl: 'sale_lines',
+        kind: 'insert',
+        row_id: line.id,
+        row: line,
+        status: 'pending',
+        attempts: 0,
+        created_at: NOW + 1000,
+      },
+    ]);
+    server.restoreEpoch = '99';
+    server.restorePointAt = NOW + 1;
+    server.tables = { sales: [] };
+    await pullAll(db);
+    expect(await db.sale_lines.get(line.id)).toMatchObject(line);
+    const queued = (await db.outbox.toArray()).filter(
+      (entry) => entry.row_id === line.id,
+    );
+    expect(queued).toHaveLength(1);
+    expect(queued[0]?.recovery).not.toBe(true);
   });
 
   it('groups restore recovery by document and keeps the snapshot state', async () => {
@@ -2346,7 +2431,7 @@ describe('pull (03 §4.2)', () => {
       perTx.set(op.tx_id, (perTx.get(op.tx_id) ?? 0) + 1);
     expect(Math.max(...perTx.values())).toBeLessThanOrEqual(200);
     expect(await getKv(db, 'restore_epoch', null)).toBe('epoch-2');
-    expect(await getKv(db, 'snapshot_state', null)).toBeNull();
+    expect(await getRuntimeKv(db, 'snapshot_state', null)).toBeNull();
     // Recovery replays the rows it queued so the till is usable before the next push.
     expect(await db.sales.count()).toBe(1);
     expect(await db.sale_voids.count()).toBe(1);
@@ -3267,6 +3352,49 @@ describe('pull (03 §4.2)', () => {
     expect(await db.categories.get('c-failed')).toBeUndefined();
   });
 
+  it('restores refund line local date/product/bundle columns on replay', async () => {
+    const db = await readyDb('replay-refund-local');
+    await db.refunds.add({
+      id: 'r1',
+      sale_id: 's1',
+      business_date: '2026-10-27',
+      created_at: NOW,
+    } as never);
+    await db.sale_lines.add({
+      id: 'sl1',
+      sale_id: 's1',
+      product_id: 'p1',
+      bundle_id: 'b1',
+      business_date: '2026-10-27',
+      created_at: NOW,
+    } as never);
+    await db.outbox.add({
+      op_id: newId(),
+      tx_id: newId(),
+      tbl: 'refund_lines',
+      kind: 'insert',
+      row_id: 'rl1',
+      row: {
+        id: 'rl1',
+        refund_id: 'r1',
+        sale_line_id: 'sl1',
+        qty_milli: 1000,
+        amount: 500,
+        restock: 1,
+        created_at: NOW,
+      },
+      created_at: NOW,
+      status: 'pending',
+      attempts: 0,
+    } as never);
+    await replayOutboxLocally(db);
+    expect(await db.refund_lines.get('rl1')).toMatchObject({
+      business_date: '2026-10-27',
+      product_id: 'p1',
+      bundle_id: 'b1',
+    });
+  });
+
   it('recomputes sales.status for replayed refunds and voids (POS-H2)', async () => {
     const db = await readyDb('replay-status');
     await db.sales.bulkAdd([
@@ -3424,6 +3552,8 @@ describe('status, me and engine (03 §6–7)', () => {
     const db = await enrolled('eng');
     expect(backoffDelay(1)).toBe(5_000);
     expect(backoffDelay(9)).toBe(300_000);
+    expect(retryJitterDelay(1_000, () => 0)).toBe(1_000);
+    expect(retryJitterDelay(1_000, () => 1)).toBe(1_250);
     expect(nextPollDelay(60_000, 0, false)).toBe(60_000);
     expect(nextPollDelay(60_000, 1, false)).toBe(120_000);
     expect(nextPollDelay(60_000, 2, false)).toBe(240_000);
@@ -4106,5 +4236,47 @@ describe('restore recovery generated corrections (R03)', () => {
     const queued = await db.outbox.toArray();
     expect(queued.filter((e) => e.row_id === 'fix-generated')).toHaveLength(0);
     expect(queued.filter((e) => e.row_id === 'fix-manual')).toHaveLength(1);
+  });
+
+  it('stops cleanly when pull returns has_more with rows but a stuck cursor', async () => {
+    const db = await enrolled('stuck-cursor');
+    await setKv(db, 'pull_cursor', 10);
+    const calls: number[] = [];
+    server.override = ({ path, query }) => {
+      if (path !== '/sync/pull') return undefined;
+      const since = Number(query.get('since') ?? 0);
+      calls.push(since);
+      return {
+        status: 200,
+        json: {
+          changes: [
+            {
+              seq: 10,
+              tbl: 'categories',
+              row_id: 'cat-stuck',
+              op: 'upsert',
+              row: {
+                id: 'cat-stuck',
+                name_en: 'Stuck',
+                name_ur: '',
+                parent_id: null,
+                sort_order: 0,
+                created_at: NOW,
+                updated_at: NOW,
+                deleted_at: null,
+                rev: 1,
+                updated_by: null,
+              },
+            },
+          ],
+          next_since: since,
+          has_more: true,
+          server_time: NOW,
+        },
+      };
+    };
+    const result = await pullAll(db);
+    expect(calls).toEqual([10]);
+    expect(result.hasMore).toBe(false);
   });
 });

@@ -2,6 +2,7 @@ import {
   type CartResult,
   can as canDo,
   cashChips,
+  creditLimitCheck,
   newId,
   normaliseNumericText,
 } from '@bikri/core';
@@ -45,7 +46,7 @@ import {
   hasConfiguredPrinter,
   type PrinterKv,
   printerKind,
-} from '../data/receipt.ts';
+} from '../data/printerConfig.ts';
 import {
   completeSale,
   mergeRows,
@@ -54,7 +55,7 @@ import {
   type PayRow,
   SaleInvalidError,
   settle,
-  udhaarCheck,
+  type UdhaarCheckResult,
   WALLET_PROVIDERS,
 } from '../data/sale.ts';
 import { ReadOnlyError } from '../data/write.ts';
@@ -109,6 +110,8 @@ export function PayDialog({
   requestOverride,
   onScan,
   onOpenBill,
+  customer,
+  timeZone,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -123,6 +126,9 @@ export function PayDialog({
   /** A barcode scanned on Sale complete starts the next sale (screens/07 AC 1). */
   onScan: (code: string) => void;
   onOpenBill: (saleId: string) => void;
+  /** Shared customer live query from SellPage/CartPanel (H8). */
+  customer?: ReturnType<typeof useCustomer>;
+  timeZone?: string;
 }) {
   const { t } = useTranslation();
   const [done, setDone] = useState<Done | null>(null);
@@ -152,6 +158,8 @@ export function PayDialog({
           money={money}
           requestOverride={requestOverride}
           onSaved={setDone}
+          customer={customer}
+          timeZone={timeZone}
         />
       ) : null}
     </Modal>
@@ -165,6 +173,8 @@ function PayStep({
   money,
   requestOverride,
   onSaved,
+  customer: providedCustomer,
+  timeZone,
 }: {
   cartId: CartId;
   cart: Cart;
@@ -175,6 +185,8 @@ function PayStep({
     onApproved: (by: string) => void,
   ) => void;
   onSaved: (done: Done) => void;
+  customer?: ReturnType<typeof useCustomer>;
+  timeZone?: string;
 }) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
@@ -200,10 +212,13 @@ function PayStep({
     { method: 'cash', amount: total },
   ]);
   const [activeRow, setActiveRow] = useState(0);
+  const lastTotalRef = useRef(total);
   // A product added from Price Check (or another tab) changes the bill under an open
   // pay screen. Rebuild the payment rows from the new total instead of submitting a
-  // stale amount.
+  // stale amount, skipping the mount pass that already matches the initial state (H8).
   useEffect(() => {
+    if (lastTotalRef.current === total) return;
+    lastTotalRef.current = total;
     setRows([{ method: 'cash', amount: total }]);
     setActiveRow(0);
   }, [total]);
@@ -228,16 +243,34 @@ function PayStep({
           : hasConfiguredPrinter(printer)
             ? printer?.auto_print !== false
             : false));
-  const customer = useCustomer(cart.customer_id);
+  const fallbackCustomer = useCustomer(
+    providedCustomer === undefined ? cart.customer_id : null,
+  );
+  const customer = providedCustomer ?? fallbackCustomer;
   const merged = mergeRows(rows);
   const s = settle(total, merged);
-  const credit = useLiveQuery(
-    async () =>
-      cart.customer_id && s.udhaar > 0
-        ? udhaarCheck(getDb(), cart.customer_id, s.udhaar)
-        : null,
-    [cart.customer_id, s.udhaar],
-  );
+  // Compute credit from the shared customer live query instead of opening a second
+  // customers/party_balances live query (H8).
+  const credit: UdhaarCheckResult | null =
+    customer && cart.customer_id && s.udhaar > 0
+      ? (() => {
+          const limit =
+            customer.customer.credit_limit === null ||
+            customer.customer.credit_limit === undefined
+              ? null
+              : Number(customer.customer.credit_limit);
+          return {
+            balance: customer.balance,
+            limit,
+            ...creditLimitCheck(
+              customer.balance,
+              s.udhaar,
+              limit,
+              Number(customer.customer.hard_limit ?? 0) === 1,
+            ),
+          };
+        })()
+      : null;
   const hardBlocked =
     Boolean(credit?.hard_blocked) &&
     !overrideMatches(cart, 'udhaar.hard_limit', { udhaar: s.udhaar });
@@ -282,7 +315,8 @@ function PayStep({
     try {
       const db = getDb();
       const ctx = await ledgerContext(db, staff?.id ?? '');
-      const { sale } = await completeSale(
+      if (timeZone !== undefined) ctx.timeZone = timeZone;
+      const { sale, customerBalanceAfter } = await completeSale(
         db,
         {
           saleId,
@@ -303,17 +337,13 @@ function PayStep({
         merged.some((row) => row.method === 'cash' && row.amount > 0)
       )
         void kickDrawerForCash(db);
-      const after = cart.customer_id
-        ? ((await db.party_balances.get(['customer', cart.customer_id]))
-            ?.balance ?? 0)
-        : 0;
       onSaved({
         sale,
         customerName: customer ? String(customer.customer.name) : '',
         customerPhone: customer?.customer.phone
           ? String(customer.customer.phone)
           : null,
-        balance: after,
+        balance: customerBalanceAfter ?? 0,
         print: printOn,
       });
     } catch (err) {
@@ -676,7 +706,7 @@ function MethodPanel({
   due: number;
   onChange: (patch: Partial<PayRow>) => void;
   customer: ReturnType<typeof useCustomer>;
-  credit: Awaited<ReturnType<typeof udhaarCheck>> | null;
+  credit: UdhaarCheckResult | null;
   hardBlocked: boolean;
   onPickCustomer: () => void;
   onOverride: () => void;

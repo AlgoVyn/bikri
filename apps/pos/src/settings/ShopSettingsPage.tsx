@@ -21,7 +21,8 @@ import { getDb } from '../data/db.ts';
 import { getKv } from '../data/kv.ts';
 import { defaultBranch } from '../data/localTenant.ts';
 import { shopLogoBitmap } from '../data/logoBitmap.ts';
-import { type PrinterKv, receiptPaper } from '../data/receipt.ts';
+import type { PrinterKv } from '../data/printerConfig.ts';
+import { receiptPaper } from '../data/printerConfig.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 import {
   type BranchSettings,
@@ -234,13 +235,20 @@ function ShopForm() {
       setLogoUrl(cachedLogoPreview.current.previewUrl);
       return;
     }
-    try {
-      const previewUrl = logoPreviewUrl(logoBitmap);
-      cachedLogoPreview.current = { bitmap: logoBitmap, previewUrl };
-      setLogoUrl(previewUrl);
-    } catch {
-      setLogoUrl(null);
-    }
+    let alive = true;
+    void (async () => {
+      try {
+        const previewUrl = await logoPreviewUrl(logoBitmap);
+        if (!alive) return;
+        cachedLogoPreview.current = { bitmap: logoBitmap, previewUrl };
+        setLogoUrl(previewUrl);
+      } catch {
+        if (alive) setLogoUrl(null);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
   }, [logoBitmap]);
 
   const preview = useMemo(

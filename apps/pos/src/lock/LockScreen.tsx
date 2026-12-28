@@ -9,20 +9,17 @@ import { LanguageSelect } from '../components/LanguageSelect.tsx';
 import { getDb } from '../data/db.ts';
 import { getKv } from '../data/kv.ts';
 import {
-  lockedUntil,
   lockProfiles,
   SUPPORT_PROFILE_ID,
   tryUnlock,
 } from '../data/pinLock.ts';
+import { useShopRow } from '../data/shop.tsx';
+import { useShopName } from '../data/shopName.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { formatTimestamp } from '../lib/date.ts';
 import { Banners } from '../shell/Banners.tsx';
-import {
-  applyDevicePrefs,
-  loadDevicePrefs,
-  setKeypadLayout,
-} from '../shell/devicePrefs.ts';
-import { useShopName } from '../shell/TopBarParts.tsx';
+import { useDevicePrefs } from '../shell/DevicePrefsContext.tsx';
+import { applyDevicePrefs, setKeypadLayout } from '../shell/devicePrefs.ts';
 import { prewarmSellCatalogue } from '../state/catalogue.ts';
 import { useSession } from '../state/session.ts';
 import {
@@ -43,41 +40,52 @@ export function LockScreen() {
   const { t, i18n } = useTranslation();
   const timeZone = useShopTimeZone();
 
+  const db = getDb();
+  const prefs = useDevicePrefs();
+  const { loaded: shopLoaded, shop } = useShopRow();
+  const costMethod = String(shop?.cost_method) === 'last' ? 'last' : 'avg';
   // The lock screen sits outside AppShell, so apply the device's chosen theme here too.
   useEffect(() => {
-    let alive = true;
-    void loadDevicePrefs(getDb())
-      .then((prefs) => {
-        if (alive) applyDevicePrefs(prefs, i18n.language);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [i18n.language]);
-  const db = getDb();
+    if (prefs) applyDevicePrefs(prefs, i18n.language);
+  }, [prefs, i18n.language]);
   // Hide the Sell catalogue's IndexedDB read and chunk load behind PIN entry. The
   // prewarmed rows are only a first render; the live queries still own freshness.
   useEffect(() => {
-    void (async () => {
-      const shop = await db.shop.get('shop');
-      await prewarmSellCatalogue(
-        db,
-        String(shop?.cost_method) === 'last' ? 'last' : 'avg',
-      );
-    })().catch(() => undefined);
-    void import('../sell/SellPage.tsx').catch(() => undefined);
-  }, [db]);
+    if (shopLoaded) {
+      void prewarmSellCatalogue(db, costMethod).catch(() => undefined);
+    }
+    const loadSell = () => {
+      void import('../sell/SellPage.tsx').catch(() => undefined);
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(loadSell, { timeout: 2_000 });
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(loadSell, 500);
+    return () => window.clearTimeout(timer);
+  }, [db, shopLoaded, costMethod]);
   const unlock = useSession((s) => s.unlock);
   const shopName = useShopName();
-  const data = useLiveQuery(
-    async () => ({
-      profiles: await lockProfiles(db),
-      support: (await getKv<string>(db, 'device_kind', 'till')) === 'support',
-    }),
-    [db],
-  );
-  const prefs = useLiveQuery(() => loadDevicePrefs(db), [db]);
+  const data = useLiveQuery(async () => {
+    // One read of each table/key for the whole profile list (M2): `pin_failures`
+    // was previously read sequentially once per profile.
+    const [profiles, deviceKind, failures] = await Promise.all([
+      lockProfiles(db),
+      getKv<string>(db, 'device_kind', 'till'),
+      getKv<Record<string, { until?: number }>>(db, 'pin_failures', {}),
+    ]);
+    const locked: Record<string, number> = {};
+    const now = Date.now();
+    for (const profile of profiles) {
+      const until = Number(failures[String(profile.id)]?.until ?? 0);
+      if (until > now) locked[String(profile.id)] = until;
+    }
+    return {
+      profiles,
+      support: deviceKind === 'support',
+      locked,
+    };
+  }, [db]);
   const [chosen, setChosen] = useState<MasterRow | null>(null);
   const [pin, setPin] = useState('');
   const [message, setMessage] = useState<string | null>(null);
@@ -107,18 +115,13 @@ export function LockScreen() {
   }, [countingDown]);
 
   useEffect(() => {
-    if (!data) return;
-    void (async () => {
-      const out: Record<string, number> = {};
-      for (const p of data.profiles) {
-        const until = await lockedUntil(db, String(p.id));
-        if (until) out[String(p.id)] = until;
-      }
-      setLocks(out);
-    })();
-    if (!chosen && data.profiles.length === 1 && !data.support)
-      setChosen(data.profiles[0] ?? null);
-  }, [data, db, chosen]);
+    if (data) setLocks(data.locked);
+  }, [data]);
+  useEffect(() => {
+    if (!data || data.support || data.profiles.length !== 1) return;
+    const only = data.profiles[0];
+    if (only) setChosen((current) => current ?? only);
+  }, [data]);
 
   const submit = useCallback(
     async (value: string) => {

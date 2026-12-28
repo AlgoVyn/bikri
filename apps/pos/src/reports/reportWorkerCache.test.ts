@@ -43,11 +43,23 @@ async function voidedShop(prefix: string) {
   return { db, voided: Number(sale.total) };
 }
 
+function versions(value = 1): ReportWorkerRequest['versions'] {
+  return {
+    sales: value,
+    stock: value,
+    udhaar: value,
+    dayClose: value,
+    expense: value,
+    meta: value,
+  };
+}
+
 function request(
   id: number,
   tenantId: string,
   options: ReportWorkerRequest['options'],
   version = 1,
+  overrides: Partial<ReportWorkerRequest['versions']> = {},
 ): ReportWorkerRequest {
   return {
     kind: 'report',
@@ -60,7 +72,7 @@ function request(
       timeZone: TZ,
       ...options,
     },
-    version,
+    versions: { ...versions(version), ...overrides },
   };
 }
 
@@ -69,8 +81,9 @@ async function send(
   id: number,
   options: ReportWorkerRequest['options'],
   version = 1,
+  overrides: Partial<ReportWorkerRequest['versions']> = {},
 ): Promise<ReportBundle> {
-  const message = request(id, tenantId, options, version);
+  const message = request(id, tenantId, options, version, overrides);
   return new Promise<ReportBundle>((resolve, reject) => {
     enqueueReport(message, (response: ReportWorkerResponse) => {
       if (response.id !== id) return;
@@ -129,6 +142,37 @@ describe('real report worker section cache', () => {
 
     const advanced = await send(tenant, id++, { detail: ['staff'] }, 2);
     expect(staffRow(advanced)).toMatchObject({ voids: 1, voided });
+  });
+
+  it('invalidates only the domain sections a version bump touches', async () => {
+    const tenant = 'worker-domain-scoped';
+    const { db } = await voidedShop(tenant);
+    const saleLineReads = vi.spyOn(db.sale_lines, 'where');
+    const categoryReads = vi.spyOn(db.categories, 'toArray');
+    const summary = await send(tenant, 1, { summaryOnly: true });
+    const linesAfterSummary = saleLineReads.mock.calls.length;
+    expect(linesAfterSummary).toBeGreaterThan(0);
+
+    const products = await send(tenant, 2, { detail: ['products'] });
+    expect(products.products.rows.length).toBeGreaterThan(0);
+    expect(saleLineReads.mock.calls.length).toBe(linesAfterSummary);
+    const categoryReadsBefore = categoryReads.mock.calls.length;
+    expect(categoryReadsBefore).toBeGreaterThan(0);
+
+    // A stock-only version bump recomputes Products, while Summary and the sale
+    // aggregate cache remain valid (no new sale_lines read).
+    await send(tenant, 3, { detail: ['products'] }, 1, { stock: 2 });
+    expect(categoryReads.mock.calls.length).toBeGreaterThan(
+      categoryReadsBefore,
+    );
+    const linesAfterStock = saleLineReads.mock.calls.length;
+    expect(linesAfterStock).toBe(linesAfterSummary);
+
+    const summaryAgain = await send(tenant, 4, { summaryOnly: true }, 1, {
+      stock: 2,
+    });
+    expect(summaryAgain).toEqual(summary);
+    expect(saleLineReads.mock.calls.length).toBe(linesAfterStock);
   });
 
   it('keeps void counts stable when Products and Staff are requested first', async () => {

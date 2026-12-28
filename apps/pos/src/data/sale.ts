@@ -1,4 +1,5 @@
 import {
+  addDays,
   businessDate,
   type CartResult,
   can,
@@ -13,10 +14,10 @@ import type {
   CartLine,
   DexieTableName,
   MasterRow,
+  PartyBalance,
   SyncedRow,
 } from '@bikri/db';
-import { recordSoldSale } from '../state/catalogue.ts';
-import { addDays, BACKDATE_REASON_MAX, isBusinessDate } from './backdate.ts';
+import { recordSoldSale, recordVoidSold } from '../state/catalogue.ts';
 import {
   bundleBasePriceOf,
   bundleDiscountTotal,
@@ -33,11 +34,13 @@ import {
   unitCostOf,
   updateBundleQty,
 } from './cart.ts';
+import { isBusinessDate } from './dates.ts';
 import { deviceInfo } from './localTenant.ts';
 import { queuePrintJob } from './printJobs.ts';
 import type { LedgerContext } from './products.ts';
+import { BACKDATE_REASON_MAX } from './saleShared.ts';
 import { shopTimeZoneValue } from './shopTimeZone.ts';
-import { computeVoid, writeVoidRows } from './voids.ts';
+import { computeVoid, writeVoidRows } from './voidWrite.ts';
 import { WRITE_SCOPE_BASE, writeAction } from './write.ts';
 
 export type PayMethod = 'cash' | 'bank_wallet' | 'card' | 'udhaar';
@@ -149,7 +152,12 @@ export type SaleInput = {
   quoteId?: string | null;
 };
 
-export type SaleResult = { sale: SyncedRow; created: boolean };
+export type SaleResult = {
+  sale: SyncedRow;
+  created: boolean;
+  /** Customer balance after the sale (udhaar sales; H8). */
+  customerBalanceAfter?: number;
+};
 
 /** A cart line or bundle group priced below today's catalogue (POS-H2). */
 export type CataloguePriceOverrun = { key: string; price: number };
@@ -218,17 +226,52 @@ export async function completeSale(
 ): Promise<SaleResult> {
   const { cart, money } = input;
   if (cart.lines.length === 0) throw new SaleInvalidError('empty cart');
-  let totals: CartResult = cartTotals(cart, money);
+  const reissue = cart.reissue ?? null;
+  const backdate = cart.backdate ?? null;
+  if (backdate && reissue) throw new SaleInvalidError('backdate reissue');
+  const customerId = cart.customer_id ?? null;
   const productIds = [
     ...new Set(
       cart.lines
-        .map((l) => l.product_id)
-        .filter((id): id is string => id !== null),
+        .flatMap((line) => [line.product_id, line.bundle_id])
+        .filter((id): id is string => typeof id === 'string' && id !== ''),
     ),
   ];
+  const staffIds = [
+    ...new Set(backdate ? [ctx.staff_id, backdate.staff_id] : [ctx.staff_id]),
+  ];
+  // Start every independent read before the pricing work so they resolve in one
+  // IndexedDB wait together instead of 6-7 sequential awaits (H8).
+  const productsPromise = db.products.bulkGet(productIds);
+  const customerPromise =
+    customerId !== null
+      ? db.customers.get(customerId)
+      : Promise.resolve(undefined);
+  const shopPromise =
+    ctx.timeZone === undefined
+      ? db.shop.get('shop')
+      : Promise.resolve(undefined);
+  const devicePromise = ctx.device ?? deviceInfo(db);
+  const branchPromise = ctx.branch ?? db.branches.get(ctx.branch_id);
+  const staffPromise = db.staff.bulkGet(staffIds);
+  const replacedLinesPromise = reissue
+    ? db.sale_lines.where('sale_id').equals(reissue.sale_id).toArray()
+    : Promise.resolve([]);
+  // Early validation below can throw before the combined Promise.all awaits these;
+  // mark any rejection handled so it cannot become an unhandled rejection.
+  for (const early of [
+    productsPromise,
+    customerPromise,
+    shopPromise,
+    devicePromise,
+    branchPromise,
+    staffPromise,
+    replacedLinesPromise,
+  ])
+    void Promise.resolve(early).catch(() => undefined);
+
   const products = new Map<string, MasterRow>();
-  for (const p of await db.products.bulkGet(productIds))
-    if (p) products.set(p.id, p);
+  for (const p of await productsPromise) if (p) products.set(p.id, p);
   // Costs may have changed since the line was added (e.g. a delivery synced from another
   // till). Re-price the cart now (bundles included) so the below-cost decision, the
   // component split and the payment settle against the same totals the server checks.
@@ -250,7 +293,7 @@ export async function completeSale(
       money.cost_method,
     );
   }
-  totals = cartTotals(
+  const totals: CartResult = cartTotals(
     {
       ...pricedCart,
       lines: pricedCart.lines.map((line) => {
@@ -267,27 +310,50 @@ export async function completeSale(
   const rows = mergeRows(input.rows);
   const s = settle(totals.total, rows);
   if (!s.valid) throw new SaleInvalidError('payments do not cover the total');
-  const customerId = cart.customer_id ?? null;
-  if (customerId) {
-    const customer = await db.customers.get(customerId);
-    if (!customer || customer.deleted_at) {
-      // A customer soft-deleted from another till is a constraint failure on D1
-      // (partyUsableAt); reject before writing a paid sale that cannot sync.
-      throw new SaleInvalidError('customer deleted');
-    }
+  const balancePromise =
+    s.udhaar > 0 && customerId !== null
+      ? db.party_balances.get(['customer', customerId])
+      : Promise.resolve(undefined);
+  const [
+    customerRow,
+    shop,
+    device,
+    branch,
+    staffRows,
+    replacedLines,
+    balanceRow,
+  ] = await Promise.all([
+    customerPromise,
+    shopPromise,
+    devicePromise,
+    branchPromise,
+    staffPromise,
+    replacedLinesPromise,
+    balancePromise,
+  ]);
+  if (customerId !== null && (!customerRow || customerRow.deleted_at)) {
+    // A customer soft-deleted from another till is a constraint failure on D1
+    // (partyUsableAt); reject before writing a paid sale that cannot sync.
+    throw new SaleInvalidError('customer deleted');
   }
-  if (s.udhaar > 0 && !customerId)
+  if (s.udhaar > 0 && customerId === null)
     throw new SaleInvalidError('udhaar needs a customer');
   if (s.udhaar > 0) {
-    const credit = await udhaarCheck(db, customerId as string, s.udhaar);
+    const credit = creditLimitCheck(
+      Number(balanceRow?.balance ?? 0),
+      s.udhaar,
+      customerRow?.credit_limit === null ||
+        customerRow?.credit_limit === undefined
+        ? null
+        : Number(customerRow.credit_limit),
+      Number(customerRow?.hard_limit ?? 0) === 1,
+    );
     if (
       credit.hard_blocked &&
       !overrideMatches(cart, 'udhaar.hard_limit', { udhaar: s.udhaar })
     )
       throw new SaleInvalidError('hard limit');
   }
-  const device = ctx.device ?? (await deviceInfo(db));
-  const branch = ctx.branch ?? (await db.branches.get(ctx.branch_id));
   if (
     !device ||
     !branch ||
@@ -295,16 +361,16 @@ export async function completeSale(
     branch.id !== ctx.branch_id
   )
     throw new SaleInvalidError('device not set up');
-  const shop = await db.shop.get('shop');
   const timeZone = ctx.timeZone ?? shopTimeZoneValue(shop);
-  const reissue = cart.reissue ?? null;
-  const backdate = cart.backdate ?? null;
-  if (backdate && reissue) throw new SaleInvalidError('backdate reissue');
   const today = businessDate(now, timeZone);
   let date = today;
   let sellerId = ctx.staff_id;
+  const staffById = new Map<string, MasterRow | undefined>();
+  staffIds.forEach((id, index) => {
+    staffById.set(id, staffRows[index]);
+  });
   if (backdate) {
-    const actor = await db.staff.get(ctx.staff_id);
+    const actor = staffById.get(ctx.staff_id);
     if (
       actor?.active !== 1 ||
       actor.deleted_at ||
@@ -322,7 +388,7 @@ export async function completeSale(
     const reason = backdate.reason.trim();
     if (reason.length === 0 || reason.length > BACKDATE_REASON_MAX)
       throw new SaleInvalidError('backdate reason');
-    const attributed = await db.staff.get(backdate.staff_id);
+    const attributed = staffById.get(backdate.staff_id);
     if (attributed?.active !== 1 || attributed.deleted_at)
       throw new SaleInvalidError('backdate staff');
     date = backdate.business_date;
@@ -340,7 +406,7 @@ export async function completeSale(
   };
   const manualDiscount = manualDiscountBp(pricedCart, totals);
 
-  const seller = await db.staff.get(sellerId);
+  const seller = staffById.get(sellerId);
   const sellerPerm = (permission: Parameters<typeof can>[2]) =>
     Boolean(
       seller &&
@@ -353,7 +419,7 @@ export async function completeSale(
   const sellerLimit = backdate
     ? Number(seller?.max_discount_bp ?? input.maxDiscountBp)
     : input.maxDiscountBp;
-  const recorder = backdate ? await db.staff.get(ctx.staff_id) : undefined;
+  const recorder = backdate ? staffById.get(ctx.staff_id) : undefined;
   const recorderCanEdit = Boolean(
     recorder &&
       can(
@@ -371,18 +437,8 @@ export async function completeSale(
   // never price-checks a bundle component line (SYNC-M5). A stale approval for it is
   // not audited.
   const unapprovedBundleGroups = new Set<string>();
-  const bundleProducts = new Map<string, MasterRow>();
-  const bundleIds = [
-    ...new Set(
-      cart.lines
-        .filter((line) => line.bundle_id && line.bundle_group)
-        .map((line) => String(line.bundle_id)),
-    ),
-  ];
-  for (const p of await db.products.bulkGet(bundleIds))
-    if (p) bundleProducts.set(p.id, p);
-  const catalogue = new Map(products);
-  for (const [id, product] of bundleProducts) catalogue.set(id, product);
+  // `products` already holds component and bundle rows from the single combined read.
+  const catalogue = products;
   for (const line of cart.lines) {
     if (!line.bundle_group || seenBundleGroups.has(line.bundle_group)) continue;
     seenBundleGroups.add(line.bundle_group);
@@ -399,9 +455,6 @@ export async function completeSale(
   // Every sale, not only a backdated one: a held bill, an open cart or a reissue can
   // carry yesterday's price across a catalogue increase, and the Worker checks the
   // attributed seller against today's catalogue (POS-H2).
-  const replacedLines = reissue
-    ? await db.sale_lines.where('sale_id').equals(reissue.sale_id).toArray()
-    : [];
   for (const overrun of belowCataloguePrices(
     pricedCart,
     catalogue,
@@ -506,16 +559,42 @@ export async function completeSale(
   ];
 
   let created = false;
+  const reissuedVoids: { sale: SyncedRow; lines: SyncedRow[] }[] = [];
+  let customerBalanceAfter = 0;
   const sale = await writeAction(
     db,
     async (w) => {
-      const existing = await w
-        .table<SyncedRow, string>('sales')
-        .get(input.saleId);
+      const kv = w.table<{ key: string; value: unknown }>('kv');
+      const txProductIds = productIds;
+      const liveCustomerPromise =
+        s.udhaar > 0 && customerId
+          ? w.table<MasterRow, string>('customers').get(customerId)
+          : Promise.resolve(undefined);
+      const liveBalancePromise =
+        s.udhaar > 0 && customerId
+          ? w
+              .table<PartyBalance, [string, string]>('party_balances')
+              .get(['customer', customerId])
+          : Promise.resolve(undefined);
+      // One round trip for the pre-checks inside the transaction (H8).
+      const [
+        existing,
+        live,
+        lastRow,
+        currentRows,
+        liveCustomer,
+        liveBalanceRow,
+      ] = await Promise.all([
+        w.table<SyncedRow, string>('sales').get(input.saleId),
+        w.table<Cart, string>('carts').get(input.cartId),
+        kv.get('cart_last_sale'),
+        w.table<MasterRow, string>('products').bulkGet(txProductIds),
+        liveCustomerPromise,
+        liveBalancePromise,
+      ]);
       if (existing) return existing;
       // Another tab may have added/removed a line after this pay screen opened.
       // Writing the caller's stale cart would silently drop that work.
-      const live = await w.table<Cart, string>('carts').get(input.cartId);
       const signature = (value: Cart) =>
         JSON.stringify({
           customer_id: value.customer_id ?? null,
@@ -538,8 +617,7 @@ export async function completeSale(
         signature(live) !== signature(cart)
       )
         throw new SaleInvalidError('cart changed');
-      const kv = w.table<{ key: string; value: unknown }>('kv');
-      const last = (await kv.get('cart_last_sale'))?.value as
+      const last = lastRow?.value as
         | { cart_id?: string; at?: number }
         | undefined;
       if (
@@ -552,18 +630,9 @@ export async function completeSale(
       // committed balance from the first save and requires a fresh approval for the
       // second instead of letting the hard limit be exceeded silently.
       if (s.udhaar > 0 && customerId) {
-        const liveCustomer = await w
-          .table<MasterRow, string>('customers')
-          .get(customerId);
         if (!liveCustomer || liveCustomer.deleted_at)
           throw new SaleInvalidError('customer deleted');
-        const liveBalance = Number(
-          (
-            await w
-              .table<{ balance?: number }, [string, string]>('party_balances')
-              .get(['customer', customerId])
-          )?.balance ?? 0,
-        );
+        const liveBalance = Number(liveBalanceRow?.balance ?? 0);
         const credit = creditLimitCheck(
           liveBalance,
           s.udhaar,
@@ -579,15 +648,8 @@ export async function completeSale(
         )
           throw new SaleInvalidError('hard limit');
       }
-      const txProductIds = [
-        ...new Set(
-          cart.lines
-            .flatMap((line) => [line.product_id, line.bundle_id ?? null])
-            .filter((id): id is string => typeof id === 'string'),
-        ),
-      ];
       const currentProducts = new Map(
-        (await w.table<MasterRow, string>('products').bulkGet(txProductIds))
+        currentRows
           .filter((row): row is MasterRow => row !== undefined)
           .map((row) => [row.id, row]),
       );
@@ -867,16 +929,20 @@ export async function completeSale(
       }
       if (paymentRows.length > 0) await w.insertMany('payments', paymentRows);
       if (s.udhaar > 0 && cart.customer_id) {
-        await w.insert('ledger_entries', {
-          ...base,
-          id: newId(now),
-          party_type: 'customer',
-          party_id: cart.customer_id,
-          amount: s.udhaar,
-          source_type: 'sale',
-          source_id: input.saleId,
-          note: saleRow.invoice_no,
-        });
+        await w.insert(
+          'ledger_entries',
+          {
+            ...base,
+            id: newId(now),
+            party_type: 'customer',
+            party_id: cart.customer_id,
+            amount: s.udhaar,
+            source_type: 'sale',
+            source_id: input.saleId,
+            note: saleRow.invoice_no,
+          },
+          { balance: liveBalanceRow ?? null },
+        );
       }
       const auditRows: SyncedRow[] = [];
       const audit = (action: string, after: unknown) => {
@@ -994,6 +1060,10 @@ export async function completeSale(
       }
       if (auditRows.length > 0) await w.insertMany('audit_log', auditRows);
       if (reissue && reissuePlan) {
+        reissuedVoids.push({
+          sale: reissuePlan.sale,
+          lines: reissuePlan.lines,
+        });
         await writeVoidRows(w, reissuePlan, ctx, {
           voidId: reissue.void_id,
           reason: reissue.reason,
@@ -1003,6 +1073,16 @@ export async function completeSale(
             ? { approved_by: voidOverride.approved_by }
             : null,
         });
+      }
+      if (s.udhaar > 0 && customerId) {
+        const voidUdhaar =
+          reissuePlan &&
+          reissuePlan.sale.customer_id !== null &&
+          String(reissuePlan.sale.customer_id) === customerId
+            ? reissuePlan.udhaar
+            : 0;
+        customerBalanceAfter =
+          Number(liveBalanceRow?.balance ?? 0) + s.udhaar - voidUdhaar;
       }
       await kv.put({
         key: 'cart_last_sale',
@@ -1016,15 +1096,30 @@ export async function completeSale(
     },
     { now, actor: ctx.staff_id, tables: scope, changedTables: [...writes] },
   );
-  if (!created) return { sale, created: false };
-  // Keep the 30-day best-seller snapshot warm; a refund/void clears it separately.
+  if (!created) {
+    const balanceCustomerId = sale.customer_id
+      ? String(sale.customer_id)
+      : customerId;
+    const currentBalance =
+      balanceCustomerId !== null
+        ? await db.party_balances.get(['customer', balanceCustomerId])
+        : undefined;
+    return {
+      sale,
+      created: false,
+      customerBalanceAfter: Number(currentBalance?.balance ?? 0),
+    };
+  }
+  // Keep the 30-day best-seller snapshot warm in place (new sale + voided replacement).
   recordSoldSale(pricedCart.lines, date, today, now);
+  for (const reissuedVoid of reissuedVoids)
+    recordVoidSold(reissuedVoid.sale, reissuedVoid.lines, today, now);
   // 06 §9: the print job is a separate, best-effort write; the sale is already committed.
   if (input.print)
     await queuePrintJob(db, { sale_id: input.saleId, kind: 'sale' }, now).catch(
       () => undefined,
     );
-  return { sale, created: true };
+  return { sale, created: true, customerBalanceAfter };
 }
 
 export class ReissueNotAllowedError extends Error {
@@ -1152,14 +1247,25 @@ export async function startReissue(
 }
 
 /** Credit check for the udhaar part (07 §4.1). */
+export type UdhaarCheckResult = {
+  balance: number;
+  limit: number | null;
+  over_limit: boolean;
+  over_by: number;
+  balance_after: number;
+  hard_blocked: boolean;
+};
+
 export async function udhaarCheck(
   db: BikriDb,
   customerId: string,
   udhaar: number,
-) {
-  const c = await db.customers.get(customerId);
-  const bal =
-    (await db.party_balances.get(['customer', customerId]))?.balance ?? 0;
+): Promise<UdhaarCheckResult> {
+  const [c, balanceRow] = await Promise.all([
+    db.customers.get(customerId),
+    db.party_balances.get(['customer', customerId]),
+  ]);
+  const bal = balanceRow?.balance ?? 0;
   const limit =
     c?.credit_limit === null || c?.credit_limit === undefined
       ? null

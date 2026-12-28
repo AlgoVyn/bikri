@@ -263,14 +263,21 @@ async function releaseUsb(
   }
 }
 
+/** A long multi-copy/receipt transfer outlives the interactive 8 s deadline. */
+export function usbJobTimeoutMs(bytes: number, ms?: number): number {
+  return (
+    ms ?? Math.max(JOB_TIMEOUT_MS, Math.ceil(bytes / 25_000) * 1_000 + 4_000)
+  );
+}
+
 export function sendUsb(
   device: UsbDeviceLike,
   bytes: Uint8Array,
-  ms = JOB_TIMEOUT_MS,
+  ms?: number,
   cleanupMs = CLEANUP_TIMEOUT_MS,
 ): Promise<void> {
   return serializeSend(usbQueues, device, () =>
-    sendUsbNow(device, bytes, ms, cleanupMs),
+    sendUsbNow(device, bytes, usbJobTimeoutMs(bytes.length, ms), cleanupMs),
   );
 }
 

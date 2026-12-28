@@ -2,7 +2,15 @@ import { formatQtyFromMilli, type QtyUnit } from '@bikri/core';
 import type { MasterRow } from '@bikri/db';
 import { Navigate } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   buttonPrimary,
@@ -21,7 +29,9 @@ import { getDb } from '../data/db.ts';
 import {
   type CountDraft,
   type CountScope,
+  countedCountOf,
   discardCount,
+  expectedCountOf,
   finishCount,
   flushCountDraft,
   loadCountDraft,
@@ -33,6 +43,7 @@ import { beep } from '../lib/beep.ts';
 import { categoryName } from '../lib/category.ts';
 import { isLatinName } from '../lib/productFormat.ts';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
+import { catalogueLookups, useCatalogueMaster } from '../state/catalogue.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 
@@ -56,9 +67,15 @@ function StockCountBody() {
   const [zero, setZero] = useState(false);
   const [scan, setScan] = useState('');
   const [finishing, setFinishing] = useState(false);
+  const [finishProgress, setFinishProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const finishingRef = useRef(false);
   const finishGuard = useSubmitGuard();
   const scanId = useId();
+  const master = useCatalogueMaster();
+  const codeIndex = useMemo(() => catalogueLookups(master).byCode, [master]);
 
   // The live query is the cross-tab/initial source; our own edits update `draft`
   // synchronously so a scan or +1 never waits for the debounced kv write.
@@ -203,15 +220,25 @@ function StockCountBody() {
     );
   }
 
-  const counted = Object.keys(draft.counted).length;
+  const counted = countedCountOf(draft);
+  const expectedTotal = expectedCountOf(draft);
   const finish = async () => {
     if (!finishGuard.lock()) return;
     finishingRef.current = true;
     setFinishing(true);
+    setFinishProgress({ done: 0, total: expectedTotal });
     try {
       await flushCountDraft(getDb());
       const ctx = await ledgerContext(getDb(), staff?.id ?? '');
-      const r = await finishCount(getDb(), draft, { zeroUncounted: zero }, ctx);
+      const r = await finishCount(
+        getDb(),
+        draft,
+        {
+          zeroUncounted: zero,
+          onProgress: (done, total) => setFinishProgress({ done, total }),
+        },
+        ctx,
+      );
       setDraft(null);
       setProducts([]);
       toast.push(t('count.finished', { count: r.movements }), 'info');
@@ -221,20 +248,26 @@ function StockCountBody() {
       finishingRef.current = false;
       finishGuard.unlock();
       setFinishing(false);
+      setFinishProgress(null);
     }
   };
   const onScan = async (code: string) => {
     if (finishingRef.current) return;
-    const product = await findByCode(getDb(), code.trim());
-    if (finishingRef.current) return;
-    if (!product || !(product.id in draft.expected)) {
+    const trimmed = code.trim();
+    let productId = codeIndex.get(trimmed)?.id;
+    if (productId === undefined && master === undefined) {
+      const product = await findByCode(getDb(), trimmed);
+      if (finishingRef.current) return;
+      productId = product ? String(product.id) : undefined;
+    }
+    if (productId === undefined || !(productId in draft.expected)) {
       toast.push(t('count.not_in_count', { code }), 'error');
       return;
     }
     beep();
     const updated = await updateCount(
       getDb(),
-      product.id,
+      productId,
       (current) => (current ?? 0) + 1000,
     );
     if (updated && !finishingRef.current) setDraft(updated);
@@ -251,9 +284,17 @@ function StockCountBody() {
       <p className="text-text-muted" data-testid="count-progress">
         {t('count.progress', {
           counted,
-          total: Object.keys(draft.expected).length,
+          total: expectedTotal,
         })}
       </p>
+      {finishing && finishProgress ? (
+        <p className="text-small text-text-muted" role="status">
+          {t('count.progress', {
+            counted: finishProgress.done,
+            total: finishProgress.total,
+          })}
+        </p>
+      ) : null}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -337,14 +378,19 @@ function VirtualCountRows({
   const rowPx = wide ? ROW_PX_WIDE : ROW_PX_PHONE;
   const ref = useRef<HTMLUListElement>(null);
   const [range, setRange] = useState({ start: 0, end: 40 });
+  const rowsLenRef = useRef(rows.length);
+  rowsLenRef.current = rows.length;
+  const measureRef = useRef<(() => void) | null>(null);
   useEffect(() => {
+    let rafId: number | null = null;
     const update = () => {
+      rafId = null;
       const list = ref.current;
       if (!list) return;
       const top = list.getBoundingClientRect().top;
       const start = Math.max(0, Math.floor(-top / rowPx) - OVERSCAN);
       const end = Math.min(
-        rows.length,
+        rowsLenRef.current,
         Math.max(
           start + 1,
           Math.ceil((window.innerHeight - top) / rowPx) + OVERSCAN,
@@ -356,14 +402,26 @@ function VirtualCountRows({
           : { start, end },
       );
     };
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update);
-    return () => {
-      window.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
+    measureRef.current = update;
+    const schedule = () => {
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(update);
     };
-  }, [rows.length, rowPx]);
+    update();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      measureRef.current = null;
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    };
+  }, [rowPx]);
+  // Row count changes must re-measure without tearing down the scroll listeners.
+  useEffect(() => {
+    void rows.length;
+    measureRef.current?.();
+  }, [rows.length]);
   const visible = rows.slice(range.start, range.end);
   return (
     <ul

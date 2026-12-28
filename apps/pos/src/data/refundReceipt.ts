@@ -7,14 +7,22 @@ import {
   receiptLabelsFor,
 } from '@bikri/printer';
 import { customerBalance } from './customers.ts';
-import { queuePrintJob } from './printJobs.ts';
+
+export { queueRefundPrint } from './printJobs.ts';
+
 import { receiptShop } from './receipt.ts';
 
 /** Everything a refund receipt prints (screens/11), read from this shop's local database. */
 export async function loadRefundReceipt(
   db: BikriDb,
   refundId: string,
-): Promise<(RefundReceipt & { labels?: Partial<ReceiptLabels> }) | null> {
+): Promise<
+  | (RefundReceipt & {
+      labels?: Partial<ReceiptLabels>;
+      receiptLanguage?: 'ur' | 'en';
+    })
+  | null
+> {
   const refund = await db.refunds.get(refundId);
   if (!refund) return null;
   const sale = await db.sales.get(String(refund.sale_id));
@@ -109,6 +117,8 @@ export async function loadRefundReceipt(
   const udhaar = Number(refund.udhaar_part ?? 0);
   return {
     shop,
+    receiptLanguage:
+      receiptLanguage === 'ur' ? ('ur' as const) : ('en' as const),
     staffName: staff ? String(staff.name) : null,
     customerName: customer ? String(customer.name) : null,
     originalInvoiceNo: String(sale.invoice_no),
@@ -125,21 +135,4 @@ export async function loadRefundReceipt(
     reason: String(refund.reason),
     labels: receiptLabelsFor(receiptLanguage),
   };
-}
-
-/** Queues the refund receipt printed after a refund (screens/11). */
-export async function queueRefundPrint(
-  db: BikriDb,
-  refundId: string,
-  options: { now?: number; reprint?: boolean } = {},
-): Promise<string> {
-  return queuePrintJob(
-    db,
-    {
-      refund_id: refundId,
-      kind: 'refund',
-      reprint: options.reprint === true,
-    },
-    options.now,
-  );
 }

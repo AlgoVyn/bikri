@@ -1,8 +1,6 @@
 import type { NumberGrouping } from '@bikri/core';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { createContext, type ReactNode, useContext } from 'react';
-import { getDb } from '../data/db.ts';
-import { safeDbQuery } from '../data/safeDb.ts';
+import { useShopRow } from '../data/shop.tsx';
 import { setShopGrouping } from '../lib/money.ts';
 
 const MoneyGroupingContext = createContext<NumberGrouping>('intl');
@@ -12,16 +10,9 @@ const MoneyGroupingContext = createContext<NumberGrouping>('intl');
  * the receipt and exports use. Outside the shell (admin/setup) the default stays 'intl'.
  */
 export function MoneyGroupingProvider({ children }: { children: ReactNode }) {
-  const grouping =
-    useLiveQuery(
-      () =>
-        safeDbQuery(async () => {
-          const shop = await getDb().shop.get('shop');
-          return shop?.number_grouping === 'lakh' ? 'lakh' : 'intl';
-        }, 'intl'),
-      [],
-      'intl',
-    ) ?? 'intl';
+  const { shop } = useShopRow();
+  const grouping: NumberGrouping =
+    shop?.number_grouping === 'lakh' ? 'lakh' : 'intl';
   // Formatting helpers used in event handlers/toasts are not React consumers; keep the
   // module cache in step before the children render.
   setShopGrouping(grouping);

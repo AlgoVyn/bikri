@@ -31,6 +31,7 @@ import { formatTimestamp } from '../lib/date.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { syncNow } from '../sync/engine.ts';
+import { readOutboxCounts } from '../sync/outbox.ts';
 import {
   DiscardChangedError,
   discardFailed,
@@ -85,7 +86,7 @@ function SyncPageContent() {
       safeDbQuery(async () => {
         const activeDb = getDb();
         const [
-          pending,
+          outboxCounts,
           failed,
           conflicts,
           device,
@@ -95,7 +96,7 @@ function SyncPageContent() {
           pullErrors,
           failedFiles,
         ] = await Promise.all([
-          activeDb.outbox.where('status').equals('pending').count(),
+          readOutboxCounts(activeDb),
           activeDb.outbox.where('status').equals('failed').toArray(),
           activeDb.sync_conflicts
             .where('resolution')
@@ -113,7 +114,7 @@ function SyncPageContent() {
           activeDb.file_queue.where('status').equals('failed').toArray(),
         ]);
         return {
-          pending,
+          pending: outboxCounts.pending + outboxCounts.sending,
           failed,
           conflicts,
           device,

@@ -62,6 +62,96 @@ function slicesOf(zip: ParsedExport): { tbl: string; count: number }[] {
   }));
 }
 
+/** Validate the archive in a module worker; returns false when workers are unavailable. */
+async function validateInWorker(
+  file: File,
+  onProgress: (done: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (signal?.aborted) {
+    const error = new Error('restore validation aborted');
+    error.name = 'AbortError';
+    throw error;
+  }
+  if (typeof Worker === 'undefined') return false;
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./restoreWorker.ts', import.meta.url), {
+      type: 'module',
+    });
+  } catch {
+    return false;
+  }
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const id = 1;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const armTimer = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => {
+          settle();
+          reject(new Error('restore validation timed out'));
+        }, 100_000);
+      };
+      const onAbort = () => {
+        settle();
+        worker.terminate();
+        const error = new Error('restore validation aborted');
+        error.name = 'AbortError';
+        reject(error);
+      };
+      const settle = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
+        signal?.removeEventListener('abort', onAbort);
+        worker.removeEventListener('message', onMessage);
+        worker.removeEventListener('error', onError);
+        worker.removeEventListener('messageerror', onMessageError);
+      };
+      const onMessage = (event: MessageEvent) => {
+        const payload = event.data as {
+          id?: number;
+          progress?: { done: number; total: number };
+          done?: boolean;
+          error?: string;
+          validation?: boolean;
+        };
+        if (payload.id !== id) return;
+        if (payload.progress !== undefined) {
+          armTimer();
+          onProgress(payload.progress.done, payload.progress.total);
+          return;
+        }
+        settle();
+        if (payload.error !== undefined) {
+          const error = new Error(payload.error);
+          if (payload.validation === true)
+            Object.assign(error, { validation: true });
+          reject(error);
+        } else if (payload.done === true) resolve();
+        else reject(new Error('empty restore validation response'));
+      };
+      const onError = (event: ErrorEvent) => {
+        settle();
+        reject(new Error(event.message || 'restore worker failed'));
+      };
+      const onMessageError = () => {
+        settle();
+        reject(new Error('restore worker message failed'));
+      };
+      armTimer();
+      signal?.addEventListener('abort', onAbort, { once: true });
+      worker.addEventListener('message', onMessage);
+      worker.addEventListener('error', onError);
+      worker.addEventListener('messageerror', onMessageError);
+      worker.postMessage({ id, file });
+    });
+  } finally {
+    worker.terminate();
+  }
+  return true;
+}
+
 function stepIndex(phase: RestorePhase, hasFile: boolean): number {
   if (phase === 'done') return STEP_KEYS.length;
   if (phase === 'maintenance_off') return 5;
@@ -92,16 +182,24 @@ export function RestoreTab({
     () => readRestoreState(tenantId, sessionStorage) ?? initialRestoreState(),
   );
   const [running, setRunning] = useState(false);
+  const [validating, setValidating] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const abortRef = useRef(false);
   const pickSeq = useRef(0);
-  // Switching tabs unmounts this component; stop the async loop instead of letting a
-  // second RestoreTab start another restore against the same tenant.
+  const validationAbortRef = useRef<AbortController | null>(null);
+  // Switching tabs unmounts this component; stop the async loop and any active
+  // validation worker instead of letting a second RestoreTab collide on the tenant.
   useEffect(
     () => () => {
+      pickSeq.current += 1;
       abortRef.current = true;
+      validationAbortRef.current?.abort();
+      validationAbortRef.current = null;
     },
     [],
   );
@@ -124,17 +222,22 @@ export function RestoreTab({
           id="restore-file"
           label={t('admin.restore_file')}
           accept=".zip,application/zip"
-          disabled={running}
+          disabled={running || validating !== null}
           onPick={(file) => {
             pickSeq.current += 1;
             const seq = pickSeq.current;
+            validationAbortRef.current?.abort();
+            validationAbortRef.current = null;
             if (file === null) {
               setZip(null);
               setConfirmed(false);
               setError(null);
               return;
             }
-            void parseExportFile(file)
+            const validationAbort = new AbortController();
+            validationAbortRef.current = validationAbort;
+            setValidating({ done: 0, total: 0 });
+            void parseExportFile(file, { trustManifestCounts: true })
               .then(async (parsed) => {
                 if (seq !== pickSeq.current) return;
                 if (parsed.tenant.id !== tenantId) {
@@ -150,7 +253,34 @@ export function RestoreTab({
                   return;
                 }
                 // Validate every foreign key before the purge action can be enabled.
-                await validateRestoreReferences(parsed);
+                // Parse/validate tables in a worker so a large archive cannot freeze
+                // the operator console's main thread.
+                const onProgress = (done: number, total: number) => {
+                  if (seq === pickSeq.current) setValidating({ done, total });
+                };
+                const handled = await validateInWorker(
+                  file,
+                  onProgress,
+                  validationAbort.signal,
+                ).catch((error: unknown) => {
+                  if (seq !== pickSeq.current) return true;
+                  // Worker construction/protocol failures can still fall back; an
+                  // archive validation error must surface as bad zip instead.
+                  if (
+                    error instanceof Error &&
+                    (error.message === 'restore validation timed out' ||
+                      error.name === 'AbortError' ||
+                      (error as Error & { validation?: boolean }).validation ===
+                        true)
+                  )
+                    throw error;
+                  return false;
+                });
+                if (seq !== pickSeq.current) return;
+                if (validationAbortRef.current === validationAbort)
+                  validationAbortRef.current = null;
+                if (!handled)
+                  await validateRestoreReferences(parsed, { onProgress });
                 if (seq !== pickSeq.current) return;
                 const stored =
                   readRestoreState(tenantId, sessionStorage) ??
@@ -180,6 +310,9 @@ export function RestoreTab({
                 setZip(null);
                 setError(t('admin.restore_bad_zip'));
                 toast.push(t('admin.restore_bad_zip'), 'error');
+              })
+              .finally(() => {
+                if (seq === pickSeq.current) setValidating(null);
               });
           }}
         />
@@ -218,6 +351,20 @@ export function RestoreTab({
             })}
           </ol>
         </section>
+        {validating !== null ? (
+          <p
+            className="rounded-control bg-info-subtle px-3 py-2 text-small text-info-subtle-ink tabular-nums"
+            role="status"
+            aria-live="polite"
+          >
+            {validating.total > 0
+              ? t('admin.restore_validating', {
+                  done: validating.done,
+                  total: validating.total,
+                })
+              : t('admin.restore_validating_start')}
+          </p>
+        ) : null}
         {note !== null ? (
           <p className="rounded-control bg-info-subtle px-3 py-2 text-small text-info-subtle-ink tabular-nums">
             {note}
@@ -247,7 +394,11 @@ export function RestoreTab({
             type="button"
             className={primaryBtn}
             disabled={
-              running || zip === null || state.phase === 'done' || !confirmed
+              running ||
+              validating !== null ||
+              zip === null ||
+              state.phase === 'done' ||
+              !confirmed
             }
             onClick={() => {
               if (zip === null) {

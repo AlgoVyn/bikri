@@ -104,33 +104,32 @@ func (m *Manager) lockPrinter(ctx context.Context, printer string) (func(), erro
 	}
 }
 
-// Submit validates, spools and records a job. A backend failure is stored on the
-// job and returned in its status; the HTTP request itself succeeds so the client
-// can show the printer error without guessing. The caller's req.Data is cleared
-// after decoding so the encoded payload can be collected while the printer runs.
-func (m *Manager) Submit(ctx context.Context, req *JobRequest) (*JobStatus, error) {
+const asyncJobTimeout = 2 * time.Minute
+
+// beginSubmit validates, deduplicates and records a job without doing slow backend work.
+// It returns either a newly queued record or the existing/completed status for a duplicate.
+func (m *Manager) beginSubmit(req *JobRequest) (*jobRecord, *JobStatus, error) {
 	if req == nil {
-		return nil, errors.New("request is required")
+		return nil, nil, errors.New("request is required")
 	}
 	if err := validateRequest(*req); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.cleanupLocked()
 	if existing := m.jobs[req.JobID]; existing != nil {
 		// A finished job is truly idempotent; a failed or canceled job may be
 		// retried with the same print-job id, so replace it and print again.
 		if !isTerminal(existing.Status) || existing.Status == "done" {
 			copy := existing.JobStatus
-			m.mu.Unlock()
-			return &copy, nil
+			return nil, &copy, nil
 		}
 		delete(m.jobs, req.JobID)
 	}
 	if done, ok := m.completed[req.JobID]; ok {
 		copy := done
-		m.mu.Unlock()
-		return &copy, nil
+		return nil, &copy, nil
 	}
 	now := m.now().UnixMilli()
 	rec := &jobRecord{
@@ -144,15 +143,69 @@ func (m *Manager) Submit(ctx context.Context, req *JobRequest) (*JobStatus, erro
 		},
 	}
 	m.jobs[req.JobID] = rec
-	m.mu.Unlock()
+	return rec, nil, nil
+}
 
+// Submit validates, spools and waits for a job synchronously (used by tests and direct
+// callers). HTTP requests use SubmitAsync so a slow driver cannot hold the request open.
+func (m *Manager) Submit(ctx context.Context, req *JobRequest) (*JobStatus, error) {
+	rec, existing, err := m.beginSubmit(req)
+	if err != nil || existing != nil {
+		return existing, err
+	}
+	return m.process(ctx, req, rec)
+}
+
+// SubmitAsync accepts a job, starts decoding/spooling in a detached goroutine and
+// returns immediately with a queued status for the till to poll via GET /v1/jobs/{id}.
+func (m *Manager) SubmitAsync(req *JobRequest) (*JobStatus, error) {
+	rec, existing, err := m.beginSubmit(req)
+	if err != nil || existing != nil {
+		return existing, err
+	}
+	m.mu.Lock()
+	if current := m.jobs[req.JobID]; current == rec && !isTerminal(rec.Status) {
+		rec.Status = "queued"
+		rec.UpdatedAt = m.now().UnixMilli()
+	}
+	copy := rec.JobStatus
+	run := !isTerminal(rec.Status)
+	m.mu.Unlock()
+	if run {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), asyncJobTimeout)
+			defer cancel()
+			_, _ = m.process(ctx, req, rec)
+		}()
+	}
+	return &copy, nil
+}
+
+func (m *Manager) process(ctx context.Context, req *JobRequest, rec *jobRecord) (*JobStatus, error) {
 	// Only print to a queue the agent has enumerated. A stale or hand-written client
 	// could otherwise select any queue on the machine. Fail closed when enumeration
 	// fails: passing an unvalidated name to `lp -d` is exactly the injection path.
-	printers, err := m.backend.ListPrinters(ctx)
-	if err != nil {
-		m.update(rec, "failed", "SPOOL_ERROR", "the printer list is unavailable: "+err.Error())
-		return m.copy(rec), nil
+	// A known printer from the cached list can be used immediately even while the
+	// background TTL refresh is still running; ListPrinters waits up to the caller's
+	// 30 s budget on a cold cache or for an unknown queue (M13).
+	type cachedPrinterLister interface {
+		CachedPrinters() ([]backend.Printer, bool)
+	}
+	var printers []backend.Printer
+	foundCached := false
+	if cached, ok := m.backend.(cachedPrinterLister); ok {
+		if list, has := cached.CachedPrinters(); has && installedPrinter(list, req.Printer) {
+			printers = list
+			foundCached = true
+		}
+	}
+	if !foundCached {
+		var listErr error
+		printers, listErr = m.backend.ListPrinters(ctx)
+		if listErr != nil {
+			m.update(rec, "failed", "SPOOL_ERROR", "the printer list is unavailable: "+listErr.Error())
+			return m.copy(rec), nil
+		}
 	}
 	if !installedPrinter(printers, req.Printer) {
 		m.update(rec, "failed", "UNKNOWN_PRINTER", "the printer is not installed")
@@ -261,9 +314,9 @@ func (m *Manager) Submit(ctx context.Context, req *JobRequest) (*JobStatus, erro
 	// could not stop the OS job. Now that the id exists, cancel it instead of
 	// printing a receipt the till has already dropped.
 	cancelSpool := spoolID != "" && rec.Status == "canceled"
-	// Never overwrite a terminal status: only a job still "received" may move to
-	// "spooled"/"done" once the backend returns.
-	if !cancelSpool && rec.Status == "received" {
+	// Never overwrite a terminal status: only a still-active job (received/queued)
+	// may move to "spooled"/"done" once the backend returns.
+	if !cancelSpool && (rec.Status == "received" || rec.Status == "queued") {
 		if spoolID == "" {
 			rec.Status = "done"
 		} else {

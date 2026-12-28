@@ -8,6 +8,7 @@ import { EmptyState } from '../components/EmptyState.tsx';
 import { ClockIcon } from '../components/icons.tsx';
 import { ListPager } from '../components/ListPager.tsx';
 import { getDb } from '../data/db.ts';
+import { clampReportRange } from '../data/reportRange.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 import {
   AUDIT_ACTIONS,
@@ -52,9 +53,20 @@ function ActivityContent() {
   const today = businessDate(Date.now(), timeZone);
   const stored = useListFilters((s) => s.activity);
   const setActivity = useListFilters((s) => s.setActivity);
-  const to = stored.to ?? today;
-  let from = stored.from ?? addDays(today, -29);
-  if (from > to) from = to;
+  const defaultFrom = addDays(today, -29);
+  const rawTo = stored.to ?? today;
+  let rawFrom = stored.from ?? defaultFrom;
+  if (rawFrom > rawTo) rawFrom = rawTo;
+  // Activity queries the indexed audit range, not per-day buckets, so it does not
+  // need to be clamped to the shop's first business day; clamping there reset pagination
+  // and showed a false active filter for shops younger than 30 days.
+  const clamped = clampReportRange(
+    { from: rawFrom, to: rawTo },
+    null,
+    today,
+  ).range;
+  const from = clamped.from;
+  const to = clamped.to;
   const page = stored.page;
   const filters: AuditFilters = useMemo(
     () => ({
@@ -146,7 +158,7 @@ function ActivityContent() {
     filters.action,
     filters.staffId,
     filters.deviceId,
-    from !== addDays(today, -29) || to !== today,
+    rawFrom !== defaultFrom || rawTo !== today,
   ].filter(Boolean).length;
   const pageRows = rows?.slice(page * PAGE, (page + 1) * PAGE) ?? [];
   return (
@@ -174,16 +186,16 @@ function ActivityContent() {
           >
             <DateField
               label={t('office.activity.from')}
-              value={filters.from}
-              max={filters.to}
+              value={rawFrom}
+              max={rawTo}
               onChange={(value) => {
                 if (value) update({ from: value });
               }}
             />
             <DateField
               label={t('office.activity.to')}
-              value={filters.to}
-              min={filters.from}
+              value={rawTo}
+              min={rawFrom}
               max={today}
               onChange={(value) => {
                 if (value) update({ to: value });

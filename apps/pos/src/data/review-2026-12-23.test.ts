@@ -130,6 +130,7 @@ describe('23 Dec 2026 whole-app review regressions', () => {
         qty_milli: 1000,
         amount: 1000,
         restock: 1,
+        product_id: product.id,
         business_date: TODAY,
         created_at: at,
       } as never);
@@ -206,6 +207,7 @@ describe('23 Dec 2026 whole-app review regressions', () => {
       qty_milli: 1000,
       amount: 100,
       restock: 1,
+      product_id: 'p1',
       business_date: date,
       created_at: at,
     });

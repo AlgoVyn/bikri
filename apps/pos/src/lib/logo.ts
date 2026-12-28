@@ -1,4 +1,3 @@
-import { prepareLogoColor } from '@bikri/printer/raster';
 import type { LogoData } from '../data/setup.ts';
 import { type CropArea, clampCropArea } from './crop.ts';
 
@@ -119,7 +118,7 @@ export async function processLogo(
       png,
       sha256: await sha256Hex(png),
       bitmap,
-      previewUrl: logoPreviewUrl(bitmap),
+      previewUrl: await logoPreviewUrl(bitmap),
     };
   } finally {
     c.width = 0;
@@ -128,7 +127,11 @@ export async function processLogo(
 }
 
 /** Color preview at the same 40%-wide, centred geometry used on receipts and A4 headers. */
-export function logoPreviewUrl(source: LogoData['bitmap'], dots = 576): string {
+export async function logoPreviewUrl(
+  source: LogoData['bitmap'],
+  dots = 576,
+): Promise<string> {
+  const { prepareLogoColor } = await import('@bikri/printer/raster');
   const fitted = prepareLogoColor(source, dots);
   const [c, ctx] = canvas(fitted.width, fitted.height);
   try {

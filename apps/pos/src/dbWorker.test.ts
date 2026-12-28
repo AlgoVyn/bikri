@@ -1,13 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { enqueueReport, enqueueSales, postMessage } = vi.hoisted(() => ({
+const {
+  enqueueReport,
+  enqueueSales,
+  cancelSales,
+  handleShopExport,
+  postMessage,
+} = vi.hoisted(() => ({
   enqueueReport: vi.fn(),
   enqueueSales: vi.fn(),
+  cancelSales: vi.fn(),
+  handleShopExport: vi.fn(),
   postMessage: vi.fn(),
 }));
 
 vi.mock('./reports/reportWorker.ts', () => ({ enqueueReport }));
-vi.mock('./sales/salesWorker.ts', () => ({ enqueueSales }));
+vi.mock('./sales/salesWorker.ts', () => ({ enqueueSales, cancelSales }));
+vi.mock('./data/shopExportWorker.ts', () => ({ handleShopExport }));
 
 import './dbWorker.ts';
 
@@ -55,6 +64,31 @@ describe('dbWorker multiplexer (M1)', () => {
 
     const reply = { id: 2, summary: { bills: 0 } };
     responsePoster(enqueueSales)(reply);
+    expect(postMessage).toHaveBeenCalledWith(reply);
+  });
+
+  it('routes sales-cancel messages to cancelSales', () => {
+    const request = { kind: 'sales-cancel', ids: [2, 3] };
+    onmessage()({ data: request } as MessageEvent);
+    expect(cancelSales).toHaveBeenCalledWith([2, 3]);
+    expect(enqueueSales).not.toHaveBeenCalled();
+  });
+
+  it('routes shop export requests to the export handler and posts its response', () => {
+    const request = { kind: 'shop-export', id: 3, tenantId: 't1' };
+    onmessage()({ data: request } as MessageEvent);
+    expect(handleShopExport).toHaveBeenCalledWith(
+      request,
+      expect.any(Function),
+    );
+    expect(enqueueReport).not.toHaveBeenCalled();
+    expect(enqueueSales).not.toHaveBeenCalled();
+
+    const post = handleShopExport.mock.calls[0]?.[1] as
+      | ((reply: unknown) => void)
+      | undefined;
+    const reply = { id: 3, kind: 'done', filename: 'x.zip' };
+    post?.(reply);
     expect(postMessage).toHaveBeenCalledWith(reply);
   });
 });

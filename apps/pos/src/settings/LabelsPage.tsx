@@ -1,5 +1,4 @@
 import { normaliseNumericText } from '@bikri/core';
-import { barcodeLabelSvg, LABEL_SIZES } from '@bikri/printer';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +8,7 @@ import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { getKv, setKv } from '../data/kv.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
+import { useShopRow } from '../data/shop.tsx';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { escapeLabelHtml } from '../lib/labelEscape.ts';
 import { formatShopMoney } from '../lib/money.ts';
@@ -45,10 +45,7 @@ export function LabelsPage() {
 function LabelsContent() {
   const { t } = useTranslation();
   const toast = useToast();
-  const shop = useLiveQuery(
-    () => safeDbQuery(() => getDb().shop.get('shop'), undefined),
-    [],
-  );
+  const { shop } = useShopRow();
   const stored = useLiveQuery(
     () =>
       safeDbQuery(
@@ -80,8 +77,12 @@ function LabelsContent() {
   const printTest = async () => {
     try {
       const barcode = 'BIKRI-TEST';
+      const [{ barcodeLabelSvg, LABEL_SIZES }, { printLabelHtml }] =
+        await Promise.all([
+          import('@bikri/printer'),
+          import('../lib/labelPrint.ts'),
+        ]);
       const svg = barcodeLabelSvg(barcode, LABEL_SIZES[form.size], form.dpi);
-      const { printLabelHtml } = await import('../lib/labelPrint.ts');
       await printLabelHtml(
         [
           `<div class="label">

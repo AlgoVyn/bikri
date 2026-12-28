@@ -431,7 +431,15 @@ export function useA4PrintAction({
     const win = delivery === 'whatsapp' ? openShareWindow() : null;
     setSharing(true);
     try {
-      const blob = await share.build();
+      let blob: Blob;
+      try {
+        if (preview.blobs.length === 0) throw new Error('no preview');
+        const { imagePagesToPdfBlob } = await import('./a4Document.ts');
+        blob = await imagePagesToPdfBlob(preview.blobs, 210);
+      } catch {
+        // Environments without image decoding fall back to a fresh document render.
+        blob = await share.build();
+      }
       const result = await deliverFile({
         blob,
         filename: share.filename,

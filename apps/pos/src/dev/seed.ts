@@ -11,7 +11,7 @@ import { finishSetup } from '../data/setup.ts';
 import { createSupplier } from '../data/suppliers.ts';
 import { writeAction, writeScope } from '../data/write.ts';
 import { tileBg } from '../lib/tiles.ts';
-import { type Photo, processPhoto } from '../products/photo.ts';
+import type { Photo } from '../products/photo.ts';
 import { clearSoldCache, invalidateWarmCatalogue } from '../state/catalogue.ts';
 import { useSession } from '../state/session.ts';
 import { seedSampleDay } from './sampleDay.ts';
@@ -515,6 +515,7 @@ async function demoPhoto(label: string, tile: string): Promise<Photo> {
       'image/png',
     );
   });
+  const { processPhoto } = await import('../products/photo.ts');
   return processPhoto(png);
 }
 

@@ -318,6 +318,8 @@ describe('attention cache', () => {
     await writeAction(db, (w) =>
       w.update('products', created.id, { track_stock: 0 }),
     );
+    // Catalogue revisions coalesce cross-tab bursts for 250 ms (M8).
+    await new Promise((resolve) => setTimeout(resolve, 300));
     expect(
       (await attentionItems(db, { ...opts, now: NOW })).map((i) => i.kind),
     ).not.toContain('low_stock');

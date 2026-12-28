@@ -41,7 +41,8 @@ import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { seesAllDates } from '../state/reportScope.ts';
 import { useSession } from '../state/session.ts';
-import { loadDevicePrefs, togglePrivacyMode } from './devicePrefs.ts';
+import { useDevicePrefs } from './DevicePrefsContext.tsx';
+import { togglePrivacyMode } from './devicePrefs.ts';
 
 const RECENT_KEY = 'bikri.recent_commands';
 
@@ -106,16 +107,7 @@ export function CommandPalette({
   useEffect(() => {
     onMounted?.();
   }, [onMounted]);
-  const privacyEnabled =
-    useLiveQuery(
-      () =>
-        safeDbQuery(
-          async () => (await loadDevicePrefs(getDb())).privacyMode,
-          false,
-        ),
-      [],
-      false,
-    ) ?? false;
+  const privacyEnabled = useDevicePrefs()?.privacyMode ?? false;
   const timeZone = useShopTimeZone();
   const { today } = useBusinessDates(timeZone);
   const allDates = seesAllDates(role, support, can('report.view'));

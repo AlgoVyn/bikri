@@ -1,6 +1,6 @@
 import { paperRuler } from '@bikri/printer';
 import { createFakeRasterRenderer } from '@bikri/printer/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   logDrawerOpen,
   type PrinterKv,
@@ -31,9 +31,11 @@ import {
 import {
   chunks,
   clampBaudRate,
+  JOB_TIMEOUT_MS,
   PrintError,
   sendSerial,
   sendUsb,
+  usbJobTimeoutMs,
   withTimeout,
 } from './transports.ts';
 
@@ -166,10 +168,29 @@ describe('transports (06 §10)', () => {
       const a = joined(usb.device.sent);
       const b = joined(serial.port.sent);
       expect(a.length).toBeGreaterThan(200);
-      expect(hex(a)).toBe(hex(b));
       expect(hex(a)).toContain('1d 76 30');
       expect(hex(a)).toContain(DRAWER);
       expect(latin(a)).not.toContain('SALE RECEIPT');
+      // Serial at 115200 defaults to text-mode ASCII (H1), not full raster.
+      expect(latin(b)).toContain('SALE RECEIPT');
+      // Explicit opt-in restores raster serial bytes identical to USB.
+      await db.kv.put({
+        key: 'printer',
+        value: serialPrinter({
+          paper_mm,
+          serial_raster_text: true,
+          serial: {
+            usbVendorId: 0x1a86,
+            usbProductId: 0x7523,
+            baudRate: 115200,
+            flowControl: 'none',
+          },
+        }),
+      });
+      serial.port.sent.length = 0;
+      await runJob(db, job, deps);
+      const c = joined(serial.port.sent);
+      expect(hex(c)).toBe(hex(a));
       expect(serial.port.openedWith).toMatchObject({
         baudRate: 115200,
         flowControl: 'none',
@@ -544,6 +565,13 @@ describe('transports (06 §10)', () => {
     ).rejects.toMatchObject({ code: 'DISCONNECTED' });
   });
 
+  it('scales the default USB timeout for long transfers', () => {
+    expect(usbJobTimeoutMs(0)).toBe(JOB_TIMEOUT_MS);
+    expect(usbJobTimeoutMs(10_000)).toBe(JOB_TIMEOUT_MS);
+    expect(usbJobTimeoutMs(250_000)).toBe(14_000);
+    expect(usbJobTimeoutMs(250_000, 20)).toBe(20);
+  });
+
   it('scans only printed strings for non-ASCII text', () => {
     expect(blocksNeedRaster([{ t: 'text', text: 'SALE RECEIPT' }])).toBe(false);
     expect(blocksNeedRaster([{ t: 'text', text: 'رسید' }])).toBe(true);
@@ -576,6 +604,27 @@ describe('transports (06 §10)', () => {
     } as unknown as Document;
     await prepareRasterFonts(doc);
     expect(loads.filter((font) => font.includes('Inter'))).toHaveLength(2);
+  });
+
+  it('retries failed raster font loads instead of caching the rejection', async () => {
+    const loads: string[] = [];
+    let fail = true;
+    const doc = {
+      fonts: {
+        load: async (font: string) => {
+          loads.push(font);
+          if (fail) throw new Error('offline');
+          return [];
+        },
+      },
+    } as unknown as Document;
+    await prepareRasterFonts(doc, false);
+    expect(loads).toHaveLength(2);
+    fail = false;
+    await prepareRasterFonts(doc, false);
+    expect(loads).toHaveLength(4);
+    await prepareRasterFonts(doc, false);
+    expect(loads).toHaveLength(4);
   });
 
   it('timeout → TIMEOUT; claim refused → PERMISSION; cable out → DISCONNECTED; the sale is kept', async () => {
@@ -1050,6 +1099,41 @@ describe('print agent transport (docs/14)', () => {
     expect(hex(bytes)).toContain(DRAWER);
   });
 
+  it('sends body copies to the agent and the drawer once as a separate final job', async () => {
+    const { db } = await soldShop('psAgentCopiesDrawer');
+    await db.kv.put({
+      key: 'printer',
+      value: agentPrinter({ copies: 2 }),
+    });
+    const [job] = await db.print_jobs.toArray();
+    if (!job) throw new Error('no job');
+    const requests: AgentPrintRequest[] = [];
+    const agent = fakeAgent({}, requests);
+    const rec = recordingRenderer();
+    expect(
+      await runJob(db, job, {
+        usb: null,
+        serial: null,
+        agent,
+        renderer: rec.renderer,
+      }),
+    ).toMatchObject({ status: 'done' });
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toMatchObject({ copies: 2, jobId: job.id });
+    expect(requests[1]).toMatchObject({
+      copies: 1,
+      jobId: `${job.id}-drawer`,
+    });
+    const body = Uint8Array.from(atob(requests[0]?.data ?? ''), (c) =>
+      c.charCodeAt(0),
+    );
+    const drawer = Uint8Array.from(atob(requests[1]?.data ?? ''), (c) =>
+      c.charCodeAt(0),
+    );
+    expect(hex(body)).not.toContain(DRAWER);
+    expect(hex(drawer)).toContain(DRAWER);
+  });
+
   it('centres a 58 mm print area on 80 mm paper', async () => {
     const { db } = await soldShop('psAgentCentre');
     await db.kv.put({
@@ -1208,11 +1292,11 @@ describe('A4 retry identity (R13)', () => {
     });
   }
 
-  it('keeps the same absolute-range id for an unconfirmed 201st page and resumes monotonically', async () => {
+  it('keeps the same absolute-range id for an unconfirmed batch and resumes monotonically', async () => {
     const requests: AgentPrintRequest[] = [];
     const agent = lossyAgent(2, requests);
     const pages = Array.from(
-      { length: 201 },
+      { length: 14 },
       () => new Blob([new Uint8Array([1])], { type: 'image/png' }),
     );
     const seen: number[] = [];
@@ -1229,10 +1313,10 @@ describe('A4 retry identity (R13)', () => {
       ),
     ).rejects.toThrow();
     expect(requests.map((r) => r.jobId)).toEqual([
-      'preview-p1-200',
-      'preview-p201',
+      'preview-p1-12',
+      'preview-p13-14',
     ]);
-    expect(seen.at(-1)).toBe(199);
+    expect(seen.at(-1)).toBe(11);
     const beforeRetry = seen.length;
     await printA4PagesWithAgent(
       a4AgentPrinter(),
@@ -1240,18 +1324,18 @@ describe('A4 retry identity (R13)', () => {
       { usb: null, serial: null, agent, renderer },
       {
         jobId: 'preview',
-        startPage: 200,
+        startPage: 12,
         agentHealth: multiPageHealth,
         onPage: (index) => seen.push(index),
       },
     );
     expect(requests.map((r) => r.jobId)).toEqual([
-      'preview-p1-200',
-      'preview-p201',
-      'preview-p201',
+      'preview-p1-12',
+      'preview-p13-14',
+      'preview-p13-14',
     ]);
-    expect(seen.slice(beforeRetry)).toEqual([200]);
-    expect(seen).toEqual(Array.from({ length: 201 }, (_, i) => i));
+    expect(seen.slice(beforeRetry)).toEqual([12, 13]);
+    expect(seen).toEqual(Array.from({ length: 14 }, (_, i) => i));
   });
 
   it('keeps the same range id when a byte-split batch response is lost', async () => {
@@ -1287,5 +1371,33 @@ describe('A4 retry identity (R13)', () => {
       'large-p2',
       'large-p2',
     ]);
+  });
+
+  it('uses a 120 s default poll timeout for async driver jobs', async () => {
+    vi.useFakeTimers();
+    try {
+      const start = Date.now();
+      let polls = 0;
+      const agent = fakeAgent({
+        print: async () => agentJob('queued'),
+        job: async () => {
+          polls += 1;
+          return Date.now() - start >= 35_000
+            ? agentJob('done')
+            : agentJob('printing');
+        },
+      });
+      const done = printA4PagesWithAgent(
+        a4AgentPrinter(),
+        [new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' })],
+        { usb: null, serial: null, agent, renderer },
+        { jobId: 'slow-gdi', agentHealth: multiPageHealth },
+      );
+      await vi.advanceTimersByTimeAsync(40_000);
+      await done;
+      expect(polls).toBeGreaterThan(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

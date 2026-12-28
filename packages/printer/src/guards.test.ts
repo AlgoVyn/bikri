@@ -94,7 +94,7 @@ describe('encoder guards', () => {
       renderer: createFakeRasterRenderer(),
     });
     expect([...bytes.subarray(16, 24)]).toEqual([
-      0x1d, 0x76, 0x30, 0x00, 72, 0, 16, 0,
+      0x1d, 0x76, 0x30, 0x00, 72, 0, 8, 0,
     ]);
   });
 });

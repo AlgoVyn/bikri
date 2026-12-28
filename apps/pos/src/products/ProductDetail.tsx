@@ -6,7 +6,7 @@ import {
   useRouter,
 } from '@tanstack/react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import {
@@ -33,16 +33,19 @@ import {
   ComponentInUseError,
   componentCost,
   type HistoryRef,
+  type HistoryRow,
   ledgerContext,
   loadBundleRecipe,
   PRODUCT_HISTORY_PAGE,
   ProductInUseError,
   productDetail,
   productStockHistory,
+  productStockHistoryOlder,
   removeProduct,
   stockHistoryCsv,
 } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
+import { useShopRow } from '../data/shop.tsx';
 import { useBusinessDates } from '../data/useBusinessDates.ts';
 import { ReadOnlyError } from '../data/write.ts';
 import { categoryName } from '../lib/category.ts';
@@ -92,7 +95,7 @@ export function ProductDetailPage({
   const { staff, can, role, support, branchId } = useCurrentStaff();
   // One shop read powers the time zone, cost method and money format; the detail
   // screen used to subscribe to `shop` three times.
-  const shop = useLiveQuery(() => getDb().shop.get('shop'), []);
+  const { shop } = useShopRow();
   const timeZone = isTimeZone(shop?.timezone)
     ? String(shop?.timezone)
     : 'Asia/Karachi';
@@ -101,7 +104,10 @@ export function ProductDetailPage({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [labelsOpen, setLabelsOpen] = useState(false);
-  const [historyLimit, setHistoryLimit] = useState(PRODUCT_HISTORY_PAGE);
+  const [olderRows, setOlderRows] = useState<HistoryRow[]>([]);
+  const [olderHasMore, setOlderHasMore] = useState<boolean | null>(null);
+  const [olderLoading, setOlderLoading] = useState(false);
+  const olderRequest = useRef(0);
   const costMethod = shop?.cost_method === 'last' ? 'last' : 'avg';
   const detail = useLiveQuery(
     () =>
@@ -109,12 +115,24 @@ export function ProductDetailPage({
         getDb(),
         id,
         Date.now(),
-        historyLimit,
+        PRODUCT_HISTORY_PAGE,
         costMethod,
         timeZone,
       ),
-    [id, historyLimit, costMethod, timeZone],
+    [id, costMethod, timeZone],
   );
+  // A stock/report refresh invalidates appended pages; the first page owns freshness
+  // and any in-flight older-page request from the previous refresh is ignored.
+  useEffect(() => {
+    void detail;
+    olderRequest.current += 1;
+    setOlderRows([]);
+    setOlderHasMore(null);
+    setOlderLoading(false);
+    return () => {
+      olderRequest.current += 1;
+    };
+  }, [detail]);
   const readOnly = useReadOnly();
   const canEdit = can('catalog.edit') && !readOnly;
   const activeCart = useSellStore((state) => state.active);
@@ -180,6 +198,7 @@ export function ProductDetailPage({
   const totalQty = detail.last14.reduce((s, d) => s + d.qty, 0);
   const totalRevenue = detail.last14.reduce((s, d) => s + d.revenue, 0);
 
+  const historyRows = detail ? [...detail.history, ...olderRows] : [];
   const historyAccess: HistoryLinkAccess = {
     role,
     support,
@@ -190,7 +209,7 @@ export function ProductDetailPage({
     branchId,
   };
 
-  const historyView = detail.history.map((h) => {
+  const historyView = historyRows.map((h) => {
     if (h.kind === 'movement') {
       const delta = Number(h.movement.qty_delta_milli);
       const note = String(h.movement.note ?? '').trim();
@@ -807,7 +826,7 @@ export function ProductDetailPage({
           <h2 id="history-heading" className="me-auto text-title font-semibold">
             {t('products.history')}
           </h2>
-          {detail.history.length > 0 && can('export.data') ? (
+          {historyRows.length > 0 && can('export.data') ? (
             <button
               type="button"
               className={buttonQuiet}
@@ -817,7 +836,7 @@ export function ProductDetailPage({
             </button>
           ) : null}
         </div>
-        {detail.history.length === 0 ? (
+        {historyRows.length === 0 ? (
           <p className="text-text-muted">{t('products.history_empty')}</p>
         ) : (
           <>
@@ -964,13 +983,42 @@ export function ProductDetailPage({
                 ))}
               </ul>
             )}
-            {detail.hasMoreHistory ? (
+            {(olderHasMore ?? detail.hasMoreHistory) ? (
               <button
                 type="button"
                 className={`${buttonQuiet} mt-3`}
-                onClick={() =>
-                  setHistoryLimit((limit) => limit + PRODUCT_HISTORY_PAGE)
-                }
+                disabled={olderLoading}
+                onClick={() => {
+                  if (olderLoading) return;
+                  const oldest = [...historyRows]
+                    .reverse()
+                    .find((row) => row.kind === 'movement');
+                  if (oldest?.kind !== 'movement') return;
+                  const request = ++olderRequest.current;
+                  setOlderLoading(true);
+                  void productStockHistoryOlder(
+                    getDb(),
+                    id,
+                    {
+                      createdAt: Number(oldest.movement.created_at),
+                      id: String(oldest.movement.id),
+                      balanceAfter:
+                        oldest.balanceAfter -
+                        Number(oldest.movement.qty_delta_milli),
+                    },
+                    PRODUCT_HISTORY_PAGE,
+                  )
+                    .then((page) => {
+                      if (request !== olderRequest.current) return;
+                      setOlderRows((rows) => [...rows, ...page.rows]);
+                      setOlderHasMore(page.hasMore);
+                    })
+                    .catch(() => undefined)
+                    .finally(() => {
+                      if (request === olderRequest.current)
+                        setOlderLoading(false);
+                    });
+                }}
               >
                 {t('products.history_more')}
               </button>

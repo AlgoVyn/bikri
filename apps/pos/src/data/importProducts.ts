@@ -281,6 +281,9 @@ export type ImportPreview = {
   summary: { new: number; updates: number; errors: number };
 };
 
+/** Preview already scanned every product SKU; reuse it instead of a second full scan (M8). */
+const previewUsedSkus = new WeakMap<ImportPreview, Set<string>>();
+
 const TRUE = new Set(['1', 'yes', 'y', 'true', 'haan', 'han', 'ha']);
 const FALSE = new Set(['0', 'no', 'n', 'false', 'nahin', 'nahi', 'na']);
 
@@ -499,7 +502,7 @@ export async function previewImport(
       ignored,
     });
   });
-  return {
+  const preview: ImportPreview = {
     headers,
     rows,
     summary: {
@@ -508,6 +511,11 @@ export async function previewImport(
       errors: rows.filter((r) => r.action === 'error').length,
     },
   };
+  previewUsedSkus.set(
+    preview,
+    new Set(allProducts.map((p) => String(p.sku ?? ''))),
+  );
+  return preview;
 }
 
 /** `import-errors.csv`: the skipped rows as they were, plus line and reason. */
@@ -562,8 +570,11 @@ export async function runImport(
     (m, c) => Math.max(m, Number(c.sort_order ?? 0)),
     0,
   );
-  const products = await db.products.toArray();
-  const usedSkus = new Set(products.map((p) => String(p.sku ?? '')));
+  const knownSkus = previewUsedSkus.get(preview);
+  const usedSkus =
+    knownSkus !== undefined
+      ? new Set(knownSkus)
+      : new Set((await db.products.toArray()).map((p) => String(p.sku ?? '')));
   const result: ImportResult = {
     created: 0,
     updated: 0,

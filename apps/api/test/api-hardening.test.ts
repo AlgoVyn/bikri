@@ -20,6 +20,7 @@ import { listBackupObjects } from '../src/routes/admin.ts';
 import {
   applyOps,
   CallBudget,
+  conflictWaveOrder,
   guardFailureAction,
 } from '../src/sync/applyOps.ts';
 import { allocateDeviceCode } from '../src/sync/devices.ts';
@@ -215,6 +216,230 @@ const voidOps = (
 };
 
 /** A sale rung `daysAgo` business days ago, pushed by the owner. */
+
+describe('sync performance remediation', () => {
+  it('keeps conflict waves in push order across shared products', () => {
+    expect(
+      conflictWaveOrder([
+        new Set(['p1']),
+        new Set(['p1', 'p2']),
+        new Set(['p2']),
+      ]),
+    ).toEqual([0, 1, 2]);
+    expect(
+      conflictWaveOrder([
+        new Set(['p1']),
+        new Set(['p2']),
+        new Set(['p1', 'p2']),
+      ]),
+    ).toEqual([0, 0, 1]);
+    expect(conflictWaveOrder([new Set(), new Set(['p1'])])).toEqual([0, 0]);
+    // Groups with no product touches stay after an earlier conflicting wave
+    // instead of jumping ahead into wave 0 (28 Dec review #2).
+    expect(
+      conflictWaveOrder([
+        new Set(['p1']),
+        new Set(['p1']),
+        new Set(),
+        new Set(['p2']),
+        new Set(),
+      ]),
+    ).toEqual([0, 1, 1, 1, 1]);
+  });
+
+  it('keeps dependent supplier return tx behind conflicting product edit and purchase in /sync/push', async () => {
+    const shop = await seedShop('Wave order push');
+    const now = Date.now();
+    const date = businessDate(now);
+    const supplierId = newId(now);
+    await env.DB.prepare(
+      `INSERT INTO suppliers (tenant_id, id, name, created_at, updated_at, rev)
+       VALUES (?1, ?2, 'Acme Wholesale', ?3, ?3, 1)`,
+    )
+      .bind(shop.tenantId, supplierId, now)
+      .run();
+
+    const tx0 = newId(now);
+    const tx1 = newId(now);
+    const tx2 = newId(now);
+    const purchaseId = newId(now);
+    const purchaseLineId = newId(now);
+    const moveId = newId(now);
+    const returnId = newId(now);
+    const returnLineId = newId(now);
+
+    const ops = [
+      // tx0: edit product P1 (touches P1 → wave 0)
+      op(
+        'products',
+        'upsert',
+        productRow(IDS.product, { price: 155000, updated_by: IDS.owner }, now),
+        { tx_id: tx0, base_rev: 3, changed_fields: ['price'] },
+      ),
+      // tx1: purchase P1 (touches P1 → wave 1)
+      op(
+        'purchases',
+        'insert',
+        {
+          id: purchaseId,
+          supplier_id: supplierId,
+          supplier_invoice_no: 'BILL-WAVE-1',
+          other_charges: 0,
+          total: 200000,
+          paid_now: 0,
+          paid_method: null,
+          line_count: 1,
+          note: '',
+          branch_id: shop.branchId,
+          device_id: shop.till.id,
+          staff_id: IDS.owner,
+          business_date: date,
+          created_at: now,
+        },
+        { tx_id: tx1 },
+      ),
+      op(
+        'purchase_lines',
+        'insert',
+        {
+          id: purchaseLineId,
+          purchase_id: purchaseId,
+          line_no: 1,
+          product_id: IDS.product,
+          qty_milli: 2000,
+          unit_cost: 100000,
+          line_total: 200000,
+          charges_alloc: 0,
+          landed_unit_cost: 100000,
+          created_at: now,
+        },
+        { tx_id: tx1 },
+      ),
+      op(
+        'stock_movements',
+        'insert',
+        {
+          id: moveId,
+          product_id: IDS.product,
+          qty_delta_milli: 2000,
+          reason_code: 'purchase',
+          ref_type: 'purchase',
+          ref_id: purchaseId,
+          unit_cost: 100000,
+          note: '',
+          branch_id: shop.branchId,
+          device_id: shop.till.id,
+          staff_id: IDS.owner,
+          business_date: date,
+          created_at: now,
+        },
+        { tx_id: tx1 },
+      ),
+      op(
+        'ledger_entries',
+        'insert',
+        {
+          id: newId(now),
+          party_type: 'supplier',
+          party_id: supplierId,
+          source_type: 'purchase',
+          source_id: purchaseId,
+          amount: 200000,
+          note: '',
+          branch_id: shop.branchId,
+          device_id: shop.till.id,
+          staff_id: IDS.owner,
+          business_date: date,
+          created_at: now,
+        },
+        { tx_id: tx1 },
+      ),
+      // tx2: supplier return referencing purchaseId & purchaseLineId (no product
+      // touches → must stay in wave 1 behind tx1, never jump ahead into wave 0)
+      op(
+        'supplier_returns',
+        'insert',
+        {
+          id: returnId,
+          supplier_id: supplierId,
+          purchase_id: purchaseId,
+          reason: 'Damaged',
+          total: 100000,
+          refund_received: 0,
+          refund_method: null,
+          line_count: 1,
+          note: '',
+          branch_id: shop.branchId,
+          device_id: shop.till.id,
+          staff_id: IDS.owner,
+          business_date: date,
+          created_at: now + 1000,
+        },
+        { tx_id: tx2 },
+      ),
+      op(
+        'supplier_return_lines',
+        'insert',
+        {
+          id: returnLineId,
+          return_id: returnId,
+          line_no: 1,
+          product_id: IDS.product,
+          purchase_line_id: purchaseLineId,
+          qty_milli: 1000,
+          unit_credit: 100000,
+          line_total: 100000,
+          cost_snapshot: 100000,
+          created_at: now + 1000,
+        },
+        { tx_id: tx2 },
+      ),
+      op(
+        'ledger_entries',
+        'insert',
+        {
+          id: newId(now),
+          party_type: 'supplier',
+          party_id: supplierId,
+          source_type: 'supplier_return',
+          source_id: returnId,
+          amount: -100000,
+          note: '',
+          branch_id: shop.branchId,
+          device_id: shop.till.id,
+          staff_id: IDS.owner,
+          business_date: date,
+          created_at: now + 1000,
+        },
+        { tx_id: tx2 },
+      ),
+    ];
+
+    const res = await pushOk(shop.till, ops);
+    expect(res.results.map((r) => r.result)).toEqual(ops.map(() => 'applied'));
+    expect(
+      await count(
+        'SELECT COUNT(*) AS n FROM purchases WHERE tenant_id = ?1 AND id = ?2',
+        shop.tenantId,
+        purchaseId,
+      ),
+    ).toBe(1);
+    expect(
+      await count(
+        'SELECT COUNT(*) AS n FROM supplier_returns WHERE tenant_id = ?1 AND id = ?2',
+        shop.tenantId,
+        returnId,
+      ),
+    ).toBe(1);
+    expect(
+      await count(
+        'SELECT COUNT(*) AS n FROM supplier_return_lines WHERE tenant_id = ?1 AND id = ?2',
+        shop.tenantId,
+        returnLineId,
+      ),
+    ).toBe(1);
+  });
+});
 
 describe('API-H1: a lost guard rolls back the whole transaction', () => {
   it('rolls back a master edit and its sibling sale together, then replays them', async () => {

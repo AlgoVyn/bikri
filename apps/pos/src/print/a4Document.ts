@@ -1225,6 +1225,42 @@ export async function a4DocumentPdf(doc: A4Document): Promise<Blob> {
   return jpegPagesToPdfBlob(jpegs, 210);
 }
 
+/**
+ * Build an A4 PDF from already-rendered preview PNG pages instead of drawing the
+ * document again when the user shares it (L5). The pixels are the same preview the
+ * user already saw; only the image container changes from PNG to JPEG.
+ */
+export async function imagePagesToPdfBlob(
+  pages: readonly Blob[],
+  widthMm = 210,
+): Promise<Blob> {
+  const jpegs: PdfJpegPage[] = [];
+  for (const page of pages) {
+    const bitmap = await createImageBitmap(page);
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    try {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('canvas unavailable');
+      ctx.fillStyle = CANVAS.paper;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0);
+      const blob = await canvasBlob(canvas, 'image/jpeg', 0.92);
+      jpegs.push({
+        jpeg: new Uint8Array(await blob.arrayBuffer()),
+        width: canvas.width,
+        height: canvas.height,
+      });
+    } finally {
+      bitmap.close();
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+  return jpegPagesToPdfBlob(jpegs, widthMm);
+}
+
 function a4ImageSrc(url: string): string {
   if (
     !/^blob:/u.test(url) &&

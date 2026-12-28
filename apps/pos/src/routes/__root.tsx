@@ -9,9 +9,11 @@ import { MoneyGroupingProvider } from '../components/MoneyGrouping.tsx';
 import { PageLoading } from '../components/PageLoading.tsx';
 import { ToastProvider } from '../components/Toast.tsx';
 import { ensureShopLogoBitmap } from '../data/logoBitmap.ts';
+import { ShopProvider } from '../data/shop.tsx';
 import { useAppGate } from '../data/useAppGate.ts';
 import { lazyRouteComponent } from '../lib/lazyRouteComponent.ts';
 import { useAutoLock } from '../lock/autoLock.ts';
+import { DevicePrefsProvider } from '../shell/DevicePrefsContext.tsx';
 import { useSession } from '../state/session.ts';
 import type { SyncEngine } from '../sync/engine.ts';
 
@@ -127,6 +129,16 @@ function RootLayout() {
     path === '/request-status' ||
     path.startsWith('/request/');
   return (
-    <ToastProvider>{admin || publicPage ? <Outlet /> : <Gate />}</ToastProvider>
+    <ToastProvider>
+      {admin || publicPage ? (
+        <Outlet />
+      ) : (
+        <ShopProvider>
+          <DevicePrefsProvider>
+            <Gate />
+          </DevicePrefsProvider>
+        </ShopProvider>
+      )}
+    </ToastProvider>
   );
 }

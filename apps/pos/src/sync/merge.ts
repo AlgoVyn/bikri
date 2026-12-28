@@ -82,8 +82,9 @@ function keepLocalSaleStatus(
 }
 
 /**
- * The server does not store `refund_lines.business_date` (a till-only column, Dexie V10),
- * so derive it from the refund before the row is stored or parked in `pull_shadow`.
+ * The server does not store `refund_lines.business_date`, `product_id` or
+ * `bundle_id` (till-only columns, Dexie V10/V23), so derive them from the refund
+ * and the original sale line before the row is stored or parked in `pull_shadow`.
  */
 async function withRefundDates(
   tx: Transaction,
@@ -93,6 +94,11 @@ async function withRefundDates(
   if (lineRows.length === 0) return rows;
   const refundIds = [
     ...new Set(lineRows.map((entry) => String(entry.row.refund_id))),
+  ];
+  const saleLineIds = [
+    ...new Set(
+      lineRows.map((entry) => String(entry.row.sale_line_id)).filter(Boolean),
+    ),
   ];
   const dates = new Map<string, string>();
   // The refund header and its lines normally arrive on the same pull page, before
@@ -105,20 +111,46 @@ async function withRefundDates(
     if (typeof id === 'string' && typeof date === 'string' && date !== '')
       dates.set(id, date);
   }
-  const missing = refundIds.filter((id) => !dates.has(id));
-  if (missing.length > 0) {
-    const refunds = (await (
-      tx.table('refunds') as Table<SyncedRow, string>
-    ).bulkGet(missing)) as (SyncedRow | undefined)[];
-    for (const refund of refunds)
-      if (refund) dates.set(String(refund.id), String(refund.business_date));
+  const missingRefunds = refundIds.filter((id) => !dates.has(id));
+  const saleLines = new Map<string, SyncedRow>();
+  for (const entry of rows) {
+    if (entry.tbl !== 'sale_lines') continue;
+    const id = entry.row.id;
+    if (typeof id === 'string') saleLines.set(id, entry.row as SyncedRow);
   }
-  if (dates.size === 0) return rows;
+  const missingLines = saleLineIds.filter((id) => !saleLines.has(id));
+  const [missingRefundRows, missingLineRows] = await Promise.all([
+    missingRefunds.length > 0
+      ? (tx.table('refunds') as Table<SyncedRow, string>).bulkGet(
+          missingRefunds,
+        )
+      : Promise.resolve([]),
+    missingLines.length > 0
+      ? (tx.table('sale_lines') as Table<SyncedRow, string>).bulkGet(
+          missingLines,
+        )
+      : Promise.resolve([]),
+  ]);
+  for (const refund of missingRefundRows)
+    if (refund) dates.set(String(refund.id), String(refund.business_date));
+  for (const line of missingLineRows)
+    if (line) saleLines.set(String(line.id), line);
+  if (dates.size === 0 && saleLines.size === 0) return rows;
   return rows.map((entry) => {
     if (entry.tbl !== 'refund_lines') return entry;
-    const date = dates.get(String(entry.row.refund_id));
-    if (date === undefined || entry.row.business_date === date) return entry;
-    return { tbl: entry.tbl, row: { ...entry.row, business_date: date } };
+    const row = entry.row;
+    let next = row;
+    const date = dates.get(String(row.refund_id));
+    if (date !== undefined && row.business_date !== date)
+      next = { ...next, business_date: date };
+    const saleLine = saleLines.get(String(row.sale_line_id));
+    if (saleLine) {
+      const productId = saleLine.product_id ?? null;
+      const bundleId = saleLine.bundle_id ?? null;
+      if (next.product_id !== productId || next.bundle_id !== bundleId)
+        next = { ...next, product_id: productId, bundle_id: bundleId };
+    }
+    return next === row ? entry : { tbl: entry.tbl, row: next };
   });
 }
 
@@ -351,7 +383,9 @@ export async function mergeRows(
       { table: (name) => tx.table(name) },
       storedPurchases,
     );
-  if (applied.length > 0) await bumpDataRevision(tx);
+  // Snapshot pages advance a single revision at the end of the snapshot instead of
+  // invalidating every kv observer on each of the ~2,500 pages.
+  if (applied.length > 0 && opts.snapshot !== true) await bumpDataRevision(tx);
   if (opts.snapshot !== true) {
     const reportDates = new Set<string>();
     const refundLineIds = new Set<string>();
@@ -366,8 +400,10 @@ export async function mergeRows(
     }
     // A late refund (or a sale line it belongs to) changes the chronological cumulative
     // share of every later refund on the same line, not only the incoming row's date.
+    // New sale lines on a pull page cannot already have refund lines unless the same
+    // page carries refund_lines, so skip the range lookup for plain sale pages.
     const lineIds = [...new Set([...refundLineIds, ...saleLineIds])];
-    if (lineIds.length > 0) {
+    if (lineIds.length > 0 && refundLineIds.size > 0) {
       const related = (await tx
         .table('refund_lines')
         .where('sale_line_id')
@@ -406,9 +442,11 @@ export function mergeScope(tbls: Iterable<string>, caches = false): string[] {
     }
   }
   for (const t of tables) if (isPulledTable(t)) names.add(t);
-  // A refund line takes its business date from the refund (till-only column).
-  if (names.has('refund_lines')) names.add('refunds');
-  // A pulled sale line can re-order its already-stored refund lines' report dates.
-  if (tables.has('sale_lines')) names.add('refund_lines');
+  // A refund line takes its business date from the refund and its local
+  // product/bundle ids from the original sale line (till-only columns).
+  if (names.has('refund_lines')) {
+    names.add('refunds');
+    names.add('sale_lines');
+  }
   return [...names];
 }

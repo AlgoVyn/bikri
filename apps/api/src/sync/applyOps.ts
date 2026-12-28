@@ -78,6 +78,36 @@ export {
 } from './applyOpsShared.ts';
 
 /**
+ * Assigns monotonic conflict-free transaction waves in push order. When a group
+ * shares a product with the current wave, a new wave starts; every later group
+ * joins that wave or a still-later one. Empty-touch groups therefore never move
+ * ahead of an earlier transaction that may write rows they reference or depend on.
+ */
+export function conflictWaveOrder(
+  touchesList: readonly ReadonlySet<string>[],
+): number[] {
+  const order: number[] = [];
+  let wave = 0;
+  let current = new Set<string>();
+  for (const touches of touchesList) {
+    let conflicts = false;
+    for (const id of touches) {
+      if (current.has(id)) {
+        conflicts = true;
+        break;
+      }
+    }
+    if (conflicts) {
+      wave += 1;
+      current = new Set();
+    }
+    for (const id of touches) current.add(id);
+    order.push(wave);
+  }
+  return order;
+}
+
+/**
  * Copy-on-write view of the running avg-cost state for one transaction group. Planning
  * reads and mutates product state in place; cloning the whole map per group made a push
  * O(groups × products). Only states the group actually touches are copied, so a rejected
@@ -1331,13 +1361,22 @@ export async function applyOps(
       if (list.length === 0) return;
       if (ctx.budget.used >= ctx.budget.max - 1) return; // keep one call for the final batch
       if (list.length > 1 && sharesProduct(list)) {
-        // A standalone costed movement updates products.rev/last_cost while a products
-        // upsert in another transaction writes the same row. Rank sorting would reorder
-        // them and a single batch could not honour the sequential planning revs, so
-        // apply these conflicting transactions one by one in outbox order.
-        for (const group of list) {
+        // A standalone costed movement / product edit updates products.rev/last_cost
+        // while another transaction writes the same product. Partition into
+        // monotonic sequential conflict-free waves: start a new wave whenever the
+        // next group touches a product already in the current wave, preserving
+        // full push order across waves (so dependent groups never jump ahead).
+        const order = conflictWaveOrder(list.map(productTouches));
+        const waves: Group[][] = Array.from(
+          { length: Math.max(0, ...order) + 1 },
+          () => [],
+        );
+        order.forEach((wave, index) => {
+          waves[wave]?.push(list[index] as Group);
+        });
+        for (const wave of waves) {
           if (ctx.budget.used >= ctx.budget.max - 1) return;
-          await run([group]);
+          await run(wave);
         }
         return;
       }

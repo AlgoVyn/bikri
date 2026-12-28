@@ -31,6 +31,7 @@ import {
   expensesCsv,
   reverseExpense,
 } from '../data/expenses.ts';
+import { clampReportRange } from '../data/reportRange.ts';
 import { useBusinessDates } from '../data/useBusinessDates.ts';
 import {
   useShopTimeZone,
@@ -91,7 +92,7 @@ function ExpensesPageContent() {
     isBusinessDate(custom.from) &&
     isBusinessDate(custom.to) &&
     custom.from <= custom.to;
-  const range = (() => {
+  const rawRange = (() => {
     if (preset === 'today') return { from: today, to: today };
     if (preset === '7d') return { from: addDays(today, -6), to: today };
     if (preset === '30d') return { from: addDays(today, -29), to: today };
@@ -100,6 +101,7 @@ function ExpensesPageContent() {
       return customValid ? custom : { from: today, to: today };
     return { from: `${today.slice(0, 7)}-01`, to: today };
   })();
+  const range = clampReportRange(rawRange, null, today).range;
 
   useEffect(() => {
     rememberDateFilter('expenses', preset, custom.from, custom.to);

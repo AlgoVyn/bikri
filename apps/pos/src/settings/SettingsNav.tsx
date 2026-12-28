@@ -22,10 +22,10 @@ import { PageHeader } from '../components/PageHeader.tsx';
 import { searchInputClass, searchWrapperClass } from '../components/search.ts';
 import { getDb } from '../data/db.ts';
 import { deviceInfo, tenantInfo } from '../data/localTenant.ts';
-import { hasConfiguredPrinter, type PrinterKv } from '../data/receipt.ts';
+import { hasConfiguredPrinter, type PrinterKv } from '../data/printerConfig.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
-import { useOnline } from '../shell/TopBarParts.tsx';
+import { useOnline } from '../shell/useOnline.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { readOutboxCounts } from '../sync/outbox.ts';
 

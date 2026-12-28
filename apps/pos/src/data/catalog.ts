@@ -23,7 +23,7 @@ import {
   type LedgerContext,
   type NewProduct,
 } from './products.ts';
-import { lineRevenue } from './reports.ts';
+import { lineRevenue } from './saleShared.ts';
 import {
   auditLog,
   type WriteOptions,
@@ -314,12 +314,14 @@ export async function soldByProduct(
     .where('business_date')
     .between(from, to, true, true)
     .toArray();
-  const liveSales = sales.filter((sale) => sale.status !== 'void');
-  const saleIds = new Set(liveSales.map((sale) => String(sale.id)));
-  // The line's own business date (D-228) bounds this to the 30-day window. The old
-  // sale-id list crossed 100 keys on a busy day and scanned every line ever written.
-  // A bundle group contributes its bundle_qty (not one per group); its components are
-  // also real product sales.
+  const saleIds = new Set(
+    sales
+      .filter((sale) => sale.status !== 'void')
+      .map((sale) => String(sale.id)),
+  );
+  // The line's own business date (D-228) bounds this scan; `toArray` uses a native
+  // getAll and is faster on the main thread than a per-row cursor, and a bundle group
+  // contributes its bundle_qty once while its components stay real sales.
   const bundleGroups = new Set<string>();
   for (const line of await db.sale_lines
     .where('business_date')
@@ -770,13 +772,33 @@ async function loadHistorySoldPrices(
   const soldPrices = new Map<string, number>();
   if (billSaleIds.length === 0) return soldPrices;
 
-  const billLines = await db.sale_lines
-    .where('sale_id')
-    .anyOf(billSaleIds)
+  const billSet = new Set(billSaleIds);
+  const saleDates = [...refs.values()]
+    .flatMap((ref) => (ref.kind === 'purchase' ? [] : [ref.businessDate]))
+    .sort();
+  const dated = saleDates.filter((date) => date !== '');
+  const fromDate = dated[0] ?? '';
+  const toDate = dated.at(-1) ?? '\uffff';
+  // The [product_id+business_date] index keeps this to this product's lines in the
+  // displayed bills' date span instead of an unchunked anyOf across every bill line (H12).
+  const datedLines = await db.sale_lines
+    .where('[product_id+business_date]')
+    .between([productId, fromDate], [productId, toDate], true, true)
     .toArray();
+  // Legacy/restored rows can have an empty business date. When dated bills are also
+  // present the range above starts after `''`, so query that index key separately.
+  const undatedLines =
+    dated.length > 0 && saleDates.length > dated.length
+      ? await db.sale_lines
+          .where('[product_id+business_date]')
+          .equals([productId, ''])
+          .toArray()
+      : [];
+  const billLines = [...datedLines, ...undatedLines].filter((line) =>
+    billSet.has(String(line.sale_id)),
+  );
   const linesBySale = new Map<string, SyncedRow[]>();
   for (const line of billLines) {
-    if (String(line.product_id ?? '') !== productId) continue;
     const saleId = String(line.sale_id);
     const lines = linesBySale.get(saleId) ?? [];
     lines.push(line);
@@ -822,24 +844,46 @@ async function loadHistorySoldPrices(
   return soldPrices;
 }
 
+export type ProductHistoryCursor = {
+  createdAt: number;
+  id: string;
+  balanceAfter: number;
+};
+
 async function loadHistory(
   db: BikriDb,
   id: string,
   limit: number,
+  options: { startingOnHand?: number; before?: ProductHistoryCursor } = {},
 ): Promise<{ rows: HistoryRow[]; hasMore: boolean }> {
   const page = Number.isFinite(limit);
   const wanted = page
     ? Math.max(1, Math.floor(limit))
     : Number.POSITIVE_INFINITY;
-  const base = db.stock_movements
+  const before = options.before;
+  let movementCollection = db.stock_movements
     .where('[product_id+created_at]')
-    .between([id, 0], [id, Infinity]);
+    .between(
+      [id, 0],
+      [id, before === undefined ? Number.POSITIVE_INFINITY : before.createdAt],
+      true,
+      true,
+    );
+  if (before !== undefined) {
+    movementCollection = movementCollection.filter(
+      (movement) =>
+        !(
+          Number(movement.created_at) === before.createdAt &&
+          String(movement.id) >= before.id
+        ),
+    );
+  }
   const movements = page
-    ? await base
+    ? await movementCollection
         .reverse()
         .limit(wanted + 1)
         .toArray()
-    : await base.reverse().toArray();
+    : await movementCollection.reverse().toArray();
   const hasMore = page && movements.length > wanted;
   const shownMovements = hasMore ? movements.slice(0, wanted) : movements;
   // The CSV export reads the whole history; resolving documents for it would turn a
@@ -860,15 +904,32 @@ async function loadHistory(
   ).filter((audit) => audit.action === 'track_stock_change');
   // A page of movements must not jump over a tracking change and show an old one
   // next to newer movements; the event appears when "Show older" reaches it.
-  const shownAudits =
-    hasMore && oldestShown
-      ? audits.filter(
-          (audit) => Number(audit.created_at) >= Number(oldestShown.created_at),
-        )
-      : audits;
-  const staff = new Map(
-    (await db.staff.toArray()).map((s) => [s.id, String(s.name ?? '')]),
-  );
+  const shownAudits = audits.filter((audit) => {
+    const at = Number(audit.created_at);
+    if (before !== undefined && at >= before.createdAt) return false;
+    if (
+      hasMore &&
+      oldestShown !== undefined &&
+      at < Number(oldestShown.created_at)
+    )
+      return false;
+    return true;
+  });
+  const staffIds = [
+    ...new Set(
+      [...shownMovements, ...shownAudits]
+        .map((row) => String(row.staff_id ?? ''))
+        .filter((staffId) => staffId !== ''),
+    ),
+  ];
+  const staff = new Map<string, string>();
+  if (staffIds.length > 0) {
+    const staffRows = await db.staff.bulkGet(staffIds);
+    staffIds.forEach((staffId, index) => {
+      const row = staffRows[index];
+      if (row) staff.set(staffId, String(row.name ?? ''));
+    });
+  }
   const rows = [
     ...shownMovements.map(
       (movement): HistoryRow => ({
@@ -889,7 +950,10 @@ async function loadHistory(
     (a, b) =>
       historyAt(b) - historyAt(a) || historyId(b).localeCompare(historyId(a)),
   );
-  let running = (await db.stock_levels.get(id))?.on_hand_milli ?? 0;
+  let running =
+    options.startingOnHand ??
+    (await db.stock_levels.get(id))?.on_hand_milli ??
+    0;
   for (const row of rows) {
     row.balanceAfter = running;
     if (row.kind === 'movement')
@@ -917,8 +981,22 @@ export async function productStockHistoryPage(
   db: BikriDb,
   id: string,
   limit: number,
+  startingOnHand?: number,
 ): Promise<{ rows: HistoryRow[]; hasMore: boolean }> {
-  return loadHistory(db, id, limit);
+  return loadHistory(db, id, limit, { startingOnHand });
+}
+
+/** One older history page for "Show older", appended without refetching recent rows. */
+export async function productStockHistoryOlder(
+  db: BikriDb,
+  id: string,
+  before: ProductHistoryCursor,
+  limit: number,
+): Promise<{ rows: HistoryRow[]; hasMore: boolean }> {
+  return loadHistory(db, id, limit, {
+    startingOnHand: before.balanceAfter,
+    before,
+  });
 }
 
 export async function productDetail(
@@ -956,11 +1034,12 @@ export async function productDetail(
         return bundleInfoOf(id, items, products, levels, costMethod);
       })()
     : null;
+  const onHand = (await db.stock_levels.get(id))?.on_hand_milli ?? 0;
   // Read one extra movement to know whether "Show older" is needed, without a
   // second index count over a long history.
   const historyPage = bundle
     ? { rows: [], hasMore: false }
-    : await productStockHistoryPage(db, id, historyLimit);
+    : await productStockHistoryPage(db, id, historyLimit, onHand);
   const days: ProductDetail['last14'] = [];
   for (let i = 13; i >= 0; i -= 1)
     days.push({
@@ -994,10 +1073,15 @@ export async function productDetail(
   // than the 14-day chart window (07 §9). Load the refunds in the window first, then
   // their original sale lines and every earlier refund of those lines for the
   // cumulative per-line allocation.
-  const windowRefundLines = await db.refund_lines
-    .where('business_date')
-    .between(first, last, true, true)
-    .toArray();
+  const windowRefundLines = bundle
+    ? await db.refund_lines
+        .where('[bundle_id+business_date]')
+        .between([id, first], [id, last], true, true)
+        .toArray()
+    : await db.refund_lines
+        .where('[product_id+business_date]')
+        .between([id, first], [id, last], true, true)
+        .toArray();
   const refundOriginalLines =
     windowRefundLines.length === 0
       ? new Map<string, SyncedRow>()
@@ -1238,7 +1322,7 @@ export async function productDetail(
     product,
     category,
     barcodes,
-    onHand: (await db.stock_levels.get(id))?.on_hand_milli ?? 0,
+    onHand,
     history: historyPage.rows,
     hasMoreHistory: historyPage.hasMore,
     last14: days,
@@ -1341,12 +1425,14 @@ export async function normaliseBundleItems(
   }
   if (merged.size < 1 || merged.size > 20) throw new BundleRecipeError('count');
   const products = new Map<string, MasterRow>();
-  for (const id of merged.keys()) {
-    const product = await db.products.get(id);
+  const ids = [...merged.keys()];
+  const rows = await db.products.bulkGet(ids);
+  ids.forEach((id, index) => {
+    const product = rows[index];
     if (!product || product.deleted_at || product.kind === 'bundle')
       throw new BundleRecipeError('component');
     products.set(id, product);
-  }
+  });
   return {
     items: [...merged.entries()].map(
       ([component_product_id, qty_milli], i) => ({

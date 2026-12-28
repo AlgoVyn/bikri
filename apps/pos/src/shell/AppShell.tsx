@@ -1,5 +1,4 @@
 import { Link, useLocation, useNavigate } from '@tanstack/react-router';
-import { useLiveQuery } from 'dexie-react-hooks';
 import {
   type CSSProperties,
   type ReactNode,
@@ -19,7 +18,7 @@ import { PrivacyProvider } from '../components/privacy.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { pruneLocalHistoryIfDue } from '../data/retention.ts';
-import { safeDbQuery } from '../data/safeDb.ts';
+import { useShopName } from '../data/shopName.ts';
 import { ReadOnlyError } from '../data/write.ts';
 import { preloadArea } from '../i18n/areas.tsx';
 import { primeBeep } from '../lib/beep.ts';
@@ -33,11 +32,8 @@ import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { Banners } from './Banners.tsx';
 import { CommandPaletteGate } from './CommandPaletteGate.tsx';
-import {
-  applyDevicePrefs,
-  loadDevicePrefs,
-  togglePrivacyMode,
-} from './devicePrefs.ts';
+import { useDevicePrefs } from './DevicePrefsContext.tsx';
+import { applyDevicePrefs, togglePrivacyMode } from './devicePrefs.ts';
 import { NAV, type NavItem, navItemFor } from './nav.ts';
 import { PriceCheckGate } from './PriceCheckGate.tsx';
 import { usePriceCheck } from './priceCheckStore.ts';
@@ -45,7 +41,6 @@ import {
   StaffMenu,
   SyncStatusPill,
   useDeviceName,
-  useShopName,
   useSyncStatus,
 } from './TopBarParts.tsx';
 import { useIsDesktop } from './useIsDesktop.ts';
@@ -201,16 +196,11 @@ function AppShellInner({ children }: { children: ReactNode }) {
     };
   }, [moreOpen]);
   const openPriceCheck = usePriceCheck((s) => s.setOpen);
-  const privacyEnabled = useLiveQuery(
-    () =>
-      safeDbQuery(
-        async () => (await loadDevicePrefs(getDb())).privacyMode,
-        true,
-      ),
-    [],
-  );
+  // One device-preferences subscription powers both the privacy mask and the theme/
+  // language apply effect; the shell used to read `kv.ui.prefs` twice (M2).
+  const prefs = useDevicePrefs();
   // Mask until the stored preference is known, so a reload can never flash a real amount.
-  const privacyActive = (privacyEnabled ?? true) && !selling;
+  const privacyActive = (prefs ? prefs.privacyMode : true) && !selling;
   const togglePrivacy = () => {
     void togglePrivacyMode(getDb())
       .then((next) => {
@@ -273,16 +263,8 @@ function AppShellInner({ children }: { children: ReactNode }) {
 
   // Device-level display preferences (screens/17).
   useEffect(() => {
-    let alive = true;
-    void loadDevicePrefs(getDb())
-      .then((prefs) => {
-        if (alive) applyDevicePrefs(prefs, i18n.language);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [i18n.language]);
+    if (prefs) applyDevicePrefs(prefs, i18n.language);
+  }, [prefs, i18n.language]);
 
   // Prepare the scanner beep's AudioContext before the first scan: construction is
   // expensive on a cold process, so warm it while idle and resume on the first user
@@ -306,12 +288,6 @@ function AppShellInner({ children }: { children: ReactNode }) {
         window.cancelIdleCallback(Number(idle));
       else window.clearTimeout(Number(idle));
     };
-  }, []);
-
-  // Warm the lazily loaded sale-completion screen as soon as the shell is up, so the first
-  // offline sale on a freshly loaded till can still show "Sale complete" (D-114).
-  useEffect(() => {
-    void import('../sell/SaleComplete.tsx').catch(() => undefined);
   }, []);
 
   // The Sell route is lazy (the first paint is Home/Lock). Warm it and the active

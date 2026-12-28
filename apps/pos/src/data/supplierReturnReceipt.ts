@@ -5,14 +5,16 @@ import {
   type SupplierReturnReceipt,
   urduSupplierReturnLabels,
 } from '@bikri/printer';
-import { queuePrintJob } from './printJobs.ts';
+
+export { queueSupplierReturnPrint } from './printJobs.ts';
+
 import { receiptShop } from './receipt.ts';
 
 /** Stored return + lines for the `RETURN TO SUPPLIER` slip. */
 export async function loadSupplierReturnReceipt(
   db: BikriDb,
   returnId: string,
-): Promise<SupplierReturnReceipt | null> {
+): Promise<(SupplierReturnReceipt & { receiptLanguage?: 'ur' | 'en' }) | null> {
   const row = await db.supplier_returns.get(returnId);
   if (!row) return null;
   const supplier = await db.suppliers.get(String(row.supplier_id));
@@ -48,6 +50,8 @@ export async function loadSupplierReturnReceipt(
   );
   return {
     shop,
+    receiptLanguage:
+      receiptLanguage === 'ur' ? ('ur' as const) : ('en' as const),
     shopLabels: receiptLabelsFor(receiptLanguage),
     ...(receiptLanguage === 'ur' ? { labels: urduSupplierReturnLabels } : {}),
     supplierName: String(supplier.name),
@@ -75,18 +79,4 @@ export async function loadSupplierReturnReceipt(
     note: String(row.note ?? ''),
     balanceAfter,
   };
-}
-
-export async function queueSupplierReturnPrint(
-  db: BikriDb,
-  returnId: string,
-  now = Date.now(),
-): Promise<string> {
-  // A reprint is a new print job. The agent deduplicates by jobId for 24 h, so a
-  // deterministic id would silently skip every reprint of the same return.
-  return queuePrintJob(
-    db,
-    { supplier_return_id: returnId, kind: 'supplier' },
-    now,
-  );
 }

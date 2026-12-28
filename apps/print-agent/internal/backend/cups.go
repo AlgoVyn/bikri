@@ -3,6 +3,7 @@
 package backend
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -111,6 +112,32 @@ func (b *cupsBackend) ListPrinters(ctx context.Context) ([]Printer, error) {
 	return list, nil
 }
 
+// CachedPrinters returns the last enumerated list without waiting for a refresh.
+// When the cache has expired it starts the detached refresh before returning so a
+// print-only till notices deleted queues instead of serving them forever (M13).
+func (b *cupsBackend) CachedPrinters() ([]Printer, bool) {
+	b.printersMu.Lock()
+	if b.printers == nil {
+		b.printersMu.Unlock()
+		return nil, false
+	}
+	list := clonePrinters(b.printers)
+	if time.Since(b.printersAt) < cupsPrinterTTL || b.refreshing {
+		b.printersMu.Unlock()
+		return list, true
+	}
+	b.refreshing = true
+	b.refreshDone = make(chan struct{})
+	done := b.refreshDone
+	b.printersMu.Unlock()
+	go func() {
+		refreshCtx, cancel := context.WithTimeout(context.Background(), cupsRefreshTimeout)
+		defer cancel()
+		b.refresh(refreshCtx, done)
+	}()
+	return list, true
+}
+
 // wait blocks until the singleflight finishes or the caller's deadline wins.
 func (b *cupsBackend) wait(ctx context.Context, done chan struct{}) ([]Printer, error, error) {
 	select {
@@ -149,31 +176,41 @@ func (b *cupsBackend) refresh(ctx context.Context, done chan struct{}) (list []P
 }
 
 func (b *cupsBackend) enumerate(ctx context.Context) ([]Printer, error) {
-	namesOut, err := cupsRun(ctx, "lpstat", "-e")
-	if err != nil {
-		return nil, &Error{Code: "CUPS_UNAVAILABLE", Message: err.Error()}
-	}
-	names := parseQueueNames(namesOut)
-	if len(names) == 0 {
-		return []Printer{}, nil
-	}
-	// `-d` (default queue) and `-v` (device URI) are independent. Running them
-	// sequentially made a slow CUPS daemon cost two full timeouts on the health
-	// path; they now run together and each failure stays optional (M17.4).
 	type result struct {
 		out string
 		err error
 	}
-	defaultCh := make(chan result, 1)
-	deviceCh := make(chan result, 1)
-	go func() {
-		out, err := cupsRun(ctx, "lpstat", "-d")
-		defaultCh <- result{out: out, err: err}
-	}()
-	go func() {
-		out, err := cupsRun(ctx, "lpstat", "-v")
-		deviceCh <- result{out: out, err: err}
-	}()
+	// `-e`, `-d` and `-v` are independent; run all three together so a slow CUPS
+	// daemon does not multiply the health-path timeout (M13). On an early return
+	// cancel and drain the siblings so no lpstat subprocess or goroutine leaks
+	// (and tests cannot race on package globals).
+	enumCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	runAsync := func(args ...string) <-chan result {
+		ch := make(chan result, 1)
+		go func() {
+			out, err := cupsRun(enumCtx, "lpstat", args...)
+			ch <- result{out: out, err: err}
+		}()
+		return ch
+	}
+	namesCh := runAsync("-e")
+	defaultCh := runAsync("-d")
+	deviceCh := runAsync("-v")
+	namesResult := <-namesCh
+	if namesResult.err != nil {
+		cancel()
+		<-defaultCh
+		<-deviceCh
+		return nil, &Error{Code: "CUPS_UNAVAILABLE", Message: namesResult.err.Error()}
+	}
+	names := parseQueueNames(namesResult.out)
+	if len(names) == 0 {
+		cancel()
+		<-defaultCh
+		<-deviceCh
+		return []Printer{}, nil
+	}
 	defaultResult := <-defaultCh
 	deviceResult := <-deviceCh
 	defaultName := ""
@@ -234,30 +271,54 @@ func (b *cupsBackend) Print(ctx context.Context, job *Job) (string, error) {
 		}
 	}
 
-	paths := make([]string, 0, len(pages))
-	for i := range pages {
-		file, err := os.CreateTemp("", "bikri-print-*"+ext)
-		if err != nil {
-			return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}
-		}
-		path := file.Name()
-		defer os.Remove(path)
-		if _, err := file.Write(pages[i]); err != nil {
-			file.Close()
-			return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}
-		}
-		if err := file.Close(); err != nil {
-			return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}
-		}
-		// `lp` reads the temp file, not our byte slice; release each page as written.
-		pages[i] = nil
-		paths = append(paths, path)
-	}
-
 	copies := job.Copies
 	if copies < 1 {
 		copies = 1
 	}
+	var stdinData []byte
+	useStdin := false
+	paths := make([]string, 0, len(pages))
+	if len(pages) == 1 && job.Mode == "raw" {
+		// A single raw payload goes straight to `lp` stdin instead of a temp file (L5).
+		useStdin = true
+		stdinData = pages[0]
+		pages[0] = nil
+		if copies > 1 {
+			// Some raw/IPP backends ignore `-n` with `-o raw`; repeat the bytes in
+			// the input stream like windows.go does for raw spool jobs.
+			repeated := make([]byte, 0, len(stdinData)*copies)
+			for copyIndex := 0; copyIndex < copies; copyIndex++ {
+				repeated = append(repeated, stdinData...)
+			}
+			stdinData = repeated
+			copies = 1
+		}
+	} else {
+		for i := range pages {
+			file, err := os.CreateTemp("", "bikri-print-*"+ext)
+			if err != nil {
+				return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}
+			}
+			path := file.Name()
+			defer os.Remove(path)
+			data := pages[i]
+			if job.Mode == "raw" && copies > 1 {
+				data = bytes.Repeat(data, copies)
+				copies = 1
+			}
+			if _, err := file.Write(data); err != nil {
+				file.Close()
+				return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}
+			}
+			if err := file.Close(); err != nil {
+				return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}
+			}
+			// `lp` reads the temp file, not our byte slice; release each page as written.
+			pages[i] = nil
+			paths = append(paths, path)
+		}
+	}
+
 	args := []string{
 		"-d", job.Printer,
 		"-n", fmt.Sprintf("%d", copies),
@@ -273,10 +334,20 @@ func (b *cupsBackend) Print(ctx context.Context, job *Job) (string, error) {
 	}
 	// `--` ends options: a file name or queue that begins with `-` can never be
 	// interpreted as another lp flag. Passing every page after `--` keeps a
-	// multi-page A4 document in one CUPS job.
-	args = append(args, "--")
-	args = append(args, paths...)
-	out, err := run(ctx, "lp", args...)
+	// multi-page A4 document in one CUPS job. Stdin jobs pass no file argument.
+	if !useStdin {
+		args = append(args, "--")
+		args = append(args, paths...)
+	}
+	var (
+		out string
+		err error
+	)
+	if useStdin {
+		out, err = runInput(ctx, stdinData, "lp", args...)
+	} else {
+		out, err = run(ctx, "lp", args...)
+	}
 	if err != nil {
 		return "", &Error{Code: "SPOOL_ERROR", Message: err.Error()}
 	}
@@ -452,6 +523,26 @@ var cupsRun = run
 func run(ctx context.Context, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = cachedCupsEnv()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		text := strings.TrimSpace(string(out))
+		if text == "" {
+			text = err.Error()
+		}
+		return "", fmt.Errorf("%s %s: %s", name, strings.Join(args, " "), text)
+	}
+	return string(out), nil
+}
+
+func runInput(
+	ctx context.Context,
+	input []byte,
+	name string,
+	args ...string,
+) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = cachedCupsEnv()
+	cmd.Stdin = bytes.NewReader(input)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		text := strings.TrimSpace(string(out))

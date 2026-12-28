@@ -98,6 +98,9 @@ export const pwaOptions = {
     // The operator console is always online and must not be precached (01 §6).
     globIgnores: [
       '**/admin/**',
+      // Admin restore validation worker is emitted at the root by Vite's worker
+      // bundler; the operator console is online-only like the rest of admin/**.
+      '**/restoreWorker-*.js',
       // Public shop-request pages load their own strings and are online-only.
       '**/public/**',
       // Email/brand images are served from the website, not needed offline.

@@ -547,4 +547,153 @@ describe('prune cron (03 §4.4; 16, I12, I16)', () => {
     expect(passFinished(1_999, 2_000)).toBe(true);
     expect(passFinished(0, 2_000)).toBe(true);
   });
+
+  it('rotating watermark probes skip unprobed tenants above 200 instead of fallback-scanning them', async () => {
+    const now = Date.now() + 800 * DAY;
+    const cutoffDay = new Date(now - 30 * DAY).toISOString().slice(0, 10);
+    const old = now - 60 * DAY;
+    // 205 old minimal tenants sort after normal ULIDs. Give the first 200 a cutoff
+    // watermark (so only the last 5 unprobed tenants would be false missing targets).
+    await env.DB.prepare(
+      `WITH RECURSIVE c(x) AS (SELECT 0 UNION ALL SELECT x + 1 FROM c WHERE x < 204)
+       INSERT INTO tenants (id, slug, display_name, status, restore_epoch, created_by_email, created_at, updated_at)
+       SELECT printf('zz-%03d', x), printf('zz-%03d', x), printf('Probe %03d', x), 'active', '1', 'operator@example.com', ?1, ?1 FROM c`,
+    )
+      .bind(old)
+      .run();
+    await env.DB.prepare(
+      `WITH RECURSIVE c(x) AS (SELECT 0 UNION ALL SELECT x + 1 FROM c WHERE x < 199)
+       INSERT INTO change_log_watermarks (tenant_id, day, max_seq)
+       SELECT printf('zz-%03d', x), ?1, 0 FROM c`,
+    )
+      .bind(cutoffDay)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO meta (key, value) VALUES ('prune_watermark_cursor', 'zz-000')
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).run();
+
+    const report = await pruneAll(env, now);
+    expect(report.calls).toBeLessThanOrEqual(50);
+    expect(
+      await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM change_log_watermarks WHERE tenant_id >= 'zz-200' AND tenant_id <= 'zz-204' AND day = ?1",
+      )
+        .bind(cutoffDay)
+        .first<{ n: number }>(),
+    ).toEqual({ n: 0 });
+    expect(
+      (
+        await env.DB.prepare(
+          "SELECT value FROM meta WHERE key = 'prune_watermark_cursor'",
+        ).first<{ value: string }>()
+      )?.value,
+    ).toBe('zz-200');
+  });
+
+  it('isolates colliding change_log row_ids across rotating watermark probes and batched fallback', async () => {
+    const a = await seedShop('Prune Rotate A');
+    const b = await seedShop('Prune Rotate B');
+    const now = Date.now() + 900 * DAY;
+    const oldAt = now - 40 * DAY;
+    const recentAt = now - 2 * DAY;
+    const cutoffDay = new Date(now - 30 * DAY).toISOString().slice(0, 10);
+    await env.DB.prepare(
+      'UPDATE tenants SET created_at = ?2 WHERE id = ?1 OR id = ?3',
+    )
+      .bind(a.tenantId, now - 60 * DAY, b.tenantId)
+      .run();
+    await env.DB.prepare(
+      "INSERT INTO meta (key, value) VALUES ('prune_watermark_cursor', '') ON CONFLICT(key) DO UPDATE SET value = ''",
+    ).run();
+
+    // Colliding row_id across both tenants, with different old/recent row counts
+    // so each tenant computes its own independent watermark max_seq and floor.
+    const sharedId = newId();
+    const rowJson = JSON.stringify({ id: sharedId, name_en: 'Shared' });
+    const insertLog = (tenantId: string, deviceId: string, at: number) =>
+      env.DB.prepare(
+        `INSERT INTO change_log (tenant_id, tbl, row_id, op, row_json, device_id, at)
+         VALUES (?1, 'categories', ?2, 'upsert', ?3, ?4, ?5)`,
+      )
+        .bind(tenantId, sharedId, rowJson, deviceId, at)
+        .run();
+
+    await insertLog(a.tenantId, a.till.id, oldAt);
+    const aOldMax = await n(
+      'SELECT MAX(seq) AS n FROM change_log WHERE tenant_id = ?1 AND row_id = ?2',
+      a.tenantId,
+      sharedId,
+    );
+    await insertLog(a.tenantId, a.till.id, recentAt);
+
+    await insertLog(b.tenantId, b.till.id, oldAt);
+    await insertLog(b.tenantId, b.till.id, oldAt);
+    const bOldMax = await n(
+      'SELECT MAX(seq) AS n FROM change_log WHERE tenant_id = ?1 AND row_id = ?2',
+      b.tenantId,
+      sharedId,
+    );
+    await insertLog(b.tenantId, b.till.id, recentAt);
+    expect(bOldMax).toBeGreaterThan(aOldMax);
+
+    await pruneAll(env, now);
+
+    const aWm = await env.DB.prepare(
+      'SELECT max_seq FROM change_log_watermarks WHERE tenant_id = ?1 AND day <= ?2 ORDER BY day DESC LIMIT 1',
+    )
+      .bind(a.tenantId, cutoffDay)
+      .first<{ max_seq: number }>();
+    const bWm = await env.DB.prepare(
+      'SELECT max_seq FROM change_log_watermarks WHERE tenant_id = ?1 AND day <= ?2 ORDER BY day DESC LIMIT 1',
+    )
+      .bind(b.tenantId, cutoffDay)
+      .first<{ max_seq: number }>();
+    expect(aWm?.max_seq).toBe(aOldMax);
+    expect(bWm?.max_seq).toBe(bOldMax);
+
+    expect(
+      await n(
+        'SELECT COUNT(*) AS n FROM change_log WHERE tenant_id = ?1 AND row_id = ?2 AND at < ?3',
+        a.tenantId,
+        sharedId,
+        now - 30 * DAY,
+      ),
+    ).toBe(0);
+    expect(
+      await n(
+        'SELECT COUNT(*) AS n FROM change_log WHERE tenant_id = ?1 AND row_id = ?2 AND at < ?3',
+        b.tenantId,
+        sharedId,
+        now - 30 * DAY,
+      ),
+    ).toBe(0);
+    expect(
+      await n(
+        'SELECT COUNT(*) AS n FROM change_log WHERE tenant_id = ?1 AND row_id = ?2 AND at >= ?3',
+        a.tenantId,
+        sharedId,
+        now - 30 * DAY,
+      ),
+    ).toBe(1);
+    expect(
+      await n(
+        'SELECT COUNT(*) AS n FROM change_log WHERE tenant_id = ?1 AND row_id = ?2 AND at >= ?3',
+        b.tenantId,
+        sharedId,
+        now - 30 * DAY,
+      ),
+    ).toBe(1);
+
+    const aFloor = await n(
+      'SELECT change_log_floor AS n FROM tenants WHERE id = ?1',
+      a.tenantId,
+    );
+    const bFloor = await n(
+      'SELECT change_log_floor AS n FROM tenants WHERE id = ?1',
+      b.tenantId,
+    );
+    expect(aFloor).toBe(aOldMax);
+    expect(bFloor).toBe(bOldMax);
+  });
 });

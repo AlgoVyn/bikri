@@ -84,6 +84,7 @@ export async function firstBusinessDay(
         'stock_movements',
         'purchases',
         'supplier_returns',
+        'quotations',
       ] as const
     ).map((name) =>
       (src.table(name) as Table<SyncedRow, string>)
@@ -95,6 +96,12 @@ export async function firstBusinessDay(
     const date = String(row?.business_date ?? '');
     if (DATE.test(date) && Number.isFinite(dateMs(date))) dates.push(date);
   }
+  const firstAudit = await (src.table('audit_log') as Table<SyncedRow, string>)
+    .orderBy('created_at')
+    .first();
+  const auditAt = Number(firstAudit?.created_at ?? 0);
+  if (Number.isFinite(auditAt) && auditAt > PLAUSIBLE_SHOP_MS)
+    dates.push(businessDate(auditAt, timeZone));
   dates.sort();
   const value = dates[0] ?? null;
   firstDayCache.set(src, {
@@ -162,7 +169,6 @@ export function clampReportRange(
     if (to < firstMs) from = to;
     else if (from < firstMs) from = firstMs;
   }
-  if (from > to) from = to;
   const clampedFrom = isoDay(from);
   const clampedTo = isoDay(to);
   const days = Math.floor((to - from) / DAY) + 1;

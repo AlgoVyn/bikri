@@ -27,7 +27,11 @@ import { SubpageHeader } from '../components/SubpageHeader.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { shopLogoBitmap } from '../data/logoBitmap.ts';
-import { type PrinterKv, printerKind, waNumber } from '../data/receipt.ts';
+import {
+  type PrinterKv,
+  printerKind,
+  waNumber,
+} from '../data/printerConfig.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import {
   supplierBalance,

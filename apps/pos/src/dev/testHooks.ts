@@ -1,13 +1,20 @@
 import type { LocaleCode } from '@bikri/i18n';
-import { renderReceiptText } from '@bikri/printer';
 import { router } from '../app.tsx';
 import { getDb } from '../data/db.ts';
 import { setKv } from '../data/kv.ts';
 import type { ReportBundle, ReportOptions } from '../data/reportBundle.ts';
 import type { ReportRange } from '../data/reports.ts';
+
+const EMPTY_REPORT_VERSIONS = {
+  sales: 0,
+  stock: 0,
+  udhaar: 0,
+  dayClose: 0,
+  expense: 0,
+  meta: 0,
+} as const;
+
 import { beepCount } from '../lib/beep.ts';
-import { jobReceipt } from '../print/receiptFiles.ts';
-import { printHtmlViaSystem } from '../print/systemPrint.ts';
 import {
   finishSetupHere,
   resetDevDb,
@@ -105,7 +112,7 @@ async function requestReport(
         tenantId: getDb().tenantId,
         range,
         options,
-        version: 1,
+        versions: EMPTY_REPORT_VERSIONS,
       });
     });
   } finally {
@@ -136,7 +143,12 @@ export function installTestHooks(): void {
     seedSupplier,
     printJobText: async (id) => {
       const job = await getDb().print_jobs.get(id);
-      const r = job ? await jobReceipt(getDb(), job) : null;
+      if (!job) return null;
+      const [{ jobReceipt }, { renderReceiptText }] = await Promise.all([
+        import('../print/receiptFiles.ts'),
+        import('@bikri/printer'),
+      ]);
+      const r = await jobReceipt(getDb(), job);
       return r
         ? renderReceiptText(r.blocks, {
             charsPerLine: r.paper.charsPerLine,
@@ -146,6 +158,7 @@ export function installTestHooks(): void {
     },
     printHtml: async (html, widthMm) => {
       let text = '';
+      const { printHtmlViaSystem } = await import('../print/systemPrint.ts');
       const result = await printHtmlViaSystem(
         html,
         widthMm,

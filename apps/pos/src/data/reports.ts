@@ -1,6 +1,5 @@
 import {
   computeDayClose,
-  lineRevenue as coreLineRevenue,
   mulDivRound,
   recordedRefundAllocation,
   refundedCost,
@@ -9,6 +8,9 @@ import {
 import type { BikriDb, SyncedRow } from '@bikri/db';
 import { byIds, rowsAnyOfChunked } from './bulk.ts';
 import { readDataRevision } from './exportRevision.ts';
+import { lineRevenue } from './saleShared.ts';
+
+export { lineRevenue } from './saleShared.ts';
 
 /** Business-date range (inclusive), optionally one device (07 §9). */
 export type ReportRange = { from: string; to: string; deviceId?: string };
@@ -28,16 +30,6 @@ export type Summary = {
 };
 
 const n = (v: unknown) => Number(v ?? 0);
-
-/** 07 §1: profit uses revenue ex-tax and ex-rounding. */
-export function lineRevenue(line: SyncedRow, taxInclusive: boolean): number {
-  return coreLineRevenue(
-    n(line.net),
-    n(line.bill_discount_alloc),
-    n(line.tax_alloc),
-    taxInclusive,
-  );
-}
 
 function inRange(row: SyncedRow, range: ReportRange): boolean {
   const date = String(row.business_date);

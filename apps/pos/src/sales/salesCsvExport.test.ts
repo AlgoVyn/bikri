@@ -200,7 +200,8 @@ describe('sales CSV export worker client', () => {
       'sale-retry',
     ]);
     expect(historyMocks.salesCsv).toHaveBeenCalledTimes(1);
-    expect(onProgress).not.toHaveBeenCalled();
+    // The cancelled request may have emitted its initial 0/0 heartbeat before abort.
+    expect(onProgress.mock.calls.every(([p]) => p.done === 0)).toBe(true);
   });
 
   it('stops the fallback after discounts are cancelled instead of formatting', async () => {

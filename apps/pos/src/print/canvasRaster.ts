@@ -11,21 +11,46 @@ import {
 } from '@bikri/printer';
 import { cellBoxes } from './cellLayout.ts';
 
+const rasterFontCache = new WeakMap<Document, Map<boolean, Promise<void>>>();
+
 /** Canvas silently falls back if the font is not loaded; the thermal path must await these. */
-export async function prepareRasterFonts(
+export function prepareRasterFonts(
   doc: Document = document,
+  needUrdu = true,
 ): Promise<void> {
+  let byUrdu = rasterFontCache.get(doc);
+  if (byUrdu === undefined) {
+    byUrdu = new Map();
+    rasterFontCache.set(doc, byUrdu);
+  }
+  const cached = byUrdu.get(needUrdu);
+  if (cached !== undefined) return cached;
   const fonts = doc.fonts;
-  if (!fonts) return;
+  if (!fonts) {
+    const done = Promise.resolve();
+    byUrdu.set(needUrdu, done);
+    return done;
+  }
   // Inter is the receipt's Latin face (receiptImage.ts / HTML print / preview);
-  // Noto Naskh is the Urdu face. Loading them before drawing prevents canvas
-  // silently falling back to a system font. Both woff2 files ship with the app.
-  await Promise.allSettled([
-    fonts.load('400 24px "Noto Naskh Arabic UI"', 'ب'),
-    fonts.load('700 24px "Noto Naskh Arabic UI"', 'ب'),
-    fonts.load('400 24px Inter'),
-    fonts.load('700 24px Inter'),
-  ]);
+  // Noto Naskh is the Urdu face, loaded only when the receipt actually has Urdu.
+  // Both woff2 files ship with the app.
+  const requests = needUrdu
+    ? [
+        fonts.load('400 24px "Noto Naskh Arabic UI"', 'ب'),
+        fonts.load('700 24px "Noto Naskh Arabic UI"', 'ب'),
+        fonts.load('400 24px Inter'),
+        fonts.load('700 24px Inter'),
+      ]
+    : [fonts.load('400 24px Inter'), fonts.load('700 24px Inter')];
+  const done: Promise<void> = Promise.allSettled(requests).then((results) => {
+    // An offline/failed font load must not be cached forever; evict so a later
+    // print after the font is available retries the load.
+    if (results.some((result) => result.status === 'rejected')) {
+      if (byUrdu.get(needUrdu) === done) byUrdu.delete(needUrdu);
+    }
+  });
+  byUrdu.set(needUrdu, done);
+  return done;
 }
 
 export function createCanvasRasterRenderer(

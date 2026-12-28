@@ -48,11 +48,7 @@ import {
   usagePage,
 } from '../platform/tenantAdmin.ts';
 import { auditStatements } from '../sync/audit.ts';
-import {
-  changeLogStatement,
-  latestDataChange,
-  latestDataSeq,
-} from '../sync/changeLog.ts';
+import { changeLogStatement, latestDataChange } from '../sync/changeLog.ts';
 import { importOps } from '../sync/importOps.ts';
 import { ImportOpsBody } from '../sync/opSchema.ts';
 import { endSupportAccessStatements, supportPayload } from '../sync/status.ts';
@@ -810,18 +806,11 @@ admin.get('/tenants/:id/export', async (c) => {
     const seqRaw = c.req.query('snapshot_seq');
     if (seqRaw !== undefined && Number.isSafeInteger(Number(seqRaw))) {
       pageSnapshotSeq = Number(seqRaw);
-      const latest = await latestDataSeq(db, tenant.change_log_floor);
-      if (latest > pageSnapshotSeq)
-        throw new ApiError(
-          'EXPORT_CHANGED',
-          409,
-          'The shop changed during export; restart the export',
-        );
     } else if (c.req.query('before') !== undefined) {
       const before = Number(c.req.query('before'));
       if (Number.isFinite(before)) {
         const changed = await db.first<{ x: number }>(
-          "SELECT 1 AS x FROM change_log WHERE tenant_id = ?1 AND tbl <> 'audit_log' AND at > ?2 LIMIT 1",
+          "SELECT 1 AS x FROM change_log WHERE tenant_id = ?1 AND tbl <> 'audit_log' AND at > ?2 ORDER BY seq DESC LIMIT 1",
           before,
         );
         if (changed)
@@ -844,6 +833,7 @@ admin.get('/tenants/:id/export', async (c) => {
     CLIENT_SCHEMA_VERSION,
     false,
     true,
+    pageSnapshotSeq !== null ? { withLatestSeq: true } : {},
   );
   if (!c.req.query('tbl')) {
     const latest = await latestDataChange(db, tenant.change_log_floor);
@@ -868,7 +858,8 @@ admin.get('/tenants/:id/export', async (c) => {
     });
   }
   if (pageSnapshotSeq !== null) {
-    const latestAfter = await latestDataSeq(db, tenant.change_log_floor);
+    const latestAfter = Number(payload.latest_seq ?? 0);
+    delete payload.latest_seq;
     if (latestAfter > pageSnapshotSeq)
       throw new ApiError(
         'EXPORT_CHANGED',

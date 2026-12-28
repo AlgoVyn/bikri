@@ -27,6 +27,10 @@ const APPLIED_CHUNK = 5_000;
  * a busy or numerous set of tenants (M15). These are D1 calls, not writes.
  */
 const LOG_PHASE_CALLS = 30;
+/** Rotating watermark batches: one batch covers 40 tenants; cap keeps deletion calls. */
+const WATERMARK_PHASE_CALLS = 5;
+/** Missing-watermark fallback batches (SELECT batch + INSERT batch per 40 tenants). */
+const FALLBACK_PHASE_CALLS = 6;
 const CLEANUP_PHASE_CALLS = 7;
 const SUPPORT_PHASE_CALLS = 6;
 const DELETION_RESERVE = 8;
@@ -117,7 +121,7 @@ export async function pruneAll(env: Env, now: number): Promise<PruneReport> {
   // prune no longer keeps `change_log_prune` (one D1 write per row).
   const cutoffDay = utcDay(cutoff);
   const today = utcDay(now);
-  const [tenantRows, cursorRow, usageRow] = await calls.run(() =>
+  const [tenantRows, cursorRow, usageRow, wmCursorRow] = await calls.run(() =>
     DB.batch([
       DB.prepare(
         "SELECT id, created_at, change_log_floor FROM tenants WHERE status NOT IN ('deleted', 'deleting') ORDER BY id",
@@ -126,6 +130,7 @@ export async function pruneAll(env: Env, now: number): Promise<PruneReport> {
       DB.prepare(
         'SELECT COALESCE(SUM(rows_written), 0) AS n FROM tenant_usage WHERE day = ?1',
       ).bind(today),
+      DB.prepare("SELECT value FROM meta WHERE key = 'prune_watermark_cursor'"),
     ]),
   );
   const usedToday = Number(
@@ -155,10 +160,26 @@ export async function pruneAll(env: Env, now: number): Promise<PruneReport> {
   const targetByTenant = new Map<string, number>();
   // Record a watermark only when MAX(seq) advanced since the latest stored watermark;
   // an idle shop used to write a row every night (M15). The cutoff watermark read stays
-  // in the same batch.
-  for (let at = 0; at < tenantIds.length; at += 40) {
-    const chunk = tenantIds.slice(at, at + 40);
+  // in the same batch. Rotate the starting tenant across runs so a large tenant count
+  // cannot starve the deletion phase or leave later tenants unwatermarked.
+  const watermarkCursor = String(
+    (wmCursorRow?.results?.[0] as { value?: string } | undefined)?.value ?? '',
+  );
+  const wmStartIdx = Math.max(
+    0,
+    tenantIds.findIndex((id) => id >= watermarkCursor),
+  );
+  const wmOrdered = [
+    ...tenantIds.slice(wmStartIdx),
+    ...tenantIds.slice(0, wmStartIdx),
+  ];
+  const wmPhaseStart = calls.used;
+  let wmProcessed = 0;
+  const probed = new Set<string>();
+  for (let at = 0; at < wmOrdered.length; at += 40) {
+    const chunk = wmOrdered.slice(at, at + 40);
     if (
+      calls.used - wmPhaseStart >= WATERMARK_PHASE_CALLS ||
       !calls.ok() ||
       calls.used >= LOG_PHASE_CALLS ||
       !calls.hasWrites(chunk.length * 2)
@@ -183,42 +204,66 @@ export async function pruneAll(env: Env, now: number): Promise<PruneReport> {
     }
     const results = await calls.run(() => DB.batch(statements));
     chunk.forEach((id, index) => {
+      probed.add(id);
       const row = results[index * 2 + 1]?.results?.[0] as
         | { max_seq?: number }
         | undefined;
       if (row?.max_seq !== undefined && row?.max_seq !== null)
         targetByTenant.set(id, Number(row.max_seq));
     });
+    wmProcessed = at + chunk.length;
   }
+  const nextWatermarkCursor =
+    wmProcessed >= wmOrdered.length ? '' : (wmOrdered[wmProcessed] ?? '');
+
   // First run after deploy: no watermark covers the cutoff yet. Derive each tenant's
   // ceiling once from the log and store it for the cutoff day — including a real 0, so
   // the next night does not scan again. A shop younger than the cutoff cannot have old
-  // rows, so it is skipped until it is old enough (API-H7).
+  // rows, so it is skipped until it is old enough (API-H7). Multiple tenants are
+  // processed in batched SELECT + batched INSERT calls, with a phase cap so deletion
+  // still runs; processed tenants drop out of `missing` for the next run.
   for (const tenant of tenants) {
     if (targetByTenant.has(tenant.id)) continue;
-    if (tenant.createdAt >= cutoff) {
-      targetByTenant.set(tenant.id, 0);
-      continue;
-    }
-    if (!calls.ok(2) || calls.used + 2 > LOG_PHASE_CALLS || !calls.hasWrites(2))
+    if (tenant.createdAt >= cutoff) targetByTenant.set(tenant.id, 0);
+  }
+  const missingTarget = tenants.filter(
+    (tenant) => probed.has(tenant.id) && !targetByTenant.has(tenant.id),
+  );
+  const fallbackStart = calls.used;
+  for (let at = 0; at < missingTarget.length; at += 40) {
+    const chunk = missingTarget.slice(at, at + 40);
+    if (
+      calls.used - fallbackStart + 2 > FALLBACK_PHASE_CALLS ||
+      !calls.ok(2) ||
+      calls.used + 2 > LOG_PHASE_CALLS ||
+      !calls.hasWrites(chunk.length * 2)
+    ) {
       break;
-    const old = await calls.run(() =>
+    }
+    const selects = chunk.map((tenant) =>
       DB.prepare(
         'SELECT MAX(seq) AS n FROM change_log WHERE tenant_id = ?1 AND at < ?2',
-      )
-        .bind(tenant.id, cutoff)
-        .first<{ n: number | null }>(),
+      ).bind(tenant.id, cutoff),
     );
-    const target = Number(old?.n ?? 0);
-    targetByTenant.set(tenant.id, target);
+    const results = await calls.run(() => DB.batch(selects));
+    const targets = chunk.map((tenant, index) => ({
+      id: tenant.id,
+      target: Number(
+        (results[index]?.results?.[0] as { n?: number | null } | undefined)
+          ?.n ?? 0,
+      ),
+    }));
+    for (const { id, target } of targets) targetByTenant.set(id, target);
     await calls.run(() =>
-      DB.prepare(
-        `INSERT INTO change_log_watermarks (tenant_id, day, max_seq) VALUES (?1, ?2, ?3)
-         ON CONFLICT(tenant_id, day) DO UPDATE SET max_seq =
-           CASE WHEN excluded.max_seq > max_seq THEN excluded.max_seq ELSE max_seq END`,
-      )
-        .bind(tenant.id, cutoffDay, target)
-        .run(),
+      DB.batch(
+        targets.map(({ id, target }) =>
+          DB.prepare(
+            `INSERT INTO change_log_watermarks (tenant_id, day, max_seq) VALUES (?1, ?2, ?3)
+             ON CONFLICT(tenant_id, day) DO UPDATE SET max_seq =
+               CASE WHEN excluded.max_seq > max_seq THEN excluded.max_seq ELSE max_seq END`,
+          ).bind(id, cutoffDay, target),
+        ),
+      ),
     );
   }
   const cursor = String(
@@ -308,11 +353,16 @@ export async function pruneAll(env: Env, now: number): Promise<PruneReport> {
     lastTenant = nextTenant;
     break;
   }
-  if (calls.ok() && calls.hasWrites(1)) {
+  if (calls.ok() && calls.hasWrites(2)) {
     await calls.run(() =>
-      DB.prepare("UPDATE meta SET value = ?1 WHERE key = 'prune_cursor'")
-        .bind(completed ? '' : lastTenant)
-        .run(),
+      DB.batch([
+        DB.prepare(
+          "UPDATE meta SET value = ?1 WHERE key = 'prune_cursor'",
+        ).bind(completed ? '' : lastTenant),
+        DB.prepare(
+          "INSERT INTO meta (key, value) VALUES ('prune_watermark_cursor', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        ).bind(nextWatermarkCursor),
+      ]),
     );
   }
 

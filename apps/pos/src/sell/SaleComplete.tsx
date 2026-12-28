@@ -7,14 +7,17 @@ import { buttonPrimary, buttonQuiet } from '../components/classes.ts';
 import { MoneyText } from '../components/MoneyText.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
-import { retryPrintJob } from '../data/printJobs.ts';
 import {
   hasConfiguredPrinter,
   type PrinterKv,
   printerKind,
+} from '../data/printerConfig.ts';
+import {
   queueSalePrint,
+  retryPrintJob,
   salePrintState,
-} from '../data/receipt.ts';
+} from '../data/printJobs.ts';
+import { useShopName } from '../data/shopName.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { saleChime } from '../lib/beep.ts';
 import { formatBusinessDate } from '../lib/date.ts';
@@ -29,8 +32,7 @@ import {
 } from '../print/sendFile.ts';
 import { closeShareWindow, openShareWindow } from '../print/shareWindow.ts';
 import { useThermalPrintAction } from '../print/ThermalPrintDialog.tsx';
-import { loadDevicePrefs } from '../shell/devicePrefs.ts';
-import { useShopName } from '../shell/TopBarParts.tsx';
+import { useDevicePrefs } from '../shell/DevicePrefsContext.tsx';
 import type { Done } from './PayDialog.tsx';
 
 /** Keys closer together than this are a barcode scanner, not a person (05-sell scanner rule). */
@@ -155,7 +157,7 @@ export function SaleComplete({
   );
   const job = printState?.job;
   const printed = printState?.printed === true;
-  const prefs = useLiveQuery(() => loadDevicePrefs(getDb()), []);
+  const prefs = useDevicePrefs();
   const sounded = useRef(false);
   useEffect(() => {
     if (!prefs?.saleSound || sounded.current) return;
@@ -163,14 +165,6 @@ export function SaleComplete({
     saleChime();
     navigator.vibrate?.(12);
   }, [prefs?.saleSound]);
-  const settings = useLiveQuery(
-    async () => ({
-      printer: hasConfiguredPrinter(
-        ((await getDb().kv.get('printer'))?.value ?? null) as PrinterKv | null,
-      ),
-    }),
-    [],
-  );
   const printer =
     useLiveQuery(
       async () =>
@@ -395,7 +389,7 @@ export function SaleComplete({
           ) : null}
         </dl>
       </div>
-      <PrintStatus job={job} hasPrinter={settings?.printer ?? false} />
+      <PrintStatus job={job} hasPrinter={hasConfiguredPrinter(printer)} />
       <button
         ref={newSale}
         type="button"

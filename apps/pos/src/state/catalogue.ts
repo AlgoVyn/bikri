@@ -188,10 +188,81 @@ let crossTabHooked = false;
 function installCrossTabRevisions(): void {
   if (crossTabHooked) return;
   crossTabHooked = true;
-  Dexie.on('storagemutated', (parts: ObservabilitySet) => {
-    if (parts.all) {
+  // Imports and pulls write many chunks in a burst. Coalesce structure/stock bumps
+  // for 250 ms so another open tab reloads the catalogue once per burst (M8).
+  const pending = {
+    all: false,
+    structure: false,
+    stockAll: false,
+    tenant: null as string | null,
+    keys: new Set<string>(),
+  };
+  let burstTimer: ReturnType<typeof setTimeout> | null = null;
+  const FLUSH_WINDOW_MS = 250;
+  const hasPending = () =>
+    pending.all ||
+    pending.structure ||
+    pending.stockAll ||
+    (pending.tenant !== null && pending.keys.size > 0);
+  const flush = () => {
+    const all = pending.all;
+    const structure = pending.structure;
+    const stockAll = pending.stockAll;
+    const tenant = pending.tenant;
+    const keys = pending.keys;
+    pending.all = false;
+    pending.structure = false;
+    pending.stockAll = false;
+    pending.tenant = null;
+    pending.keys = new Set();
+    if (all) {
       bumpCatalogue();
       bumpStock();
+      return;
+    }
+    if (structure) bumpCatalogue();
+    if (stockAll) {
+      bumpStock();
+      return;
+    }
+    if (tenant === null || keys.size === 0) return;
+    const previous = stockPatch;
+    if (previous?.tenant === tenant) {
+      const merged = new Set(previous.keys);
+      for (const key of keys) merged.add(key);
+      if (merged.size > 500) {
+        bumpStock();
+        return;
+      }
+      stockPatch = {
+        tenant,
+        keys: merged,
+        baseRevision: previous.baseRevision,
+      };
+    } else {
+      if (keys.size > 500) {
+        bumpStock();
+        return;
+      }
+      stockPatch = { tenant, keys, baseRevision: stockRevision };
+    }
+    bumpStock(false);
+  };
+  const endBurst = () => {
+    burstTimer = null;
+    if (hasPending()) flush();
+  };
+  const schedule = () => {
+    if (burstTimer !== null) return;
+    // First mutation when idle applies immediately so a same-tab product edit is
+    // visible to a barcode scan on the next screen without waiting for a timer.
+    flush();
+    burstTimer = setTimeout(endBurst, FLUSH_WINDOW_MS);
+  };
+  Dexie.on('storagemutated', (parts: ObservabilitySet) => {
+    if (parts.all) {
+      pending.all = true;
+      schedule();
       return;
     }
     let structure = false;
@@ -201,30 +272,20 @@ function installCrossTabRevisions(): void {
       if (table === 'stock_levels') hasStock = true;
       else if (WARM_TABLE_NAMES.has(table)) structure = true;
     }
-    if (structure) bumpCatalogue();
-    if (!hasStock) return;
-    const patch = stockKeys(parts);
-    if (patch === null) {
-      bumpStock();
-      return;
-    }
-    const previous = stockPatch;
-    if (previous?.tenant === patch.tenant) {
-      const keys = new Set(previous.keys);
-      for (const key of patch.keys) keys.add(key);
-      if (keys.size > 500) {
-        bumpStock();
-        return;
+    if (structure) pending.structure = true;
+    if (hasStock) {
+      const patch = stockKeys(parts);
+      if (patch === null) {
+        pending.stockAll = true;
+      } else if (pending.tenant === null || pending.tenant === patch.tenant) {
+        pending.tenant = patch.tenant;
+        for (const key of patch.keys) pending.keys.add(key);
+      } else {
+        pending.tenant = patch.tenant;
+        pending.keys = new Set(patch.keys);
       }
-      stockPatch = {
-        tenant: patch.tenant,
-        keys,
-        baseRevision: previous.baseRevision,
-      };
-    } else {
-      stockPatch = { ...patch, baseRevision: stockRevision };
     }
-    bumpStock(false);
+    if (structure || hasStock) schedule();
   });
 }
 
@@ -245,6 +306,59 @@ let masterInFlight: {
 } | null = null;
 
 /** Synchronously read the cached CatalogueMaster for `tenant` if loaded in memory. */
+export type CatalogueLookups = {
+  byCode: Map<string, MasterRow>;
+  byBarcode: Map<string, MasterRow>;
+  bySku: Map<string, MasterRow>;
+  productById: Map<string, MasterRow>;
+  bundleItemsByBundle: Map<string, MasterRow[]>;
+};
+
+const emptyLookups: CatalogueLookups = {
+  byCode: new Map(),
+  byBarcode: new Map(),
+  bySku: new Map(),
+  productById: new Map(),
+  bundleItemsByBundle: new Map(),
+};
+const lookupCache = new WeakMap<CatalogueMaster, CatalogueLookups>();
+
+/** Stable barcode/SKU and bundle-recipe maps derived once per master snapshot (H7). */
+export function catalogueLookups(
+  master: CatalogueMaster | null | undefined,
+): CatalogueLookups {
+  if (!master) return emptyLookups;
+  const cached = lookupCache.get(master);
+  if (cached) return cached;
+  const byCode = new Map<string, MasterRow>();
+  const byBarcode = new Map<string, MasterRow>();
+  const bySku = new Map<string, MasterRow>();
+  const productById = new Map<string, MasterRow>();
+  for (const product of master.products) {
+    productById.set(String(product.id), product);
+    const sku = String(product.sku ?? '');
+    if (sku) {
+      if (!bySku.has(sku)) bySku.set(sku, product);
+      if (!byCode.has(sku)) byCode.set(sku, product);
+    }
+    for (const barcode of master.barcodes.get(String(product.id)) ?? []) {
+      if (!barcode) continue;
+      if (!byBarcode.has(barcode)) byBarcode.set(barcode, product);
+      if (!byCode.has(barcode)) byCode.set(barcode, product);
+    }
+  }
+  const bundleItemsByBundle = new Map<string, MasterRow[]>();
+  for (const item of master.bundleItems) {
+    const bundleId = String(item.bundle_id);
+    const list = bundleItemsByBundle.get(bundleId) ?? [];
+    list.push(item);
+    bundleItemsByBundle.set(bundleId, list);
+  }
+  const value = { byCode, byBarcode, bySku, productById, bundleItemsByBundle };
+  lookupCache.set(master, value);
+  return value;
+}
+
 export function getLoadedCatalogueMaster(
   tenant: string,
 ): CatalogueMaster | null {
@@ -519,7 +633,7 @@ export function clearWarmCatalogue(): void {
   bumpStock();
 }
 
-const SOLD_TTL_MS = 5 * 60_000;
+const SOLD_TTL_MS = 30 * 60_000;
 let soldCache: {
   tenant: string;
   at: number;
@@ -586,8 +700,9 @@ export function recordSoldSale(
 ): void {
   if (businessDate < addDays(today, -29) || businessDate > today) return;
   const cache = soldCache;
+  if (cache === null) return;
   const tenant = getDb().tenantId;
-  if (cache === null || cache.tenant !== tenant) return;
+  if (cache.tenant !== tenant) return;
   const value = new Map(cache.value);
   const bundles = new Set<string>();
   for (const line of lines) {
@@ -611,7 +726,99 @@ export function recordSoldSale(
   }
 }
 
-const SOLD_TABLES = new Set(['refunds', 'refund_lines', 'sale_voids']);
+/** Subtract a locally committed refund from the 30-day sold snapshot in place. */
+export function recordRefundSold(
+  lines: readonly {
+    product_id?: string | null;
+    qty_milli: number;
+    bundle_id?: string | null;
+    bundle_group?: string | null;
+    bundle_component_qty_milli?: number | null;
+  }[],
+  businessDate: string,
+  today: string,
+  now = Date.now(),
+): void {
+  if (businessDate < addDays(today, -29) || businessDate > today) return;
+  const cache = soldCache;
+  if (cache === null) return;
+  const tenant = getDb().tenantId;
+  if (cache.tenant !== tenant) return;
+  const value = new Map(cache.value);
+  const seenGroups = new Set<string>();
+  for (const line of lines) {
+    if (line.bundle_id && line.bundle_group) {
+      const group = String(line.bundle_group);
+      if (!seenGroups.has(group)) {
+        seenGroups.add(group);
+        const perBundle = Number(line.bundle_component_qty_milli ?? 0);
+        const qty = Number(line.qty_milli);
+        if (
+          perBundle > 0 &&
+          Number.isSafeInteger(qty) &&
+          qty > 0 &&
+          qty % perBundle === 0
+        ) {
+          const id = String(line.bundle_id);
+          value.set(
+            id,
+            (value.get(id) ?? 0) - Math.floor(qty / perBundle) * 1000,
+          );
+        }
+      }
+    }
+    if (!line.product_id) continue;
+    const id = String(line.product_id);
+    value.set(id, (value.get(id) ?? 0) - Number(line.qty_milli));
+  }
+  soldCache = { tenant, at: now, value };
+  if (warmCatalogue !== null && warmCatalogue.tenant === tenant) {
+    warmCatalogue.sold = value;
+  }
+}
+
+/** Subtract a locally voided sale from the 30-day sold snapshot in place. */
+export function recordVoidSold(
+  sale: Record<string, unknown> & { business_date?: unknown },
+  lines: readonly (Record<string, unknown> & {
+    product_id?: unknown;
+    qty_milli?: unknown;
+    bundle_id?: unknown;
+    bundle_group?: unknown;
+    bundle_qty?: unknown;
+  })[],
+  today: string,
+  now = Date.now(),
+): void {
+  const date = String(sale.business_date ?? '');
+  if (date < addDays(today, -29) || date > today) return;
+  const cache = soldCache;
+  if (cache === null) return;
+  const tenant = getDb().tenantId;
+  if (cache.tenant !== tenant) return;
+  const value = new Map(cache.value);
+  const seenGroups = new Set<string>();
+  for (const line of lines) {
+    if (line.bundle_id && line.bundle_group) {
+      const group = String(line.bundle_group);
+      if (!seenGroups.has(group)) {
+        seenGroups.add(group);
+        const qty = Number(line.bundle_qty ?? 0);
+        const count = Number.isSafeInteger(qty) && qty > 0 ? qty : 1;
+        const id = String(line.bundle_id);
+        value.set(id, (value.get(id) ?? 0) - count * 1000);
+      }
+    }
+    if (!line.product_id) continue;
+    const id = String(line.product_id);
+    value.set(id, (value.get(id) ?? 0) - Number(line.qty_milli));
+  }
+  soldCache = { tenant, at: now, value };
+  if (warmCatalogue !== null && warmCatalogue.tenant === tenant) {
+    warmCatalogue.sold = value;
+  }
+}
+
 const WARM_TABLES = new Set([
   'products',
   'product_barcodes',
@@ -619,13 +826,11 @@ const WARM_TABLES = new Set([
   'categories',
 ]);
 
-// A refund or void subtracts from the 30-day sold figure, so it clears the snapshot;
-// a completed sale is added in place by `recordSoldSale`. The Sell grid keeps its
-// current order until it remounts, so the counter never waits for this. The catalogue
-// and stock revisions are invalidated by `storagemutated` above; bumping them here as
-// well would reload the same tables twice.
+// Completed sales are added in place by `recordSoldSale`; local refunds and voids
+// subtract in place via the record helpers. Pulls/restores still clear the whole
+// snapshot because they can replay arbitrary rows. The catalogue revision is
+// invalidated by `storagemutated` above; bumping it here as well would reload twice.
 onLocalWrite((_count, tables) => {
-  if (tables.some((table) => SOLD_TABLES.has(table))) clearSoldCache();
   if (tables.some((table) => WARM_TABLES.has(table))) invalidateWarmCatalogue();
 });
 
@@ -833,12 +1038,12 @@ export function patchCatalogueIndex(
  * also recomputes only the bundles whose recipe uses that component, so a shop with
  * bundles keeps the incremental path (D-231).
  */
-export function useCatalogueRows(
-  sold: ReadonlyMap<string, number>,
+export function useCatalogueRowsWithLevels(
+  levels: ReadonlyMap<string, number> | undefined,
+  sold: ReadonlyMap<string, number> | undefined,
   costMethod: 'avg' | 'last' = 'avg',
 ): ProductListRow[] | undefined {
   const master = useCatalogueMaster();
-  const levels = useStockLevels();
   const warm = getWarmCatalogue(getDb().tenantId);
   const cache = useRef<CatalogueCache | null>(
     warm === null
@@ -853,7 +1058,10 @@ export function useCatalogueRows(
         },
   );
   return useMemo(() => {
-    if (master === undefined || levels === undefined) return undefined;
+    // Wait for the 30-day sold map on a cold mount instead of building the whole
+    // catalogue once with zero sold and again when the scan resolves (M3).
+    if (master === undefined || levels === undefined || sold === undefined)
+      return undefined;
     const prev = cache.current;
     if (
       prev !== null &&
@@ -877,4 +1085,12 @@ export function useCatalogueRows(
     };
     return index.rows;
   }, [master, levels, sold, costMethod]);
+}
+
+export function useCatalogueRows(
+  sold: ReadonlyMap<string, number> | undefined,
+  costMethod: 'avg' | 'last' = 'avg',
+): ProductListRow[] | undefined {
+  const levels = useStockLevels();
+  return useCatalogueRowsWithLevels(levels, sold, costMethod);
 }

@@ -21,10 +21,10 @@ import {
 } from '@bikri/printer';
 import { loadDayCloseReceipt } from '../data/dayCloseReceipt.ts';
 import { shopLogoBitmap } from '../data/logoBitmap.ts';
+import type { PrinterKv } from '../data/printerConfig.ts';
 import { loadQuotationReceipt } from '../data/quotationReceipt.ts';
 import {
   loadSaleReceipt,
-  type PrinterKv,
   type ReceiptPaper,
   receiptPaper,
   receiptShop,
@@ -41,6 +41,7 @@ type ReceiptLayout = {
   paper: ReceiptPaper;
   logo: RasterSource | null;
   printer: PrinterKv | null;
+  language: 'ur' | 'en';
 };
 
 export type SaleReceipt = ReceiptLayout & { input: SaleReceiptInput };
@@ -61,9 +62,11 @@ export type QuotationPrint = ReceiptLayout & {
   input: QuotationReceiptInput;
 };
 
-async function layoutOf(db: BikriDb) {
-  const printer = ((await db.kv.get('printer'))?.value ??
-    null) as PrinterKv | null;
+async function layoutOf(db: BikriDb, preloadedPrinter?: PrinterKv | null) {
+  const printer =
+    preloadedPrinter !== undefined
+      ? preloadedPrinter
+      : (((await db.kv.get('printer'))?.value ?? null) as PrinterKv | null);
   const paper = receiptPaper(printer);
   const logo = await shopLogoBitmap(db);
   return { printer, paper, logo };
@@ -72,11 +75,15 @@ async function layoutOf(db: BikriDb) {
 export async function saleReceipt(
   db: BikriDb,
   saleId: string,
-  options: { reprint?: boolean; suppressDrawer?: boolean } = {},
+  options: {
+    reprint?: boolean;
+    suppressDrawer?: boolean;
+    printer?: PrinterKv | null;
+  } = {},
 ): Promise<SaleReceipt | null> {
   const input = await loadSaleReceipt(db, saleId, options);
   if (!input) return null;
-  const { printer, paper, logo } = await layoutOf(db);
+  const { printer, paper, logo } = await layoutOf(db, options.printer);
   const blocks = buildSaleReceipt(input, {
     paperMm: paper.paperMm,
     charsPerLine: paper.charsPerLine,
@@ -87,17 +94,24 @@ export async function saleReceipt(
     drawer:
       printer?.drawer !== false && !options.reprint && !options.suppressDrawer,
   });
-  return { input, blocks, paper, logo, printer };
+  return {
+    input,
+    blocks,
+    paper,
+    logo,
+    printer,
+    language: input.receiptLanguage ?? 'en',
+  };
 }
 
 export async function refundReceipt(
   db: BikriDb,
   refundId: string,
-  options: { reprint?: boolean } = {},
+  options: { reprint?: boolean; printer?: PrinterKv | null } = {},
 ): Promise<RefundPrint | null> {
   const input = await loadRefundReceipt(db, refundId);
   if (!input) return null;
-  const { printer, paper, logo } = await layoutOf(db);
+  const { printer, paper, logo } = await layoutOf(db, options.printer);
   const blocks = buildRefundReceipt(input, {
     paperMm: paper.paperMm,
     charsPerLine: paper.charsPerLine,
@@ -108,12 +122,20 @@ export async function refundReceipt(
     // reprint must never kick it again.
     drawer: printer?.drawer !== false && options.reprint !== true,
   });
-  return { input, blocks, paper, logo, printer };
+  return {
+    input,
+    blocks,
+    paper,
+    logo,
+    printer,
+    language: input.receiptLanguage ?? 'en',
+  };
 }
 
 export async function voidReceipt(
   db: BikriDb,
   saleId: string,
+  preloadedPrinter?: PrinterKv | null,
 ): Promise<VoidPrint | null> {
   const voidRow = await db.sale_voids.where('sale_id').equals(saleId).first();
   const sale = await db.sales.get(saleId);
@@ -135,14 +157,21 @@ export async function voidReceipt(
     reason: String(voidRow.reason),
     replacementInvoiceNo: replacement ? String(replacement.invoice_no) : null,
   };
-  const { printer, paper, logo } = await layoutOf(db);
+  const { printer, paper, logo } = await layoutOf(db, preloadedPrinter);
   const blocks = buildVoidNotice(input, {
     paperMm: paper.paperMm,
     charsPerLine: paper.charsPerLine,
     dots: paper.dots,
     printLogo: printer?.print_logo !== false,
   });
-  return { input, blocks, paper, logo, printer };
+  return {
+    input,
+    blocks,
+    paper,
+    logo,
+    printer,
+    language: receiptLanguage === 'ur' ? 'ur' : 'en',
+  };
 }
 
 /** Queue the cancellation notice after a successful void. */
@@ -165,26 +194,35 @@ export async function queueVoidPrint(
 export async function dayCloseReceipt(
   db: BikriDb,
   dayCloseId: string,
+  preloadedPrinter?: PrinterKv | null,
 ): Promise<DayClosePrint | null> {
   const input = await loadDayCloseReceipt(db, dayCloseId);
   if (!input) return null;
-  const { printer, paper, logo } = await layoutOf(db);
+  const { printer, paper, logo } = await layoutOf(db, preloadedPrinter);
   const blocks = buildDayClose(input, {
     paperMm: paper.paperMm,
     charsPerLine: paper.charsPerLine,
     dots: paper.dots,
     printLogo: printer?.print_logo !== false,
   });
-  return { input, blocks, paper, logo, printer };
+  return {
+    input,
+    blocks,
+    paper,
+    logo,
+    printer,
+    language: input.receiptLanguage ?? 'en',
+  };
 }
 
 export async function supplierReturnReceipt(
   db: BikriDb,
   returnId: string,
+  preloadedPrinter?: PrinterKv | null,
 ): Promise<SupplierReturnPrint | null> {
   const input = await loadSupplierReturnReceipt(db, returnId);
   if (!input) return null;
-  const { printer, paper, logo } = await layoutOf(db);
+  const { printer, paper, logo } = await layoutOf(db, preloadedPrinter);
   const blocks = buildSupplierReturn(
     {
       ...input,
@@ -199,16 +237,24 @@ export async function supplierReturnReceipt(
       printLogo: printer?.print_logo !== false,
     },
   );
-  return { input, blocks, paper, logo, printer };
+  return {
+    input,
+    blocks,
+    paper,
+    logo,
+    printer,
+    language: input.receiptLanguage ?? 'en',
+  };
 }
 
 export async function quotationReceipt(
   db: BikriDb,
   quoteId: string,
+  preloadedPrinter?: PrinterKv | null,
 ): Promise<QuotationPrint | null> {
   const input = await loadQuotationReceipt(db, quoteId);
   if (!input) return null;
-  const { printer, paper, logo } = await layoutOf(db);
+  const { printer, paper, logo } = await layoutOf(db, preloadedPrinter);
   const blocks = buildQuotationReceipt(input, {
     paperMm: paper.paperMm,
     charsPerLine: paper.charsPerLine,
@@ -216,13 +262,21 @@ export async function quotationReceipt(
     printLogo: printer?.print_logo !== false,
     drawer: false,
   });
-  return { input, blocks, paper, logo, printer };
+  return {
+    input,
+    blocks,
+    paper,
+    logo,
+    printer,
+    language: input.receiptLanguage ?? 'en',
+  };
 }
 
 /** What a print job prints (the print service, T-020, sends these blocks). */
 export function jobReceipt(
   db: BikriDb,
   job: PrintJob,
+  preloadedPrinter?: PrinterKv | null,
 ): Promise<
   | SaleReceipt
   | QuotationPrint
@@ -232,18 +286,25 @@ export function jobReceipt(
   | SupplierReturnPrint
   | null
 > {
-  if (job.kind === 'void' && job.sale_id) return voidReceipt(db, job.sale_id);
-  if (job.quotation_id) return quotationReceipt(db, job.quotation_id);
+  if (job.kind === 'void' && job.sale_id)
+    return voidReceipt(db, job.sale_id, preloadedPrinter);
+  if (job.quotation_id)
+    return quotationReceipt(db, job.quotation_id, preloadedPrinter);
   if (job.sale_id)
     return saleReceipt(db, job.sale_id, {
       reprint: job.reprint === true,
       suppressDrawer: job.suppress_drawer === true,
+      printer: preloadedPrinter,
     });
   if (job.refund_id)
-    return refundReceipt(db, job.refund_id, { reprint: job.reprint === true });
-  if (job.day_close_id) return dayCloseReceipt(db, job.day_close_id);
+    return refundReceipt(db, job.refund_id, {
+      reprint: job.reprint === true,
+      printer: preloadedPrinter,
+    });
+  if (job.day_close_id)
+    return dayCloseReceipt(db, job.day_close_id, preloadedPrinter);
   if (job.supplier_return_id)
-    return supplierReturnReceipt(db, job.supplier_return_id);
+    return supplierReturnReceipt(db, job.supplier_return_id, preloadedPrinter);
   return Promise.resolve(null);
 }
 

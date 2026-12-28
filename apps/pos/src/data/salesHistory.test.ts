@@ -15,7 +15,9 @@ import {
   billDetail,
   lastMonthRange,
   loadSaleLineDiscounts,
+  loadSalesHistory,
   loadSalesLineText,
+  loadSalesLineTextForIds,
   pageOf,
   rangeFor,
   type SalesDay,
@@ -85,6 +87,62 @@ describe('sales history (screens/10)', () => {
       from: '2025-12-01',
       to: '2025-12-31',
     });
+  });
+
+  it('reports progress while loading history rows and line text', async () => {
+    const { db } = await twoBills();
+    const day = rangeFor('today', NOW, 'Asia/Karachi');
+    const historyProgress: [number, number][] = [];
+    await loadSalesHistory(db, day, {
+      onProgress: (done, total) => historyProgress.push([done, total]),
+    });
+    expect(historyProgress[0]).toEqual([0, 2]);
+    expect(historyProgress.at(-1)).toEqual([2, 2]);
+
+    await db.sale_lines.bulkAdd(
+      Array.from({ length: 500 }, (_, index) => ({
+        id: `bulk-line-${String(index).padStart(4, '0')}`,
+        sale_id: 'missing-sale',
+        business_date: day.from,
+        name_snapshot: 'Bulk',
+        created_at: NOW,
+      })) as never,
+    );
+    const textProgress: [number, number][] = [];
+    await loadSalesLineText(db, day, {
+      onProgress: (done, total) => textProgress.push([done, total]),
+    });
+    expect(
+      textProgress.some(([done, total]) => done === 500 && total >= 500),
+    ).toBe(true);
+    expect(textProgress.at(-1)?.[0]).toBe(textProgress.at(-1)?.[1]);
+    expect((await loadSalesLineTextForIds(db, [])).size).toBe(0);
+    expect((await loadSalesLineTextForIds(db, [''])).size).toBe(0);
+  });
+
+  it('pages across several small days as well as oversized days', () => {
+    const day = (date: string, rows: number) => ({
+      date,
+      bills: rows,
+      total: rows,
+      rows: Array.from({ length: rows }, (_, index) => ({
+        sale: {
+          id: `${date}-${index}`,
+          status: 'paid',
+          total: 100,
+          created_at: index,
+        },
+      })) as never[],
+    });
+    const pages = pageOf(
+      [day('2026-11-27', 30), day('2026-11-26', 30), day('2026-11-25', 30)],
+      50,
+    );
+    expect(pages.map((page) => page.map((entry) => entry.date))).toEqual([
+      ['2026-11-27'],
+      ['2026-11-26'],
+      ['2026-11-25'],
+    ]);
   });
 
   it('lists newest first with methods, refunds and a net summary', async () => {

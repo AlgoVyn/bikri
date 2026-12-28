@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SalesHistoryData } from '../data/salesHistory.ts';
 import {
+  cancelSales,
   enqueueSales,
   type SalesWorkerRequest,
   type SalesWorkerResponse,
@@ -212,7 +213,7 @@ describe('salesWorker', () => {
     loaded[2]?.resolve(emptyHistory());
     await vi.waitFor(() =>
       expect(
-        posted().some((row) => row.id === 32 && row.csv !== undefined),
+        posted().some((row) => row.id === 32 && row.csvBuffer !== undefined),
       ).toBe(true),
     );
     // The CSV id gets a CSV response, not a page response from the superseded set.
@@ -450,6 +451,50 @@ describe('salesWorker', () => {
       .map((row) => row.id);
     expect(ids.indexOf(52)).toBeLessThan(ids.indexOf(51));
     expect(posted().some((row) => row.id === 51 && row.progress)).toBe(true);
+  });
+
+  it('emits no blind heartbeat and cancels a shared-worker CSV at a chunk boundary', async () => {
+    const interval = vi.spyOn(globalThis, 'setInterval');
+    loadSalesHistory.mockResolvedValueOnce(emptyHistory());
+    let signal: AbortSignal | undefined;
+    loadSaleLineDiscounts.mockImplementationOnce(
+      (_src, _ids, _yield, options) => {
+        signal = (options as { signal?: AbortSignal } | undefined)?.signal;
+        return new Promise((_resolve, reject) => {
+          if (signal?.aborted) {
+            reject(new DOMException('sales export cancelled', 'AbortError'));
+            return;
+          }
+          signal?.addEventListener(
+            'abort',
+            () =>
+              reject(new DOMException('sales export cancelled', 'AbortError')),
+            { once: true },
+          );
+        });
+      },
+    );
+    enqueueSales(
+      request({
+        id: 90,
+        tenantId: 't-csv-cancel',
+        filter: { from: '2026-11-01', to: '2026-11-30', sort: 'time' },
+        csv: true,
+      }),
+      post,
+    );
+    await vi.waitFor(() =>
+      expect(loadSaleLineDiscounts).toHaveBeenCalledTimes(1),
+    );
+    expect(interval).not.toHaveBeenCalled();
+    cancelSales([90]);
+    await vi.waitFor(() =>
+      expect(
+        posted().some((response) => response.id === 90 && response.cancelled),
+      ).toBe(true),
+    );
+    expect(signal?.aborted).toBe(true);
+    interval.mockRestore();
   });
 
   it('returns an error envelope that SalesList treats as a main-thread fallback', async () => {

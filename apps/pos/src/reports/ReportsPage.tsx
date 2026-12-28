@@ -39,6 +39,7 @@ import {
   spanDays,
 } from '../data/reportRange.ts';
 import type { ReportRange } from '../data/reports.ts';
+import { setReportViewerActive } from '../data/reportWarm.ts';
 import { rangeFor } from '../data/salesHistory.ts';
 import { useBusinessDates } from '../data/useBusinessDates.ts';
 import {
@@ -60,6 +61,13 @@ import { useMediaQuery } from '../shell/useMediaQuery.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useListFilters } from '../state/listFilters.ts';
 import { DailyChart, HourlyChart, PaymentMixBar } from './charts.tsx';
+import {
+  REPORT_DOMAIN_READS,
+  type ReportDomain,
+  type ReportDomainVersions,
+  reportBundleDomains,
+  reportVersionsKey,
+} from './reportDomains.ts';
 import type { ReportFileMeta } from './reportFile.ts';
 
 type Preset =
@@ -103,6 +111,25 @@ const TABS: { id: ReportTab; key: string }[] = [
 
 const field =
   'h-11 min-w-0 rounded-control border border-border-strong bg-surface px-2 text-text';
+
+function useDomainVersion(
+  key: ReportDomain,
+  enabled: boolean,
+  deps: readonly unknown[],
+  versions: { current: Record<ReportDomain, number> },
+): number {
+  return (
+    useLiveQuery(async () => {
+      if (!enabled) return 0;
+      const db = getDb();
+      // Dexie liveQuery tracks only this domain's tables, so unrelated writes
+      // (e.g. a stock receipt while viewing Sales summary) keep the cached bundle.
+      await Promise.all(REPORT_DOMAIN_READS[key].map((read) => read(db)));
+      versions.current[key] += 1;
+      return versions.current[key];
+    }, [key, enabled, ...deps]) ?? 0
+  );
+}
 
 /** Range chips and custom date fields, kept visible even when the range is invalid. */
 function ReportRangeControls({
@@ -227,12 +254,14 @@ function ReportsPageContent() {
   }, [tab]);
 
   useEffect(() => {
+    setReportViewerActive(true);
     let worker: Worker;
     try {
       worker = new Worker(new URL('../dbWorker.ts', import.meta.url), {
         type: 'module',
       });
     } catch {
+      setReportViewerActive(false);
       // A browser without module workers falls back to the main thread below.
       setWorkerState('unavailable');
       return undefined;
@@ -255,6 +284,7 @@ function ReportsPageContent() {
     workerRef.current = worker;
     setWorkerState('ready');
     return () => {
+      setReportViewerActive(false);
       worker.removeEventListener('error', onError);
       worker.removeEventListener('messageerror', onMessageError);
       worker.terminate();
@@ -262,48 +292,78 @@ function ReportsPageContent() {
     };
   }, []);
 
-  // A tab switch must not re-read the range. This probe query owns the data dependency;
-  // the report request below only changes `tab` and lets the worker reuse its cache.
-  const dataVersionRef = useRef(0);
-  const dataVersion =
-    useLiveQuery(async () => {
-      if (workerState === 'starting') return 0;
-      const db = getDb();
-      // Dexie liveQuery tracks these reads; the heavy aggregation runs in the worker.
-      await Promise.all([
-        db.sales.toCollection().first(),
-        db.sale_lines.toCollection().first(),
-        db.payments.toCollection().first(),
-        db.refunds.toCollection().first(),
-        db.refund_lines.toCollection().first(),
-        db.sale_voids.toCollection().first(),
-        db.expenses.toCollection().first(),
-        db.expense_categories.toCollection().first(),
-        db.day_closes.toCollection().first(),
-        db.stock_movements.toCollection().first(),
-        db.ledger_entries.toCollection().first(),
-        db.products.toCollection().first(),
-        db.categories.toCollection().first(),
-        db.customers.toCollection().first(),
-        db.suppliers.toCollection().first(),
-        db.supplier_returns.toCollection().first(),
-        db.supplier_return_lines.toCollection().first(),
-        db.promises.toCollection().first(),
-        db.staff.toCollection().first(),
-        db.devices.toCollection().first(),
-        db.shop.get('shop'),
-      ]);
-      // A clock can return the same millisecond twice; a counter is strictly increasing.
-      dataVersionRef.current += 1;
-      return dataVersionRef.current;
-    }, [workerState, limited, timeZone, businessToday]) ?? 0;
-
+  // Domain-scoped probes: only writes to the tables a tab actually reads bump its
+  // worker cache version (a stock receipt no longer wipes the Sales summary cache).
+  const domainVersionRefs = useRef<Record<ReportDomain, number>>({
+    sales: 0,
+    stock: 0,
+    udhaar: 0,
+    dayClose: 0,
+    expense: 0,
+    meta: 0,
+  });
+  const domainDeps = [workerState, limited, timeZone, businessToday];
+  const domainReady = workerState !== 'starting';
+  const salesVersion = useDomainVersion(
+    'sales',
+    domainReady,
+    domainDeps,
+    domainVersionRefs,
+  );
+  const stockVersion = useDomainVersion(
+    'stock',
+    domainReady,
+    domainDeps,
+    domainVersionRefs,
+  );
+  const udhaarVersion = useDomainVersion(
+    'udhaar',
+    domainReady,
+    domainDeps,
+    domainVersionRefs,
+  );
+  const dayCloseVersion = useDomainVersion(
+    'dayClose',
+    domainReady,
+    domainDeps,
+    domainVersionRefs,
+  );
+  const expenseVersion = useDomainVersion(
+    'expense',
+    domainReady,
+    domainDeps,
+    domainVersionRefs,
+  );
+  const metaVersion = useDomainVersion(
+    'meta',
+    domainReady,
+    domainDeps,
+    domainVersionRefs,
+  );
   const detailSection: ReportDetailSection | null =
     tab === 'summary' ? null : tab;
   const detailKey = detailSection ?? 'summary';
   const needsDetail = detailSection !== null;
+  const domainVersions: ReportDomainVersions = {
+    sales: salesVersion,
+    stock: stockVersion,
+    udhaar: udhaarVersion,
+    dayClose: dayCloseVersion,
+    expense: expenseVersion,
+    meta: metaVersion,
+  };
+  const requiredDomains = reportBundleDomains(
+    detailSection === null ? null : [detailSection],
+  );
+  const versionsReady = requiredDomains.every(
+    (domain) => domainVersions[domain] > 0,
+  );
+  // Include only the active tab's data domains: an unrelated domain resolving or
+  // changing must not issue another worker request for this tab.
+  const dataVersion = `${detailKey}|${reportVersionsKey(domainVersions, requiredDomains)}`;
+  const slowVersion = reportVersionsKey(domainVersions, ['sales', 'stock']);
   const data = useLiveQuery(async () => {
-    if (workerState === 'starting' || dataVersion === 0) return undefined;
+    if (workerState === 'starting' || !versionsReady) return undefined;
     const db = getDb();
     const now = Date.now();
     const today = businessDate(now, timeZone);
@@ -358,7 +418,7 @@ function ReportsPageContent() {
     lastRequestKey.current = requestKey;
     lastRequestIdentity.current = identityKey;
     const worker = workerRef.current;
-    let bundle: ReportBundle;
+    let bundle: ReportBundle | null;
     const onMainThread = (): Promise<ReportBundle> =>
       reportBundle(db, reportRangeValue, options);
     if (worker === null || workerState === 'unavailable') {
@@ -367,17 +427,20 @@ function ReportsPageContent() {
       requestId.current += 1;
       const id = requestId.current;
       try {
-        bundle = await new Promise<ReportBundle>((resolve, reject) => {
+        bundle = await new Promise<ReportBundle | null>((resolve, reject) => {
           const onMessage = (event: MessageEvent) => {
             const payload = event.data as {
               id?: number;
               bundle?: ReportBundle;
               error?: string;
+              superseded?: boolean;
             };
             if (payload.id !== id) return;
             worker.removeEventListener('message', onMessage);
             workerFailures.current.delete(id);
-            if (payload.error !== undefined) reject(new Error(payload.error));
+            if (payload.superseded === true) resolve(null);
+            else if (payload.error !== undefined)
+              reject(new Error(payload.error));
             else if (payload.bundle !== undefined) resolve(payload.bundle);
             else reject(new Error('empty report'));
           };
@@ -389,7 +452,7 @@ function ReportsPageContent() {
             tenantId: db.tenantId,
             range: reportRangeValue,
             options,
-            version: dataVersion,
+            versions: domainVersions,
           });
         });
       } catch {
@@ -400,6 +463,7 @@ function ReportsPageContent() {
         workerFailures.current.delete(id);
       }
     }
+    if (bundle === null) return undefined;
     const devices = (await db.devices.toArray())
       .filter((device) => !device.deleted_at)
       .sort((a, b) => String(a.name).localeCompare(String(b.name)));
@@ -441,13 +505,14 @@ function ReportsPageContent() {
   // Products is the only tab that needs the expensive slow-mover scan. Ask for just
   // that list, so switching tabs never structured-clones the whole report bundle.
   // `slowMoversReport` is shop-wide and range/device independent (`H8`).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: dataVersion is the invalidation trigger
+  // biome-ignore lint/correctness/useExhaustiveDependencies: slowVersion is the invalidation trigger
   useEffect(() => {
     setSlowMovers(null);
-  }, [dataVersion]);
+  }, [slowVersion]);
 
   // Include the data detail key so a tab switch asks for slow movers only after its
   // own bundle has arrived.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: slowVersion is the invalidation trigger; domainVersions is a per-render snapshot whose sales/stock values slowVersion encodes.
   useEffect(() => {
     if (
       tab !== 'products' ||
@@ -489,10 +554,15 @@ function ReportsPageContent() {
       return;
     const id = ++requestId.current;
     const onMessage = (
-      event: MessageEvent<{ id: number; slowMovers?: SlowMover[] }>,
+      event: MessageEvent<{
+        id: number;
+        slowMovers?: SlowMover[];
+        superseded?: boolean;
+      }>,
     ) => {
       if (event.data.id !== id) return;
       worker.removeEventListener('message', onMessage);
+      if (event.data.superseded === true) return;
       if (event.data.slowMovers !== undefined) {
         if (alive) setSlowMovers(event.data.slowMovers);
       } else {
@@ -511,7 +581,7 @@ function ReportsPageContent() {
         timeZone,
         slowMoversOnly: true,
       },
-      version: dataVersion,
+      versions: domainVersions,
     });
     return () => {
       alive = false;
@@ -523,7 +593,7 @@ function ReportsPageContent() {
     data,
     workerState,
     timeZone,
-    dataVersion,
+    slowVersion,
     limited,
     preset,
     custom,

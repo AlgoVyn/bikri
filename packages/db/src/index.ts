@@ -21,6 +21,7 @@ export {
   DEXIE_SCHEMA_V20,
   DEXIE_SCHEMA_V21,
   DEXIE_SCHEMA_V22,
+  DEXIE_SCHEMA_V23,
   DEXIE_SCHEMA_VERSION,
   type DexieTableName,
   deleteTenantDb,

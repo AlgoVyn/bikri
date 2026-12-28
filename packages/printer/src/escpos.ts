@@ -224,6 +224,48 @@ function pushFeed(buf: ByteBuf, lines: number): void {
   }
 }
 
+/** Feed a fixed number of vertical dots (`ESC J n`) without a line-feed. */
+function pushDotFeed(buf: ByteBuf, dots: number): void {
+  let left = dots;
+  while (left > 0) {
+    const n = Math.min(255, left);
+    buf.push(0x1b, 0x4a, n);
+    left -= n;
+  }
+}
+
+/** Removes pure-white leading/trailing rows from a packed line bitmap. */
+function trimPackedRows(packed: PackedBitmap): {
+  feedBefore: number;
+  bitmap: PackedBitmap | null;
+  feedAfter: number;
+} {
+  const rowBytes = packed.widthBytes;
+  const rowBlank = (row: number): boolean => {
+    const start = row * rowBytes;
+    for (let i = 0; i < rowBytes; i += 1) {
+      if (packed.data[start + i] !== 0) return false;
+    }
+    return true;
+  };
+  let top = 0;
+  while (top < packed.height && rowBlank(top)) top += 1;
+  if (top === packed.height) {
+    return { feedBefore: 0, bitmap: null, feedAfter: packed.height };
+  }
+  let bottom = packed.height - 1;
+  while (bottom > top && rowBlank(bottom)) bottom -= 1;
+  return {
+    feedBefore: top,
+    bitmap: {
+      widthBytes: rowBytes,
+      height: bottom - top + 1,
+      data: packed.data.subarray(top * rowBytes, (bottom + 1) * rowBytes),
+    },
+    feedAfter: packed.height - 1 - bottom,
+  };
+}
+
 function pushCut(buf: ByteBuf, cut: CutMode): void {
   if (cut === 'none') {
     return;
@@ -377,7 +419,20 @@ function encodeCommands(
   commands: LaidCommand[],
   state: EncodeState,
 ): Uint8Array {
-  const buf = new ByteBuf(state.imageMode ? 65536 : 1024);
+  const hasBitmap = commands.some(
+    (command) =>
+      command.kind === 'image' ||
+      command.kind === 'logo' ||
+      command.kind === 'qr',
+  );
+  const hasText = commands.some((command) => command.kind === 'text');
+  const estimatedRaster =
+    hasBitmap ||
+    (hasText && (state.imageMode || (state.raster && state.rasterText)));
+  const initialCapacity = estimatedRaster
+    ? Math.max(65536, commands.length * Math.ceil(state.dots / 8) * 32 + 1024)
+    : 1024;
+  const buf = new ByteBuf(initialCapacity);
   // ESC @, codepage PC437, then ESC 3 n: a 36-dot normal line pitch (1.5× the
   // 24-dot Font A cell). Raw double-size headings switch to 72 dots in applyStyle.
   buf.push(0x1b, 0x40, 0x1b, 0x74, 0x00, 0x1b, 0x33, LINE_SPACING_DOTS);
@@ -436,6 +491,15 @@ function encodeCommands(
     buf.gsv0(packed);
   };
 
+  /** Rasterised text lines: trim blank top/bottom rows and feed them with ESC J. */
+  const writeTextRaster = (packed: PackedBitmap): void => {
+    resetStyle();
+    const trimmed = trimPackedRows(packed);
+    if (trimmed.feedBefore > 0) pushDotFeed(buf, trimmed.feedBefore);
+    if (trimmed.bitmap !== null) buf.gsv0(trimmed.bitmap);
+    if (trimmed.feedAfter > 0) pushDotFeed(buf, trimmed.feedAfter);
+  };
+
   for (const command of commands) {
     switch (command.kind) {
       case 'text': {
@@ -480,7 +544,7 @@ function encodeCommands(
             rtl: lineNeedsRtl(command.text),
             cells: command.cells,
           });
-          writeRaster(
+          writeTextRaster(
             packMono(fitRasterToDots(rendered, state.dots), 'threshold'),
           );
           break;

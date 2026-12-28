@@ -272,12 +272,24 @@ function statementScopes(sql: string): string[] {
   return scopes;
 }
 export function assertTenantScoped(sql: string): void {
+  // Fast path: a static statement is cached under its own SQL, so a hit needs no
+  // regex normalisation (M15). Only promote the LRU touch once the cache is 75% full;
+  // below that insertion order is not at risk of evicting hot entries.
+  const direct = SCOPE_CACHE.get(sql);
+  if (direct !== undefined) {
+    if (SCOPE_CACHE.size >= (SCOPE_CACHE_MAX * 3) / 4) {
+      SCOPE_CACHE.delete(sql);
+      SCOPE_CACHE.set(sql, true);
+    }
+    return;
+  }
   const cacheKey = scopeCacheKey(sql);
-  const cached = SCOPE_CACHE.get(cacheKey);
+  const cached = cacheKey === sql ? undefined : SCOPE_CACHE.get(cacheKey);
   if (cached !== undefined) {
-    // LRU on hit: a hot static statement stays while one-off chunk variants age out.
-    SCOPE_CACHE.delete(cacheKey);
-    SCOPE_CACHE.set(cacheKey, true);
+    if (SCOPE_CACHE.size >= (SCOPE_CACHE_MAX * 3) / 4) {
+      SCOPE_CACHE.delete(cacheKey);
+      SCOPE_CACHE.set(cacheKey, true);
+    }
     return;
   }
   const named = tenantTablesIn(sql);

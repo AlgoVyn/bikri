@@ -12,35 +12,41 @@ import {
 } from '../data/cart.ts';
 import { loadBundleRecipe, type ProductListRow } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
+import { useShopRow } from '../data/shop.tsx';
 import {
   getWarmCatalogue,
-  useCatalogueRows,
+  useCatalogueRowsWithLevels,
   useSold30,
+  useStockLevels,
 } from '../state/catalogue.ts';
 
 export type SellRow = ProductListRow & { haystack: string };
 
-const NO_SOLD = new Map<string, number>();
-
 /**
  * Products in Sell order (30-day sales on this till, then name) with a search haystack.
- * `useCatalogueRows` already sorts in this order and keeps positions when it patches a
- * stock level, so a completed bill never re-sorts the catalogue.
+ * `useCatalogueRowsWithLevels` already sorts in this order and keeps positions when it
+ * patches a stock level, so a completed bill never re-sorts the catalogue. It returns
+ * the same stock subscription SellPage uses for cart availability (L2).
  */
-export function useSellProducts(
-  costMethod: 'avg' | 'last' = 'avg',
-): SellRow[] | undefined {
+export function useSellProducts(costMethod: 'avg' | 'last' = 'avg'): {
+  rows: SellRow[] | undefined;
+  stockLevels: Map<string, number> | undefined;
+} {
   const sold = useSold30();
+  const stockLevels = useStockLevels();
   // LockScreen prewarms with the shop's real cost method. Until `useShopMoney`
   // resolves, SellPage passes 'avg'; if the warm snapshot says 'last', use that so
   // the first render does not build an avg index and rebuild immediately (H9).
   const warm = getWarmCatalogue(getDb().tenantId);
   const method =
     costMethod === 'avg' && warm?.costMethod === 'last' ? 'last' : costMethod;
-  const rows = useCatalogueRows(sold ?? NO_SOLD, method) as
+  const rows = useCatalogueRowsWithLevels(stockLevels, sold, method) as
     | SellRow[]
     | undefined;
-  return rows ?? (warm?.rows as SellRow[] | undefined);
+  return {
+    rows: rows ?? (warm?.rows as SellRow[] | undefined),
+    stockLevels,
+  };
 }
 
 /** Every word must appear; an exact barcode or SKU also matches. */
@@ -53,7 +59,7 @@ export function filterRows(rows: readonly SellRow[], query: string): SellRow[] {
 }
 
 export function useShopMoney(): ShopMoney {
-  const shop = useLiveQuery(() => getDb().shop.get('shop'), []);
+  const { shop } = useShopRow();
   return useMemo(() => shopMoney(shop), [shop]);
 }
 

@@ -20,7 +20,8 @@ import {
   firstBusinessDay,
   monthChunks,
 } from './reportRange.ts';
-import { lineRevenue, type ReportRange } from './reports.ts';
+import type { ReportRange } from './reports.ts';
+import { lineRevenue } from './saleShared.ts';
 
 const DAY = 86_400_000;
 const n = (v: unknown): number => Number(v ?? 0);
@@ -1890,7 +1891,10 @@ function dateSegments(dates: readonly string[]): string[][] {
   let current: string[] = [];
   let previous = '';
   for (const date of dates) {
-    if (previous !== '' && addDays(previous, 1) !== date) {
+    if (
+      previous !== '' &&
+      (addDays(previous, 1) !== date || current.length >= 14)
+    ) {
       if (current.length > 0) segments.push(current);
       current = [];
     }
@@ -1899,6 +1903,130 @@ function dateSegments(dates: readonly string[]): string[][] {
   }
   if (current.length > 0) segments.push(current);
   return segments;
+}
+
+/** Fold one streamed run (no sale_lines array) into Products/Staff aggregates. */
+async function accumulateStreamedSaleRun(
+  db: BikriDb,
+  target: ReportSaleAggregates,
+  range: ReportRange,
+  from: string,
+  to: string,
+  wanted: ReadonlySet<string>,
+  saleRows: readonly SyncedRow[],
+  refundsInput: readonly SyncedRow[],
+  relatedRefundLines: readonly SyncedRow[],
+  originalLines: ReadonlyMap<string, SyncedRow>,
+  originalSales: ReadonlyMap<string, SyncedRow>,
+): Promise<void> {
+  const { productAgg, staffAgg } = target;
+  const allSalesById = new Map<string, SyncedRow>();
+  const salesById = new Map<string, SyncedRow>();
+  for (const sale of saleRows) {
+    if (sale.status === 'void') continue;
+    const id = String(sale.id);
+    allSalesById.set(id, sale);
+    if (inRange(sale, range) && wanted.has(String(sale.business_date)))
+      salesById.set(id, sale);
+  }
+  for (const sale of salesById.values()) {
+    const staff = staffRowFor(staffAgg, String(sale.staff_id));
+    staff.bills += 1;
+    staff.sold += n(sale.total);
+    staff.discounts +=
+      n(sale.item_discount_total) +
+      n(sale.bill_discount) +
+      n(sale.bundle_discount_total);
+  }
+  const handleLine = (line: SyncedRow): void => {
+    const sale = salesById.get(String(line.sale_id));
+    if (!sale) return;
+    if (line.bundle_id)
+      staffRowFor(staffAgg, String(sale.staff_id)).discounts -= n(
+        line.discount,
+      );
+    const taxInclusive = sale.tax_inclusive === 1;
+    addProductLine(
+      productAgg,
+      line,
+      n(line.qty_milli),
+      lineRevenue(line, taxInclusive),
+      mulDivRound(n(line.qty_milli), n(line.unit_cost_snapshot), 1000),
+    );
+  };
+  if (range.deviceId !== undefined) {
+    const ids = [...salesById.keys()];
+    for (let at = 0; at < ids.length; at += 100) {
+      const chunk = ids.slice(at, at + 100);
+      const lines = await db.sale_lines.where('sale_id').anyOf(chunk).toArray();
+      for (const line of lines)
+        if (wanted.has(String(line.business_date))) handleLine(line);
+    }
+  } else {
+    await db.sale_lines
+      .where('business_date')
+      .between(from, to, true, true)
+      .each((line) => handleLine(line));
+  }
+  const refunds = refundsInput.filter((refund) => inRange(refund, range));
+  if (refunds.length === 0) return;
+  for (const refund of refunds) {
+    const staff = staffRowFor(staffAgg, String(refund.staff_id));
+    staff.refunds += 1;
+    staff.refunded += n(refund.amount) + n(refund.udhaar_part);
+  }
+  const refundById = new Map(refunds.map((refund) => [refund.id, refund]));
+  const refundIds = new Set(refunds.map((refund) => String(refund.id)));
+  const allRefundLinesBySaleLine = new Map<string, SyncedRow[]>();
+  for (const line of relatedRefundLines) {
+    const key = String(line.sale_line_id);
+    const list = allRefundLinesBySaleLine.get(key) ?? [];
+    list.push(line);
+    allRefundLinesBySaleLine.set(key, list);
+  }
+  for (const [lineId, refundLinesForLine] of allRefundLinesBySaleLine) {
+    const line = originalLines.get(lineId);
+    if (!line) continue;
+    const sale =
+      allSalesById.get(String(line.sale_id)) ??
+      originalSales.get(String(line.sale_id));
+    if (!sale) continue;
+    const taxInclusive = sale.tax_inclusive === 1;
+    const lineRevenueValue = lineRevenue(line, taxInclusive);
+    const soldQty = n(line.qty_milli);
+    let previous = 0;
+    for (const refundLine of [...refundLinesForLine].sort(compareLedger)) {
+      const refundId = String(refundLine.refund_id);
+      const qty = n(refundLine.qty_milli);
+      if (refundIds.has(refundId)) {
+        const refund = refundById.get(refundId);
+        if (refund) {
+          const allocation = recordedRefundAllocation(soldQty, previous, qty);
+          if (allocation.allocatedMilli > 0) {
+            const returnedRevenue = refundedRevenue(
+              lineRevenueValue,
+              soldQty,
+              allocation.startMilli,
+              allocation.allocatedMilli,
+            );
+            const returnedCost = refundedCost(
+              n(line.unit_cost_snapshot),
+              allocation.startMilli,
+              allocation.allocatedMilli,
+            );
+            addProductLine(
+              productAgg,
+              line,
+              -allocation.allocatedMilli,
+              -returnedRevenue,
+              -returnedCost,
+            );
+          }
+        }
+      }
+      previous += qty;
+    }
+  }
 }
 
 /**
@@ -1921,12 +2049,14 @@ async function loadSaleAggregatesForDates(
       const from = run[0] as string;
       const to = run[run.length - 1] as string;
       const wanted = new Set(run);
-      const [saleRows, saleLines, refundRows] = await Promise.all([
-        db.sales.where('business_date').between(from, to, true, true).toArray(),
-        db.sale_lines
-          .where('business_date')
-          .between(from, to, true, true)
-          .toArray(),
+      const saleQuery =
+        range.deviceId !== undefined
+          ? db.sales
+              .where('[device_id+business_date]')
+              .between([range.deviceId, from], [range.deviceId, to], true, true)
+          : db.sales.where('business_date').between(from, to, true, true);
+      const [saleRows, refundRows] = await Promise.all([
+        saleQuery.toArray(),
         db.refunds
           .where('business_date')
           .between(from, to, true, true)
@@ -1934,7 +2064,9 @@ async function loadSaleAggregatesForDates(
       ]);
       const sales = saleRows.filter(
         (sale) =>
-          wanted.has(String(sale.business_date)) && sale.status !== 'void',
+          wanted.has(String(sale.business_date)) &&
+          sale.status !== 'void' &&
+          inRange(sale, range),
       );
       const saleIds = new Set(sales.map((sale) => String(sale.id)));
       const refunds = refundRows.filter((refund) =>
@@ -1965,14 +2097,19 @@ async function loadSaleAggregatesForDates(
         ).filter((id) => !saleIds.has(id));
         originalSales = await byIds(db.sales, originalSaleIds);
       }
-      accumulateSaleAggregates(target, range, {
+      await accumulateStreamedSaleRun(
+        db,
+        target,
+        range,
+        from,
+        to,
+        wanted,
         sales,
-        saleLines,
         refunds,
         relatedRefundLines,
         originalLines,
         originalSales,
-      });
+      );
     }
   }
 }

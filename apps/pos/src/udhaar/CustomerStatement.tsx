@@ -29,7 +29,7 @@ import { emptyCart } from '../data/cart.ts';
 import { customerContactName } from '../data/customers.ts';
 import { getDb } from '../data/db.ts';
 import { shopLogoBitmap } from '../data/logoBitmap.ts';
-import { type PrinterKv, printerKind } from '../data/receipt.ts';
+import { type PrinterKv, printerKind } from '../data/printerConfig.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import {
   customerStatement,

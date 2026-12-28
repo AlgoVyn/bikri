@@ -145,7 +145,7 @@ export default defineConfig({
             {
               // Small pure UI/format/core helpers shared across shop, admin & public.
               name: 'app-helpers',
-              test: /(?:\/src\/(?:i18n\/(?:areas\.tsx|areaLoader\.ts)|state\/(?:reportScope|listFilters)\.ts|sell\/sellStore\.ts|sync\/(?:chunk|shareGrace)\.ts|shell\/(?:nav|useIsDesktop|useMediaQuery|devicePrefs)\.ts|pwa\/|peek\/(?:PeekGate\.tsx|focus\.ts|peek\.ts|recordBack\.ts|usePeekNavigation\.ts)|lock\/autoLock\.ts|print\/drawer\.ts|lib\/(?:beep|useSearchHotkey|download|palette|csv|archiveReferences|exportFormat|zipStore|reportFormat|labelEscape|dateFilter|date|money|hotkeys|sort|tiles|filename|crop|category|listScroll|lazyRouteComponent|jsonObject|saleStatus)\.ts)|packages[\\/]core[\\/]|packages[\\/]db[\\/]src[\\/]tables\.ts)/u,
+              test: /(?:\/src\/(?:i18n\/(?:areas\.tsx|areaLoader\.ts)|state\/(?:reportScope|listFilters)\.ts|sell\/sellStore\.ts|sync\/(?:chunk|shareGrace)\.ts|shell\/(?:nav|useIsDesktop|useMediaQuery|devicePrefs|useOnline)\.ts|lib\/(?:canvasFont|deliveryFormat)\.ts|pwa\/|peek\/(?:PeekGate\.tsx|focus\.ts|peek\.ts|recordBack\.ts|usePeekNavigation\.ts)|lock\/autoLock\.ts|print\/drawer\.ts|lib\/(?:beep|useSearchHotkey|download|palette|csv|archiveReferences|exportFormat|zipStore|reportFormat|labelEscape|dateFilter|date|money|hotkeys|sort|tiles|filename|crop|category|listScroll|lazyRouteComponent|jsonObject|saleStatus)\.ts)|packages[\\/]core[\\/]|packages[\\/]db[\\/]src[\\/]tables\.ts)/u,
               priority: 8,
               minSize: 0,
             },
@@ -159,6 +159,27 @@ export default defineConfig({
               minSize: 0,
             },
             {
+              // Heavy print engine + encoder in its own lazy chunk so the shell and
+              // non-printing routes never download @bikri/printer. Dependencies stay
+              // with their own groups (`includeDependenciesRecursively: false`).
+              debugName: 'app-print',
+              name: 'app-print',
+              test: /(?:\/packages\/printer\/|\/src\/data\/(?:receipt|dayCloseReceipt|quotationReceipt|refundReceipt|supplierReturnReceipt)\.ts|\/src\/print\/(?:receiptFiles|printService|receiptImage|a4Documents|a4Document|canvasRaster|canvasText|cellLayout|headerLayout|paginate|systemPrint|printDeps|fakeCanvas|ReceiptPreview)\.(?:ts|tsx)|\/src\/udhaar\/(?:creditPrint|statementFile)\.ts|\/src\/lib\/labelPrint\.ts|\/src\/labels\/LabelsDialog\.tsx|\/src\/reports\/reportFile\.ts)/u,
+              priority: 6,
+              minSize: 0,
+              includeDependenciesRecursively: false,
+            },
+            {
+              // Lightweight print dialogs/transports (no encoder); routes that open a
+              // print dialog load this instead of the heavy print engine chunk.
+              debugName: 'app-print-ui',
+              name: 'app-print-ui',
+              test: /\/src\/print\/(?:A4PrintDialog|ThermalPrintDialog|SendDialog|transports|agent|sendFile|shareWindow|shareImage)\.(?:ts|tsx)/u,
+              priority: 6,
+              minSize: 0,
+              includeDependenciesRecursively: false,
+            },
+            {
               // Explicit partition of components, print, sync & core vs office data using
               // pure JS predicates (`C1`, `H1`) — avoids lookahead regex issues in Rolldown.
               debugName: 'app-split',
@@ -166,10 +187,12 @@ export default defineConfig({
               minSize: 0,
               name: (moduleId) => {
                 const id = moduleId.replaceAll('\\', '/');
-                if (id.includes('/packages/printer/')) return 'app-data-core';
+                if (id.includes('/packages/printer/')) return 'app-print';
                 const src = id.indexOf('/src/');
                 if (src === -1) return null;
                 const rel = id.slice(src + 5);
+                if (rel === 'lib/logo.ts') return 'app-data-core';
+                if (rel.startsWith('dev/')) return 'app-data-office';
                 if (rel.startsWith('components/')) {
                   const base = rel.slice('components/'.length);
                   if (
@@ -183,34 +206,15 @@ export default defineConfig({
                     base === 'PastDatePicker.tsx' ||
                     base === 'SalesTabs.tsx' ||
                     base === 'StatementParts.tsx' ||
-                    base === 'DateRangeControls.tsx' ||
-                    base === 'OverrideDialog.tsx'
+                    base === 'DateRangeControls.tsx'
                   ) {
                     return 'app-data-office';
                   }
                   return 'app-components';
                 }
                 if (rel.startsWith('print/')) {
-                  const base = rel.slice('print/'.length);
-                  if (
-                    base === 'drawer.ts' ||
-                    base === 'usePrintService.ts' ||
-                    base === 'ReceiptPreview.tsx'
-                  ) {
-                    return null;
-                  }
-                  if (
-                    base === 'A4PrintDialog.tsx' ||
-                    base === 'ThermalPrintDialog.tsx' ||
-                    base === 'SendDialog.tsx' ||
-                    base === 'shareWindow.ts' ||
-                    base === 'transports.ts' ||
-                    base === 'sendFile.ts' ||
-                    base === 'shareImage.ts' ||
-                    base === 'agent.ts'
-                  ) {
+                  if (rel === 'print/usePrintService.ts')
                     return 'app-data-core';
-                  }
                   return 'app-print';
                 }
                 if (
@@ -235,15 +239,14 @@ export default defineConfig({
                   }
                   return 'app-sync';
                 }
-                if (rel === 'sell/useSell.ts' || rel === 'lib/logo.ts') {
+                if (rel === 'sell/useSell.ts') {
                   return 'app-data-core';
                 }
                 if (
                   rel === 'sales/ApprovalDialog.tsx' ||
                   rel === 'lib/statementExports.ts' ||
                   rel === 'lib/salesFormat.ts' ||
-                  rel === 'lib/udhaarFormat.ts' ||
-                  rel === 'lib/productFormat.ts'
+                  rel === 'lib/udhaarFormat.ts'
                 ) {
                   return 'app-data-office';
                 }
@@ -260,7 +263,8 @@ export default defineConfig({
                     'catalog.ts',
                     'cart.ts',
                     'sale.ts',
-                    'receipt.ts',
+                    'printerConfig.ts',
+                    'shopName.ts',
                     'customers.ts',
                     'search.ts',
                     'fileCache.ts',
@@ -273,6 +277,10 @@ export default defineConfig({
                     'useAppGate.ts',
                     'useBusinessDates.ts',
                     'dates.ts',
+                    'saleShared.ts',
+                    'products.ts',
+                    'voidWrite.ts',
+                    'exportRevision.ts',
                     'printJobs.ts',
                     'enrol.ts',
                     'setup.ts',

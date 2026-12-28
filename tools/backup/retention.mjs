@@ -102,7 +102,17 @@ export async function main(argv = process.argv.slice(2)) {
     console.log(JSON.stringify({ today, ...plan, dryRun: true }));
     return plan;
   }
-  for (const key of plan.remove) await deleteKey(bucket, key);
+  let nextDelete = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(6, plan.remove.length) }, async () => {
+      for (;;) {
+        const index = nextDelete;
+        nextDelete += 1;
+        if (index >= plan.remove.length) return;
+        await deleteKey(bucket, plan.remove[index]);
+      }
+    }),
+  );
   console.log(
     JSON.stringify({
       today,
