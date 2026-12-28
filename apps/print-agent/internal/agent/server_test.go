@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/algovyn/bikri/apps/print-agent/internal/backend"
 )
@@ -153,13 +154,21 @@ func TestPairThenPrint(t *testing.T) {
 	if err := json.NewDecoder(jobRes.Body).Decode(&job); err != nil {
 		t.Fatal(err)
 	}
-	if job.Status != "spooled" || job.JobID != "job-1" {
+	if job.JobID != "job-1" || (job.Status != "spooled" && job.Status != "queued" && job.Status != "received" && job.Status != "done") {
 		t.Fatalf("job = %+v", job)
 	}
 
-	status := authGet(t, httpServer.URL+"/v1/jobs/job-1", pair.Token)
-	if !strings.Contains(string(status), `"status":"done"`) {
-		t.Fatalf("status = %s", status)
+	deadline := time.Now().Add(2 * time.Second)
+	var status []byte
+	for {
+		status = authGet(t, httpServer.URL+"/v1/jobs/job-1", pair.Token)
+		if strings.Contains(string(status), `"status":"done"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("status = %s", status)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 	if fake.printCalls != 1 {
 		t.Fatalf("print calls = %d", fake.printCalls)

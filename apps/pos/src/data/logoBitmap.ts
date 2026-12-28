@@ -1,5 +1,6 @@
 import type { BikriDb } from '@bikri/db';
 import type { RasterSource } from '@bikri/printer';
+import { getFile } from './fileCache.ts';
 import type { LogoData } from './setup.ts';
 
 /** Local colour logo bitmap for previews/A4/thermal and the `shop.logo_key` it came from. */
@@ -7,6 +8,12 @@ export const LOGO_BITMAP_KEY = 'logo_bitmap';
 export const LOGO_BITMAP_SOURCE_KEY = 'logo_bitmap_key';
 
 type LogoBitmap = LogoData['bitmap'];
+
+/** In-memory bitmap cache: a source-keyed read avoids re-reading the 600 KB blob. */
+const shopLogoCache = new WeakMap<
+  BikriDb,
+  { sourceKey: string; bitmap: RasterSource }
+>();
 
 export type EnsureLogoBitmapDeps = {
   /** Local cache or remote download of the shop's PNG for `key`. */
@@ -22,7 +29,6 @@ async function readLogoBlob(
   key: string,
   allowNetwork: boolean,
 ): Promise<Blob | null> {
-  const { getFile } = await import('./fileCache.ts');
   const cached = await getFile(db.tenantId, key);
   if (cached !== null) return cached;
   // A locally chosen logo waits in `file_queue` until uploaded/failed; keep its
@@ -77,6 +83,7 @@ export async function ensureShopLogoBitmap(
       await db.kv.delete(LOGO_BITMAP_KEY);
       await db.kv.delete(LOGO_BITMAP_SOURCE_KEY);
     });
+    shopLogoCache.delete(db);
     return true;
   }
   const sourceKey =
@@ -117,6 +124,7 @@ export async function ensureShopLogoBitmap(
       { key: LOGO_BITMAP_KEY, value: bitmap },
       { key: LOGO_BITMAP_SOURCE_KEY, value: logoKey },
     ]);
+    shopLogoCache.delete(db);
     return true;
   });
 }
@@ -129,10 +137,20 @@ export async function ensureShopLogoBitmap(
 export async function shopLogoBitmap(
   db: BikriDb,
 ): Promise<RasterSource | null> {
+  const sourceKey = (await db.kv.get(LOGO_BITMAP_SOURCE_KEY))?.value;
+  const cacheKey = typeof sourceKey === 'string' ? sourceKey : null;
+  if (cacheKey !== null) {
+    const cached = shopLogoCache.get(db);
+    if (cached?.sourceKey === cacheKey) return cached.bitmap;
+  }
   const stored = (await db.kv.get(LOGO_BITMAP_KEY))?.value as
     | RasterSource
     | undefined;
-  if (stored?.format === 'rgba') return stored;
+  if (stored?.format === 'rgba') {
+    if (cacheKey !== null)
+      shopLogoCache.set(db, { sourceKey: cacheKey, bitmap: stored });
+    return stored;
+  }
   if (stored) {
     const shop = await db.shop.get('shop');
     if (typeof shop?.logo_key !== 'string' || shop.logo_key === '') {
@@ -142,8 +160,14 @@ export async function shopLogoBitmap(
   // Legacy grey bitmaps still print, but color-capable outputs need the RGBA
   // converted from the PNG. Stay cache/queue-only here so printing never stalls.
   await ensureShopLogoBitmap(db, { allowNetwork: false });
-  const repaired = (await db.kv.get(LOGO_BITMAP_KEY))?.value as
-    | RasterSource
-    | undefined;
-  return repaired ?? stored ?? null;
+  const repairedRow = await db.kv.get(LOGO_BITMAP_KEY);
+  const repairedSource = await db.kv.get(LOGO_BITMAP_SOURCE_KEY);
+  const repaired = repairedRow?.value as RasterSource | undefined;
+  const result = repaired ?? stored ?? null;
+  if (result?.format === 'rgba' && typeof repairedSource?.value === 'string')
+    shopLogoCache.set(db, {
+      sourceKey: repairedSource.value,
+      bitmap: result,
+    });
+  return result;
 }

@@ -1,8 +1,14 @@
 import { useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { PermissionGate } from '../components/PermissionGate.tsx';
 import { AreaStrings } from '../i18n/areas.tsx';
-import { type LabelSeed, LabelsDialog } from './LabelsDialog.tsx';
+import type { LabelSeed } from './LabelsDialog.tsx';
+
+const LabelsDialog = lazy(() =>
+  import('./LabelsDialog.tsx').then((module) => ({
+    default: module.LabelsDialog,
+  })),
+);
 
 type Seed = { rows: LabelSeed[]; returnTo: string };
 
@@ -52,13 +58,15 @@ function LabelsRouteContent() {
   };
   return (
     <div className="p-4">
-      <LabelsDialog
-        open={open}
-        onOpenChange={(next) => {
-          if (!next) close();
-        }}
-        initial={seed.rows}
-      />
+      <Suspense fallback={null}>
+        <LabelsDialog
+          open={open}
+          onOpenChange={(next) => {
+            if (!next) close();
+          }}
+          initial={seed.rows}
+        />
+      </Suspense>
     </div>
   );
 }

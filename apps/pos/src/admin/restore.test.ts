@@ -238,6 +238,15 @@ describe('export zip manifest', () => {
     await expect(parseExportFile(blobOf(short))).rejects.toBeInstanceOf(
       ExportZipError,
     );
+    // The Restore wizard trusts manifest counts during its offline-worker preflight
+    // and catches the mismatch when validating rows.
+    const trusted = await parseExportFile(blobOf(short), {
+      trustManifestCounts: true,
+    });
+    expect(trusted.tables[0]?.count).toBe(2);
+    await expect(validateRestoreReferences(trusted)).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
 
     const v2 = zipStore([
       {
@@ -378,7 +387,8 @@ describe('export zip manifest', () => {
         ),
       },
     ]);
-    await expect(parseExportFile(blobOf(archive))).rejects.toBeInstanceOf(
+    const parsed = await parseExportFile(blobOf(archive));
+    await expect(validateRestoreReferences(parsed)).rejects.toBeInstanceOf(
       ExportZipError,
     );
   });
@@ -472,12 +482,91 @@ describe('export zip manifest', () => {
     const missing = missingRestoreTables(partial);
     expect(missing).toContain('products');
     expect(missing).toContain('staff');
+    expect(missing).toContain('sync_conflicts');
     expect(missing).not.toContain('shop');
     expect(missing).not.toContain('sales');
     const complete = {
-      tables: SYNC_IMPORT_ORDER.map((tbl) => ({ tbl, rows: [] })),
+      tables: [...SYNC_IMPORT_ORDER, 'sync_conflicts'].map((tbl) => ({
+        tbl,
+        rows: [],
+      })),
     };
     expect(missingRestoreTables(complete)).toEqual([]);
+  });
+
+  it('validates sync_conflicts before purge even with trusted manifest counts', async () => {
+    const row = {
+      id: 'c1',
+      op_id: 'o1',
+      tbl: 'products',
+      row_id: 'p1',
+      kind: 'field_merge',
+      base_rev: 1,
+      server_rev: 2,
+      fields_json: '[]',
+      resolution: 'merged',
+      at: 1,
+    };
+    const archive = (rowsText: string, count: number) =>
+      blobOf(
+        zipStore([
+          {
+            name: 'manifest.json',
+            data: text.encode(
+              JSON.stringify({
+                format: 'bikri-export',
+                version: 2,
+                tenant: { id: 't1', display_name: 'Shop' },
+                exported_at: 1000,
+                tables: { shop: 1, sync_conflicts: count },
+              }),
+            ),
+          },
+          {
+            name: 'json/shop.json',
+            data: text.encode(JSON.stringify([{ id: 'shop' }])),
+          },
+          {
+            name: 'json/sync_conflicts.json',
+            data: text.encode(rowsText),
+          },
+        ]),
+      );
+    const parseTrusted = (rowsText: string, count: number) =>
+      parseExportFile(archive(rowsText, count), {
+        trustManifestCounts: true,
+      });
+
+    const valid = await parseTrusted(JSON.stringify([row]), 1);
+    await expect(validateRestoreReferences(valid)).resolves.toBeUndefined();
+
+    const malformed = await parseTrusted('[{', 1);
+    await expect(validateRestoreReferences(malformed)).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+
+    const short = await parseTrusted(JSON.stringify([row]), 2);
+    await expect(validateRestoreReferences(short)).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+
+    const extra = await parseTrusted(JSON.stringify([row, row]), 1);
+    await expect(validateRestoreReferences(extra)).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+
+    const duplicate = await parseTrusted(JSON.stringify([row, row]), 2);
+    await expect(validateRestoreReferences(duplicate)).rejects.toBeInstanceOf(
+      ExportZipError,
+    );
+
+    const unknownColumn = await parseTrusted(
+      JSON.stringify([{ ...row, unexpected: true }]),
+      1,
+    );
+    await expect(
+      validateRestoreReferences(unknownColumn),
+    ).rejects.toBeInstanceOf(ExportZipError);
   });
 });
 

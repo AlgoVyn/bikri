@@ -407,20 +407,41 @@ export async function buildShopExport(
   const exportedAt = options.now ?? Date.now();
   let cutoff = exportedAt;
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    const masterDigests = new Map<string, string>();
     const revisionBefore = await readDataRevision(db);
+    const snapshotBefore =
+      (await db.kv_runtime.get('snapshot_state')) !== undefined;
+    // The common export has no concurrent writes; skip digest collection and the
+    // second 13-table scan entirely when the revision is unchanged. A snapshot pull
+    // writes pages without bumping the revision until it ends, so an active snapshot
+    // always takes the digest path and forces a retry if it overlaps either read.
+    const collectDigests =
+      attempt > 0 || revisionBefore === '' || snapshotBefore;
+    const masterDigests = collectDigests
+      ? new Map<string, string>()
+      : undefined;
     const built = await buildShopExportOnce(db, exportedAt, cutoff, {
       ...options,
       masterDigests,
     });
     const revisionAfter = await readDataRevision(db);
-    const changedAt = await concurrentMasterEdit(db, cutoff, masterDigests);
-    const revisionChanged = revisionBefore !== revisionAfter;
+    const snapshotAfter =
+      (await db.kv_runtime.get('snapshot_state')) !== undefined;
+    const revisionChanged =
+      revisionBefore !== revisionAfter || snapshotBefore || snapshotAfter;
+    const changedAt =
+      masterDigests === undefined
+        ? null
+        : await concurrentMasterEdit(db, cutoff, masterDigests);
     // A row already stored with a future timestamp (clock-skewed till) must be included
     // whole instead of staying silently sliced out by `created_at <= now`. Retry with
     // the cutoff advanced even when every child/reference check passed.
-    if (!revisionChanged && changedAt === null && built.complete) {
-      if (built.maxCreatedAt <= cutoff) return built.exported;
+    if (
+      !revisionChanged &&
+      changedAt === null &&
+      built.complete &&
+      built.maxCreatedAt <= cutoff
+    ) {
+      return built.exported;
     } else if (
       !built.complete &&
       !revisionChanged &&

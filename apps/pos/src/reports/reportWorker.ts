@@ -26,6 +26,12 @@ import {
 } from '../data/reportBundle.ts';
 import type { ReportRange } from '../data/reports.ts';
 import { dbFor, dropDb } from '../workerDb.ts';
+import {
+  type ReportDomain,
+  type ReportDomainVersions,
+  reportBundleDomains,
+  reportVersionsKey,
+} from './reportDomains.ts';
 
 export type ReportWorkerRequest = {
   kind: 'report';
@@ -35,7 +41,7 @@ export type ReportWorkerRequest = {
   tenantId: string;
   range: ReportRange;
   options: ReportOptions;
-  version: number;
+  versions: ReportDomainVersions;
 };
 
 export type ReportWorkerResponse = {
@@ -43,35 +49,58 @@ export type ReportWorkerResponse = {
   bundle?: ReportBundle;
   slowMovers?: SlowMover[];
   error?: string;
+  /** This superseded request was replaced before it ran; settle without cloning a bundle. */
+  superseded?: boolean;
+};
+
+type CachedBundle = {
+  versions: ReportDomainVersions;
+  domains: readonly ReportDomain[];
+  bundle: ReportBundle;
 };
 
 type ReportCache = {
   key: string;
-  summary?: ReportBundle;
-  /** One bundle per requested detail section list for the same range/version. */
-  details: Map<string, ReportBundle>;
-  /** Shared sale aggregates for Products and Staff within this range/version. */
+  summary?: CachedBundle;
+  /** One bundle per requested detail section list for the same range. */
+  details: Map<string, CachedBundle>;
+  /** Shared sale aggregates for Products and Staff within this range/sales version. */
   saleAggregates: ReportSaleAggregateCache;
+  saleVersion?: number;
 };
 let reportCache: ReportCache | null = null;
 /**
  * The Products tab asks for a single list. Keep a separate cache keyed only by the shop,
- * data version and business day so fetching slow movers never recomputes the bundle.
+ * stock/sales domain versions and business day so fetching slow movers never recomputes
+ * the bundle.
  */
 let slowCache: { key: string; items: SlowMover[] } | null = null;
+
+const SLOW_DOMAINS: readonly ReportDomain[] = ['sales', 'stock'];
 
 const slowKeyFor = (request: ReportWorkerRequest, today: string): string =>
   JSON.stringify({
     tenantId: request.tenantId,
-    version: request.version,
+    versions: reportVersionsKey(request.versions, SLOW_DOMAINS),
     today,
     timeZone: request.options.timeZone,
   });
 
+function versionsMatch(
+  cached: ReportDomainVersions,
+  current: ReportDomainVersions,
+  domains: readonly ReportDomain[],
+): boolean {
+  for (const domain of domains) {
+    if (cached[domain] !== current[domain]) return false;
+  }
+  return true;
+}
+
 async function compute(
   request: ReportWorkerRequest,
 ): Promise<ReportWorkerResponse> {
-  const { id, tenantId, range, options, version } = request;
+  const { id, tenantId, range, options, versions } = request;
   // dbFor/openTenantDb can throw (a blocked upgrade, a lost connection); keep it in
   // the try so the page always gets a response instead of waiting forever.
   let db: ReturnType<typeof openTenantDb> | null = null;
@@ -79,12 +108,7 @@ async function compute(
     db = dbFor(tenantId);
     const today = options.today ?? businessDate(Date.now(), options.timeZone);
     if (options.slowMoversOnly === true) {
-      const slowKey = JSON.stringify({
-        tenantId,
-        version,
-        today,
-        timeZone: options.timeZone,
-      });
+      const slowKey = slowKeyFor(request, today);
       if (slowCache?.key !== slowKey) {
         slowCache = {
           key: slowKey,
@@ -93,44 +117,74 @@ async function compute(
       }
       return { id, slowMovers: slowCache.items };
     }
+    // The cache survives tab switches; each entry records only the domains that
+    // affect it, so a stock write keeps the Summary cache and an expense write
+    // keeps the Udhaar/Day-close caches.
     const key = JSON.stringify({
       tenantId,
       range,
-      version,
       timeZone: options.timeZone,
       today,
     });
     let cached =
       reportCache !== null && reportCache.key === key ? reportCache : null;
     if (cached === null) {
-      cached = { key, details: new Map(), saleAggregates: {} };
+      cached = {
+        key,
+        details: new Map(),
+        saleAggregates: {},
+        ...(versions.sales === undefined
+          ? {}
+          : { saleVersion: versions.sales }),
+      };
       reportCache = cached;
+    } else if (cached.saleVersion !== versions.sales) {
+      // Sale aggregates feed Products/Staff only; unrelated domain bumps keep them.
+      cached.saleAggregates = {};
+      cached.saleVersion = versions.sales;
     }
     let bundle: ReportBundle;
     if (options.summaryOnly === true) {
-      if (cached.summary === undefined) {
-        const detail = cached.details.values().next().value as
-          | ReportBundle
-          | undefined;
-        cached.summary =
-          detail !== undefined
-            ? summaryOnlyBundle(detail)
-            : await reportBundle(db, range, {
-                ...options,
-                slowMovers: false,
-                summaryOnly: true,
-                saleAggregateCache: request.backgroundWarm
-                  ? undefined
-                  : cached.saleAggregates,
-              });
+      const summaryDomains = reportBundleDomains(null);
+      const cachedSummary = cached.summary;
+      if (
+        cachedSummary !== undefined &&
+        versionsMatch(cachedSummary.versions, versions, summaryDomains)
+      ) {
+        bundle = cachedSummary.bundle;
+      } else {
+        const detail = [...cached.details.values()].find((entry) =>
+          versionsMatch(entry.versions, versions, summaryDomains),
+        );
+        if (detail !== undefined) {
+          bundle = summaryOnlyBundle(detail.bundle);
+          cached.summary = {
+            versions,
+            domains: summaryDomains,
+            bundle,
+          };
+        } else {
+          bundle = await reportBundle(db, range, {
+            ...options,
+            slowMovers: false,
+            summaryOnly: true,
+            saleAggregateCache: request.backgroundWarm
+              ? undefined
+              : cached.saleAggregates,
+          });
+          cached.summary = { versions, domains: summaryDomains, bundle };
+        }
       }
-      bundle = cached.summary;
     } else {
       const detailSections = reportDetailSections(options.detail);
       const detailKey = detailSections.join(',');
+      const detailDomains = reportBundleDomains(detailSections);
       const existing = cached.details.get(detailKey);
-      if (existing !== undefined) {
-        bundle = existing;
+      if (
+        existing !== undefined &&
+        versionsMatch(existing.versions, versions, detailDomains)
+      ) {
+        bundle = existing.bundle;
       } else {
         bundle = await reportBundle(db, range, {
           ...options,
@@ -139,15 +193,30 @@ async function compute(
           detail: detailSections,
           saleAggregateCache: cached.saleAggregates,
         });
-        cached.details.set(detailKey, bundle);
-        cached.summary ??= summaryOnlyBundle(bundle);
+        cached.details.set(detailKey, {
+          versions,
+          domains: detailDomains,
+          bundle,
+        });
+        const summaryDomains = reportBundleDomains(null);
+        if (
+          cached.summary === undefined ||
+          !versionsMatch(cached.summary.versions, versions, summaryDomains)
+        ) {
+          cached.summary = {
+            versions,
+            domains: summaryDomains,
+            bundle: summaryOnlyBundle(bundle),
+          };
+        }
       }
     }
     if (options.slowMovers === true) {
+      const slowKey = slowKeyFor(request, today);
       let slow: SlowMover[] | undefined;
-      if (slowCache?.key === slowKeyFor(request, today)) slow = slowCache.items;
+      if (slowCache?.key === slowKey) slow = slowCache.items;
       slow ??= await slowMoversReport(db, today);
-      slowCache = { key: slowKeyFor(request, today), items: slow };
+      slowCache = { key: slowKey, items: slow };
       return {
         id,
         bundle: {
@@ -202,11 +271,13 @@ async function pump(): Promise<void> {
       // current one. Never settle a slow-mover listener with a bundle (or vice versa).
       if (slow) {
         if (pendingSlow === null) {
-          for (const id of supersededSlow) postResponse?.({ ...response, id });
+          for (const id of supersededSlow)
+            postResponse?.({ id, superseded: true });
           supersededSlow.clear();
         }
       } else if (pendingBundle === null) {
-        for (const id of supersededBundle) postResponse?.({ ...response, id });
+        for (const id of supersededBundle)
+          postResponse?.({ id, superseded: true });
         supersededBundle.clear();
       }
     }

@@ -1,4 +1,4 @@
-import type { PrinterKv } from '../data/receipt.ts';
+import type { PrinterKv } from '../data/printerConfig.ts';
 import { type AgentHealth, agentCompatibleFor } from '../print/agent.ts';
 
 /** A successful agent pairing is kept here until Save so cancelling or reloading cannot orphan it. */

@@ -9,12 +9,16 @@ import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { setKv } from '../data/kv.ts';
 import {
+  type PrinterKv,
+  printerKind,
+  receiptPaper,
+} from '../data/printerConfig.ts';
+import {
   cancelPrintJob,
   cancelQueuedPrintJobs,
   latestUnresolvedFailed,
   retryPrintJob,
 } from '../data/printJobs.ts';
-import { type PrinterKv, printerKind, receiptPaper } from '../data/receipt.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { AreaStrings } from '../i18n/areas.tsx';

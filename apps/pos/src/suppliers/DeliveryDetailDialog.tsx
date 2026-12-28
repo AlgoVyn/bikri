@@ -8,11 +8,11 @@ import { MoneyText } from '../components/MoneyText.tsx';
 import { PageLoading } from '../components/PageLoading';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
+import { waNumber } from '../data/printerConfig.ts';
 import {
   type DeliveryDetail,
   deliveryDetail as loadDeliveryDetail,
 } from '../data/purchases.ts';
-import { waNumber } from '../data/receipt.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { qtyCsv } from '../lib/csv.ts';
 import { paymentLabelKey } from '../lib/i18nKeys.ts';

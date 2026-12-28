@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exportShopInWorker } from './shopExportClient.ts';
+import { handleShopExport } from './shopExportWorker.ts';
 
 const { openTenantDb, buildShopExport } = vi.hoisted(() => ({
   openTenantDb: vi.fn(),
@@ -108,16 +109,10 @@ describe('shop export worker client', () => {
   });
 });
 
-const workerScope = {
-  onmessage: null as
-    | ((event: MessageEvent<{ id: number; tenantId: string }>) => void)
-    | null,
-  postMessage: vi.fn(),
-};
-
 describe('shop export worker handler', () => {
   it('builds an export and closes the tenant database', async () => {
     const close = vi.fn();
+    const post = vi.fn();
     openTenantDb.mockReturnValue({ close });
     buildShopExport.mockImplementationOnce(
       async (_db, options: { onProgress?: (p: unknown) => void }) => {
@@ -130,14 +125,9 @@ describe('shop export worker handler', () => {
         return { filename: 'export.zip', blob: new Blob(['zip']), manifest };
       },
     );
-    workerScope.postMessage.mockClear();
-    vi.stubGlobal('self', workerScope);
-    await import('./shopExportWorker.ts');
-    workerScope.onmessage?.({
-      data: { id: 9, tenantId: 't1' },
-    } as MessageEvent);
+    handleShopExport({ kind: 'shop-export', id: 9, tenantId: 't1' }, post);
     await vi.waitFor(() =>
-      expect(workerScope.postMessage).toHaveBeenCalledWith(
+      expect(post).toHaveBeenCalledWith(
         expect.objectContaining({
           id: 9,
           kind: 'done',
@@ -145,7 +135,7 @@ describe('shop export worker handler', () => {
         }),
       ),
     );
-    expect(workerScope.postMessage).toHaveBeenCalledWith(
+    expect(post).toHaveBeenCalledWith(
       expect.objectContaining({ id: 9, kind: 'progress' }),
     );
     expect(openTenantDb).toHaveBeenCalledWith('t1');
@@ -153,17 +143,16 @@ describe('shop export worker handler', () => {
   });
 
   it('reports an error when the tenant database cannot be opened', async () => {
+    const post = vi.fn();
     openTenantDb.mockImplementationOnce(() => {
       throw new Error('invalid tenant');
     });
-    workerScope.postMessage.mockClear();
-    vi.stubGlobal('self', workerScope);
-    await import('./shopExportWorker.ts');
-    workerScope.onmessage?.({
-      data: { id: 11, tenantId: 'bad tenant' },
-    } as MessageEvent);
+    handleShopExport(
+      { kind: 'shop-export', id: 11, tenantId: 'bad tenant' },
+      post,
+    );
     await vi.waitFor(() =>
-      expect(workerScope.postMessage).toHaveBeenCalledWith({
+      expect(post).toHaveBeenCalledWith({
         id: 11,
         kind: 'error',
         error: 'invalid tenant',
@@ -174,16 +163,12 @@ describe('shop export worker handler', () => {
 
   it('reports a failed export without throwing out of the handler', async () => {
     const close = vi.fn();
+    const post = vi.fn();
     openTenantDb.mockReturnValue({ close });
     buildShopExport.mockRejectedValueOnce(new Error('quota'));
-    workerScope.postMessage.mockClear();
-    vi.stubGlobal('self', workerScope);
-    await import('./shopExportWorker.ts');
-    workerScope.onmessage?.({
-      data: { id: 10, tenantId: 't1' },
-    } as MessageEvent);
+    handleShopExport({ kind: 'shop-export', id: 10, tenantId: 't1' }, post);
     await vi.waitFor(() =>
-      expect(workerScope.postMessage).toHaveBeenCalledWith({
+      expect(post).toHaveBeenCalledWith({
         id: 10,
         kind: 'error',
         error: 'quota',

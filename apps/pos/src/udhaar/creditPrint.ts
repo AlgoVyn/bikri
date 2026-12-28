@@ -9,6 +9,7 @@ import {
   textColumns,
 } from '@bikri/printer';
 import { shopLogoBitmap } from '../data/logoBitmap.ts';
+import { resolveReceiptLanguage } from '../data/printerConfig.ts';
 import { receiptPaper } from '../data/receipt.ts';
 import type { StatementItem } from '../data/statement.ts';
 import { qtyCsv } from '../lib/csv.ts';
@@ -268,11 +269,18 @@ export async function statementPreviewPng(
           64,
         );
   const { receiptPng } = await import('../print/receiptFiles.ts');
+  const shop = (await db.shop.get('shop')) as
+    | { receipt_language?: unknown }
+    | undefined;
+  const language = resolveReceiptLanguage(
+    typeof shop?.receipt_language === 'string' ? shop.receipt_language : '',
+  );
   return receiptPng({
     blocks: statementBlocks(meta, paper.charsPerLine),
     paper,
     logo,
     printer: current,
+    language,
   });
 }
 

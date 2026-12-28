@@ -1,4 +1,5 @@
 import {
+  addDays,
   businessDate,
   can as canDo,
   type Permission,
@@ -26,7 +27,7 @@ import { OverrideDialog } from '../components/OverrideDialog.tsx';
 import { isRapidBarcode } from '../components/SearchBox.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { useSubmitGuard } from '../components/useSubmitGuard.ts';
-import { addDays } from '../data/backdate.ts';
+
 import {
   addBundle,
   addOverride,
@@ -63,16 +64,16 @@ import {
 import { loadBundleRecipe } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
 import { deviceInfo } from '../data/localTenant.ts';
-import { QuoteError, saveQuote } from '../data/quotes.ts';
 import { belowCataloguePrices } from '../data/sale.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { beep } from '../lib/beep.ts';
 import { composing, flushFocusedField, useHotkey } from '../lib/hotkeys.ts';
 import { unitLabelKey } from '../lib/i18nKeys.ts';
-import { loadDevicePrefs } from '../shell/devicePrefs.ts';
+import { useDevicePrefs } from '../shell/DevicePrefsContext.tsx';
 import {
+  catalogueLookups,
   getLoadedCatalogueMaster,
-  useStockLevels,
+  useCatalogueMaster,
 } from '../state/catalogue.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
@@ -96,6 +97,7 @@ import {
   mutateCart,
   type SellRow,
   useCarts,
+  useCustomer,
   useSellProducts,
   useShopMoney,
 } from './useSell.ts';
@@ -128,12 +130,14 @@ export function SellPage() {
   const timeZone = useShopTimeZone();
   const readOnly = useReadOnly();
   const money = useShopMoney();
-  const rows = useSellProducts(money.cost_method);
+  const { rows, stockLevels } = useSellProducts(money.cost_method);
   const carts = useCarts();
   const device = useLiveQuery(() => deviceInfo(getDb()), []);
-  const prefs = useLiveQuery(() => loadDevicePrefs(getDb()), []);
+  const prefs = useDevicePrefs();
   const heldCount = useLiveQuery(() => getDb().held_bills.count(), []) ?? 0;
-  const stockLevels = useStockLevels();
+  const master = useCatalogueMaster();
+  const lookups = useMemo(() => catalogueLookups(master), [master]);
+  const { byCode, productById } = lookups;
   const active = useSellStore((s) => s.active);
   const setActive = useSellStore((s) => s.setActive);
   const [query, setQuery] = useState('');
@@ -205,20 +209,6 @@ export function SellPage() {
     () => (rows ? filterRows(rows, deferredTerm) : []),
     [rows, deferredTerm],
   );
-  const { byCode, productById } = useMemo(() => {
-    const codes = new Map<string, MasterRow>();
-    const byId = new Map<string, MasterRow>();
-    if (!rows) return { byCode: codes, productById: byId };
-    for (const row of rows) {
-      byId.set(row.product.id, row.product);
-      const sku = String(row.product.sku ?? '');
-      if (sku && !codes.has(sku)) codes.set(sku, row.product);
-      for (const barcode of row.barcodes) {
-        if (barcode && !codes.has(barcode)) codes.set(barcode, row.product);
-      }
-    }
-    return { byCode: codes, productById: byId };
-  }, [rows]);
   const stock = stockLevels ?? EMPTY_STOCK;
   const searching = term.trim() !== '';
 
@@ -267,21 +257,21 @@ export function SellPage() {
     if (product.kind === 'bundle') {
       void (async () => {
         const db = getDb();
-        const master = getLoadedCatalogueMaster(db.tenantId);
+        const loaded = master ?? getLoadedCatalogueMaster(db.tenantId);
         let recipe: { product: MasterRow; qty_milli: number }[] | null = null;
-        if (master) {
-          const items = master.bundleItems.filter(
-            (row) => String(row.bundle_id) === product.id && !row.deleted_at,
-          );
+        const loadedLookups =
+          loaded === master ? lookups : catalogueLookups(loaded);
+        if (loaded) {
+          const items = loadedLookups.bundleItemsByBundle.get(product.id) ?? [];
           if (items.length > 0) {
             const missingIds: string[] = [];
             for (const row of items) {
               const cid = String(row.component_product_id);
-              if (!productById.has(cid)) missingIds.push(cid);
+              if (!loadedLookups.productById.has(cid)) missingIds.push(cid);
             }
             if (missingIds.length === 0) {
               recipe = items.flatMap((row) => {
-                const component = productById.get(
+                const component = loadedLookups.productById.get(
                   String(row.component_product_id),
                 );
                 return component && !component.deleted_at
@@ -388,14 +378,21 @@ export function SellPage() {
     const scanLike = rapid || /^\d{6,}$/u.test(code);
     if (scanLike) consumed(value);
     // The catalogue snapshot already holds every active barcode and SKU; a scan
-    // should not open an IndexedDB transaction while the cashier waits (L6).
-    const hitByCode = byCode.get(code) ?? (await findByCode(getDb(), code));
+    // should not open an IndexedDB transaction while the cashier waits, and while
+    // rows are loaded `byCode` is complete (M4).
+    const hitByCode =
+      byCode.get(code) ??
+      (rows === undefined ? await findByCode(getDb(), code) : undefined);
     if (hitByCode) {
       if (!scanLike) consumed(value);
       add(hitByCode, qty);
       return;
     }
-    const list = rows ? filterRows(rows, code) : [];
+    const list = !rows
+      ? []
+      : deferredTerm.trim() === code
+        ? results
+        : filterRows(rows, code);
     const pick =
       list.length === 1
         ? list[0]
@@ -459,8 +456,15 @@ export function SellPage() {
         ),
       ];
       const catalogue = new Map<string, MasterRow>();
-      for (const product of await db.products.bulkGet(productIds))
-        if (product) catalogue.set(product.id, product);
+      if (master !== undefined) {
+        for (const id of productIds) {
+          const product = productById.get(id);
+          if (product) catalogue.set(id, product);
+        }
+      } else {
+        for (const product of await db.products.bulkGet(productIds))
+          if (product) catalogue.set(product.id, product);
+      }
       const replaced = current.reissue
         ? await db.sale_lines
             .where('sale_id')
@@ -691,13 +695,8 @@ export function SellPage() {
     else clearCart();
   };
 
-  const customerName = useLiveQuery(
-    async () =>
-      cart.customer_id
-        ? String((await getDb().customers.get(cart.customer_id))?.name ?? '')
-        : '',
-    [cart.customer_id],
-  );
+  const customer = useCustomer(cart.customer_id);
+  const customerName = customer ? String(customer.customer.name) : '';
   const reissueInvoice = useLiveQuery(
     async () =>
       cart.reissue
@@ -827,6 +826,7 @@ export function SellPage() {
     const hadQuote = Boolean(cart.quote);
     setQuoteSaving(true);
     try {
+      const { saveQuote } = await import('../data/quotes.ts');
       const updated = await mutate((c) => ({
         ...c,
         quote: {
@@ -859,6 +859,7 @@ export function SellPage() {
         params: { id: String(result.quote.id) },
       });
     } catch (err) {
+      const { QuoteError } = await import('../data/quotes.ts');
       if (!hadQuote)
         await mutate((c) => ({ ...c, quote: null })).catch(() => undefined);
       toast.push(
@@ -1405,6 +1406,7 @@ export function SellPage() {
             onCancelBackdate={stableOnClear}
             cartOrder={prefs?.cartOrder ?? 'newest_first'}
             priceReset={priceReset}
+            customer={customer}
           />
         ) : null}
       </aside>
@@ -1532,6 +1534,8 @@ export function SellPage() {
           cart={cart}
           totals={totals}
           money={money}
+          customer={customer}
+          timeZone={timeZone}
           requestOverride={(permission, onApproved) =>
             setOverride({ permission, onApproved })
           }

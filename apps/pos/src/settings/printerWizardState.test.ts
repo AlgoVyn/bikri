@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PrinterKv } from '../data/receipt.ts';
+import type { PrinterKv } from '../data/printerConfig.ts';
 import type { AgentHealth } from '../print/agent.ts';
 import {
   a4AgentToggle,

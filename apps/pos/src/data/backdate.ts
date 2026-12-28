@@ -11,11 +11,12 @@ import {
   saveCart,
 } from './cart.ts';
 import { isBusinessDate } from './dates.ts';
+/** How far back an owner may record a sale: any past business date (D-174). */
+import { BACKDATE_REASON_MAX } from './saleShared.ts';
 import { shopTimeZoneValue } from './shopTimeZone.ts';
 import { ReadOnlyError } from './write.ts';
 
-/** How far back an owner may record a sale: any past business date (D-174). */
-export const BACKDATE_REASON_MAX = 120;
+export { BACKDATE_REASON_MAX } from './saleShared.ts';
 
 export class BackdateError extends Error {
   readonly code: 'date' | 'range' | 'reason' | 'forbidden' | 'staff';

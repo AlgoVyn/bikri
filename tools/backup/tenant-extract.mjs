@@ -30,6 +30,7 @@ import {
   TIME_FIELDS,
 } from '../../packages/core/src/exportFields.ts';
 import { APP_VERSION as CORE_APP_VERSION } from '../../packages/core/src/version.ts';
+import { cloudflareJson } from './cloudflare.mjs';
 import { EXPORT_TABLES } from './tables.mjs';
 import { createStreamingZip } from './zip.mjs';
 
@@ -50,25 +51,12 @@ const HIDDEN_SETS = new Map(
     new Set(cols),
   ]),
 );
-const OFFSET_FORMATTERS = new Map();
-const DATE_FORMATTERS = new Map();
+const LOCAL_FORMATTERS = new Map();
 
-function offsetFormat(timeZone) {
-  let formatter = OFFSET_FORMATTERS.get(timeZone);
+function localFormat(timeZone) {
+  let formatter = LOCAL_FORMATTERS.get(timeZone);
   if (formatter === undefined) {
     formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      timeZoneName: 'longOffset',
-    });
-    OFFSET_FORMATTERS.set(timeZone, formatter);
-  }
-  return formatter;
-}
-
-function dateFormat(timeZone) {
-  let formatter = DATE_FORMATTERS.get(timeZone);
-  if (formatter === undefined) {
-    formatter = new Intl.DateTimeFormat('en-CA', {
       timeZone,
       year: 'numeric',
       month: '2-digit',
@@ -77,8 +65,9 @@ function dateFormat(timeZone) {
       minute: '2-digit',
       second: '2-digit',
       hourCycle: 'h23',
+      timeZoneName: 'longOffset',
     });
-    DATE_FORMATTERS.set(timeZone, formatter);
+    LOCAL_FORMATTERS.set(timeZone, formatter);
   }
   return formatter;
 }
@@ -109,21 +98,15 @@ export function stripRow(table, row) {
   return copy;
 }
 
-function zoneOffset(at, timeZone) {
-  const part = offsetFormat(timeZone)
-    .formatToParts(new Date(at))
-    .find((entry) => entry.type === 'timeZoneName')?.value;
-  return /^GMT([+-]\d{2}:\d{2})$/u.exec(part ?? '')?.[1] ?? '+00:00';
-}
-
 function localIso(at, timeZone) {
-  const parts = dateFormat(timeZone).formatToParts(new Date(at));
+  const parts = localFormat(timeZone).formatToParts(new Date(at));
   let year = '00';
   let month = '00';
   let day = '00';
   let hour = '00';
   let minute = '00';
   let second = '00';
+  let offset = '+00:00';
   for (const part of parts) {
     if (part.type === 'year') year = part.value;
     else if (part.type === 'month') month = part.value;
@@ -131,8 +114,14 @@ function localIso(at, timeZone) {
     else if (part.type === 'hour') hour = part.value;
     else if (part.type === 'minute') minute = part.value;
     else if (part.type === 'second') second = part.value;
+    else if (part.type === 'timeZoneName') {
+      offset =
+        part.value === 'GMT'
+          ? '+00:00'
+          : (/^GMT([+-]\d{2}:\d{2})$/u.exec(part.value)?.[1] ?? '+00:00');
+    }
   }
-  return `${year}-${month}-${day}T${hour}:${minute}:${second}${zoneOffset(at, timeZone)}`;
+  return `${year}-${month}-${day}T${hour}:${minute}:${second}${offset}`;
 }
 
 function csvValue(field, value, row, timeZone) {
@@ -245,18 +234,10 @@ async function resolveD1DatabaseId(dbName) {
   const account = process.env.CLOUDFLARE_ACCOUNT_ID;
   const token = process.env.CLOUDFLARE_API_TOKEN;
   if (!account || !token) return null;
-  const res = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${account}/d1/database?name=${encodeURIComponent(dbName)}`,
-    {
-      headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(30_000),
-    },
+  const body = await cloudflareJson(
+    `/d1/database?name=${encodeURIComponent(dbName)}`,
+    { auth: { account, token } },
   );
-  const body = await res.json().catch(() => null);
-  if (!res.ok || !body?.success) {
-    const message = body?.errors?.[0]?.message ?? res.statusText;
-    throw new Error(`Cloudflare D1 API ${res.status}: ${message}`);
-  }
   const match = (body.result ?? []).find((entry) => entry.name === dbName);
   id = match?.uuid ?? null;
   if (id) d1DbCache.set(dbName, id);
@@ -271,23 +252,14 @@ async function query({ db, local, sql }) {
   ) {
     const dbId = await resolveD1DatabaseId(db);
     if (dbId) {
-      const res = await fetch(
-        `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/d1/database/${dbId}/query`,
-        {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({ sql }),
-          signal: AbortSignal.timeout(30_000),
+      const body = await cloudflareJson(`/d1/database/${dbId}/query`, {
+        method: 'POST',
+        auth: {
+          account: process.env.CLOUDFLARE_ACCOUNT_ID,
+          token: process.env.CLOUDFLARE_API_TOKEN,
         },
-      );
-      const body = await res.json().catch(() => null);
-      if (!res.ok || !body?.success) {
-        const message = body?.errors?.[0]?.message ?? res.statusText;
-        throw new Error(`Cloudflare D1 query ${res.status}: ${message}`);
-      }
+        body: { sql },
+      });
       const first = Array.isArray(body.result) ? body.result[0] : undefined;
       if (first && Array.isArray(first.results)) return first.results;
     }

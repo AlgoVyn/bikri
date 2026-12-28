@@ -41,12 +41,27 @@ export async function listTenants(
 }
 
 const TENANT_LIST_SQL = `SELECT t.id, t.slug, t.display_name, t.status, t.daily_write_budget,
-   (SELECT COUNT(*) FROM devices d WHERE d.tenant_id = t.id AND d.revoked_at IS NULL) AS devices,
-   (SELECT MAX(last_seen_at) FROM devices d WHERE d.tenant_id = t.id) AS last_seen_at,
-   (SELECT COUNT(*) FROM shop s WHERE s.tenant_id = t.id AND s.setup_completed_at IS NOT NULL) AS setup,
-   (SELECT COUNT(*) FROM sync_conflicts s WHERE s.tenant_id = t.id AND s.resolution = 'needs_owner') AS conflicts,
+   COALESCE(d.devices, 0) AS devices,
+   d.last_seen_at AS last_seen_at,
+   COALESCE(s.setup, 0) AS setup,
+   COALESCE(c.conflicts, 0) AS conflicts,
    COALESCE(u.rows_written, 0) AS rows_written, COALESCE(u.rows_read, 0) AS rows_read, COALESCE(u.pushes, 0) AS pushes
- FROM tenants t LEFT JOIN tenant_usage u ON u.tenant_id = t.id AND u.day = ?1
+ FROM tenants t
+ LEFT JOIN tenant_usage u ON u.tenant_id = t.id AND u.day = ?1
+ LEFT JOIN (
+   SELECT tenant_id,
+     SUM(CASE WHEN revoked_at IS NULL THEN 1 ELSE 0 END) AS devices,
+     MAX(last_seen_at) AS last_seen_at
+   FROM devices GROUP BY tenant_id
+ ) d ON d.tenant_id = t.id
+ LEFT JOIN (
+   SELECT tenant_id, COUNT(*) AS setup FROM shop
+   WHERE setup_completed_at IS NOT NULL GROUP BY tenant_id
+ ) s ON s.tenant_id = t.id
+ LEFT JOIN (
+   SELECT tenant_id, COUNT(*) AS conflicts FROM sync_conflicts
+   WHERE resolution = 'needs_owner' GROUP BY tenant_id
+ ) c ON c.tenant_id = t.id
  WHERE t.status <> 'deleted' ORDER BY t.display_name`;
 
 function tenantListStatement(env: Env, day: string): D1PreparedStatement {

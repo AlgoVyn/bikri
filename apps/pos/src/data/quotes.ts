@@ -1,5 +1,6 @@
 /** Quotations (D-305, screens/21): a non-financial sales document. */
 import {
+  addDays,
   businessDate,
   type CartResult,
   commercialLines,
@@ -15,7 +16,6 @@ import type { BikriDb, Cart, CartLine, MasterRow, SyncedRow } from '@bikri/db';
 import { csvCell, qtyCsv, rupeesCsv } from '../lib/csv.ts';
 import { formatBusinessDate } from '../lib/date.ts';
 import { shopTaxLabel } from '../lib/taxLabel.ts';
-import { addDays, isBusinessDate } from './backdate.ts';
 import {
   bundleNetPrice,
   type CartId,
@@ -24,6 +24,7 @@ import {
   type ShopMoney,
   unitCostOf,
 } from './cart.ts';
+import { isBusinessDate } from './dates.ts';
 import { deviceInfo } from './localTenant.ts';
 import { queuePrintJob } from './printJobs.ts';
 import { belowCataloguePrices } from './sale.ts';

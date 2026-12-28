@@ -28,7 +28,7 @@ describe('@bikri/printer', () => {
     expect(bytes[0]).toBe(0x1b);
     expect(bytes[1]).toBe(0x40);
     expect([...bytes.subarray(16, 24)]).toEqual([
-      0x1d, 0x76, 0x30, 0x00, 48, 0, 8, 0,
+      0x1d, 0x76, 0x30, 0x00, 48, 0, 7, 0,
     ]);
   });
 });

@@ -447,6 +447,30 @@ describe('sale recipe (02 §5)', () => {
     expect([a, b].filter((r) => r && r.created === true)).toHaveLength(1);
   });
 
+  it('returns the current udhaar balance on an idempotent retry', async () => {
+    const { db, ctx, buds } = await shopWithStock();
+    const customer = await createCustomer(
+      db,
+      { name: 'Retry Customer', phone: null },
+      'st-1',
+    );
+    const cart = {
+      ...addProduct(emptyCart('c1'), buds, 1000, 'avg'),
+      customer_id: customer.id,
+    };
+    const input = sale(cart, [{ method: 'udhaar', amount: 350000 }]);
+    const first = await completeSale(db, input, ctx, NOW);
+    expect(first).toMatchObject({
+      created: true,
+      customerBalanceAfter: 350000,
+    });
+    const retry = await completeSale(db, input, ctx, NOW + 1);
+    expect(retry).toMatchObject({
+      created: false,
+      customerBalanceAfter: 350000,
+    });
+  });
+
   it('refuses an empty cart, unpaid totals and udhaar without a customer', async () => {
     const { db, ctx, buds } = await shopWithStock();
     const cart = addProduct(emptyCart('c1'), buds, 1000, 'avg');

@@ -41,6 +41,17 @@ function deferred<T>(): Deferred<T> {
 const bundle = (marker: string): ReportBundle =>
   ({ marker }) as unknown as ReportBundle;
 
+function versions(value = 1): ReportWorkerRequest['versions'] {
+  return {
+    sales: value,
+    stock: value,
+    udhaar: value,
+    dayClose: value,
+    expense: value,
+    meta: value,
+  };
+}
+
 function request(
   id: number,
   options: Record<string, unknown> = {},
@@ -56,7 +67,7 @@ function request(
       timeZone: 'Asia/Karachi',
       ...options,
     },
-    version: 1,
+    versions: versions(),
   };
 }
 
@@ -106,10 +117,14 @@ describe('reportWorker queue', () => {
         expect.arrayContaining([20, 21, 22]),
       ),
     );
-    const superseded = post.mock.calls
-      .map(([response]) => response)
-      .find((response) => response.id === 21);
-    expect(superseded).toMatchObject({ error: 'slow report failed' });
+    const responses = post.mock.calls.map(([response]) => response);
+    expect(responses.find((response) => response.id === 21)).toEqual({
+      id: 21,
+      superseded: true,
+    });
+    expect(responses.find((response) => response.id === 22)).toMatchObject({
+      error: 'slow report failed',
+    });
   });
 
   it('reuses the summary derived from a full bundle when switching back', async () => {
@@ -286,7 +301,11 @@ describe('reportWorker queue', () => {
       ),
     );
     const responses = post.mock.calls.map(([response]) => response);
-    expect(responses.find((response) => response.id === 11)?.bundle).toEqual(
+    expect(responses.find((response) => response.id === 11)).toEqual({
+      id: 11,
+      superseded: true,
+    });
+    expect(responses.find((response) => response.id === 12)?.bundle).toEqual(
       bundle('three'),
     );
     expect(

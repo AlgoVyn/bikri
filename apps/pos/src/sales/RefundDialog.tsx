@@ -25,8 +25,8 @@ import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { CART_IDS, emptyCart, isEmptyCart, loadCarts } from '../data/cart.ts';
 import { ledgerContext } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
-import { type PrinterKv, printerKind } from '../data/receipt.ts';
-import { queueRefundPrint } from '../data/refundReceipt.ts';
+import { type PrinterKv, printerKind } from '../data/printerConfig.ts';
+import { queueRefundPrint } from '../data/printJobs.ts';
 import {
   computeRefund,
   RefundNotAllowedError,

@@ -100,6 +100,19 @@ export async function pruneLocalHistory(
         await bumpDataRevision(tx);
       }
 
+      // Cached daily report rows are keyed by date; prune entries older than ~400 days.
+      const reportCutoff = new Date(now - 400 * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      const oldReportDays = (
+        await db.kv.where('key').startsWith('report_day:').primaryKeys()
+      ).filter(
+        (key): key is string =>
+          typeof key === 'string' &&
+          key.slice('report_day:'.length) < reportCutoff,
+      );
+      if (oldReportDays.length > 0) await db.kv.bulkDelete(oldReportDays);
+
       let removedErrors = 0;
       const stored = (await db.kv.get('pull_errors')) as
         | {

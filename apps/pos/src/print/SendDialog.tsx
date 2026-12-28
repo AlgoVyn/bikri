@@ -3,7 +3,7 @@ import { buttonPrimary, buttonQuiet } from '../components/classes.ts';
 import { DialogFooter } from '../components/DialogFooter.tsx';
 import { CheckIcon } from '../components/icons.tsx';
 import { Modal } from '../components/Modal.tsx';
-import { waNumber } from '../data/receipt.ts';
+import { waNumber } from '../data/printerConfig.ts';
 
 export type SendOption = {
   id: string;

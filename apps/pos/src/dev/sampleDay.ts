@@ -191,6 +191,8 @@ export async function seedSampleDay(
         amount: 50000,
         restock: 1,
         business_date: date,
+        product_id: product.id,
+        bundle_id: null,
         created_at: now + 2,
       });
       await w.insert(

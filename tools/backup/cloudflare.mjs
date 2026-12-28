@@ -47,23 +47,29 @@ export function r2Auth(env = process.env) {
 
 export async function cloudflareJson(
   path,
-  { method = 'GET', auth = r2Auth() } = {},
+  { method = 'GET', auth = r2Auth(), body } = {},
 ) {
   for (let attempt = 0; attempt < RETRY_ATTEMPTS; attempt += 1) {
     try {
-      const res = await fetch(`${API}/accounts/${auth.account}${path}`, {
+      const headers = { authorization: `Bearer ${auth.token}` };
+      const init = {
         method,
-        headers: { authorization: `Bearer ${auth.token}` },
+        headers,
         signal: AbortSignal.timeout(BACKUP_FETCH_TIMEOUT_MS),
-      });
-      let body = null;
+      };
+      if (body !== undefined) {
+        headers['content-type'] = 'application/json';
+        init.body = typeof body === 'string' ? body : JSON.stringify(body);
+      }
+      const res = await fetch(`${API}/accounts/${auth.account}${path}`, init);
+      let payload = null;
       let bodyError = null;
       try {
-        body = await res.json();
+        payload = await res.json();
       } catch (error) {
         bodyError = error;
       }
-      if (res.ok && body?.success) return body;
+      if (res.ok && payload?.success) return payload;
       if (res.ok && bodyError !== null) {
         // A stalled/truncated body on a 2xx response is a transient transport error,
         // not a successful empty API response; retry it like a network failure.
@@ -78,7 +84,7 @@ export async function cloudflareJson(
               `Cloudflare API ${res.status}: invalid response body`,
             );
       }
-      const message = body?.errors?.[0]?.message ?? res.statusText;
+      const message = payload?.errors?.[0]?.message ?? res.statusText;
       const error = new CloudflareApiError(
         res.status,
         `Cloudflare API ${res.status}: ${message}`,
@@ -134,7 +140,8 @@ export class R2DownloadError extends Error {
   }
 }
 
-export async function downloadObject(bucket, key, auth = r2Auth()) {
+/** Raw R2 object response, for callers that stream the body to disk (L9). */
+export async function openObject(bucket, key, auth = r2Auth()) {
   const res = await fetch(
     `${API}/accounts/${auth.account}${objectPath(bucket, key)}`,
     {
@@ -142,6 +149,14 @@ export async function downloadObject(bucket, key, auth = r2Auth()) {
       signal: AbortSignal.timeout(BACKUP_FETCH_TIMEOUT_MS),
     },
   );
-  if (!res.ok) throw new R2DownloadError(res.status);
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new R2DownloadError(res.status);
+  }
+  return res;
+}
+
+export async function downloadObject(bucket, key, auth = r2Auth()) {
+  const res = await openObject(bucket, key, auth);
   return new Uint8Array(await res.arrayBuffer());
 }

@@ -17,12 +17,11 @@ import {
 import { deviceInfo } from '../data/localTenant.ts';
 import { shopLogoBitmap } from '../data/logoBitmap.ts';
 import {
-  logDrawerOpen,
   type PrinterKv,
   printerKind,
-  receiptPaper,
   resolveReceiptLanguage,
-} from '../data/receipt.ts';
+} from '../data/printerConfig.ts';
+import { logDrawerOpen, receiptPaper } from '../data/receipt.ts';
 import { ReadOnlyError } from '../data/write.ts';
 import { isReadOnly } from '../sync/status.ts';
 import {
@@ -38,7 +37,6 @@ import { A4_WIDTH } from './paginate.ts';
 import { canvasBlob, renderReceiptCanvas } from './receiptImage.ts';
 import { printHtmlViaSystem, type SystemPrintResult } from './systemPrint.ts';
 import {
-  clampBaudRate,
   errorCode,
   findSerial,
   findUsb,
@@ -115,6 +113,10 @@ export type PrintBlockOptions = {
   logoWidthPct?: number;
   /** Maximum logo height in dots. Default 80. */
   logoMaxHeight?: number;
+  /** Already-read shop logo, to avoid a second IndexedDB bitmap read per job. */
+  logo?: RasterSource | null;
+  /** Already-resolved receipt language, to avoid a second shop row read per job. */
+  language?: 'ur' | 'en';
 };
 
 export async function printBlocks(
@@ -134,7 +136,11 @@ export async function printBlocks(
   const logoMaxHeight = options.logoMaxHeight ?? 80;
   // A drawer kick is 5 bytes and needs no logo, shop read or font load.
   const drawerOnly = blocks.every((block) => block.t === 'drawer');
-  const storedLogo = drawerOnly ? null : await readLogo(db);
+  const storedLogo = drawerOnly
+    ? null
+    : options.logo !== undefined
+      ? options.logo
+      : await readLogo(db);
   // Statements need a smaller mark than a sale receipt. Pre-scale the bitmap so
   // every transport (raw ESC/POS, agent PNG, system HTML) gets the same size.
   const logo =
@@ -224,13 +230,12 @@ export async function printBlocks(
     return;
   }
   const language =
-    languageOverride ?? (drawerOnly ? 'en' : await receiptLanguage(db));
-  // Canvas raster lines need Inter (and Noto Naskh for Urdu) loaded before drawing;
-  // default raster text means English ESC/POS receipts need the fonts too.
-  // Low-baud Serial is the exception: full-raster receipts are several times
-  // larger and would block at 9600-38400 baud, so ASCII lines stay text mode
-  // there while rules and non-ASCII lines still rasterise. 115200 baud keeps
-  // up with all-raster output.
+    languageOverride ??
+    options.language ??
+    (drawerOnly ? 'en' : await receiptLanguage(db));
+  // Canvas raster lines need Inter (and Noto Naskh only when text is Urdu) loaded
+  // before drawing; default raster text means English ESC/POS receipts need Inter too.
+  // Web Serial defaults to text mode for throughput; full raster is opt-in.
   const rasterText = rasterTextFor(printer);
   if (
     !drawerOnly &&
@@ -238,21 +243,85 @@ export async function printBlocks(
       (printer.raster !== false && rasterText) ||
       blocksNeedRaster(blocks))
   )
-    await prepareRasterFonts();
+    await prepareRasterFonts(
+      undefined,
+      language === 'ur' || blocksNeedRaster(blocks),
+    );
   // A drawer kick belongs to the sale/refund action, not to every copy of its
   // receipt. Encode the body without drawer blocks and append one kick after all
   // copies (the command is harmless if no drawer is attached).
   const drawer = blocks.some((block) => block.t === 'drawer');
   const body = blocks.filter((block) => block.t !== 'drawer');
-  const one =
-    body.length === 0
+  const encode = (items: Block[]): Uint8Array =>
+    items.length === 0
       ? new Uint8Array(0)
-      : encodeFor(body, printer, {
+      : encodeFor(items, printer, {
           logo,
           renderer: deps.renderer,
           language,
           rasterText,
         });
+  if (printer.transport === 'agent') {
+    const copyCount = Math.min(3, Math.max(1, copies));
+    const drawerBytes = drawer
+      ? encodeFor([{ t: 'drawer' }], printer, {
+          logo: null,
+          renderer: deps.renderer,
+          language,
+          rasterText,
+        })
+      : null;
+    if (drawerBytes !== null && copyCount > 1) {
+      // Agent duplicates the body itself; append the drawer as its own final job so
+      // a multi-copy cash sale never concatenates 2-3 raster copies on the main thread.
+      if (body.length > 0) {
+        await sendAgentJob(
+          printer,
+          {
+            mode: 'raw',
+            encoding: 'escpos',
+            data: toBase64(encode(body)),
+            copies: copyCount,
+            paperMm: paper.paperMm,
+            widthDots: paper.dots,
+          },
+          deps,
+          jobId,
+        );
+      }
+      await sendAgentJob(
+        printer,
+        {
+          mode: 'raw',
+          encoding: 'escpos',
+          data: toBase64(drawerBytes),
+          copies: 1,
+          paperMm: paper.paperMm,
+          widthDots: paper.dots,
+        },
+        deps,
+        jobId ? `${jobId}-drawer` : undefined,
+      );
+      return;
+    }
+    const items: Block[] = [...body];
+    if (drawerBytes !== null) items.push({ t: 'drawer' });
+    await sendAgentJob(
+      printer,
+      {
+        mode: 'raw',
+        encoding: 'escpos',
+        data: toBase64(encode(items)),
+        copies: drawerBytes !== null ? 1 : copyCount,
+        paperMm: paper.paperMm,
+        widthDots: paper.dots,
+      },
+      deps,
+      jobId,
+    );
+    return;
+  }
+  const one = encode(body);
   const parts: Uint8Array[] = [];
   for (let i = 0; i < copies; i += 1) parts.push(one);
   if (drawer)
@@ -277,27 +346,12 @@ export async function printBlocks(
       at += part.length;
     }
   }
-  if (printer.transport === 'agent') {
-    await sendAgentJob(
-      printer,
-      {
-        mode: 'raw',
-        encoding: 'escpos',
-        data: toBase64(bytes),
-        copies: 1,
-        paperMm: paper.paperMm,
-        widthDots: paper.dots,
-      },
-      deps,
-      jobId,
-    );
-    return;
-  }
   const timeout = deps.timeoutMs;
   if (printer.transport === 'usb') {
     const device = await findUsb(deps.usb, printer.usb);
     if (!device)
       throw new PrintError(deps.usb ? 'DISCONNECTED' : 'UNSUPPORTED');
+    // transports.sendUsb scales the default deadline for long transfers.
     await sendUsb(device, bytes, timeout);
     return;
   }
@@ -336,8 +390,8 @@ function printAbortError(): Error {
   return error;
 }
 
-const MAX_AGENT_BATCH_PAGES = 200;
-const MAX_AGENT_BATCH_BYTES = 20 * 1024 * 1024;
+const MAX_AGENT_BATCH_PAGES = 12;
+const MAX_AGENT_BATCH_BYTES = 4 * 1024 * 1024;
 
 export async function printA4PagesWithAgent(
   printer: PrinterKv,
@@ -478,7 +532,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 /** Raster text only when the transport can carry the larger payload promptly. */
 function rasterTextFor(printer: PrinterKv): boolean {
   if (printer.transport !== 'serial') return true;
-  return clampBaudRate(printer.serial?.baudRate ?? 9600) >= 115200;
+  return printer.serial_raster_text === true;
 }
 
 /** Non-ASCII names/notes always need the canvas renderer, even in text fallback. */
@@ -503,6 +557,12 @@ export function blocksNeedRaster(blocks: Block[]): boolean {
 
 /** Browser-safe base64 for potentially large ESC/POS buffers. */
 function toBase64(bytes: Uint8Array): string {
+  // Modern runtimes expose Uint8Array#toBase64 natively; use it when available and
+  // keep the chunked fallback for older browsers.
+  const native = (
+    bytes as Uint8Array & { toBase64?: (options?: unknown) => string }
+  ).toBase64;
+  if (typeof native === 'function') return native.call(bytes);
   let binary = '';
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {
@@ -534,7 +594,8 @@ async function sendAgentJob(
     if (signal?.aborted) throw printAbortError();
     throw mapAgentError(err);
   }
-  const deadline = Date.now() + (deps.timeoutMs ?? 30_000);
+  const defaultTimeout = payload.mode === 'driver' ? 120_000 : 30_000;
+  const deadline = Date.now() + (deps.timeoutMs ?? defaultTimeout);
   let wait = 100;
   while (
     job.status !== 'done' &&
@@ -596,6 +657,7 @@ export async function runJob(
   db: BikriDb,
   job: PrintJob,
   deps: PrintDeps,
+  preloadedPrinter?: PrinterKv | null,
 ): Promise<PrintJob> {
   // `claimNextJob` already wrote `printing`; writing it again was a second IDB
   // transaction on every job. A direct caller with a queued job still gets the mark.
@@ -606,19 +668,21 @@ export async function runJob(
       started_at: Date.now(),
     });
   try {
-    const printer = await readPrinter(db);
+    const printer =
+      preloadedPrinter !== undefined ? preloadedPrinter : await readPrinter(db);
     if (!printer?.transport) throw new PrintError('NO_PRINTER');
     const { jobReceipt } = await import('./receiptFiles.ts');
-    const r = await jobReceipt(db, job);
+    const r = await jobReceipt(db, job, printer);
     if (!r) throw new PrintError('FAILED', 'nothing to print');
     await printBlocks(
       db,
       r.blocks,
-      printer,
+      r.printer ?? printer,
       deps,
       Math.min(3, Math.max(1, printer.copies ?? 1)),
-      undefined,
+      r.language,
       job.id,
+      { logo: r.logo, language: r.language },
     );
     const completedVia =
       printer.transport === 'system' ? 'system_dialog' : 'printer';
@@ -683,7 +747,7 @@ export function processQueue(
         const next = await claimNextJob(db);
         if (!next) return;
         // Not `onResult?.(await runJob(…))`: optional calls skip evaluating their arguments.
-        const result = await runJob(db, next, deps);
+        const result = await runJob(db, next, deps, printer);
         onResult?.(result);
       }
     } finally {

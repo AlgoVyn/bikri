@@ -136,43 +136,44 @@ function ditherPacked(
 }
 
 /**
- * Opaque grayscale RGBA (the Urdu canvas raster and most logos) can be packed
- * from one channel: `blendedLuma` with r = g = b returns the same floating
- * expression, minus the alpha branches and the other two channel reads. Pure
- * black/white dominates and skips the multiply entirely. Returns null when any
- * pixel is translucent or coloured, so the general path still decides those.
+ * Single-pass RGBA threshold packer. Opaque white pixels dominate a text raster
+ * (antialiasing background), so a 32-bit view skips them in one comparison.
+ * Coloured subpixel-AA edges (ClearType / CoreGraphics) and alpha are handled by
+ * exact integer luminance instead of bailing out to a second scan.
  */
-function packOpaqueGrayRgba(
+function thresholdPackedRgba(
   pixels: RasterBytes,
   width: number,
   height: number,
   widthBytes: number,
-): Uint8Array | null {
-  if ((pixels[3] ?? 0) !== 255) return null;
-  const r0 = pixels[0] ?? 0;
-  const g0 = pixels[1] ?? 0;
-  const b0 = pixels[2] ?? 0;
-  if (r0 !== g0 || g0 !== b0) return null;
+): Uint8Array {
   const data = new Uint8Array(widthBytes * height);
-  let index = 0;
+  const pixelsCount = width * height;
+  const view =
+    (pixels.byteOffset & 3) === 0 && (pixels.byteLength & 3) === 0
+      ? new Uint32Array(pixels.buffer, pixels.byteOffset, pixelsCount)
+      : null;
   for (let y = 0; y < height; y += 1) {
-    let byteIndex = y * widthBytes;
+    const byteRow = y * widthBytes;
+    const pixelRow = y * width;
     for (let x = 0; x < width; x += 1) {
+      const index = pixelRow + x;
+      if (view !== null && view[index] === 0xffffffff) continue;
       const offset = index * 4;
+      const a = pixels[offset + 3] ?? 255;
+      if (a === 0) continue;
       const r = pixels[offset] ?? 0;
       const g = pixels[offset + 1] ?? 0;
       const b = pixels[offset + 2] ?? 0;
-      const a = pixels[offset + 3] ?? 0;
-      if (a !== 255 || r !== g || g !== b) {
-        return null;
-      }
-      // Every pixel reached here is opaque gray, so the luma is exactly `r`.
-      const black = r < BLACK_BELOW;
+      const weighted = 299 * r + 587 * g + 114 * b;
+      const black =
+        a === 255
+          ? weighted < BLACK_BELOW * 1000
+          : weighted * a + 255000 * (255 - a) < BLACK_BELOW * 255 * 1000;
       if (black) {
-        data[byteIndex] = (data[byteIndex] ?? 0) | (1 << (7 - (x & 7)));
+        data[byteRow + (x >> 3)] =
+          (data[byteRow + (x >> 3)] ?? 0) | (1 << (7 - (x & 7)));
       }
-      if ((x & 7) === 7) byteIndex += 1;
-      index += 1;
     }
   }
   return data;
@@ -228,24 +229,11 @@ function thresholdPacked(source: RasterSource): PackedBitmap {
   if (format !== 'rgba') throw new Error('unsupported raster format');
   if (source.data.length !== width * height * 4)
     throw new Error('RGBA buffer length does not match width*height*4');
-  const mono = packOpaqueGrayRgba(source.data, width, height, widthBytes);
-  if (mono !== null) return { widthBytes, height, data: mono };
-  const data = new Uint8Array(widthBytes * height);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const offset = (y * width + x) * 4;
-      const luma = blendedLuma(
-        source.data[offset] ?? 0,
-        source.data[offset + 1] ?? 0,
-        source.data[offset + 2] ?? 0,
-        source.data[offset + 3] ?? 255,
-      );
-      if (luma >= BLACK_BELOW) continue;
-      const byteIndex = y * widthBytes + (x >> 3);
-      data[byteIndex] = (data[byteIndex] ?? 0) | (1 << (7 - (x & 7)));
-    }
-  }
-  return { widthBytes, height, data };
+  return {
+    widthBytes,
+    height,
+    data: thresholdPackedRgba(source.data, width, height, widthBytes),
+  };
 }
 
 /** Threshold (text) or Floyd–Steinberg (logos). Pads the last byte with white bits. */
@@ -524,6 +512,8 @@ export function prepareLogoColor(
  */
 const LOGO_CACHE_MAX = 8;
 const logoCache = new Map<string, Uint8Array>();
+/** Same object identity (e.g. the cached shop logo) skips re-hashing its pixels. */
+const logoCacheBySource = new WeakMap<RasterSource, Map<string, Uint8Array>>();
 
 function hashRasterData(data: RasterBytes): string {
   let h1 = 0x811c9dc5;
@@ -541,6 +531,12 @@ export function logoGsV0(source: RasterSource, dots: number): Uint8Array {
   if (!Number.isInteger(dots) || dots < 8) {
     throw new Error('dots must be an integer >= 8');
   }
+  const shapeKey = `${dots}:${source.format}:${source.width}:${source.height}:${source.data.length}`;
+  let bySource = logoCacheBySource.get(source);
+  if (bySource !== undefined) {
+    const hit = bySource.get(shapeKey);
+    if (hit !== undefined) return hit;
+  }
   const key = [
     dots,
     source.format,
@@ -551,6 +547,11 @@ export function logoGsV0(source: RasterSource, dots: number): Uint8Array {
   ].join(':');
   const cached = logoCache.get(key);
   if (cached !== undefined) {
+    if (bySource === undefined) {
+      bySource = new Map();
+      logoCacheBySource.set(source, bySource);
+    }
+    bySource.set(shapeKey, cached);
     return cached;
   }
   const bytes = encodeGsV0(packMono(prepareLogo(source, dots), 'dither'));
@@ -561,6 +562,11 @@ export function logoGsV0(source: RasterSource, dots: number): Uint8Array {
     }
   }
   logoCache.set(key, bytes);
+  if (bySource === undefined) {
+    bySource = new Map();
+    logoCacheBySource.set(source, bySource);
+  }
+  bySource.set(shapeKey, bytes);
   return bytes;
 }
 

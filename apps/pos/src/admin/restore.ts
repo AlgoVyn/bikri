@@ -5,7 +5,6 @@ import {
   isTimeZone,
   LOCAL_ONLY_COLUMNS,
   SYNC_EXPORT_ORDER,
-  SYNC_IMPORT_ORDER,
 } from '@bikri/core';
 import { TABLE_COLUMNS } from '@bikri/db/tables';
 import {
@@ -395,20 +394,97 @@ function parseTableJson(text: string): ExportRow[] {
   return parsed as ExportRow[];
 }
 
-/** Rejects an unimportable row before the operator purges the live shop. */
-function validateTable(rows: readonly ExportRow[], tbl: string): void {
-  // `devices` and `audit_log` are server-owned/retained; the import route rejects both.
-  if (tbl === 'devices' || tbl === 'audit_log') return;
-  for (const row of rows) {
-    if (!importableInto(row, tbl, null)) throw new ExportZipError();
+/**
+ * Counts the top-level elements of a JSON array directly from its UTF-8 bytes.
+ * `parseExportFile` only needs the manifest count here; the validation pass still
+ * parses and validates every row before maintenance. This avoids the first full
+ * string decode and `JSON.parse` of every table in a large restore (C1).
+ */
+function countTableBytes(bytes: Uint8Array): number {
+  const n = bytes.length;
+  let i = 0;
+  const isWs = (b: number) =>
+    b === 0x20 || b === 0x0a || b === 0x0d || b === 0x09;
+  const skipWs = () => {
+    while (i < n && isWs(bytes[i] ?? 0)) i += 1;
+  };
+  const skipString = () => {
+    if (bytes[i] !== 0x22) throw new ExportZipError();
+    i += 1;
+    while (i < n) {
+      const b = bytes[i];
+      i += 1;
+      if (b === 0x5c) {
+        if (i >= n) throw new ExportZipError();
+        i += 1;
+      } else if (b === 0x22) {
+        return;
+      }
+    }
+    throw new ExportZipError();
+  };
+  const skipContainer = (open: number) => {
+    const stack: number[] = [open === 0x7b ? 0x7d : 0x5d];
+    i += 1;
+    while (stack.length > 0) {
+      if (i >= n) throw new ExportZipError();
+      const b = bytes[i] ?? 0;
+      if (b === 0x22) {
+        skipString();
+        continue;
+      }
+      i += 1;
+      if (b === 0x7b) stack.push(0x7d);
+      else if (b === 0x5b) stack.push(0x5d);
+      else if (b === 0x7d || b === 0x5d) {
+        if (stack.pop() !== b) throw new ExportZipError();
+      }
+    }
+  };
+  skipWs();
+  if (bytes[i] !== 0x5b) throw new ExportZipError();
+  i += 1;
+  skipWs();
+  if (bytes[i] === 0x5d) {
+    i += 1;
+    skipWs();
+    if (i !== n) throw new ExportZipError();
+    return 0;
   }
-}
-
-/** Validates and counts a JSON array of rows without keeping a materialised row array. */
-function countTableText(text: string, tbl: string): number {
-  const rows = parseTableJson(text);
-  validateTable(rows, tbl);
-  return rows.length;
+  let count = 0;
+  for (;;) {
+    if (i >= n) throw new ExportZipError();
+    count += 1;
+    const b = bytes[i] ?? 0;
+    if (b === 0x22) skipString();
+    else if (b === 0x7b || b === 0x5b) skipContainer(b);
+    else {
+      const start = i;
+      while (
+        i < n &&
+        !isWs(bytes[i] ?? 0) &&
+        bytes[i] !== 0x2c &&
+        bytes[i] !== 0x5d
+      )
+        i += 1;
+      if (i === start) throw new ExportZipError();
+    }
+    skipWs();
+    if (i >= n) throw new ExportZipError();
+    if (bytes[i] === 0x2c) {
+      i += 1;
+      skipWs();
+      if (i >= n || bytes[i] === 0x5d) throw new ExportZipError();
+      continue;
+    }
+    if (bytes[i] === 0x5d) {
+      i += 1;
+      skipWs();
+      if (i !== n) throw new ExportZipError();
+      return count;
+    }
+    throw new ExportZipError();
+  }
 }
 
 function assertNotEmpty(
@@ -627,7 +703,10 @@ export function orderRestoreRows(tbl: string, rows: ExportRow[]): ExportRow[] {
  * The archive is read through `Blob.slice`, one table at a time, so a 500 MB
  * export never sits in the heap with every parsed table at once.
  */
-export async function parseExportFile(file: Blob): Promise<ParsedExport> {
+export async function parseExportFile(
+  file: Blob,
+  options: { trustManifestCounts?: boolean } = {},
+): Promise<ParsedExport> {
   const reader = await new ZipFileReader(file).open();
   const names = reader.names();
   const manifestName = names.includes('manifest.json')
@@ -664,12 +743,19 @@ export async function parseExportFile(file: Blob): Promise<ParsedExport> {
       }
       throw new ExportZipError();
     }
-    const count = countTableText(
-      decoder.decode(await reader.read(entryName)),
-      tbl,
-    );
     const want = plan.expected.get(tbl);
-    if (want !== null && want !== undefined && count !== want)
+    const count =
+      options.trustManifestCounts === true &&
+      want !== null &&
+      want !== undefined
+        ? want
+        : countTableBytes(await reader.read(entryName));
+    if (
+      options.trustManifestCounts !== true &&
+      want !== null &&
+      want !== undefined &&
+      count !== want
+    )
       throw new ExportZipError();
     let cached: ExportRow[] | null = null;
     tables.push({
@@ -705,8 +791,27 @@ export function missingRestoreTables(
   parsed: Pick<ParsedExport, 'tables'>,
 ): string[] {
   const present = new Set(parsed.tables.map((table) => table.tbl));
-  return SYNC_IMPORT_ORDER.filter((tbl) => !present.has(tbl));
+  // Every exported table except server-owned `devices` is affected by purge/import.
+  // `SYNC_IMPORT_ORDER` omits `sync_conflicts`, which a restore purges and re-imports.
+  return SYNC_EXPORT_ORDER.filter(
+    (tbl) => tbl !== 'devices' && !present.has(tbl),
+  );
 }
+
+/**
+ * Parent tables that some foreign key actually references. Leaf tables never need their
+ * ids indexed, which eliminates hundreds of pointless temporary-IDB writes (C1).
+ */
+const REFERENCED_PARENT_TABLES: ReadonlySet<string> = new Set(
+  Object.values(ARCHIVE_REFERENCES).flatMap((refs) =>
+    refs.map(([, parent]) => parent),
+  ),
+);
+
+/** Parent keys per temp-IDB transaction (C1: amortise transaction setup). */
+const INDEX_CHUNK = 5_000;
+/** Small/medium parent sets stay in memory instead of touching the temp IDB. */
+const INDEX_MEMORY_LIMIT = 50_000;
 
 /**
  * Disk-backed id index (temporary IndexedDB database) for validating an archive's
@@ -714,6 +819,8 @@ export function missingRestoreTables(
  */
 class RestoreReferenceIndex {
   private db: IDBDatabase | null = null;
+  private readonly memory = new Map<string, Set<string>>();
+  private readonly values = new Map<string, string>();
   private readonly name =
     `bikri-restore-check-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
@@ -734,10 +841,16 @@ class RestoreReferenceIndex {
   }
 
   async add(table: string, ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const unique = [...new Set(ids)];
+    if (unique.length <= INDEX_MEMORY_LIMIT) {
+      this.memory.set(table, new Set(unique));
+      return;
+    }
     const db = this.db;
     if (!db) throw new Error('reference index is closed');
-    for (let at = 0; at < ids.length; at += 200) {
-      const chunk = ids.slice(at, at + 200);
+    for (let at = 0; at < unique.length; at += INDEX_CHUNK) {
+      const chunk = unique.slice(at, at + INDEX_CHUNK);
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction('refs', 'readwrite');
         const store = tx.objectStore('refs');
@@ -750,54 +863,30 @@ class RestoreReferenceIndex {
   }
 
   async putValues(entries: readonly [string, string][]): Promise<void> {
-    const db = this.db;
-    if (!db) throw new Error('reference index is closed');
-    for (let at = 0; at < entries.length; at += 200) {
-      const chunk = entries.slice(at, at + 200);
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('refs', 'readwrite');
-        const store = tx.objectStore('refs');
-        for (const [key, value] of chunk) store.put(value, key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error ?? new Error('idb write'));
-        tx.onabort = () => reject(tx.error ?? new Error('idb abort'));
-      });
-    }
+    for (const [key, value] of entries) this.values.set(key, value);
   }
 
   async getValues(keys: readonly string[]): Promise<Map<string, string>> {
-    const db = this.db;
     const out = new Map<string, string>();
-    if (!db) return out;
-    for (let at = 0; at < keys.length; at += 200) {
-      const chunk = keys.slice(at, at + 200);
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('refs', 'readonly');
-        const store = tx.objectStore('refs');
-        let pending = chunk.length;
-        for (const key of chunk) {
-          const request = store.get(key);
-          request.onsuccess = () => {
-            if (typeof request.result === 'string')
-              out.set(key, request.result);
-            pending -= 1;
-            if (pending === 0) resolve();
-          };
-          request.onerror = () =>
-            reject(request.error ?? new Error('idb read'));
-        }
-        tx.onerror = () => reject(tx.error ?? new Error('idb read'));
-        if (pending === 0) resolve();
-      });
+    for (const key of keys) {
+      const value = this.values.get(key);
+      if (value !== undefined) out.set(key, value);
     }
     return out;
   }
 
   async hasAll(table: string, ids: readonly string[]): Promise<boolean> {
+    if (ids.length === 0) return true;
+    const memory = this.memory.get(table);
+    if (memory !== undefined) {
+      for (const id of ids) if (!memory.has(id)) return false;
+      return true;
+    }
     const db = this.db;
     if (!db) return false;
-    for (let at = 0; at < ids.length; at += 200) {
-      const chunk = ids.slice(at, at + 200);
+    const unique = [...new Set(ids)];
+    for (let at = 0; at < unique.length; at += INDEX_CHUNK) {
+      const chunk = unique.slice(at, at + INDEX_CHUNK);
       const ok = await new Promise<boolean>((resolve, reject) => {
         const tx = db.transaction('refs', 'readonly');
         const store = tx.objectStore('refs');
@@ -814,6 +903,7 @@ class RestoreReferenceIndex {
             reject(request.error ?? new Error('idb read'));
         }
         tx.onerror = () => reject(tx.error ?? new Error('idb read'));
+        if (pending === 0) resolve(true);
       });
       if (!ok) return false;
     }
@@ -883,35 +973,53 @@ async function validateRestockCompatibility(
  */
 export async function validateRestoreReferences(
   parsed: Pick<ParsedExport, 'tables'>,
+  options: { onProgress?: (done: number, total: number) => void } = {},
 ): Promise<void> {
   const byTable = new Map(
     parsed.tables.map((table) => [table.tbl, table] as const),
   );
+  // Validate every table restore imports, in export dependency order. Using
+  // SYNC_IMPORT_ORDER here would skip `sync_conflicts` (purged and re-imported too),
+  // letting a corrupt conflict table pass preflight and fail only after purge.
+  const ordered = SYNC_EXPORT_ORDER.filter(
+    (tbl) => tbl !== 'devices' && tbl !== 'audit_log' && byTable.has(tbl),
+  );
+  options.onProgress?.(0, ordered.length);
   const index = new RestoreReferenceIndex();
   await index.open();
+  let done = 0;
   try {
-    for (const tbl of SYNC_IMPORT_ORDER) {
-      if (tbl === 'audit_log') continue;
+    for (const tbl of ordered) {
       const table = byTable.get(tbl);
       if (!table) continue;
       try {
         const rows = table.loadRows
           ? await table.loadRows()
           : orderRestoreRows(tbl, table.rows);
+        if (table.count !== undefined && rows.length !== table.count)
+          throw new ExportZipError();
         const selfColumn = SELF_REFERENCE_COLUMN[tbl];
         if (selfColumn !== undefined && hasSelfReferenceCycle(rows, selfColumn))
           throw new ExportZipError();
         const ids: string[] = [];
         const seenIds = new Set<string>();
-        for (const row of rows) {
+        for (let at = 0; at < rows.length; at += 1) {
+          const row = rows[at] as ExportRow;
           if (!validArchiveRow(tbl, row)) throw new ExportZipError();
+          // Mirror the import route's row invariants (every column allowed, scalar
+          // bounds, timezone/PIN checks) before maintenance can purge the live shop.
+          if (!importableInto(row, tbl, null)) throw new ExportZipError();
           if (typeof row.id === 'string' && row.id !== '') {
             if (seenIds.has(row.id)) throw new ExportZipError();
             seenIds.add(row.id);
             ids.push(row.id);
           }
+          // Large restore tables must keep the operator UI responsive during the
+          // synchronous per-row validation/JSON work.
+          if (at % 500 === 499)
+            await new Promise((resolve) => setTimeout(resolve, 0));
         }
-        await index.add(tbl, ids);
+        if (REFERENCED_PARENT_TABLES.has(tbl)) await index.add(tbl, ids);
         if (tbl === 'refunds' || tbl === 'sale_voids') {
           const entries: [string, string][] = [];
           for (const row of rows) {
@@ -925,25 +1033,21 @@ export async function validateRestoreReferences(
         const refs = ARCHIVE_REFERENCES[tbl] ?? [];
         if (refs.length > 0) {
           for (const [column, parent] of refs) {
-            const keys: string[] = [];
+            // Deduplicate first: stock_movements alone repeats the same product/staff/
+            // branch ids hundreds of thousands of times (C1).
+            const keys = new Set<string>();
             for (const row of rows) {
               const value = row[column];
               if (value === null || value === undefined) continue;
-              keys.push(String(value));
+              keys.add(String(value));
             }
-            const missing = new Set<string>();
-            for (let at = 0; at < keys.length; at += 200) {
-              const chunk = keys.slice(at, at + 200);
+            if (keys.size === 0) continue;
+            const allKeys = [...keys];
+            for (let at = 0; at < allKeys.length; at += INDEX_CHUNK) {
+              const chunk = allKeys.slice(at, at + INDEX_CHUNK);
               const present = await index.hasAll(parent, chunk);
-              if (!present) {
-                // Narrow down to report up to one broken value for tests/debugging.
-                for (const key of chunk) {
-                  if (!(await index.hasAll(parent, [key]))) missing.add(key);
-                }
-                if (missing.size > 0) break;
-              }
+              if (!present) throw new ExportZipError();
             }
-            if (missing.size > 0) throw new ExportZipError();
           }
         }
       } finally {
@@ -952,6 +1056,8 @@ export async function validateRestoreReferences(
         // on disk, so the in-memory rows are no longer needed after this table.
         table.release?.();
       }
+      done += 1;
+      options.onProgress?.(done, ordered.length);
     }
   } finally {
     index.close();

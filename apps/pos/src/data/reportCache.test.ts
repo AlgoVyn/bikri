@@ -1,5 +1,5 @@
 import { addDays, businessDate } from '@bikri/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { seedSampleDay } from '../dev/sampleDay.ts';
 import { mergeRows, mergeScope } from '../sync/merge.ts';
 import { rebuildCaches } from './caches.ts';
@@ -303,7 +303,8 @@ describe('daily report cache', () => {
     });
     const split = await ensureReportDays(db, [d1, d2, d3], TZ);
     expect(split.size).toBe(3);
-    // A concurrent invalidation after the epoch read prevents stale cache writes.
+    // A concurrent invalidation after the epoch read recomputes the run under the
+    // new epoch instead of returning stale values or discarding the missing days.
     const d4 = addDays(TODAY, -12);
     const d5 = addDays(TODAY, -11);
     const d6 = addDays(TODAY, -10);
@@ -324,10 +325,80 @@ describe('daily report cache', () => {
     try {
       const racedEntries = await ensureReportDays(db, [d4, d5, d6], TZ);
       expect(racedEntries.size).toBe(3);
-      expect(await db.kv.get(reportDayKey(d4))).toBeUndefined();
+      expect(await db.kv.get(reportDayKey(d4))).toBeDefined();
+      expect(await db.kv.get(reportDayKey(d6))).toBeDefined();
     } finally {
       db.kv.bulkGet = originalBulkGet;
     }
+  });
+
+  it('returns fresh uncached totals instead of throwing after repeated epoch bumps', async () => {
+    const db = await sample('rc-epoch-cap');
+    const kv = db.kv as unknown as {
+      get: (
+        key: string,
+      ) => Promise<{ key: string; value: unknown } | undefined>;
+      put: (row: { key: string; value: unknown }) => Promise<string>;
+    };
+    const originalGet = kv.get.bind(kv);
+    let epochReads = 0;
+    kv.get = async (key) => {
+      const row = await originalGet(key);
+      if (key === REPORT_CACHE_EPOCH_KEY) {
+        epochReads += 1;
+        if (epochReads > 1) {
+          const next = {
+            key: REPORT_CACHE_EPOCH_KEY,
+            value: Number(row?.value ?? 0) + 1,
+          };
+          await kv.put(next);
+          return next;
+        }
+      }
+      return row;
+    };
+    try {
+      const onRun = vi.fn();
+      const entries = await ensureReportDays(db, [TODAY], TZ, { onRun });
+      expect(entries.size).toBe(1);
+      expect(onRun).not.toHaveBeenCalled();
+      expect(await db.kv.get(reportDayKey(TODAY))).toBeUndefined();
+    } finally {
+      kv.get = originalGet;
+    }
+  });
+
+  it('includes card and wallet payment methods in the cached mix', async () => {
+    const db = await sample('rc-mix-methods');
+    const sale = await db.sales.toCollection().first();
+    if (!sale) throw new Error('no sale');
+    const base = {
+      sale_id: sale.id,
+      direction: 'in',
+      purpose: 'sale',
+      cash_tendered: null,
+      change_given: null,
+      reference: '',
+      refund_id: null,
+      purchase_id: null,
+      supplier_return_id: null,
+      party_type: null,
+      party_id: null,
+      note: '',
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: TODAY,
+      created_at: NOW,
+    };
+    await db.payments.bulkAdd([
+      { ...base, id: 'pay-card', method: 'card', amount: 1000 },
+      { ...base, id: 'pay-wallet', method: 'bank_wallet', amount: 2000 },
+    ] as never);
+    await invalidateReportDates(db, [TODAY]);
+    const entries = await ensureReportDays(db, [TODAY], TZ);
+    expect(entries.get(TODAY)?.byDevice['dev-1']?.mix.card).toBe(1000);
+    expect(entries.get(TODAY)?.byDevice['dev-1']?.mix.bank_wallet).toBe(2000);
   });
 
   it('splits missing-day runs into bounded consecutive windows', () => {

@@ -168,27 +168,36 @@ async function baseAttentionItems(
         fromDate = businessDate(Number(device.created_at), timeZone);
       }
     }
-    const openSales =
-      fromDate <= opts.yesterday
-        ? await db.sales
-            .where('[device_id+business_date]')
-            .between(
-              [opts.deviceId, fromDate],
-              [opts.deviceId, opts.yesterday],
-              true,
-              true,
-            )
-            .filter(
-              (sale) =>
-                sale.status !== 'void' &&
-                (!lastClose ||
-                  Number(sale.created_at) > Number(lastClose.period_end)),
-            )
-            .toArray()
-        : [];
-    const dates = [
-      ...new Set(openSales.map((sale) => String(sale.business_date))),
-    ].sort();
+    const dates: string[] = [];
+    if (fromDate <= opts.yesterday) {
+      // Date-hopping probe: find the earliest open bill after the cursor, then jump
+      // to the next business date. Reads at most one row per unclosed day instead of
+      // materialising every open sale (up to 20k rows after weeks without a close).
+      let cursor = fromDate;
+      while (cursor <= opts.yesterday) {
+        const found = await db.sales
+          .where('[device_id+business_date]')
+          .between(
+            [opts.deviceId, cursor],
+            [opts.deviceId, opts.yesterday],
+            true,
+            true,
+          )
+          .filter(
+            (sale) =>
+              sale.status !== 'void' &&
+              (!lastClose ||
+                Number(sale.created_at) > Number(lastClose.period_end)),
+          )
+          .first();
+        if (found === undefined) break;
+        const foundDate = String(found.business_date);
+        dates.push(foundDate);
+        const next = addDays(foundDate, 1);
+        if (next <= cursor) break;
+        cursor = next;
+      }
+    }
     if (dates.length > 0) items.push({ kind: 'day_not_closed', dates });
     if (lastClose && lastCloseDate !== null) {
       // Recording-date grouping matches the Day close breakdown: activity recorded
@@ -269,9 +278,6 @@ export async function attentionItems(
     return combineAttention(sync, base, failed, held);
   }
   const revision = await readDataRevision(db);
-  const lastPull = Number(
-    (await db.kv_runtime.get('last_pull_at'))?.value ?? 0,
-  );
   const key = JSON.stringify({
     tenant: db.tenantId,
     deviceId: opts.deviceId,
@@ -280,7 +286,6 @@ export async function attentionItems(
     yesterday: opts.yesterday,
     timeZone,
     revision,
-    lastPull,
     lastClose: lastClose
       ? [
           String(lastClose.id),

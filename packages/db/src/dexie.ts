@@ -262,7 +262,7 @@ export const DEXIE_SCHEMA_V18 = {
 } as const;
 
 /** Latest local schema, for diagnostics and tests (D-320). */
-export const DEXIE_SCHEMA_VERSION = 22;
+export const DEXIE_SCHEMA_VERSION = 23;
 
 /**
  * V19 adds `sales.[device_id+created_at]` so a day close reads only its till's bills
@@ -314,7 +314,21 @@ export const DEXIE_SCHEMA_V22 = {
     'id, &invoice_no, business_date, created_at, [device_id+invoice_seq], status, [device_id+created_at], [branch_id+business_date], [device_id+business_date]',
 } as const;
 
-export type DexieTableName = keyof typeof DEXIE_SCHEMA_V22;
+/**
+ * V23 (28 Dec performance review, H12) denormalises the refunded sale line's
+ * `product_id` and `bundle_id` onto `refund_lines` and indexes
+ * `[product_id+business_date]` / `[bundle_id+business_date]`, so Product detail
+ * reads only this product's refunds in the 14-day chart window instead of scanning
+ * every shop refund line and its original sale lines. The upgrade backfills both
+ * local-only columns from `sale_lines`.
+ */
+export const DEXIE_SCHEMA_V23 = {
+  ...DEXIE_SCHEMA_V22,
+  refund_lines:
+    'id, refund_id, sale_line_id, business_date, product_id, bundle_id, [product_id+business_date], [bundle_id+business_date]',
+} as const;
+
+export type DexieTableName = keyof typeof DEXIE_SCHEMA_V23;
 
 export const LOCAL_ONLY_TABLES = [
   'outbox',
@@ -649,6 +663,17 @@ async function moveRuntimeKv(tx: Transaction): Promise<void> {
   }
 }
 
+/** V23 also finishes the snapshot checkpoint move to runtime storage (M14). */
+async function moveSnapshotState(tx: Transaction): Promise<void> {
+  const kv = tx.table('kv') as Table<KvRow, string>;
+  const runtime = tx.table('kv_runtime') as Table<KvRow, string>;
+  const row = await kv.get('snapshot_state');
+  if (row === undefined) return;
+  if ((await runtime.get('snapshot_state')) === undefined)
+    await runtime.put(row);
+  await kv.delete('snapshot_state');
+}
+
 /** V21 repairs stock balances and clears the slow-mover date cache for a backfill. */
 async function repairStockCache(tx: Transaction): Promise<void> {
   const stock = new Map<string, number>();
@@ -676,6 +701,39 @@ async function repairStockCache(tx: Transaction): Promise<void> {
     if (!seen.has(product_id)) next.push({ product_id, on_hand_milli });
   }
   if (next.length > 0) await levels.bulkPut(next);
+}
+
+/** V23: copy product_id/bundle_id from each refund line's original sale line. */
+async function backfillRefundLineProducts(tx: Transaction): Promise<void> {
+  const lines = tx.table('refund_lines') as Table<
+    Record<string, unknown>,
+    string
+  >;
+  const saleLineIds = new Set<string>();
+  await lines.toCollection().each((line) => {
+    const id = line.sale_line_id;
+    if (typeof id === 'string' && id !== '') saleLineIds.add(id);
+  });
+  if (saleLineIds.size === 0) return;
+  const saleLines = new Map<string, Record<string, unknown>>();
+  const saleTable = tx.table('sale_lines') as Table<
+    Record<string, unknown>,
+    string
+  >;
+  const ids = [...saleLineIds];
+  for (let at = 0; at < ids.length; at += 500) {
+    const rows = (await saleTable.bulkGet(ids.slice(at, at + 500))) as Array<
+      Record<string, unknown> | undefined
+    >;
+    for (const row of rows)
+      if (row && typeof row.id === 'string') saleLines.set(row.id, row);
+  }
+  await lines.toCollection().modify((line) => {
+    const saleLine = saleLines.get(String(line.sale_line_id));
+    if (!saleLine) return;
+    line.product_id = saleLine.product_id ?? null;
+    line.bundle_id = saleLine.bundle_id ?? null;
+  });
 }
 
 export class BikriDb extends Dexie {
@@ -845,7 +903,15 @@ export class BikriDb extends Dexie {
       .stores(DEXIE_SCHEMA_V21)
       .upgrade((tx) => repairStockCache(tx));
     // V22 adds hot compound indexes and drops 7 unqueried small-table indexes.
-    this.version(DEXIE_SCHEMA_VERSION).stores(DEXIE_SCHEMA_V22);
+    this.version(22).stores(DEXIE_SCHEMA_V22);
+    // V23 denormalises refund line product/bundle ids for Product detail refunds
+    // and moves the snapshot checkpoint out of user settings.
+    this.version(DEXIE_SCHEMA_VERSION)
+      .stores(DEXIE_SCHEMA_V23)
+      .upgrade(async (tx) => {
+        await backfillRefundLineProducts(tx);
+        await moveSnapshotState(tx);
+      });
   }
 }
 

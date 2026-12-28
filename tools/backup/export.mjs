@@ -30,20 +30,26 @@ export const REPO_SCHEMA_VERSION = Number(
   )?.[1] ?? 0,
 );
 const MIGRATIONS_DIR = join(ROOT, 'packages/db/migrations');
-/** Table name → the migration file that first creates it. */
-const TABLE_MIGRATION = new Map();
-for (const file of readdirSync(MIGRATIONS_DIR)
-  .filter((name) => /^\d{4}_.+\.sql$/u.test(name))
-  .sort()) {
-  const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
-  for (const match of sql.matchAll(
-    /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([a-z_][a-z0-9_]*)["`\]]?/giu,
-  )) {
-    const table = match[1];
-    if (table !== undefined && !TABLE_MIGRATION.has(table)) {
-      TABLE_MIGRATION.set(table, file);
+/** Table name → the migration file that first creates it (read lazily on first use). */
+let tableMigrationMap = null;
+function tableMigration(table) {
+  if (tableMigrationMap === null) {
+    tableMigrationMap = new Map();
+    for (const file of readdirSync(MIGRATIONS_DIR)
+      .filter((name) => /^\d{4}_.+\.sql$/u.test(name))
+      .sort()) {
+      const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf8');
+      for (const match of sql.matchAll(
+        /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?([a-z_][a-z0-9_]*)["`\]]?/giu,
+      )) {
+        const name = match[1];
+        if (name !== undefined && !tableMigrationMap.has(name)) {
+          tableMigrationMap.set(name, file);
+        }
+      }
     }
   }
+  return tableMigrationMap.get(table);
 }
 
 /** `YYYY-MM-DD` in the shop time zone. */
@@ -123,7 +129,7 @@ export function assertDumpShape(
     // table from a truncated dump. Fail rather than accepting an incomplete backup.
     const newer = applied.has('0001_init.sql')
       ? missing.every((table) => {
-          const migration = TABLE_MIGRATION.get(table);
+          const migration = tableMigration(table);
           return migration !== undefined && !applied.has(migration);
         })
       : false;
@@ -147,7 +153,7 @@ export function assertDumpShape(
  */
 function hasTenantInsert(sql) {
   for (const statement of sqlStatements(sql)) {
-    const text = stripLeadingComments(statement);
+    const text = stripLeadingComments(statement).trim();
     const match =
       /^INSERT\s+INTO\s+["`[]?tenants["`\]]?\s*\(([^)]*)\)\s*VALUES/iu.exec(
         text,
@@ -322,10 +328,19 @@ const BACKUP_TABLES_SET = new Set(BACKUP_TABLES);
 
 function parseInsertStatement(
   text,
-  { wanted = BACKUP_TABLES_SET, headerCache = null, counts, tenants },
+  {
+    wanted = BACKUP_TABLES_SET,
+    headerCache = null,
+    counts,
+    tenants,
+    tableHint,
+  },
 ) {
-  const head = /^INSERT\s+INTO\s+["`[]?([A-Za-z0-9_]+)["`\]]?/iu.exec(text);
-  const table = head?.[1]?.toLowerCase();
+  let table = tableHint;
+  if (!table) {
+    const head = /^INSERT\s+INTO\s+["`[]?([A-Za-z0-9_]+)["`\]]?/iu.exec(text);
+    table = head?.[1]?.toLowerCase();
+  }
   if (!table) return;
   if (table === 'tenants' && tenants) {
     const parsedTenants =
@@ -551,17 +566,18 @@ export async function scanDumpFile(sqlPath, { strict = false } = {}) {
     // Dispatch once per statement instead of rescanning the full SQL text per helper (M12).
     const text = stripLeadingComments(statement);
     if (text === '') return;
-    if (/CREATE\s+TABLE/iu.test(text)) {
+    if (/^CREATE\s+TABLE\b/iu.test(text)) {
       for (const table of createdTables(text)) created.add(table);
+      return;
     }
     if (/^UPDATE\s+["`[]?meta\b/iu.test(text)) {
       const schema = parseDumpSchemaVersion(text);
       if (schema !== null) dumpSchema = schema;
       return;
     }
-    if (/^INSERT\s+INTO/iu.test(text)) {
-      const head = /^INSERT\s+INTO\s+["`[]?([A-Za-z0-9_]+)["`\]]?/iu.exec(text);
-      const table = head?.[1]?.toLowerCase();
+    const head = /^INSERT\s+INTO\s+["`[]?([A-Za-z0-9_]+)["`\]]?/iu.exec(text);
+    if (head !== null) {
+      const table = head[1]?.toLowerCase();
       if (!table) return;
       if (table === 'd1_migrations') {
         for (const name of parseAppliedMigrations(text)) applied.add(name);
@@ -573,7 +589,12 @@ export async function scanDumpFile(sqlPath, { strict = false } = {}) {
         return;
       }
       if (table === 'tenants' || BACKUP_TABLES_SET.has(table))
-        parseInsertStatement(text, { headerCache, counts: countMap, tenants });
+        parseInsertStatement(text, {
+          headerCache,
+          counts: countMap,
+          tenants,
+          tableHint: table,
+        });
     }
   });
 

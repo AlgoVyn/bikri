@@ -230,6 +230,24 @@ describe('full shop export (screens/17 AC 6, 09 §3.3)', () => {
     });
   });
 
+  it('does not trust the revision fast path while a snapshot pull is active', async () => {
+    const db = await sample();
+    await db.kv_runtime.put({
+      key: 'snapshot_state',
+      value: { seq: 1, tables: [], index: 0, after: '', done: 0 },
+    });
+    let progressCalls = 0;
+    const exported = await buildShopExport(db, {
+      now: NOW + 1_000,
+      onProgress: () => {
+        progressCalls += 1;
+        if (progressCalls === 1) void db.kv_runtime.delete('snapshot_state');
+      },
+    });
+    expect(exported.manifest.tables.sales).toBeGreaterThan(0);
+    expect(progressCalls).toBeGreaterThan(SHOP_EXPORT_TABLES.length);
+  });
+
   it('uses the shop time zone for CSV timestamps and keeps hidden columns out', async () => {
     const db = await readyDb('shop-export-tz');
     await addShop(db, { name: 'Bikri Mobile', timezone: 'Asia/Kathmandu' });

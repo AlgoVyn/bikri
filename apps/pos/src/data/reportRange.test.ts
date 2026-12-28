@@ -84,5 +84,14 @@ describe('report range', () => {
         '2026-11-17',
       ).range,
     ).toEqual({ from: '2026-11-17', to: '2026-11-17' });
+    // An invalid shop "today" falls back to the device date instead of NaN buckets.
+    const fallback = clampReportRange(
+      { from: 'not-a-date', to: 'also-not-a-date' },
+      null,
+      'not-a-day',
+    );
+    expect(Number.isFinite(fallback.days)).toBe(true);
+    expect(fallback.days).toBeGreaterThan(0);
+    expect(fallback.range.from).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
   });
 });

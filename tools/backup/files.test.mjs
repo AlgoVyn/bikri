@@ -259,4 +259,29 @@ describe('withRetry', () => {
     ).rejects.toThrow('permanent');
     expect(calls).toBe(1);
   });
+
+  it('retries stream and socket failures from pipeline/fetch bodies', async () => {
+    for (const code of [
+      'ERR_STREAM_PREMATURE_CLOSE',
+      'ECONNRESET',
+      'UND_ERR_SOCKET',
+      'UND_ERR_BODY_TIMEOUT',
+      'EPIPE',
+    ]) {
+      let calls = 0;
+      await expect(
+        withRetry(
+          async () => {
+            calls += 1;
+            if (calls === 1) {
+              throw Object.assign(new Error('stream interrupted'), { code });
+            }
+            return 'ok';
+          },
+          { baseMs: 0 },
+        ),
+      ).resolves.toBe('ok');
+      expect(calls).toBe(2);
+    }
+  });
 });

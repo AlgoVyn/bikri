@@ -150,4 +150,71 @@ describe('operator usage isolation (13 §5, 10 §8)', () => {
     expect(forA).toEqual([{ tenant_id: a.tenantId, count: 2 }]);
     expect(forB).toEqual([{ tenant_id: b.tenantId, count: 1 }]);
   });
+
+  it('GET /admin/tenants scopes colliding device, shop, conflict and usage ids per shop', async () => {
+    const a = await seedShop('Tenant List A');
+    const b = await seedShop('Tenant List B');
+    const sharedDevice = '01JC000000000000000000D1';
+    const sharedConflict = '01JC000000000000000000C1';
+    const now = Date.now();
+    for (const [shop, revokedAt] of [
+      [a, null],
+      [b, now],
+    ] as const) {
+      await env.DB.prepare(
+        `INSERT INTO devices (tenant_id, id, name, branch_id, device_code, token_hash, is_admin, kind, enrolled_at, enrolled_by, created_at, updated_at, revoked_at)
+         VALUES (?1, ?2, 'Colliding', ?3, 'Z', ?6, 0, 'till', ?4, 'operator:test', ?4, ?4, ?5)`,
+      )
+        .bind(
+          shop.tenantId,
+          sharedDevice,
+          shop.branchId,
+          now,
+          revokedAt,
+          `hash-${shop.tenantId}`,
+        )
+        .run();
+    }
+    await conflict(a.tenantId, sharedConflict);
+    await conflict(a.tenantId, EXTRA_ID);
+    await conflict(b.tenantId, sharedConflict);
+    const day = new Date(now).toISOString().slice(0, 10);
+    for (const [shop, rowsWritten, rowsRead, pushes] of [
+      [a, 123, 45, 2],
+      [b, 7, 8, 1],
+    ] as const) {
+      await env.DB.prepare(
+        `INSERT INTO tenant_usage (tenant_id, day, pushes, rows_written, rows_read)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(tenant_id, day) DO UPDATE SET pushes = excluded.pushes, rows_written = excluded.rows_written, rows_read = excluded.rows_read`,
+      )
+        .bind(shop.tenantId, day, pushes, rowsWritten, rowsRead)
+        .run();
+    }
+    const res = await api('/admin/tenants');
+    expect(res.status).toBe(200);
+    const body = await json<{
+      tenants: Array<{
+        id: string;
+        devices: number;
+        conflicts: number;
+        setup_completed: boolean;
+        today: { rows_written: number; rows_read: number; pushes: number };
+      }>;
+    }>(res);
+    const forA = body.tenants.find((row) => row.id === a.tenantId);
+    const forB = body.tenants.find((row) => row.id === b.tenantId);
+    expect(forA).toMatchObject({
+      devices: 3,
+      conflicts: 2,
+      setup_completed: true,
+      today: { rows_written: 123, rows_read: 45, pushes: 2 },
+    });
+    expect(forB).toMatchObject({
+      devices: 2,
+      conflicts: 1,
+      setup_completed: true,
+      today: { rows_written: 7, rows_read: 8, pushes: 1 },
+    });
+  });
 });

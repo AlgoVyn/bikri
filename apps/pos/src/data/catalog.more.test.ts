@@ -153,6 +153,7 @@ describe('catalog edge cases', () => {
       qty_milli: 1000,
       amount: 10000,
       restock: 1,
+      product_id: product.id,
       business_date: today,
       created_at: NOW,
     } as never);

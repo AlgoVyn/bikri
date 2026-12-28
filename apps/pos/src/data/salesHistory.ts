@@ -307,9 +307,12 @@ export type SalesHistoryData = {
 export async function loadSalesHistory(
   src: TableSource,
   range: { from: string; to: string },
-  options: { signal?: AbortSignal } = {},
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (done: number, total: number) => void;
+  } = {},
 ): Promise<SalesHistoryData> {
-  const { signal } = options;
+  const { signal, onProgress } = options;
   const read = async <T>(run: () => Promise<T>): Promise<T> => {
     throwIfAborted(signal);
     const value = await run();
@@ -324,6 +327,7 @@ export async function loadSalesHistory(
   );
   const ids = sales.map((s) => s.id);
   const saleIdSet = new Set(ids);
+  onProgress?.(0, sales.length);
 
   const paymentsById = new Map<string, SyncedRow[]>();
   if (ids.length > 0) {
@@ -479,7 +483,10 @@ export async function loadSalesHistory(
   });
 
   const rows: SaleListRow[] = [];
+  let built = 0;
   for (const sale of sales) {
+    if (built > 0 && built % 250 === 0) onProgress?.(built, sales.length);
+    built += 1;
     const pays = paymentsById.get(sale.id) ?? [];
     const methods = methodsOf(sale, pays);
     const refunded = (refundsById.get(sale.id) ?? []).reduce(
@@ -528,6 +535,7 @@ export async function loadSalesHistory(
     });
   }
 
+  onProgress?.(sales.length, sales.length);
   // Match reports: refunds count on the date they happen, not the original sale date.
   return { rows, rangeRefunds };
 }
@@ -536,47 +544,53 @@ export async function loadSalesHistory(
  * Line names/SKUs for the selected range, loaded only when the user types a search.
  * The date is denormalised (D-228), so this is bounded by the range, not the shop's age.
  */
-function appendLineText(
-  partsBySale: Map<string, string[]>,
-  line: SyncedRow,
-): void {
+function appendLineText(map: Map<string, string>, line: SyncedRow): void {
   const saleId = String(line.sale_id);
   const text =
     `${String(line.name_snapshot ?? '')} ${String(line.sku_snapshot ?? '')} ${String(line.bundle_name ?? '')}`
       .trim()
       .toLowerCase();
   if (!text) return;
-  const bucket = partsBySale.get(saleId);
-  if (bucket === undefined) partsBySale.set(saleId, [text]);
-  else bucket.push(text);
+  const previous = map.get(saleId);
+  map.set(saleId, previous === undefined ? text : `${previous} ${text}`);
 }
 
-function joinLineText(
-  partsBySale: ReadonlyMap<string, string[]>,
-): Map<string, string> {
-  const lineText = new Map<string, string>();
-  for (const [saleId, parts] of partsBySale) {
-    lineText.set(saleId, parts.join(' '));
+/** Intern repeated sale line text (same product/name/SKU across bills) to a shared string. */
+function internLineText(map: Map<string, string>): Map<string, string> {
+  const pool = new Map<string, string>();
+  for (const [saleId, text] of map) {
+    const canonical = pool.get(text);
+    if (canonical === undefined) pool.set(text, text);
+    else map.set(saleId, canonical);
   }
-  return lineText;
+  return map;
 }
 
 export async function loadSalesLineText(
   src: TableSource,
   range: { from: string; to: string },
-  options: { signal?: AbortSignal } = {},
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (done: number, total: number) => void;
+  } = {},
 ): Promise<Map<string, string>> {
-  throwIfAborted(options.signal);
-  const partsBySale = new Map<string, string[]>();
+  const { signal, onProgress } = options;
+  throwIfAborted(signal);
+  const lineText = new Map<string, string>();
   const query = (src.table('sale_lines') as Table<SyncedRow>)
     .where('business_date')
     .between(range.from, range.to, true, true);
-  const signal = options.signal;
-  await (signal ? query.until(() => signal.aborted) : query).each((line) =>
-    appendLineText(partsBySale, line),
-  );
+  const total = typeof query.count === 'function' ? await query.count() : 0;
   throwIfAborted(signal);
-  return joinLineText(partsBySale);
+  let seen = 0;
+  await (signal ? query.until(() => signal.aborted) : query).each((line) => {
+    appendLineText(lineText, line);
+    seen += 1;
+    if (seen % 500 === 0) onProgress?.(seen, total);
+  });
+  throwIfAborted(signal);
+  onProgress?.(total, total);
+  return internLineText(lineText);
 }
 
 /** Line names/SKUs for a known set of bills (bounded refinement after a narrower search). */
@@ -591,9 +605,9 @@ export async function loadSalesLineTextForIds(
     'sale_id',
     ids,
   );
-  const partsBySale = new Map<string, string[]>();
-  for (const line of lines) appendLineText(partsBySale, line);
-  return joinLineText(partsBySale);
+  const lineText = new Map<string, string>();
+  for (const line of lines) appendLineText(lineText, line);
+  return internLineText(lineText);
 }
 
 /** Pure filter/sort for the loaded range: a keystroke does not touch IndexedDB. */
@@ -718,7 +732,10 @@ export function filterSalesHistory(
 export async function salesHistory(
   src: TableSource,
   filter: SalesFilter,
-  options: { signal?: AbortSignal } = {},
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (done: number, total: number) => void;
+  } = {},
 ): Promise<SalesHistory> {
   throwIfAborted(options.signal);
   const range = { from: filter.from, to: filter.to };
@@ -817,19 +834,18 @@ export async function loadSaleLineDiscounts(
       throwIfAborted(options.signal);
       await yieldTo?.();
       throwIfAborted(options.signal);
-      const lines = await table
+      const bySale = new Map<string, SyncedRow[]>();
+      await table
         .where('business_date')
         .between(chunk.from, chunk.to, true, true)
-        .toArray();
+        .each((line) => {
+          const key = String(line.sale_id ?? '');
+          if (!wanted.has(key)) return;
+          const bucket = bySale.get(key) ?? [];
+          bucket.push(line);
+          bySale.set(key, bucket);
+        });
       throwIfAborted(options.signal);
-      const bySale = new Map<string, SyncedRow[]>();
-      for (const line of lines) {
-        const key = String(line.sale_id ?? '');
-        if (!wanted.has(key)) continue;
-        const bucket = bySale.get(key) ?? [];
-        bucket.push(line);
-        bySale.set(key, bucket);
-      }
       for (const [id, rows] of bySale) out.set(id, discountFor(rows));
       options.onProgress?.(Math.min(list.length, out.size), list.length);
     }

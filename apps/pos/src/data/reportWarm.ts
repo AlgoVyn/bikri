@@ -2,6 +2,15 @@ import { addDays, businessDate, isTimeZone } from '@bikri/core';
 import type { BikriDb } from '@bikri/db';
 import { shopTimeZoneValue } from './shopTimeZone.ts';
 
+const EMPTY_REPORT_VERSIONS = {
+  sales: 0,
+  stock: 0,
+  udhaar: 0,
+  dayClose: 0,
+  expense: 0,
+  meta: 0,
+} as const;
+
 const WARM_DAYS = 90;
 const WARM_TIMEOUT_MS = 60_000;
 const WARM_REQUEST_ID = 1;
@@ -10,9 +19,23 @@ const WARM_REQUEST_ID = 1;
  * Warms the trailing 90 days of report cache inside the existing db worker so the
  * aggregation loops never run on the counter's main thread.
  */
+let reportViewerActive = false;
+let cancelActiveWarm: (() => void) | null = null;
+
+/** Opening Reports cancels an in-flight idle warm and pauses scheduled warm-ups. */
+export function setReportViewerActive(active: boolean): void {
+  reportViewerActive = active;
+  if (active) {
+    cancelActiveWarm?.();
+    cancelActiveWarm = null;
+  }
+}
+
 export async function warmInWorker(db: BikriDb): Promise<void> {
-  if (typeof Worker === 'undefined') return;
+  if (typeof Worker === 'undefined' || reportViewerActive) return;
   const shop = await db.shop.get('shop');
+  // A viewer may have opened while the shop row was being read.
+  if (reportViewerActive) return;
   const raw = shopTimeZoneValue(shop);
   const timeZone = isTimeZone(raw) ? raw : 'Asia/Karachi';
   const now = Date.now();
@@ -26,13 +49,15 @@ export async function warmInWorker(db: BikriDb): Promise<void> {
     const finish = () => {
       if (settled) return;
       settled = true;
-      if (timer !== undefined) clearTimeout(timer);
+      if (cancelActiveWarm === finish) cancelActiveWarm = null;
+      clearTimeout(timer);
       worker.onmessage = null;
       worker.onerror = null;
       worker.onmessageerror = null;
       worker.terminate();
       resolve();
     };
+    cancelActiveWarm = finish;
     worker.onmessage = (event: MessageEvent) => {
       const payload = event.data as { id?: unknown } | null;
       if (payload?.id === WARM_REQUEST_ID) finish();
@@ -53,7 +78,7 @@ export async function warmInWorker(db: BikriDb): Promise<void> {
         slowMovers: false,
         summaryOnly: true,
       },
-      version: 1,
+      versions: EMPTY_REPORT_VERSIONS,
     });
   });
 }
@@ -69,6 +94,7 @@ export function scheduleReportCacheWarm(db: BikriDb): void {
   warmScheduled.add(db);
   const run = () => {
     warmScheduled.delete(db);
+    if (reportViewerActive) return;
     void warmInWorker(db).catch(() => undefined);
   };
   if (typeof window.requestIdleCallback === 'function')

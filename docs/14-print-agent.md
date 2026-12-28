@@ -161,7 +161,7 @@ The agent can own a serial port (`go.bug.st/serial`) and send raw ESC/POS when b
 
 ## 6. Protocol
 
-Base URL: `http://127.0.0.1:17890/v1`. JSON is UTF-8; binary payloads are base64. Request body limit 5 MiB, job timeout 30 s. All timestamps are epoch milliseconds UTC.
+Base URL: `http://127.0.0.1:17890/v1`. JSON is UTF-8; binary payloads are base64. Request body limit 5 MiB. `POST /v1/jobs` validates and queues the job and returns immediately with a `queued` status; decoding/spooling runs in a background goroutine bounded at 2 minutes (so slow GDI drivers cannot abort the HTTP request and trigger a retry loop), while the till polls `GET /v1/jobs/{id}`. All timestamps are epoch milliseconds UTC.
 
 ### Endpoints
 
@@ -198,7 +198,7 @@ Base URL: `http://127.0.0.1:17890/v1`. JSON is UTF-8; binary payloads are base64
 - `printer`: exact name returned by `/printers`.
 - `paperMm`: physical paper width (`58`, `80` or `210`; `210` is driver-mode only).
 - `widthDots`: raw jobs = ESC/POS print-area dots (384 for 58 mm, 512 for 80 mm/42, 576 for 80 mm/48); driver jobs = PNG canvas width (the full paper/head width, e.g. 576; A4 pages are 1240 at 150 dpi).
-- `copies`: 1–3; raw ESC/POS jobs are repeated by Bikri (which sends `1`) so the drawer kicks once, while driver jobs let the agent repeat the job.
+- `copies`: 1–3; Bikri sends the requested count on both raw and driver jobs (sending the cash-drawer kick separately when `copies > 1` so the drawer kicks once), and the agent repeats the job on both Windows and CUPS.
 - `jobId` is the idempotency key. The agent retains compact completed job ids for 24 h separately from the 100-job recent-diagnostics map (no payload is retained) and returns the stored success for a duplicate done job without printing again, even after the detailed record is evicted by the diagnostics cap. Completed-id memory is cleared on agent restart (a resend after restart starts a new attempt); failed or canceled jobs start a new attempt with the same id so the till's Retry works, and a deliberate reprint uses a fresh id.
 
 ### Job response and states
@@ -245,7 +245,7 @@ States: `received → queued → spooled → printing → done | failed | cancel
 - **Pairing:** 6-digit code, 2-minute TTL, 5 attempts, constant-time compare. On success return a 32-byte random token (base64url); store only its SHA-256 hash. Rotate on unpair.
 - **Bearer only:** `Authorization: Bearer <token>`; no cookies, no token in URLs.
 - **Rate limits:** pairing 5/min/IP, jobs 60/min/token, diagnostics 10/min.
-- **Limits:** 5 MiB body, 30 s job timeout, 100 queued jobs, 1 concurrent job per printer, 24 h idempotency window.
+- **Limits:** 5 MiB body, 2 min background job timeout, 100 queued jobs, 1 concurrent job per printer, 24 h idempotency window.
 - **No receipt contents in logs.** Log job id, printer, mode, byte count, duration, status and error code only. Rotate `agent.log` at 5 MB while running, keeping one previous file; `crash.log` is capped separately.
 - **Local UI:** serves an embedded page with no external scripts, strict CSP (`default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`), pairing code only while unpaired. The page wraps printer names and log paths. Opening the outlined Unpair control reveals the effect on silent printing and a separate confirmation. The unpair form carries a per-process CSRF nonce and accepts only a same-origin POST from the loopback page; `Origin`, `Sec-Fetch-Site` and the nonce are checked before the token is revoked. It is reachable only on loopback; any local process on the same account could read it, which is accepted for a single-user till (see open questions). `/v1/health` returns the same short-lived code to an allowed Origin while unpaired so Bikri can pair without opening the page; it is not returned after pairing, and a code whose five attempts are exhausted is hidden until its window expires.
 
@@ -269,8 +269,8 @@ States: `received → queued → spooled → printing → done | failed | cancel
 
 ### 8.2 Linux
 
-- CUPS: `lpstat -e` for queues, `lpstat -p -d` for default, `lpoptions -p <queue> -l` for media/options. Enumeration runs `lpstat -d` (default queue) and `lpstat -v` (device URI) concurrently after `-e`; both remain optional, and a failed enumeration keeps the last known list.
-- Raw: `lp -d <queue> -o raw -t "Bikri <jobId>" <tempfile>`; parse the request id.
+- CUPS: `lpstat -e` for queues, `lpstat -d` for default, `lpstat -v` for device URIs, and `lpoptions -p <queue> -l` for media/options. Enumeration runs all three `lpstat` commands concurrently; an early failure or an empty queue list cancels and drains its siblings so no subprocess leaks, both optional probes keep the last known list on failure, and `CachedPrinters()` starts the detached TTL refresh when an expired list is used by a print job.
+- Raw: `lp -d <queue> -o raw -t "Bikri <jobId>"` for a single payload (bytes piped to `lp` stdin, no temp file), or with its temp file path for multi-page/legacy batches; parse the request id. Raw copies are repeated in the input stream instead of relying on `lp -n`, which some raw/IPP backends ignore. Known cached queues are used immediately on `POST /v1/jobs`, and an expired cached list refreshes in the background. The till caps multi-page driver batches at 12 pages / 4 MiB while the background job runs under a 2 min bound.
 - Image: `lp -d <queue> -o media=Custom.<w>x<h>mm <png>`.
 - Status: `lpstat -W not-completed -o <queue>`; no longer active ⇒ done (or IPP `Get-Job-Attributes`).
 - Cancel: `cancel <queue>-<job id>`. CUPS has no `--` end-of-options marker (`cancel -- …` fails with `unknown option "-"`), so the agent validates the id against `^[A-Za-z0-9._][A-Za-z0-9._-]*-[0-9]+$` and passes it directly; the first character can never be a hyphen.
@@ -504,7 +504,7 @@ Implemented in this repository (Phase 1):
   - Windows spooler `RAW` printing, printer enumeration, `GetJob` status and cancel;
   - Windows GDI image printing for compatibility mode, paginated as contiguous per-page DIB bands (correct page order, every source row once) with transparent PNGs composited over white;
   - CUPS `lp`/`lpstat`/`cancel` backend for Linux and macOS; the cancel id is validated and passed without the unsupported `--` terminator;
-  - health/printers keep the last known queue list when a slow enumeration outlives the 300 ms health probe, CUPS runs `lpstat -d` and `lpstat -v` concurrently, and repeated job-status polls share one backend call with a 400 ms cache;
+  - health/printers keep the last known queue list when a slow enumeration outlives the 300 ms health probe, CUPS runs `lpstat -e`/`-d`/`-v` concurrently and drains siblings on early return, expired `CachedPrinters()` starts the background refresh, `POST /v1/jobs` returns queued immediately while spooling runs in a bounded background goroutine, and repeated job-status polls share one backend call with a 400 ms cache;
   - the Windows raw/GDI paths check the request deadline around blocking spooler calls (a syscall cannot be cancelled, but it is not followed by more work after it returns), and the GDI path releases the decoded image and encoded PNG before spooling;
   - Go unit tests and cross-builds for Windows, Linux and macOS; the uninstallers remove the per-user config, and startup errors are logged before exit.
 - **Bikri PWA**:

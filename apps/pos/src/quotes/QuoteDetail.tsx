@@ -31,17 +31,17 @@ import { useSubmitGuard } from '../components/useSubmitGuard.ts';
 import { findFreeCart, saleApprovers } from '../data/cart.ts';
 import { getDb } from '../data/db.ts';
 import {
+  type PrinterKv,
+  printerKind,
+  savedCommercialLines,
+} from '../data/printerConfig.ts';
+import {
   cancelQuote,
   QuoteError,
   queueQuotePrint,
   quoteStatus,
   startQuoteCart,
 } from '../data/quotes.ts';
-import {
-  type PrinterKv,
-  printerKind,
-  savedCommercialLines,
-} from '../data/receipt.ts';
 import { useBusinessDates } from '../data/useBusinessDates.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { ReadOnlyError } from '../data/write.ts';

@@ -181,6 +181,24 @@ describe('receipt picture (screens/07 AC 2)', () => {
     expect(calls[1]?.font).toContain('Inter');
   });
 
+  it('does not load the Urdu face for an English-only receipt', async () => {
+    const loads: string[] = [];
+    const { doc } = fakeCanvasDocument();
+    (doc as unknown as { fonts: unknown }).fonts = {
+      load: async (font: string) => {
+        loads.push(font);
+        return [];
+      },
+    };
+    await renderReceiptCanvas(
+      [{ t: 'text', text: 'English receipt' }],
+      { dots: 576, charsPerLine: 48, itemLayout: 'columns', logo: null },
+      doc,
+    );
+    expect(loads.some((font) => font.includes('Noto'))).toBe(false);
+    expect(loads.filter((font) => font.includes('Inter'))).toHaveLength(2);
+  });
+
   it('isolates LTR phone, date and price runs in Urdu RTL canvas rows', async () => {
     const { doc, calls } = fakeCanvasDocument();
     await renderReceiptCanvas(

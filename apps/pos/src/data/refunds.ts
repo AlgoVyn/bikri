@@ -9,9 +9,10 @@ import {
 } from '@bikri/core';
 import type { BikriDb, DexieTableName, MasterRow, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
+import { recordRefundSold } from '../state/catalogue.ts';
 import type { TableSource } from './caches.ts';
+import { queueRefundPrint } from './printJobs.ts';
 import type { LedgerContext } from './products.ts';
-import { queueRefundPrint } from './refundReceipt.ts';
 import { shopTimeZoneValue } from './shopTimeZone.ts';
 import { writeAction } from './write.ts';
 
@@ -69,6 +70,10 @@ export type RefundPlanLine = RefundLineInput & {
   /** Exact paisa share of this line (07 §6). */
   amount: number;
   trackStock: boolean;
+  /** Bundle metadata copied from the sale line for cache/report updates. */
+  bundle_id?: string | null;
+  bundle_group?: string | null;
+  bundle_component_qty_milli?: number | null;
 };
 
 export type RefundPlan = {
@@ -248,6 +253,13 @@ export async function computeRefund(
       priorMilli: prior,
       amount,
       trackStock: product !== undefined && tracked.has(product.id),
+      bundle_id: line.bundle_id ? String(line.bundle_id) : null,
+      bundle_group: line.bundle_group ? String(line.bundle_group) : null,
+      bundle_component_qty_milli:
+        line.bundle_component_qty_milli === null ||
+        line.bundle_component_qty_milli === undefined
+          ? null
+          : Number(line.bundle_component_qty_milli),
     });
   }
   if (planLines.length === 0) throw new RefundNotAllowedError('nothing');
@@ -382,6 +394,8 @@ export async function refundSale(
           amount: line.amount,
           restock: line.restock ? 1 : 0,
           business_date: date,
+          product_id: line.product_id,
+          bundle_id: line.bundle_id ?? null,
           created_at: now,
         })),
       );
@@ -485,6 +499,21 @@ export async function refundSale(
     { now, actor: ctx.staff_id, tables: REFUND_WRITE_TABLES },
   );
 
+  if (result.created && result.plan) {
+    const date = String(result.refund.business_date ?? '');
+    recordRefundSold(
+      result.plan.lines.map((line) => ({
+        product_id: line.product_id,
+        qty_milli: line.qtyMilli,
+        bundle_id: line.bundle_id,
+        bundle_group: line.bundle_group,
+        bundle_component_qty_milli: line.bundle_component_qty_milli,
+      })),
+      date,
+      date,
+      now,
+    );
+  }
   // The refund is already committed; a print-queue failure must not make the money
   // action look failed (a retry would reuse the refund id and still print nothing).
   if (input.print && result.created)

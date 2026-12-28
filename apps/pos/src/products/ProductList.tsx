@@ -44,6 +44,7 @@ import {
   type StockFilter,
 } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
+import { useShopRow } from '../data/shop.tsx';
 import { categoryName } from '../lib/category.ts';
 import { downloadText } from '../lib/download.ts';
 import { plainKey, useHotkey } from '../lib/hotkeys.ts';
@@ -140,7 +141,7 @@ export function ProductList({
     (effectiveSort !== 'name' || effectiveDirection !== 'asc' ? 1 : 0);
   const deferredQuery = useDeferredValue(query);
   const sold = useSold30();
-  const shop = useLiveQuery(() => getDb().shop.get('shop'), []);
+  const { shop } = useShopRow();
   const tenantId = getDb().tenantId;
   const resolvedCostMethod =
     shop?.cost_method === 'last'
@@ -160,17 +161,97 @@ export function ProductList({
   // The hook patches only the rows whose stock changed after a sale; a keystroke
   // then just filters and sorts (D-231).
   const baseRows = useCatalogueRows(sold ?? EMPTY_SOLD, costMethod);
+  const sortCache = useRef<{
+    input: readonly ProductListRow[];
+    output: ProductListRow[];
+    query: string;
+    categoryId: string;
+    stock: StockFilter;
+    sort: ProductSort;
+    direction: SortDirection;
+    language: string;
+    costMethod: 'avg' | 'last';
+  } | null>(null);
   const rows = useMemo(() => {
     if (baseRows === undefined) return undefined;
-    return filterAndSortProducts(baseRows, {
+    const prev = sortCache.current;
+    const filterOpts = {
       query: deferredQuery,
       categoryId: categoryId && categoryId !== '__bundles' ? categoryId : null,
-      kind: categoryId === '__bundles' ? 'bundle' : undefined,
+      kind: categoryId === '__bundles' ? ('bundle' as const) : undefined,
       stock,
       sort: effectiveSort,
       direction: effectiveDirection,
       language: i18n.language,
-    });
+    };
+    // Stock-only patches keep product/category references stable; for sort orders
+    // that do not read stock, reuse the previous filtered order instead of running
+    // Intl.Collator over 1k–5k rows again.
+    if (
+      prev !== null &&
+      prev.input !== baseRows &&
+      prev.input.length === baseRows.length &&
+      prev.query === deferredQuery &&
+      prev.categoryId === categoryId &&
+      prev.stock === stock &&
+      prev.sort === effectiveSort &&
+      prev.direction === effectiveDirection &&
+      prev.language === i18n.language &&
+      prev.costMethod === costMethod &&
+      stock === 'all' &&
+      effectiveSort !== 'stock' &&
+      effectiveSort !== 'best'
+    ) {
+      const previousById = new Map(
+        prev.input.map((row) => [row.product.id, row]),
+      );
+      let sameMaster = true;
+      for (const row of baseRows) {
+        const old = previousById.get(row.product.id);
+        if (
+          old === undefined ||
+          old.product !== row.product ||
+          old.category !== row.category ||
+          old.barcodes !== row.barcodes
+        ) {
+          sameMaster = false;
+          break;
+        }
+      }
+      if (sameMaster) {
+        const byId = new Map(baseRows.map((row) => [row.product.id, row]));
+        let missing = false;
+        const patched = prev.output.map((row) => {
+          const next = byId.get(row.product.id);
+          if (next === undefined) {
+            missing = true;
+            return row;
+          }
+          return next;
+        });
+        if (!missing) {
+          sortCache.current = {
+            ...prev,
+            input: baseRows,
+            output: patched,
+          };
+          return patched;
+        }
+      }
+    }
+    const next = filterAndSortProducts(baseRows, filterOpts);
+    sortCache.current = {
+      input: baseRows,
+      output: next,
+      query: deferredQuery,
+      categoryId,
+      stock,
+      sort: effectiveSort,
+      direction: effectiveDirection,
+      language: i18n.language,
+      costMethod,
+    };
+    return next;
   }, [
     baseRows,
     deferredQuery,
@@ -179,6 +260,7 @@ export function ProductList({
     effectiveSort,
     effectiveDirection,
     i18n.language,
+    costMethod,
   ]);
   const total = baseRows?.length;
   const loadedCategories = useLiveQuery(() => listCategoryOptions(getDb()), []);
@@ -671,7 +753,11 @@ function VirtualRows({
   const { t } = useTranslation();
   const ref = useRef<HTMLUListElement>(null);
   const [range, setRange] = useState({ start: 0, end: 40 });
+  const rowsLenRef = useRef(rows.length);
+  rowsLenRef.current = rows.length;
+  const measureRef = useRef<(() => void) | null>(null);
   useEffect(() => {
+    void embedded;
     const el = ref.current;
     if (!el) return undefined;
     // The list uses the window in the page-scrolled layout and the master pane in the
@@ -694,7 +780,7 @@ function VirtualRows({
         Math.floor((viewTop - top) / ROW_PX) - OVERSCAN,
       );
       const end = Math.min(
-        rows.length,
+        rowsLenRef.current,
         Math.ceil((viewBottom - top) / ROW_PX) + OVERSCAN,
       );
       setRange((r) =>
@@ -703,6 +789,7 @@ function VirtualRows({
           : { start, end: Math.max(end, start) },
       );
     };
+    measureRef.current = measure;
     const schedule = () => {
       if (rafId !== null) return;
       rafId = requestAnimationFrame(measure);
@@ -719,11 +806,17 @@ function VirtualRows({
     if (pane) observer?.observe(pane);
     return () => {
       if (rafId !== null) cancelAnimationFrame(rafId);
+      measureRef.current = null;
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
       pane?.removeEventListener('scroll', schedule);
       observer?.disconnect();
     };
+  }, [embedded]);
+  // Re-measure when the row count changes; `rowsLenRef` was updated in render.
+  useEffect(() => {
+    void rows.length;
+    measureRef.current?.();
   }, [rows.length]);
 
   const lastSelected = useRef<string | null>(null);

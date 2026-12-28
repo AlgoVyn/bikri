@@ -26,6 +26,50 @@ export async function queuePrintJob(
   return id;
 }
 
+/** Queues a print job for a sale; `reprint` prints "REPRINT" under the title (screens/07 AC 3). */
+export async function queueSalePrint(
+  db: BikriDb,
+  saleId: string,
+  options: { reprint?: boolean; now?: number } = {},
+): Promise<string> {
+  const now = options.now ?? Date.now();
+  const id = newId(now);
+  await db.print_jobs.put({
+    id,
+    sale_id: saleId,
+    kind: 'sale',
+    status: 'queued',
+    reprint: options.reprint ?? (await salePrintState(db, saleId)).printed,
+    suppress_drawer: true,
+    created_at: now,
+  });
+  return id;
+}
+
+/** A browser dialog (or legacy unknown completion) does not establish a printed receipt. */
+export async function salePrintState(db: BikriDb, saleId: string) {
+  const jobs = await db.print_jobs
+    .where('sale_id')
+    .equals(saleId)
+    .filter((job) => job.kind === 'sale')
+    .toArray();
+  jobs.sort((a, b) => b.created_at - a.created_at || b.id.localeCompare(a.id));
+  return {
+    job: jobs[0],
+    printed: jobs.some(
+      (job) => job.status === 'done' && job.completed_via === 'printer',
+    ),
+  };
+}
+
+/** Latest print job of a sale, for the status line. */
+export async function latestSaleJob(
+  db: BikriDb,
+  saleId: string,
+): Promise<PrintJob | undefined> {
+  return (await salePrintState(db, saleId)).job;
+}
+
 /** Puts a failed job back in the queue (T-020); kept separate from the receipt code. */
 export async function retryPrintJob(
   db: BikriDb,
@@ -191,4 +235,35 @@ export async function unresolvedFailedCount(db: BikriDb): Promise<number> {
     if (!later) count += 1;
   }
   return count;
+}
+
+/** Queues the refund receipt printed after a refund (screens/11). */
+export async function queueRefundPrint(
+  db: BikriDb,
+  refundId: string,
+  options: { now?: number; reprint?: boolean } = {},
+): Promise<string> {
+  return queuePrintJob(
+    db,
+    {
+      refund_id: refundId,
+      kind: 'refund',
+      reprint: options.reprint === true,
+    },
+    options.now,
+  );
+}
+
+export async function queueSupplierReturnPrint(
+  db: BikriDb,
+  returnId: string,
+  now = Date.now(),
+): Promise<string> {
+  // A reprint is a new print job. The agent deduplicates by jobId for 24 h, so a
+  // deterministic id would silently skip every reprint of the same return.
+  return queuePrintJob(
+    db,
+    { supplier_return_id: returnId, kind: 'supplier' },
+    now,
+  );
 }

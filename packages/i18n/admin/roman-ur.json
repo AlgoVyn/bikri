@@ -352,6 +352,8 @@
     "request_approved_existing": "Ye darkhwast pehle hi manzoor hai. Zaroorat ho to dukan ke page se naya malik code jari karein.",
     "request_rejected": "Darkhwast mustarad.",
     "request_reopened": "Darkhwast dobara khul gayi.",
-    "request_invite_not_sent": "Dukan ban gayi, lekin invite email nahi bhej saki. Neeche link copy kar ke malik ko bhejein."
+    "request_invite_not_sent": "Dukan ban gayi, lekin invite email nahi bhej saki. Neeche link copy kar ke malik ko bhejein.",
+    "restore_validating": "Export ki janch ho rahi hai… {{done}} / {{total}}",
+    "restore_validating_start": "Export ki janch ho rahi hai…"
   }
 }

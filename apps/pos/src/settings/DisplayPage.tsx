@@ -1,18 +1,16 @@
 import { normaliseNumericText } from '@bikri/core';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DisplayIcon } from '../components/icons.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
-import { safeDbQuery } from '../data/safeDb.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { setLanguage } from '../i18n/i18n.ts';
+import { useDevicePrefs } from '../shell/DevicePrefsContext.tsx';
 import {
   applyDevicePrefs,
   DEFAULT_PREFS,
   type DevicePrefs,
-  loadDevicePrefs,
   saveDevicePrefs,
 } from '../shell/devicePrefs.ts';
 import { SettingsGuard } from './Guard.tsx';
@@ -71,10 +69,7 @@ export function DisplayPage() {
 function DisplayContent() {
   const { t, i18n } = useTranslation();
   const toast = useToast();
-  const stored = useLiveQuery(
-    () => safeDbQuery(() => loadDevicePrefs(getDb()), undefined),
-    [],
-  );
+  const stored = useDevicePrefs();
   const [form, setForm] = useState<DevicePrefs>(DEFAULT_PREFS);
   const formRef = useRef<DevicePrefs>(DEFAULT_PREFS);
   const touched = useRef(false);

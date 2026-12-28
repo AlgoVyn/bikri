@@ -32,11 +32,7 @@ import {
   releaseOwnerExportStatement,
 } from '../platform/tenantAdmin.ts';
 import { auditStatements } from '../sync/audit.ts';
-import {
-  changeLogStatement,
-  latestDataChange,
-  latestDataSeq,
-} from '../sync/changeLog.ts';
+import { changeLogStatement, latestDataChange } from '../sync/changeLog.ts';
 import { allocateDeviceCode } from '../sync/devices.ts';
 import { importOps } from '../sync/importOps.ts';
 import { ImportOpsBody } from '../sync/opSchema.ts';
@@ -811,15 +807,9 @@ shop.get('/export', async (c) => {
   }
   if (!c.req.query('tbl'))
     throw new ApiError('VALIDATION_FAILED', 400, 'tbl is required');
-  const latest = await latestDataSeq(db, tenant.change_log_floor);
-  if (latest > (t.snapshot_seq ?? 0))
-    throw new ApiError(
-      'EXPORT_CHANGED',
-      409,
-      'The shop changed during export; restart the export',
-    );
   // Concurrent writes are forbidden by the snapshot_seq guard, so do not slice rows
   // by their client-authored created_at (a fast till clock would silently drop them).
+  // The page read and the seq check run in one atomic D1 batch (1 call per page).
   const page = await snapshotPayload(
     (k) => (k === 'before' ? undefined : c.req.query(k)),
     db,
@@ -828,11 +818,11 @@ shop.get('/export', async (c) => {
     CLIENT_SCHEMA_VERSION,
     true,
     true,
+    { withLatestSeq: true },
   );
-  // Re-check after the page read: a write that raced the SELECT must not be exported
-  // under the old snapshot_seq; the client restarts from a fresh snapshot.
-  const latestAfter = await latestDataSeq(db, tenant.change_log_floor);
-  if (latestAfter > (t.snapshot_seq ?? 0))
+  const latest = Number(page.latest_seq ?? 0);
+  delete page.latest_seq;
+  if (latest > (t.snapshot_seq ?? 0))
     throw new ApiError(
       'EXPORT_CHANGED',
       409,

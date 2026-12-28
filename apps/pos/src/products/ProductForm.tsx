@@ -60,13 +60,18 @@ import {
   uniqueSku,
 } from '../data/catalog.ts';
 import { getDb } from '../data/db.ts';
+import { useShopRow } from '../data/shop.tsx';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { categoryName } from '../lib/category.ts';
 import { composing, useHotkey } from '../lib/hotkeys.ts';
 import { unitLabelKey } from '../lib/i18nKeys.ts';
 import { qtyWithUnit } from '../lib/productFormat.ts';
 import { useMediaQuery } from '../shell/useMediaQuery.ts';
-import { useCatalogueMaster, useStockLevels } from '../state/catalogue.ts';
+import {
+  catalogueLookups,
+  useCatalogueMaster,
+  useStockLevels,
+} from '../state/catalogue.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { bundleComponentsFromProducts } from './bundlePrice.ts';
@@ -214,7 +219,7 @@ function ProductFormPageContent({
     [photoUrl],
   );
   const categories = useLiveQuery(() => listCategoryOptions(getDb()), []) ?? [];
-  const shop = useLiveQuery(() => getDb().shop.get('shop'), []);
+  const { shop } = useShopRow();
   const money = shopMoney(shop);
   // One read of the catalogue powers the bundle picker, the brand suggestions and
   // the duplicate-name check; the form used to read products twice and levels once
@@ -223,19 +228,14 @@ function ProductFormPageContent({
   // `undefined` and again when `draft.kind` resolves (M7).
   const draftReady = draft !== null;
   const master = useCatalogueMaster();
-  const stockLevels = useStockLevels();
+  const lookups = useMemo(() => catalogueLookups(master), [master]);
   const catalogue = useMemo(() => {
     if (!draftReady || !master)
       return {
         all: [] as MasterRow[],
-        levels: new Map<string, number>(),
         brands: [] as string[],
         names: new Map<string, string>(),
       };
-    const levels =
-      draft?.kind === 'bundle' && stockLevels
-        ? stockLevels
-        : new Map<string, number>();
     const simple =
       draft?.kind === 'bundle'
         ? master.products.filter(
@@ -258,11 +258,10 @@ function ProductFormPageContent({
     }
     return {
       all: simple,
-      levels,
       brands: [...brands].sort((a, b) => a.localeCompare(b)),
       names,
     };
-  }, [draftReady, master, draft?.kind, stockLevels, editId]);
+  }, [draftReady, master, draft?.kind, editId]);
   const onHand =
     useLiveQuery(async () => {
       if (!editId) return 0;
@@ -492,8 +491,12 @@ function ProductFormPageContent({
         barcodeErrors[i] = t('form.barcode_length');
       else if (seen.has(code)) barcodeErrors[i] = t('form.barcode_repeat');
       else {
-        const owner = await barcodeOwner(db, code, editId);
-        if (owner)
+        // Use the already-loaded catalogue for form feedback; the save path still
+        // runs the authoritative check against IndexedDB (L2).
+        const owner = master
+          ? lookups.byBarcode.get(code)
+          : await barcodeOwner(db, code, editId);
+        if (owner && String(owner.id) !== editId)
           barcodeErrors[i] = t('form.barcode_taken', {
             name: String(owner.name_en),
           });
@@ -501,8 +504,14 @@ function ProductFormPageContent({
       seen.set(code, i);
     }
     if (Object.keys(barcodeErrors).length > 0) next.barcodes = barcodeErrors;
-    if (d.sku.trim() && (await skuTaken(db, d.sku, editId)))
-      next.sku = t('form.sku_taken');
+    const sku = d.sku.trim();
+    if (sku) {
+      const owner = master ? lookups.bySku.get(sku) : undefined;
+      const taken = master
+        ? owner !== undefined && String(owner.id) !== editId
+        : await skuTaken(db, sku, editId);
+      if (taken) next.sku = t('form.sku_taken');
+    }
     return next;
   }
 
@@ -1198,7 +1207,6 @@ function ProductFormPageContent({
               items={draft.bundle_items}
               onChange={(items) => set('bundle_items', items)}
               products={catalogue.all}
-              levels={catalogue.levels}
               price={draft.price ?? 0}
               method={money.cost_method}
               showCost={showCost}
@@ -1411,7 +1419,6 @@ function BundleRecipeEditor({
   items,
   onChange,
   products,
-  levels,
   price,
   method,
   showCost,
@@ -1420,13 +1427,14 @@ function BundleRecipeEditor({
   items: BundleItemInput[];
   onChange: (items: BundleItemInput[]) => void;
   products: MasterRow[];
-  levels: ReadonlyMap<string, number>;
   price: number;
   method: 'avg' | 'last';
   showCost: boolean;
   excludeId?: string;
 }) {
   const { t, i18n } = useTranslation();
+  // Subscribe to stock levels only while a bundle recipe is on screen (H12).
+  const levels = useStockLevels();
   const [query, setQuery] = useState('');
   const byId = useMemo(
     () => new Map(products.map((product) => [product.id, product])),
@@ -1479,7 +1487,7 @@ function BundleRecipeEditor({
     if (product?.track_stock !== 1) continue;
     const canMake =
       item.qty_milli > 0
-        ? Math.floor((levels.get(product.id) ?? 0) / item.qty_milli)
+        ? Math.floor((levels?.get(product.id) ?? 0) / item.qty_milli)
         : 0;
     available = available === null ? canMake : Math.min(available, canMake);
   }

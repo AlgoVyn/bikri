@@ -37,11 +37,8 @@ import { SortDirectionButton, SortHeader } from '../components/SortHeader.tsx';
 import { searchInputClass, searchWrapperClass } from '../components/search.ts';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
-import {
-  type PrinterKv,
-  printerKind,
-  queueSalePrint,
-} from '../data/receipt.ts';
+import { type PrinterKv, printerKind } from '../data/printerConfig.ts';
+import { queueSalePrint } from '../data/printJobs.ts';
 import {
   clampReportRange,
   firstBusinessDay,
@@ -250,7 +247,7 @@ function SalesListContent({
   );
   // A mistyped year must not load every sale the shop ever wrote (review M4).
   const resolvedRange = useMemo(
-    () => clampReportRange(rawRange, firstDay ?? today, today),
+    () => clampReportRange(rawRange, firstDay ?? null, today),
     [rawRange, firstDay, today],
   );
   const range = resolvedRange.range;
@@ -588,6 +585,8 @@ function SalesListContent({
           timeZone,
         },
         {
+          // A dedicated worker keeps cancellation (terminate) and a slow export from
+          // blocking page requests on the shared worker.
           onProgress: (progress) => {
             if (mounted.current) setExportProgress(progress);
           },

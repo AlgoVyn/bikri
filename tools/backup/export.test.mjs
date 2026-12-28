@@ -38,7 +38,7 @@ describe('nightly D1 export', () => {
       'smaller than 1 KB',
     );
     const complete = [
-      'x'.repeat(1100),
+      `-- ${'x'.repeat(1100)}`,
       ...['meta', 'tenants', ...BACKUP_TABLES, ...PLATFORM_TABLES].map(
         (table) => `CREATE TABLE "${table}" (id TEXT);`,
       ),
@@ -66,7 +66,7 @@ describe('nightly D1 export', () => {
       withTenants = true,
     ) =>
       [
-        'x'.repeat(1100),
+        `-- ${'x'.repeat(1100)}`,
         ...[
           'meta',
           'tenants',
@@ -100,7 +100,7 @@ describe('nightly D1 export', () => {
   it('uses d1_migrations to distinguish a new table from a truncated dump', () => {
     const dump = (applied, omitted) =>
       [
-        'x'.repeat(1100),
+        `-- ${'x'.repeat(1100)}`,
         ...[
           'meta',
           'tenants',
@@ -300,7 +300,7 @@ describe('nightly D1 export', () => {
     const tables = ['meta', 'tenants', ...BACKUP_TABLES, ...PLATFORM_TABLES];
     const longNote = `${'a'.repeat(70_000)}; still one row`;
     const sql = [
-      'x'.repeat(1100),
+      `-- ${'x'.repeat(1100)}`,
       ...tables.map((table) => `CREATE TABLE "${table}" (id TEXT);`),
       `INSERT INTO "meta" ("key","value") VALUES('schema_version','${REPO_SCHEMA_VERSION}');`,
       `INSERT INTO "tenants" ("id","slug","status") VALUES('t1','shop','active');`,

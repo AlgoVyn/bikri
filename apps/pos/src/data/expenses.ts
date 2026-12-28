@@ -5,6 +5,7 @@ import { csvCell, rupeesCsv } from '../lib/csv.ts';
 import type { TableSource } from './caches.ts';
 import { isBusinessDate } from './dates.ts';
 import type { LedgerContext } from './products.ts';
+import { clearFirstBusinessDayCache } from './reportRange.ts';
 import { auditLog, writeAction, writeScope } from './write.ts';
 
 const n = (v: unknown): number => Number(v ?? 0);
@@ -222,14 +223,14 @@ export async function createExpense(
   )
     throw new ExpenseError('limit');
   const now = options.now ?? Date.now();
-  return writeAction(
+  const row = await writeAction(
     db,
     async (w) => {
       const duplicate = (await w.table('expenses').get(input.expenseId)) as
         | SyncedRow
         | undefined;
       if (duplicate) return duplicate;
-      const row: SyncedRow = {
+      const created: SyncedRow = {
         id: input.expenseId,
         category_id: input.categoryId,
         amount: input.amount,
@@ -243,7 +244,7 @@ export async function createExpense(
         business_date: input.date,
         created_at: now,
       };
-      await w.insert('expenses', row);
+      await w.insert('expenses', created);
       if (options.override)
         await auditLog(w, {
           action: 'override',
@@ -259,10 +260,14 @@ export async function createExpense(
           staff_id: ctx.staff_id,
           created_at: now,
         });
-      return row;
+      return created;
     },
     { now, actor: ctx.staff_id, tables: writeScope('expenses', 'audit_log') },
   );
+  // A backdated expense can move the shop's earliest business date used by the
+  // Expenses range clamp; expire the short cache immediately.
+  clearFirstBusinessDayCache();
+  return row;
 }
 
 /** Reverses an expense with a second, negative row (append-only). */

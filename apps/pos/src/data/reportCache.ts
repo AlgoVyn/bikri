@@ -25,7 +25,7 @@ import {
   reportDate,
   reportDayKey,
 } from './reportCacheKeys.ts';
-import { lineRevenue } from './reports.ts';
+import { lineRevenue } from './saleShared.ts';
 
 export const REPORT_CACHE_VERSION = 3;
 
@@ -388,20 +388,6 @@ async function computeReportRun(
   return entries;
 }
 
-async function computeReportDays(
-  db: BikriDb,
-  dates: readonly string[],
-  timeZone: string,
-  onRun?: (run: ReportDayRun) => void,
-): Promise<Map<string, ReportDayCache>> {
-  const out = new Map<string, ReportDayCache>();
-  for (const run of dateRuns(dates)) {
-    const part = await computeReportRun(db, run, timeZone, onRun);
-    for (const [date, entry] of part) out.set(date, entry);
-  }
-  return out;
-}
-
 /**
  * Returns cached per-day totals for `days`, computing and persisting missing/invalid days.
  * The epoch is read before the raw scan and rechecked in a short kv transaction, so a
@@ -424,7 +410,7 @@ export async function ensureReportDays(
   if (sorted.length === 0) return out;
   const timeZone = isTimeZone(rawTimeZone) ? rawTimeZone : 'Asia/Karachi';
   const kv = db.kv as Table<{ key: string; value: unknown }, string>;
-  const epoch = Number((await kv.get(REPORT_CACHE_EPOCH_KEY))?.value ?? 0);
+  let epoch = Number((await kv.get(REPORT_CACHE_EPOCH_KEY))?.value ?? 0);
   const rows = await kv.bulkGet(sorted.map(reportDayKey));
   const missing: string[] = [];
   for (let i = 0; i < sorted.length; i += 1) {
@@ -444,25 +430,46 @@ export async function ensureReportDays(
     }
   }
   if (missing.length === 0) return out;
-  const computed = await computeReportDays(
-    db,
-    missing,
-    timeZone,
-    options.onRun,
-  );
-  await db.transaction('rw', db.kv, async () => {
-    const current = Number(
-      (await db.kv.get(REPORT_CACHE_EPOCH_KEY))?.value ?? 0,
-    );
-    if (current === epoch) {
-      await db.kv.bulkPut(
-        [...computed].map(([date, value]) => ({
-          key: reportDayKey(date),
-          value,
-        })),
-      );
+  // Persist each bounded 14-day run as soon as it finishes instead of discarding a
+  // whole 90-day cold warm when one write lands. A run whose epoch changed during
+  // its scan is recomputed under the new epoch, and onRun only sees published data
+  // so callers cannot fold stale totals into their aggregate caches.
+  const MAX_RUN_ATTEMPTS = 4;
+  for (const run of dateRuns(missing)) {
+    for (let attempt = 0; ; attempt += 1) {
+      let runData: ReportDayRun | null = null;
+      const computed = await computeReportRun(db, run, timeZone, (data) => {
+        runData = data;
+      });
+      const published = await db.transaction('rw', db.kv, async () => {
+        const current = Number(
+          (await db.kv.get(REPORT_CACHE_EPOCH_KEY))?.value ?? 0,
+        );
+        if (current !== epoch) {
+          epoch = current;
+          return false;
+        }
+        await db.kv.bulkPut(
+          [...computed].map(([date, value]) => ({
+            key: reportDayKey(date),
+            value,
+          })),
+        );
+        return true;
+      });
+      if (published) {
+        for (const [date, value] of computed) out.set(date, value);
+        if (runData !== null) options.onRun?.(runData);
+        break;
+      }
+      if (attempt + 1 >= MAX_RUN_ATTEMPTS) {
+        // Under sustained writes, serve the freshly computed totals without caching
+        // them or feeding callers' aggregate caches; throwing made the page fall back
+        // to a main-thread scan that could fail the same way.
+        for (const [date, value] of computed) out.set(date, value);
+        break;
+      }
     }
-  });
-  for (const [date, value] of computed) out.set(date, value);
+  }
   return out;
 }

@@ -3,14 +3,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rebuildCaches } from './caches.ts';
 import { dropTestDbs, freshDb } from './testDb.ts';
 
-const { readDataRevision, readDataRevisionIn } = vi.hoisted(() => ({
-  readDataRevision: vi.fn(),
-  readDataRevisionIn: vi.fn(),
+const {
+  readStockRevision,
+  readStockRevisionIn,
+  readPartyRevision,
+  readPartyRevisionIn,
+} = vi.hoisted(() => ({
+  readStockRevision: vi.fn(),
+  readStockRevisionIn: vi.fn(),
+  readPartyRevision: vi.fn(),
+  readPartyRevisionIn: vi.fn(),
 }));
 
 vi.mock('./exportRevision.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./exportRevision.ts')>();
-  return { ...actual, readDataRevision, readDataRevisionIn };
+  return {
+    ...actual,
+    readStockRevision,
+    readStockRevisionIn,
+    readPartyRevision,
+    readPartyRevisionIn,
+  };
 });
 
 afterEach(dropTestDbs);
@@ -188,21 +201,21 @@ describe('rebuildCaches concurrency guard', () => {
   it('discards a publish when the revision changed and retries both passes', async () => {
     const db = await freshDb('rebuild-retry');
     await seed(db);
-    // readDataRevision order: stock attempt 1, stock attempt 2, party attempt 1,
-    // party attempt 2. The first publish check for each pass sees a concurrent write.
-    readDataRevision
-      .mockReturnValueOnce('s1')
-      .mockReturnValueOnce('s2')
-      .mockReturnValueOnce('p1')
-      .mockReturnValueOnce('p2');
-    readDataRevisionIn
+    // Stock attempt 1/2 then party attempt 1/2. The first publish check for each
+    // pass sees a concurrent write in its own cache domain.
+    readStockRevision.mockReturnValueOnce('s1').mockReturnValueOnce('s2');
+    readPartyRevision.mockReturnValueOnce('p1').mockReturnValueOnce('p2');
+    readStockRevisionIn
       .mockResolvedValueOnce('changed')
-      .mockResolvedValueOnce('s2')
+      .mockResolvedValueOnce('s2');
+    readPartyRevisionIn
       .mockResolvedValueOnce('changed')
       .mockResolvedValueOnce('p2');
     await rebuildCaches(db);
-    expect(readDataRevision).toHaveBeenCalledTimes(4);
-    expect(readDataRevisionIn).toHaveBeenCalledTimes(4);
+    expect(readStockRevision).toHaveBeenCalledTimes(2);
+    expect(readStockRevisionIn).toHaveBeenCalledTimes(2);
+    expect(readPartyRevision).toHaveBeenCalledTimes(2);
+    expect(readPartyRevisionIn).toHaveBeenCalledTimes(2);
     expect(await db.stock_levels.get('p1')).toMatchObject({
       on_hand_milli: 3000,
       last_sold_date: '2026-10-27',
@@ -225,8 +238,10 @@ describe('rebuildCaches concurrency guard', () => {
   it('falls back to the exclusive rebuild after repeated revision changes', async () => {
     const db = await freshDb('rebuild-fallback');
     await seed(db);
-    readDataRevision.mockReturnValue('stable');
-    readDataRevisionIn.mockResolvedValue('contended');
+    readStockRevision.mockReturnValue('stable');
+    readStockRevisionIn.mockResolvedValue('contended');
+    readPartyRevision.mockReturnValue('stable');
+    readPartyRevisionIn.mockResolvedValue('contended');
     await rebuildCaches(db);
     expect(await db.stock_levels.get('p1')).toMatchObject({
       on_hand_milli: 3000,
@@ -241,15 +256,45 @@ describe('rebuildCaches concurrency guard', () => {
     });
   });
 
+  it('paginates party ledger rebuilds across equal-timestamp groups', async () => {
+    const db = await freshDb('rebuild-party-ties');
+    readStockRevision.mockReturnValue('ok');
+    readStockRevisionIn.mockResolvedValue('ok');
+    readPartyRevision.mockReturnValue('ok');
+    readPartyRevisionIn.mockResolvedValue('ok');
+    const at = Date.UTC(2026, 9, 27, 9, 0);
+    await db.ledger_entries.bulkAdd(
+      Array.from({ length: 1_205 }, (_, index) => ({
+        id: `e-${String(index).padStart(5, '0')}`,
+        party_type: 'customer',
+        party_id: 'c-ties',
+        amount: index === 0 ? -5 : 1,
+        created_at: at,
+        source_type: index === 0 ? 'payment' : 'sale',
+      })) as never,
+    );
+    await rebuildCaches(db);
+    expect(await db.party_balances.get(['customer', 'c-ties'])).toMatchObject({
+      balance: 1199,
+      last_activity_at: at,
+      oldest_unpaid_at: at,
+      last_payment_at: at,
+    });
+  });
+
   it('rebuilds from empty tables', async () => {
     const db = await freshDb('rebuild-empty');
-    readDataRevision.mockReturnValue('ok');
-    readDataRevisionIn.mockResolvedValue('ok');
+    readStockRevision.mockReturnValue('ok');
+    readStockRevisionIn.mockResolvedValue('ok');
+    readPartyRevision.mockReturnValue('ok');
+    readPartyRevisionIn.mockResolvedValue('ok');
     await rebuildCaches(db);
     expect(await db.stock_levels.count()).toBe(0);
     expect(await db.party_balances.count()).toBe(0);
-    readDataRevision.mockReturnValue('stable');
-    readDataRevisionIn.mockResolvedValue('contended');
+    readStockRevision.mockReturnValue('stable');
+    readStockRevisionIn.mockResolvedValue('contended');
+    readPartyRevision.mockReturnValue('stable');
+    readPartyRevisionIn.mockResolvedValue('contended');
     await rebuildCaches(db);
     expect(await db.stock_levels.count()).toBe(0);
     expect(await db.party_balances.count()).toBe(0);

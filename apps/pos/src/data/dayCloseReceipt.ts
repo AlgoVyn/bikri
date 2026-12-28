@@ -11,7 +11,7 @@ import { receiptShop } from './receipt.ts';
 export async function loadDayCloseReceipt(
   db: BikriDb,
   dayCloseId: string,
-): Promise<DayCloseReceipt | null> {
+): Promise<(DayCloseReceipt & { receiptLanguage?: 'ur' | 'en' }) | null> {
   const row = await db.day_closes.get(dayCloseId);
   if (!row) return null;
   const { shop, receiptLanguage } = await receiptShop(db);
@@ -62,6 +62,8 @@ export async function loadDayCloseReceipt(
   }
   return {
     shop,
+    receiptLanguage:
+      receiptLanguage === 'ur' ? ('ur' as const) : ('en' as const),
     shopLabels: receiptLabelsFor(receiptLanguage),
     ...(receiptLanguage === 'ur' ? { labels: urduDayCloseLabels } : {}),
     staffName: staff ? String(staff.name) : null,

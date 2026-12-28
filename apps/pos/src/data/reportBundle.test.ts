@@ -2049,6 +2049,13 @@ describe('per-tab report detail', () => {
             reads.rows += rows.length;
             return rows;
           },
+          each: async (fn: (row: SyncedRow) => void) => {
+            reads.queries += 1;
+            await collection.between(...args).each((row) => {
+              reads.rows += 1;
+              fn(row);
+            });
+          },
         }),
       } as unknown as typeof collection;
     }) as typeof db.sale_lines.where;
@@ -2087,9 +2094,14 @@ describe('per-tab report detail', () => {
       expect(partial.summary).toEqual(expected.summary);
       expect(partial.products).toEqual(expected.products);
       expect(partial.staff).toEqual(expected.staff);
-      // 3 missing-day summary runs + 1 cached day; each sale line read once, plus
-      // the two refund runs' original-line lookups.
-      expect(reads).toEqual({ queries: 4, rows: dayCount, bulkRows: 2 });
+      // 3 missing-day summary runs (all lines) + 1 cached day; a device-filtered
+      // range skips the line query for a day with no sales on that device. Plus the
+      // two refund runs' original-line lookups.
+      expect(reads).toEqual(
+        (selectedRange as { deviceId?: string }).deviceId === undefined
+          ? { queries: 4, rows: dayCount, bulkRows: 2 }
+          : { queries: 3, rows: dayCount - 1, bulkRows: 2 },
+      );
     };
     try {
       await check(range, full);

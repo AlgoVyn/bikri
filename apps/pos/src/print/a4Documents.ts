@@ -15,14 +15,13 @@ import {
 } from '@bikri/printer';
 import { loadDayCloseReceipt } from '../data/dayCloseReceipt.ts';
 import { shopLogoBitmap } from '../data/logoBitmap.ts';
+import {
+  type PrinterKv,
+  resolveReceiptLanguage,
+} from '../data/printerConfig.ts';
 import { deliveryDetail } from '../data/purchases.ts';
 import { loadQuotationReceipt } from '../data/quotationReceipt.ts';
-import {
-  loadSaleReceipt,
-  type PrinterKv,
-  receiptShop,
-  resolveReceiptLanguage,
-} from '../data/receipt.ts';
+import { loadSaleReceipt, receiptShop } from '../data/receipt.ts';
 import { loadRefundReceipt } from '../data/refundReceipt.ts';
 import { loadSupplierReturnReceipt } from '../data/supplierReturnReceipt.ts';
 import type { A4Detail, A4Document, A4Line } from './a4Document.ts';

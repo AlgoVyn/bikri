@@ -27,10 +27,9 @@ import {
   dayCloseData,
   queueDayClosePrint,
 } from '../data/dayClose.ts';
-import { loadDayCloseReceipt } from '../data/dayCloseReceipt.ts';
 import { getDb } from '../data/db.ts';
 import { deviceInfo } from '../data/localTenant.ts';
-import { type PrinterKv, printerKind } from '../data/receipt.ts';
+import { type PrinterKv, printerKind } from '../data/printerConfig.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
 import { ReadOnlyError } from '../data/write.ts';
 import { formatBusinessDate, formatTimestamp } from '../lib/date.ts';
@@ -292,6 +291,9 @@ export function DayClosePage() {
     if (!closed || exportBusyRef.current) return;
     exportBusyRef.current = true;
     try {
+      const { loadDayCloseReceipt } = await import(
+        '../data/dayCloseReceipt.ts'
+      );
       const receipt = await loadDayCloseReceipt(getDb(), String(closed.id));
       if (!receipt) return;
       downloadText(

@@ -11,6 +11,7 @@ import type {
   DexieTableName,
   MasterRow,
   OutboxEntry,
+  PartyBalance,
   SyncedRow,
 } from '@bikri/db';
 import type { Table, Transaction } from 'dexie';
@@ -81,7 +82,11 @@ export interface Writer {
    */
   table<T = SyncedRow, K = string>(name: DexieTableName): Table<T, K>;
   /** Ledger row: stored, queued as an insert op, caches updated. */
-  insert(tbl: LedgerTable, row: SyncedRow): Promise<SyncedRow>;
+  insert(
+    tbl: LedgerTable,
+    row: SyncedRow,
+    options?: { balance?: PartyBalance | null },
+  ): Promise<SyncedRow>;
   /**
    * Many ledger rows of one table in one `bulkAdd` + one outbox `bulkAdd`. Stock
    * movements update `stock_levels` in one batched pass instead of two requests per row.
@@ -316,7 +321,7 @@ export async function writeAction<T>(
       table<R = SyncedRow, K = string>(name: DexieTableName) {
         return tx.table(name) as Table<R, K>;
       },
-      async insert(tbl, row) {
+      async insert(tbl, row, options) {
         await tx.table(tbl).add(row);
         await queue({
           tbl,
@@ -325,7 +330,14 @@ export async function writeAction<T>(
           row: opRow(tbl, row),
         });
         if (tbl === 'stock_movements') await applyStockMovement(tx, row);
-        if (tbl === 'ledger_entries') await applyLedgerEntry(tx, row);
+        if (tbl === 'ledger_entries')
+          await applyLedgerEntry(
+            tx,
+            row,
+            options !== undefined && 'balance' in options
+              ? options.balance
+              : undefined,
+          );
         markReportDate(tbl, row);
         return row;
       },
@@ -623,14 +635,14 @@ export async function writeAction<T>(
       },
     };
 
-    const status = (await tx.table('kv').get('tenant_status')) as
-      | { value?: { status?: string } }
-      | undefined;
-    if (status?.value?.status === 'read_only') throw new ReadOnlyError();
+    const [status, kind] = (await tx
+      .table('kv')
+      .bulkGet(['tenant_status', 'device_kind'])) as Array<
+      { value?: { status?: string } | string } | undefined
+    >;
+    const statusValue = status?.value as { status?: string } | undefined;
+    if (statusValue?.status === 'read_only') throw new ReadOnlyError();
     // Support devices are always view-only (13 §7.5).
-    const kind = (await tx.table('kv').get('device_kind')) as
-      | { value?: string }
-      | undefined;
     if (kind?.value === 'support') throw new ReadOnlyError();
     const result = await fn(writer);
     if (reportDates.size > 0) {
@@ -639,7 +651,12 @@ export async function writeAction<T>(
         reportDates,
       );
     }
-    if (opCount > 0 || mutated) await bumpDataRevision(tx);
+    const changedTablesForRevision =
+      options.changedTables ??
+      options.tables ??
+      (db.tables.map((table) => table.name) as DexieTableName[]);
+    if (opCount > 0 || mutated)
+      await bumpDataRevision(tx, changedTablesForRevision);
     return result;
   };
 

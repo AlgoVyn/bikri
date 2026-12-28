@@ -6,7 +6,7 @@ import { receiptShop, resolveReceiptLanguage } from './receipt.ts';
 export async function loadQuotationReceipt(
   db: BikriDb,
   quoteId: string,
-): Promise<QuotationReceiptInput | null> {
+): Promise<(QuotationReceiptInput & { receiptLanguage?: 'ur' | 'en' }) | null> {
   const quote = await db.quotations.get(quoteId);
   if (!quote) return null;
   const { shop, receiptLanguage } = await receiptShop(db);
@@ -19,6 +19,8 @@ export async function loadQuotationReceipt(
     : undefined;
   return {
     shop,
+    receiptLanguage:
+      receiptLanguage === 'ur' ? ('ur' as const) : ('en' as const),
     quote: {
       quoteNo: String(quote.quote_no),
       createdAt: Number(quote.created_at),

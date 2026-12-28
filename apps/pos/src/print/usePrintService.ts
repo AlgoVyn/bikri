@@ -4,11 +4,11 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
+import { hasConfiguredPrinter, type PrinterKv } from '../data/printerConfig.ts';
 import {
   recoverInterruptedPrintJobs,
   retryPrintJob,
 } from '../data/printJobs.ts';
-import { hasConfiguredPrinter, type PrinterKv } from '../data/receipt.ts';
 import { safeDbQuery } from '../data/safeDb.ts';
 
 /**

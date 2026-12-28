@@ -172,11 +172,17 @@ export async function renderReceiptCanvas(
   options: ImageOptions,
   doc: Document = document,
 ): Promise<HTMLCanvasElement> {
-  // A receipt can be Urdu while the UI is English; `fonts.ready` only waits for fonts
-  // already loading, so load Noto/Inter explicitly before measuring or drawing.
-  await prepareRasterFonts(doc);
-  await doc.fonts?.ready;
+  // A receipt can be Urdu while the UI is English. Load only the faces this receipt
+  // needs (Inter for Latin, Noto Naskh only when an Urdu/RTL row exists) instead of
+  // always downloading the 92 KB Urdu face on English receipts.
   const rows = receiptRows(blocks, options);
+  const needsUrdu = rows.some(
+    (row) =>
+      row.kind === 'text' &&
+      (lineNeedsRtl(row.text) ||
+        row.cells?.some((cell) => lineNeedsRtl(cell.text)) === true),
+  );
+  await prepareRasterFonts(doc, needsUrdu);
   const font =
     options.dots /
     (options.charsPerLine * receiptFontWidthFactor(options.charsPerLine));

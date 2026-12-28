@@ -31,9 +31,9 @@ import {
   type PrinterKv,
   printerKind,
   waNumber,
-} from '../data/receipt.ts';
+} from '../data/printerConfig.ts';
+import { queueSupplierReturnPrint } from '../data/printJobs.ts';
 import { shopTimeZone } from '../data/shopTimeZone.ts';
-import { queueSupplierReturnPrint } from '../data/supplierReturnReceipt.ts';
 import {
   createSupplierReturn,
   SupplierReturnError,

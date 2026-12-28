@@ -158,10 +158,10 @@ export const SERVER_MANAGED_COLUMNS: Readonly<
 /**
  * Till-only columns denormalised for local range queries. The server neither stores nor
  * returns them, so they must never travel in an op (Dexie V10 adds
- * `refund_lines.business_date` this way).
+ * `refund_lines.business_date`; V23 adds `product_id` and `bundle_id` this way).
  */
 export const LOCAL_ONLY_COLUMNS: Readonly<Record<string, readonly string[]>> = {
-  refund_lines: ['business_date'],
+  refund_lines: ['business_date', 'product_id', 'bundle_id'],
 };
 
 /** `row` for an op: drops tenant_id, rev, server-managed and till-only columns. */

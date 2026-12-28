@@ -1,4 +1,4 @@
-import { waLink } from '../data/receipt.ts';
+import { waLink } from '../data/printerConfig.ts';
 import { downloadBlob } from '../lib/download.ts';
 import { safeFilename } from '../lib/filename.ts';
 import { shareImage } from './shareImage.ts';

@@ -367,6 +367,7 @@ export async function snapshotPayload(
   clientSchema = BUNDLE_SCHEMA,
   chargeReads = true,
   backup = false,
+  options: { withLatestSeq?: boolean } = {},
 ): Promise<Record<string, unknown>> {
   const tables = SNAPSHOT_TABLES.filter(
     (tbl) =>
@@ -417,15 +418,43 @@ export async function snapshotPayload(
   const limit = Math.min(q.limit, maxLimit);
   const column = q.before === undefined ? null : cutoffColumn(q.tbl);
   const hideBundles = clientSchema < BUNDLE_SCHEMA && q.tbl === 'products';
-  const result = await db
-    .prepare(
-      `SELECT ${selectList(q.tbl, backup)} FROM ${q.tbl} WHERE tenant_id = ?1 AND id > ?2${column ? ` AND ${column} <= ?3` : ''}${hideBundles ? " AND kind <> 'bundle'" : ''} ORDER BY id LIMIT ?${column ? 4 : 3}`,
-      ...(column
-        ? [q.after, q.before as number, limit + 1]
-        : [q.after, limit + 1]),
-    )
-    .all<Record<string, unknown>>();
-  const rows = result.results;
+  const pageStatement = db.prepare(
+    `SELECT ${selectList(q.tbl, backup)} FROM ${q.tbl} WHERE tenant_id = ?1 AND id > ?2${column ? ` AND ${column} <= ?3` : ''}${hideBundles ? " AND kind <> 'bundle'" : ''} ORDER BY id LIMIT ?${column ? 4 : 3}`,
+    ...(column
+      ? [q.after, q.before as number, limit + 1]
+      : [q.after, limit + 1]),
+  );
+  let result: {
+    results?: Record<string, unknown>[];
+    meta?: { rows_read?: number };
+  };
+  let latestExportSeq: number | undefined;
+  if (options.withLatestSeq === true) {
+    // Export pages are atomic with the snapshot_seq check in one D1 batch:
+    // one round trip instead of latest-before + page + latest-after.
+    const [pageResult, latestResult] = await db.batch([
+      pageStatement,
+      db.prepare(
+        "SELECT MAX(seq) AS seq FROM change_log WHERE tenant_id = ?1 AND tbl <> 'audit_log'",
+      ),
+    ]);
+    result = pageResult as unknown as {
+      results?: Record<string, unknown>[];
+      meta?: { rows_read?: number };
+    };
+    const latestRow = (
+      latestResult as unknown as
+        | { results?: Array<{ seq?: number | null }> }
+        | undefined
+    )?.results?.[0];
+    latestExportSeq = Number(latestRow?.seq ?? tenant.change_log_floor);
+  } else {
+    result = (await pageStatement.all<Record<string, unknown>>()) as {
+      results?: Record<string, unknown>[];
+      meta?: { rows_read?: number };
+    };
+  }
+  const rows = result.results ?? [];
   const page = rows.slice(0, limit);
   // A quote converted after the export cut-off can point at a sale that is not in the
   // archive. Mask the conversion so restore does not fail the composite FK (API-L3).
@@ -443,7 +472,7 @@ export async function snapshotPayload(
   // budget; till snapshots and owner exports still charge their pages. Use D1's
   // real rows-read count rather than the page size (API-L6).
   if (chargeReads) {
-    addRowsRead(tenant.id, Number(result.meta.rows_read ?? page.length));
+    addRowsRead(tenant.id, Number(result.meta?.rows_read ?? page.length));
     // Snapshot pages are a read-only shop's or support device's only sync traffic; flush
     // in the same 5,000-row batches as pull instead of waiting for a push that never
     // comes (API-L4).
@@ -455,6 +484,7 @@ export async function snapshotPayload(
     rows: page,
     next_after: page.length > 0 ? String(page.at(-1)?.id ?? '') : q.after,
     has_more: rows.length > limit,
+    ...(latestExportSeq !== undefined ? { latest_seq: latestExportSeq } : {}),
   };
 }
 

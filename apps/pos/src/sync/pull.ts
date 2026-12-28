@@ -14,7 +14,7 @@ import type { BikriDb, OutboxEntry, SyncedRow } from '@bikri/db';
 import type { Table } from 'dexie';
 import { rebuildCaches } from '../data/caches.ts';
 import { bumpDataRevision } from '../data/exportRevision.ts';
-import { getKv, setKv, setRuntimeKv } from '../data/kv.ts';
+import { getKv, getRuntimeKv, setKv, setRuntimeKv } from '../data/kv.ts';
 import { deviceInfo } from '../data/localTenant.ts';
 import { clearFirstBusinessDayCache } from '../data/reportRange.ts';
 import { scheduleReportCacheWarm } from '../data/reportWarm.ts';
@@ -26,6 +26,7 @@ import { clearSoldCache, invalidateWarmCatalogue } from '../state/catalogue.ts';
 import { SyncHttpError, tillAuth, tillRequest } from './client.ts';
 import { withSyncLock } from './lock.ts';
 import { mergeRows, mergeScope, type ServerRow } from './merge.ts';
+import { notifyPullTables } from './pullEvents.ts';
 import { recomputeSaleStatuses } from './push.ts';
 import { applyStatus, type StatusPayload } from './status.ts';
 import { PULLED_TABLES } from './tables.ts';
@@ -54,13 +55,19 @@ export type SnapshotState = {
   done: number;
 };
 
-/** Pulls until has_more is false. Returns the server time of the last page. */
+export type PullOutcome = {
+  serverTime: number | null;
+  /** The 200-page per-cycle cap was reached; run another pull cycle immediately. */
+  hasMore: boolean;
+};
+
+/** Pulls up to 200 pages. `hasMore` tells the engine to continue in a follow-up cycle. */
 export async function pullAll(
   db: BikriDb,
   onSnapshot?: Progress,
   onRows?: (count: number) => void,
   onRecovered?: () => void,
-): Promise<number | null> {
+): Promise<PullOutcome> {
   return withSyncLock(db, () =>
     pullAllUnlocked(db, onSnapshot, onRows, onRecovered),
   );
@@ -71,14 +78,18 @@ async function pullAllUnlocked(
   onSnapshot?: Progress,
   onRows?: (count: number) => void,
   onRecovered?: () => void,
-): Promise<number | null> {
+): Promise<PullOutcome> {
   let recovered = false;
-  if (await getKv<SnapshotState | null>(db, 'snapshot_state', null)) {
+  if (await getRuntimeKv<SnapshotState | null>(db, 'snapshot_state', null)) {
     if (await runSnapshotUnlocked(db, onSnapshot)) recovered = true;
   }
   let serverTime: number | null = null;
   let completed = false;
   let received = 0;
+  let progressed = false;
+  let snapshotRecoveries = 0;
+  let epochRecoveries = 0;
+  const pulledTables = new Set<string>();
   for (let page = 0; page < 200; page += 1) {
     const since = await getKv<number>(db, 'pull_cursor', 0);
     let res: PullResponse;
@@ -89,7 +100,13 @@ async function pullAllUnlocked(
       );
     } catch (e) {
       if (e instanceof SyncHttpError && e.code === 'SNAPSHOT_REQUIRED') {
+        if (snapshotRecoveries >= 1) {
+          completed = true;
+          break;
+        }
+        snapshotRecoveries += 1;
         if (await runSnapshotUnlocked(db, onSnapshot)) recovered = true;
+        progressed = true;
         continue;
       }
       throw e;
@@ -100,6 +117,11 @@ async function pullAllUnlocked(
     if (epoch === null) {
       await setKv(db, 'restore_epoch', res.restore_epoch);
     } else if (epoch !== res.restore_epoch) {
+      if (epochRecoveries >= 1) {
+        completed = true;
+        break;
+      }
+      epochRecoveries += 1;
       if (
         await restoreRecoveryUnlocked(
           db,
@@ -109,10 +131,16 @@ async function pullAllUnlocked(
         )
       )
         recovered = true;
+      progressed = true;
       continue;
     }
     // An empty page with an unchanged cursor is already persisted; writing the same
     // pull_cursor in an `rw` transaction woke every `kv` live query on each idle poll.
+    for (const change of res.changes) pulledTables.add(change.tbl);
+    const cursorAdvanced = res.next_since > since;
+    const advanced = res.has_more
+      ? cursorAdvanced
+      : res.changes.length > 0 || cursorAdvanced;
     if (res.changes.length > 0 || res.next_since !== since) {
       await applyPage(
         db,
@@ -120,6 +148,7 @@ async function pullAllUnlocked(
         res.next_since,
       );
     }
+    if (advanced) progressed = true;
     received += res.changes.length;
     onRows?.(res.changes.length);
     // Let input/paint run on a long catch-up; the merge transactions are otherwise a
@@ -129,15 +158,50 @@ async function pullAllUnlocked(
       completed = true;
       break;
     }
+    if (!cursorAdvanced) {
+      // A server page claiming more data without moving the cursor must not drive a
+      // 200-page retry burst or an immediate zero-delay follow-up cycle.
+      completed = true;
+      break;
+    }
   }
-  // One signal per completed pull, not one per page: Home's attention refresh and the
-  // "last pull" card must not re-run while a 200-page backlog is still downloading.
-  // An empty poll writes nothing; an idle till no longer re-reads Home's attention.
+  // Home gets one signal per cycle with the accumulated tables, including when a
+  // 200-page backlog stops at the cap and continues next cycle. `last_pull_at` only
+  // advances for a completed pull so the "last pull" card does not claim a partial
+  // catch-up finished.
   if (completed && received > 0)
     await setRuntimeKv(db, 'last_pull_at', Date.now());
+  if (received > 0) notifyPullTables(expandPullTables(pulledTables, completed));
   if (await settleRecovery(db)) recovered = true;
-  if (recovered) onRecovered?.();
-  return serverTime;
+  if (recovered) {
+    onRecovered?.();
+    notifyPullTables(null);
+  }
+  return { serverTime, hasMore: !completed && progressed };
+}
+
+/**
+ * Raw pulled tables plus the derived stores and runtime keys whose changes they cause:
+ * stock movements/voids update `stock_levels`, ledger/purchases update `party_balances`,
+ * master rows may carry `sync_conflicts`, and a completed pull advances `last_pull_at`.
+ */
+export function expandPullTables(
+  tables: ReadonlySet<string>,
+  completed: boolean,
+): Set<string> {
+  const expanded = new Set(tables);
+  if (tables.has('stock_movements') || tables.has('sale_voids'))
+    expanded.add('stock_levels');
+  if (tables.has('ledger_entries') || tables.has('purchases'))
+    expanded.add('party_balances');
+  for (const table of tables) {
+    if ((MASTER_TABLES as readonly string[]).includes(table)) {
+      expanded.add('sync_conflicts');
+      break;
+    }
+  }
+  if (completed) expanded.add('kv');
+  return expanded;
 }
 
 /** A pulled row can change what search and the 30-day "best sellers" cache return. */
@@ -171,6 +235,8 @@ const FIRST_DAY_TABLES = new Set([
   'stock_movements',
   'purchases',
   'supplier_returns',
+  'quotations',
+  'audit_log',
 ]);
 function clearReaderCaches(tables: Iterable<string>): void {
   let sold = false;
@@ -347,16 +413,20 @@ async function mergePage<T>(
     progress: T;
     rebuildOnCollision: boolean;
     snapshot?: boolean;
+    progressTable?: 'kv' | 'kv_runtime';
   },
 ): Promise<void> {
   const tbls = new Set(rows.map((row) => row.tbl));
+  const progressTable = options.progressTable ?? 'kv';
+  const scope = mergeScope(tbls, options.caches);
+  if (progressTable === 'kv_runtime') scope.push('kv_runtime');
   try {
-    await db.transaction('rw', mergeScope(tbls, options.caches), async (tx) => {
+    await db.transaction('rw', scope, async (tx) => {
       await mergeRows(tx, rows, {
         caches: options.caches,
         snapshot: options.snapshot,
       });
-      await tx.table('kv').put({
+      await tx.table(progressTable).put({
         key: options.progressKey,
         value: options.progress,
       });
@@ -405,19 +475,23 @@ async function mergePage<T>(
       });
     }
   }
-  await db.transaction('rw', ['kv'], async (tx) => {
-    const stored = (await tx.table('kv').get('pull_errors')) as
-      | { value?: typeof errors }
-      | undefined;
-    await tx.table('kv').put({
-      key: 'pull_errors',
-      value: [...(stored?.value ?? []), ...errors].slice(-50),
-    });
-    await tx.table('kv').put({
-      key: options.progressKey,
-      value: options.progress,
-    });
-  });
+  await db.transaction(
+    'rw',
+    [...new Set(['kv', progressTable])],
+    async (tx) => {
+      const stored = (await tx.table('kv').get('pull_errors')) as
+        | { value?: typeof errors }
+        | undefined;
+      await tx.table('kv').put({
+        key: 'pull_errors',
+        value: [...(stored?.value ?? []), ...errors].slice(-50),
+      });
+      await tx.table(progressTable).put({
+        key: options.progressKey,
+        value: options.progress,
+      });
+    },
+  );
   clearReaderCaches(tbls);
 }
 
@@ -469,12 +543,13 @@ async function mergeSnapshotPage(
       progress: next,
       rebuildOnCollision: false,
       snapshot: true,
+      progressTable: 'kv_runtime',
     },
   );
 }
 
 /**
- * Resumable snapshot (kv.snapshot_state). Rows go through the same merge as a pull, so pending
+ * Resumable snapshot (kv_runtime.snapshot_state). Rows go through the same merge as a pull, so pending
  * local edits survive; caches are rebuilt at the end; then the pull continues from snapshot_seq.
  */
 export async function runSnapshot(
@@ -488,7 +563,11 @@ async function runSnapshotUnlocked(
   db: BikriDb,
   onProgress?: Progress,
 ): Promise<boolean> {
-  let state = await getKv<SnapshotState | null>(db, 'snapshot_state', null);
+  let state = await getRuntimeKv<SnapshotState | null>(
+    db,
+    'snapshot_state',
+    null,
+  );
   let statusApplied = false;
   if (!state) {
     const start = await tillRequest<
@@ -506,7 +585,13 @@ async function runSnapshotUnlocked(
       after: '',
       done: 0,
     };
-    await setKv(db, 'snapshot_state', state);
+    await db.transaction('rw', [db.kv, db.kv_runtime], async (tx) => {
+      await tx.table('kv_runtime').put({
+        key: 'snapshot_state',
+        value: state,
+      });
+      await bumpDataRevision(tx);
+    });
   }
   const total = state.tables.reduce((s, t) => s + t.rows, 0);
   onProgress?.(state.done, total);
@@ -573,14 +658,20 @@ async function runSnapshotUnlocked(
     await rebuildCaches(db);
     scheduleReportCacheWarm(db);
   }
-  await db.transaction('rw', [db.kv, db.kv_runtime], async () => {
-    await setKv(db, 'pull_cursor', state.seq);
-    await setRuntimeKv(db, 'last_pull_at', Date.now());
-    await db.kv.delete('snapshot_state');
+  await db.transaction('rw', [db.kv, db.kv_runtime], async (tx) => {
+    await tx.table('kv').put({ key: 'pull_cursor', value: state.seq });
+    await tx.table('kv_runtime').put({
+      key: 'last_pull_at',
+      value: Date.now(),
+    });
+    await tx.table('kv_runtime').delete('snapshot_state');
+    await bumpDataRevision(tx);
   });
   await fixInvoiceSeq(db);
   await fixQuoteSeq(db);
-  return settleRecovery(db);
+  const settled = await settleRecovery(db);
+  notifyPullTables(null);
+  return settled;
 }
 
 async function fixSeq(
@@ -795,15 +886,22 @@ export async function replayOutboxLocally(db: BikriDb): Promise<void> {
         saleIds.add(entry.row.sale_id);
       if (isLedgerTable(entry.tbl)) {
         if (entry.tbl === 'refund_lines') {
-          // The outbox row was stripped of the till-only business_date; restore it
-          // from the refund so the recovered line stays in the reports' date indexes.
+          // The outbox row was stripped of the till-only business_date, product_id
+          // and bundle_id (Dexie V10/V23); restore them from the local refund and
+          // original sale line so recovered refunds stay in date/product indexes.
           const line = entry.row as Record<string, unknown>;
-          const refund = await db.refunds.get(String(line.refund_id));
-          await table.put(
-            (refund?.business_date === undefined
-              ? line
-              : { ...line, business_date: refund.business_date }) as never,
-          );
+          const [refund, saleLine] = await Promise.all([
+            db.refunds.get(String(line.refund_id)),
+            db.sale_lines.get(String(line.sale_line_id)),
+          ]);
+          const restored: Record<string, unknown> = { ...line };
+          if (refund?.business_date !== undefined)
+            restored.business_date = refund.business_date;
+          if (saleLine) {
+            restored.product_id = saleLine.product_id ?? null;
+            restored.bundle_id = saleLine.bundle_id ?? null;
+          }
+          await table.put(restored as never);
           continue;
         }
         await table.put(entry.row);
@@ -1055,13 +1153,19 @@ async function restoreRecoveryUnlocked(
       } & StatusPayload
     >(db, '/sync/snapshot');
     await applyStatus(db, start);
-    await setKv(db, 'snapshot_state', {
-      seq: start.snapshot_seq,
-      tables: start.tables,
-      index: 0,
-      after: '',
-      done: 0,
-    } satisfies SnapshotState);
+    await db.transaction('rw', [db.kv, db.kv_runtime], async (tx) => {
+      await tx.table('kv_runtime').put({
+        key: 'snapshot_state',
+        value: {
+          seq: start.snapshot_seq,
+          tables: start.tables,
+          index: 0,
+          after: '',
+          done: 0,
+        } satisfies SnapshotState,
+      });
+      await bumpDataRevision(tx);
+    });
   }
   try {
     await db.transaction('rw', db.tables, async (tx) => {
@@ -1070,31 +1174,28 @@ async function restoreRecoveryUnlocked(
       const storedEpoch = (await db.kv.get('restore_epoch'))?.value ?? null;
       if (storedEpoch !== startingEpoch) return;
       const recoveredRows: RecoveredOp[] = [];
-      const outbox = await db.outbox.toArray();
-      // A row that is still queued will be pushed by its original op. Re-enqueueing it
-      // here would put the same ledger id in one push twice, and the Worker rejects
-      // both transactions.
-      const queued = new Set(
-        outbox
-          .filter(
-            (entry) => entry.status === 'pending' || entry.status === 'sending',
-          )
-          .map((entry) => `${entry.tbl}:${entry.row_id}`),
-      );
+      // Stream the outbox instead of materialising every queued payload while the
+      // full-database restore-recovery lock is held.
+      const queued = new Set<string>();
+      const failedTx = new Set<string>();
+      await db.outbox.each((entry) => {
+        if (entry.status === 'pending' || entry.status === 'sending')
+          queued.add(`${entry.tbl}:${entry.row_id}`);
+        else if (entry.status === 'failed') failedTx.add(entry.tx_id);
+      });
       // A failed transaction was rejected and must not be re-sent automatically, but its
       // local rows must survive the clear below: the user still has to Retry or Discard it
-      // (Settings → Sync). Keep the whole transaction (a document plus its lines) and any
-      // pre-edit restore point, and leave it out of recovery.
-      const failedTx = new Set(
-        outbox
-          .filter((entry) => entry.status === 'failed')
-          .map((entry) => entry.tx_id),
-      );
-      const failedKeys = new Set(
-        outbox
-          .filter((entry) => failedTx.has(entry.tx_id))
-          .map((entry) => `${entry.tbl}:${entry.row_id}`),
-      );
+      // (Settings → Sync). A partially-failed transaction has pending siblings sharing the
+      // failed tx_id; keep every sibling (document plus lines), not only failed rows.
+      const failedKeys = new Set<string>();
+      if (failedTx.size > 0) {
+        const siblings = await db.outbox
+          .where('tx_id')
+          .anyOf([...failedTx])
+          .toArray();
+        for (const entry of siblings)
+          failedKeys.add(`${entry.tbl}:${entry.row_id}`);
+      }
       if (device) {
         const recovered = new Map<string, Set<string>>();
         const lineParents: Record<string, { table: string; field: string }> = {
@@ -1167,25 +1268,25 @@ async function restoreRecoveryUnlocked(
       const masterRows: RecoveredMaster[] = [];
       for (const tbl of SYNC_IMPORT_ORDER) {
         if (!MASTER_SET.has(tbl)) continue;
-        const rows = (await db
-          .table(tbl as MasterTable)
-          .toArray()) as SyncedRow[];
-        for (const row of rows) {
+        // Stream master rows instead of materialising the whole table under the
+        // restore-recovery lock; only rows touched after the restore point are kept.
+        await db.table(tbl as MasterTable).each((candidate) => {
+          const row = candidate as SyncedRow;
           const created = Number(row.created_at ?? 0);
           const updated = Number(row.updated_at ?? 0);
           const deleted = row.deleted_at ? Number(row.deleted_at) : 0;
-          if (Math.max(created, updated, deleted) < restorePointAt) continue;
+          if (Math.max(created, updated, deleted) < restorePointAt) return;
           // Staff rows are included even when an outbox entry exists so a new cashier can
           // be placed in the same transaction as the rows they created. Other rows already
           // queued keep their original transaction.
-          if (failedKeys.has(`${tbl}:${row.id}`)) continue;
-          if (tbl !== 'staff' && queued.has(`${tbl}:${row.id}`)) continue;
+          if (failedKeys.has(`${tbl}:${row.id}`)) return;
+          if (tbl !== 'staff' && queued.has(`${tbl}:${row.id}`)) return;
           masterRows.push({
             tbl: tbl as MasterTable,
             row,
             deleted: row.deleted_at != null,
           });
-        }
+        });
       }
 
       const masterByKey = new Map<string, RecoveredMaster>();
@@ -1579,9 +1680,29 @@ async function restoreRecoveryUnlocked(
         const row = (await db.table(tbl).get(id)) as SyncedRow | undefined;
         if (row) preserved.push({ tbl, row });
       }
-      const preservedShadows = (await db.pull_shadow.toArray()).filter(
-        (shadow) => failedKeys.has(`${shadow.tbl}:${shadow.id}`),
-      );
+      const preservedShadows: {
+        tbl: string;
+        id: string;
+        row: SyncedRow;
+        source?: 'local' | 'server';
+      }[] = [];
+      for (const key of failedKeys) {
+        const at = key.indexOf(':');
+        if (at < 0) continue;
+        const tbl = key.slice(0, at);
+        const id = key.slice(at + 1);
+        if (!pulled.has(tbl) || id === '') continue;
+        const shadow = await db.pull_shadow.get([tbl, id]);
+        // `pull_shadow` rows are raw op payloads; snapshots only preserve shadows
+        // that already have an id (every synced row does).
+        if (shadow && typeof (shadow.row as { id?: unknown }).id === 'string')
+          preservedShadows.push({
+            tbl: shadow.tbl,
+            id: shadow.id,
+            row: shadow.row as SyncedRow,
+            ...(shadow.source === undefined ? {} : { source: shadow.source }),
+          });
+      }
       await Promise.all([
         ...PULLED_TABLES.map((tbl) => db.table(tbl).clear()),
         db.stock_levels.clear(),
@@ -1604,7 +1725,7 @@ async function restoreRecoveryUnlocked(
   } catch (error) {
     // Keep the snapshot checkpoint while recovery is pending so the next pull resumes it.
     if (!(await getKv<boolean>(db, RECOVERY_KEY, false)))
-      await db.kv.delete('snapshot_state');
+      await db.kv_runtime.delete('snapshot_state');
     throw error;
   }
   // Resumes the snapshot state saved before the clear, even if the previous attempt failed.

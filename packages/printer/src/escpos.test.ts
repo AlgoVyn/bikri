@@ -497,13 +497,82 @@ describe('ESC/POS commands (06 §3)', () => {
       { charsPerLine: 48, dots: 576, renderer },
     );
     expect(seen).toEqual(['SALE RECEIPT']);
-    expect(indexOf(bytes, [0x1d, 0x76, 0x30, 0x00, 72, 0, 16, 0])).toBe(16);
+    // Blank bottom rows are trimmed, so the double-size fake glyph band is 7 rows.
+    expect(indexOf(bytes, [0x1d, 0x76, 0x30, 0x00, 72, 0, 7, 0])).toBe(16);
     expect(
       indexOf(
         bytes,
         [...'SALE RECEIPT'].map((c) => c.charCodeAt(0)),
       ),
     ).toBe(-1);
+  });
+
+  it('trims blank raster rows and carries them as ESC J dot feeds', () => {
+    const blank: RasterSource = {
+      width: 576,
+      height: 8,
+      data: new Uint8Array(576 * 8).fill(255),
+      format: 'gray',
+    };
+    const onlyBlank = encodeEscPos([{ t: 'text', text: 'A' }], {
+      charsPerLine: 48,
+      dots: 576,
+      renderer: { renderLine: () => blank },
+    });
+    expect(indexOf(onlyBlank, [0x1d, 0x76, 0x30, 0x00])).toBe(-1);
+    expect(indexOf(onlyBlank, [0x1b, 0x4a, 8])).toBeGreaterThan(0);
+
+    const padded: RasterSource = {
+      width: 576,
+      height: 16,
+      data: new Uint8Array(576 * 16).fill(255),
+      format: 'gray',
+    };
+    padded.data[8 * 576 + 3] = 0;
+    const trimmed = encodeEscPos([{ t: 'text', text: 'A' }], {
+      charsPerLine: 48,
+      dots: 576,
+      renderer: { renderLine: () => padded },
+    });
+    expect(indexOf(trimmed, [0x1b, 0x4a, 7])).toBeGreaterThan(0);
+    expect(indexOf(trimmed, [0x1b, 0x4a, 8])).toBeGreaterThan(0);
+    expect(
+      indexOf(trimmed, [0x1d, 0x76, 0x30, 0x00, 72, 0, 1, 0]),
+    ).toBeGreaterThan(0);
+  });
+
+  it('handles style changes, large buffers and invalid option guards', () => {
+    const styled = encodeEscPos(
+      [
+        { t: 'text', text: 'Right', size: 'double-height', align: 'right' },
+        { t: 'text', text: 'Small', size: 'small' },
+        { t: 'text', text: 'x'.repeat(5000), nowrap: true },
+      ],
+      { charsPerLine: 48, dots: 576, raster: false, rasterText: false },
+    );
+    expect(styled.length).toBeGreaterThan(5000);
+    expect(() =>
+      encodeEscPos([{ t: 'text', text: 'چ' }], {
+        charsPerLine: 48,
+        dots: 576,
+        raster: false,
+        rasterText: false,
+      }),
+    ).toThrow(/non-ASCII/);
+    expect(() =>
+      encodeEscPos([{ t: 'text', text: 'Hi' }], {
+        charsPerLine: 48,
+        dots: 576,
+        leftMarginDots: -1,
+      }),
+    ).toThrow(/leftMarginDots/);
+    expect(() =>
+      encodeEscPos([{ t: 'text', text: 'Hi' }], {
+        charsPerLine: 48,
+        dots: 576,
+        leftMarginDots: 0x10000,
+      }),
+    ).toThrow(/leftMarginDots/);
   });
 
   it('keeps ASCII lines in text mode when rasterText is off while rules stay raster', () => {

@@ -252,9 +252,14 @@ export function createStreamingZip(outPath, now = Date.now()) {
           if (entryOffset + header.length + size > 0xfffffffe)
             throw new RangeError('ZIP entry too large (ZIP32)');
           ended = true;
-          writeAt(u32(crc), entryOffset + 14);
-          writeAt(u32(size), entryOffset + 18);
-          writeAt(u32(size), entryOffset + 22);
+          // CRC + compressed size + uncompressed size are 12 contiguous bytes
+          // in the local header; patch them with one pwrite instead of three.
+          const patch = new Uint8Array(12);
+          const view = new DataView(patch.buffer);
+          view.setUint32(0, crc >>> 0, true);
+          view.setUint32(4, size >>> 0, true);
+          view.setUint32(8, size >>> 0, true);
+          writeAt(patch, entryOffset + 14);
           centrals.push(makeCentral(nameBytes, crc, size, entryOffset));
           openEntry = false;
         },

@@ -9,13 +9,13 @@ import type { DayCloseReceipt } from '@bikri/printer';
 import type { Table } from 'dexie';
 import { csvCell, rupeesCsv2 } from '../lib/csv.ts';
 import type { TableSource } from './caches.ts';
-import { queuePrintJob } from './printJobs.ts';
-import type { LedgerContext } from './products.ts';
 import {
   hasConfiguredPrinter,
   type PrinterKv,
   printerKind,
-} from './receipt.ts';
+} from './printerConfig.ts';
+import { queuePrintJob } from './printJobs.ts';
+import type { LedgerContext } from './products.ts';
 import { shopTimeZoneValue } from './shopTimeZone.ts';
 import { auditLog, writeAction, writeScope } from './write.ts';
 
@@ -200,39 +200,6 @@ function inclusiveDayCount(from: string, to: string): number {
   return Math.floor((end - start) / DAY_MS) + 1;
 }
 
-function periodDayBreakdown(
-  sales: readonly SyncedRow[],
-  payments: readonly SyncedRow[],
-  timeZone: string,
-): DayCloseDay[] {
-  const byDate = new Map<string, DayCloseDay>();
-  const dayFor = (createdAt: unknown): DayCloseDay => {
-    const date = businessDate(Number(createdAt ?? 0), timeZone);
-    let day = byDate.get(date);
-    if (!day) {
-      day = { date, bills: 0, sales: 0, cashSales: 0 };
-      byDate.set(date, day);
-    }
-    return day;
-  };
-  for (const sale of sales) {
-    if (sale.status === 'void') continue;
-    const day = dayFor(sale.created_at);
-    day.bills += 1;
-    day.sales += n(sale.total);
-  }
-  for (const payment of payments) {
-    if (
-      payment.direction !== 'in' ||
-      payment.purpose !== 'sale' ||
-      payment.method !== 'cash'
-    )
-      continue;
-    dayFor(payment.created_at).cashSales += n(payment.amount);
-  }
-  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-}
-
 /** Drawer figures for one device (07 §8, screens/15). */
 export async function dayCloseData(
   src: TableSource,
@@ -254,55 +221,151 @@ export async function dayCloseData(
   // A close recorded while the clock was ahead may be later than `now` after a
   // correction. Keep the period valid instead of hiding that close and double-counting.
   const periodEnd = Math.max(now, periodStart + 1);
-  const [payments, rawMoves, rawExpenses, periodSales] = await Promise.all([
-    sumPayments(src, deviceId, periodStart, periodEnd),
+  // Stream the open-period tables instead of materialising every row: a till that
+  // has not closed for weeks can have thousands of payments/sales in this window.
+  let cardIn = 0;
+  let cardVoidOut = 0;
+  let bankIn = 0;
+  let bankVoidOut = 0;
+  let cashSales = 0;
+  let udhaarCashIn = 0;
+  let supplierCashIn = 0;
+  let cashRefunds = 0;
+  let supplierCashOut = 0;
+  let payIns = 0;
+  let payOuts = 0;
+  let cashExpenses = 0;
+  let saleUdhaarGiven = 0;
+  let bills = 0;
+  let refundCount = 0;
+  let refundUdhaar = 0;
+  let refundCard = 0;
+  let refundBank = 0;
+  let earliestActivity: number | null = null;
+  const dayByDate = new Map<string, DayCloseDay>();
+  const dayFor = (createdAt: unknown): DayCloseDay => {
+    const date = businessDate(Number(createdAt ?? 0), timeZone);
+    let day = dayByDate.get(date);
+    if (!day) {
+      day = { date, bills: 0, sales: 0, cashSales: 0 };
+      dayByDate.set(date, day);
+    }
+    return day;
+  };
+  const markActivity = (createdAt: unknown): void => {
+    const at = n(createdAt);
+    if (at > 0 && (earliestActivity === null || at < earliestActivity))
+      earliestActivity = at;
+  };
+  const voidedSaleIds = new Set<string>();
+  await Promise.all([
+    (src.table('payments') as Table<SyncedRow>)
+      .where('[device_id+created_at]')
+      .between([deviceId, periodStart], [deviceId, periodEnd], false, true)
+      .each((p) => {
+        markActivity(p.created_at);
+        const method = String(p.method ?? '');
+        const amount = n(p.amount);
+        if (p.direction === 'in' && p.purpose === 'sale') {
+          if (method === 'cash') {
+            cashSales += amount;
+            dayFor(p.created_at).cashSales += amount;
+          } else if (method === 'card') cardIn += amount;
+          else if (method === 'bank_wallet') bankIn += amount;
+        } else if (p.direction === 'out' && p.purpose === 'void') {
+          if (method === 'card') cardVoidOut += amount;
+          else if (method === 'bank_wallet') bankVoidOut += amount;
+        }
+        if (method !== 'cash') return;
+        if (p.direction === 'in' && p.purpose === 'customer_payment')
+          udhaarCashIn += amount;
+        else if (p.direction === 'in' && p.purpose === 'supplier_refund')
+          supplierCashIn += amount;
+        else if (
+          p.direction === 'out' &&
+          (p.purpose === 'refund' || p.purpose === 'void')
+        )
+          cashRefunds += amount;
+        else if (
+          p.direction === 'out' &&
+          (p.purpose === 'supplier_payment' ||
+            p.purpose === 'purchase_paid_now')
+        )
+          supplierCashOut += amount;
+      }),
     (src.table('cash_moves') as Table<SyncedRow>)
       .where('[device_id+created_at]')
       .between([deviceId, periodStart], [deviceId, periodEnd], false, true)
-      .toArray(),
+      .each((move) => {
+        markActivity(move.created_at);
+        if (move.kind === 'pay_in') payIns += n(move.amount);
+        else if (move.kind === 'pay_out') payOuts += n(move.amount);
+      }),
     (src.table('expenses') as Table<SyncedRow>)
       .where('[device_id+created_at]')
       .between([deviceId, periodStart], [deviceId, periodEnd], false, true)
-      .toArray(),
-    loadPeriodSales(src, deviceId, periodStart, periodEnd),
+      .each((expense) => {
+        markActivity(expense.created_at);
+        if (String(expense.method ?? '') !== 'cash') return;
+        cashExpenses += n(expense.amount) * (expense.reverses_id ? -1 : 1);
+      }),
+    (src.table('sales') as Table<SyncedRow>)
+      .where('[device_id+created_at]')
+      .between([deviceId, periodStart], [deviceId, periodEnd], false, true)
+      .each((sale) => {
+        markActivity(sale.created_at);
+        saleUdhaarGiven += n(sale.udhaar_amount);
+        if (sale.status === 'void') return;
+        bills += 1;
+        const day = dayFor(sale.created_at);
+        day.bills += 1;
+        day.sales += n(sale.total);
+      }),
+    (src.table('refunds') as Table<SyncedRow>)
+      .where('[device_id+created_at]')
+      .between([deviceId, periodStart], [deviceId, periodEnd], false, true)
+      .each((refund) => {
+        markActivity(refund.created_at);
+        refundCount += 1;
+        refundUdhaar += n(refund.udhaar_part);
+        const method = String(refund.method ?? '');
+        if (method === 'card') refundCard += n(refund.amount);
+        else if (method === 'bank_wallet') refundBank += n(refund.amount);
+      }),
+    (src.table('sale_voids') as Table<SyncedRow>)
+      .where('created_at')
+      .between(periodStart, periodEnd, false, true)
+      .each((voidRow) => {
+        if (voidRow.device_id !== deviceId) return;
+        const id = String(voidRow.sale_id ?? '');
+        if (id !== '') voidedSaleIds.add(id);
+      }),
   ]);
-  const info = infoFromPeriod(
-    periodSales.sales,
-    periodSales.refunds,
-    payments,
-    periodSales.voidUdhaar,
-  );
-  const cash = payments.filter((p) => p.method === 'cash');
-  const pick = (direction: string, purposes: string[], rows = cash) =>
-    rows
-      .filter(
-        (p) =>
-          p.direction === direction && purposes.includes(String(p.purpose)),
-      )
-      .reduce((sum, p) => sum + n(p.amount), 0);
-
-  const moves = rawMoves.filter(
-    (m) => m.kind === 'pay_in' || m.kind === 'pay_out',
-  );
-  const expenses = rawExpenses.filter((e) => e.method === 'cash');
-  const cashExpenses = expenses.reduce(
-    (sum, row) => sum + n(row.amount) * (row.reverses_id ? -1 : 1),
-    0,
-  );
+  let voidUdhaar = 0;
+  if (voidedSaleIds.size > 0) {
+    const voidedSales = (await (src.table('sales') as Table<SyncedRow>).bulkGet(
+      [...voidedSaleIds],
+    )) as (SyncedRow | undefined)[];
+    for (const sale of voidedSales)
+      if (sale) voidUdhaar += n(sale.udhaar_amount);
+  }
+  const info: DayCloseInfo = {
+    cardTotal: cardIn - cardVoidOut - refundCard,
+    bankTotal: bankIn - bankVoidOut - refundBank,
+    udhaarGiven: saleUdhaarGiven - refundUdhaar - voidUdhaar,
+    bills,
+    refunds: refundCount,
+  };
   const components: DayCloseComponents = {
     opening_cash: last ? n(last.counted_cash) : (openingOverride ?? 0),
-    cash_sales: pick('in', ['sale']),
-    udhaar_cash_in: pick('in', ['customer_payment']),
-    pay_ins: moves
-      .filter((m) => m.kind === 'pay_in')
-      .reduce((sum, m) => sum + n(m.amount), 0),
-    supplier_cash_in: pick('in', ['supplier_refund']),
-    cash_refunds: pick('out', ['refund', 'void']),
+    cash_sales: cashSales,
+    udhaar_cash_in: udhaarCashIn,
+    pay_ins: payIns,
+    supplier_cash_in: supplierCashIn,
+    cash_refunds: cashRefunds,
     cash_expenses: cashExpenses,
-    supplier_cash_out: pick('out', ['supplier_payment', 'purchase_paid_now']),
-    pay_outs: moves
-      .filter((m) => m.kind === 'pay_out')
-      .reduce((sum, m) => sum + n(m.amount), 0),
+    supplier_cash_out: supplierCashOut,
+    pay_outs: payOuts,
     cardTotal: info.cardTotal,
     bankTotal: info.bankTotal,
     udhaarGiven: info.udhaarGiven,
@@ -328,22 +391,8 @@ export async function dayCloseData(
   } else {
     // A first close on a dev/test till may have no `devices.created_at`; fall back
     // to its earliest recorded activity instead of showing a span since 1970.
-    let earliestActivity: number | null = null;
-    if (periodStart <= 0) {
-      for (const rows of [
-        payments,
-        rawMoves,
-        rawExpenses,
-        periodSales.sales,
-        periodSales.refunds,
-      ]) {
-        for (const row of rows) {
-          const at = n(row.created_at);
-          if (at > 0 && (earliestActivity === null || at < earliestActivity)) {
-            earliestActivity = at;
-          }
-        }
-      }
+    if (periodStart <= 0 && earliestActivity === null) {
+      // all streams completed above; earliestActivity stays null only when empty
     }
     periodStartDate = businessDate(
       periodStart > 0 ? periodStart : (earliestActivity ?? periodEnd),
@@ -351,7 +400,9 @@ export async function dayCloseData(
     );
     dayCount = inclusiveDayCount(periodStartDate, periodEndDate);
   }
-  const days = periodDayBreakdown(periodSales.sales, payments, timeZone);
+  const days = [...dayByDate.values()].sort((a, b) =>
+    a.date.localeCompare(b.date),
+  );
   const lastCloseDate =
     last !== null
       ? typeof last.business_date === 'string' && last.business_date !== ''

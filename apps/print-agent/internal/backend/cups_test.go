@@ -219,6 +219,144 @@ func TestCupsPrintUsesValidatedDimensionsAndReleasesThePayload(t *testing.T) {
 	}
 }
 
+func TestCachedPrintersStartsBackgroundRefreshWhenExpired(t *testing.T) {
+	original := cupsRun
+	defer func() { cupsRun = original }()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	cupsRun = func(_ context.Context, _ string, args ...string) (string, error) {
+		once.Do(func() { close(started) })
+		<-release
+		switch args[0] {
+		case "-e":
+			return "NewQueue\n", nil
+		case "-d":
+			return "system default destination: NewQueue\n", nil
+		case "-v":
+			return "device for NewQueue: usb://NEW/QUEUE\n", nil
+		}
+		return "", nil
+	}
+	b := &cupsBackend{
+		printers:   []Printer{{Name: "OldQueue"}},
+		printersAt: time.Now().Add(-2 * cupsPrinterTTL),
+	}
+	list, ok := b.CachedPrinters()
+	if !ok || len(list) != 1 || list[0].Name != "OldQueue" {
+		t.Fatalf("cached list = %#v, ok = %v", list, ok)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("expired CachedPrinters did not start a refresh")
+	}
+	close(release)
+	deadline := time.Now().Add(time.Second)
+	for {
+		b.printersMu.Lock()
+		refreshing := b.refreshing
+		got := clonePrinters(b.printers)
+		b.printersMu.Unlock()
+		if !refreshing && len(got) == 1 && got[0].Name == "NewQueue" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("browser refresh did not publish new list: refreshing=%v list=%#v", refreshing, got)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestCupsPrintSingleRawJobUsesStdin(t *testing.T) {
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "lp-args")
+	stdinFile := filepath.Join(dir, "lp-stdin")
+	script := filepath.Join(dir, "lp")
+	body := "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > " + argsFile +
+		"\ncat > " + stdinFile + "\necho 'request id is Bixolon-77 (1 file(s))'\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	cupsEnvOnce = sync.Once{}
+	cupsEnvCache = nil
+	job := &Job{
+		ID:      "raw-1",
+		Printer: "Bixolon",
+		Mode:    "raw",
+		Copies:  1,
+		Data:    []byte("escpos-bytes"),
+	}
+	spoolID, err := (&cupsBackend{}).Print(context.Background(), job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spoolID != "Bixolon-77" {
+		t.Fatalf("spool id = %q", spoolID)
+	}
+	data, err := os.ReadFile(stdinFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "escpos-bytes" {
+		t.Fatalf("stdin = %q", data)
+	}
+	args, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(args), "bikri-print-") || strings.Contains(string(args), "\n--\n") {
+		t.Fatalf("single raw job still referenced a temp file: %q", args)
+	}
+	if job.Data != nil {
+		t.Fatal("payload stayed referenced after spooling")
+	}
+}
+
+func TestCupsPrintRepeatsRawCopiesInStdin(t *testing.T) {
+	dir := t.TempDir()
+	argsFile := filepath.Join(dir, "lp-args")
+	stdinFile := filepath.Join(dir, "lp-stdin")
+	script := filepath.Join(dir, "lp")
+	body := "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > " + argsFile +
+		"\ncat > " + stdinFile + "\necho 'request id is Bixolon-78 (1 file(s))'\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	cupsEnvOnce = sync.Once{}
+	cupsEnvCache = nil
+	job := &Job{
+		ID:      "raw-2",
+		Printer: "Bixolon",
+		Mode:    "raw",
+		Copies:  2,
+		Data:    []byte("escpos-bytes"),
+	}
+	spoolID, err := (&cupsBackend{}).Print(context.Background(), job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spoolID != "Bixolon-78" {
+		t.Fatalf("spool id = %q", spoolID)
+	}
+	stdin, err := os.ReadFile(stdinFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(stdin) != "escpos-bytesescpos-bytes" {
+		t.Fatalf("stdin = %q", stdin)
+	}
+	args, err := os.ReadFile(argsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(args), "-n\n1\n") {
+		t.Fatalf("raw copies were not repeated explicitly: %q", args)
+	}
+}
+
 func TestParseQueueNames(t *testing.T) {
 	got := parseQueueNames("Bixolon\n\nOffice  \n")
 	if len(got) != 2 || got[0] != "Bixolon" || got[1] != "Office" {

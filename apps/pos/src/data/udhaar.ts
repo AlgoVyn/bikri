@@ -11,8 +11,8 @@ import { isReadOnly } from '../sync/status.ts';
 import { rowsAnyOfTable } from './bulk.ts';
 import type { TableSource } from './caches.ts';
 import { isBusinessDate } from './dates.ts';
+import { waLink } from './printerConfig.ts';
 import type { LedgerContext } from './products.ts';
-import { waLink } from './receipt.ts';
 import {
   partyBalanceFor,
   partyBalancesOf,
@@ -895,14 +895,34 @@ async function keepPromises(w: Writer, customerId: string): Promise<void> {
       .toArray()
   ).filter((p) => !p.deleted_at && p.status === 'open');
   if (promises.length === 0) return;
-  const entries = await (w.table('ledger_entries') as Table<SyncedRow>)
-    .where('[party_type+party_id+created_at]')
-    .between(
-      ['customer', customerId, -Infinity],
-      ['customer', customerId, Infinity],
-    )
-    .toArray();
-  const balance = entries.reduce((sum, e) => sum + n(e.amount), 0);
+  const minCreatedAt = Math.min(...promises.map((p) => n(p.created_at)));
+  const [balanceRow, entries] = await Promise.all([
+    (
+      w.table('party_balances') as Table<{ balance?: number }, [string, string]>
+    ).get(['customer', customerId]),
+    (w.table('ledger_entries') as Table<SyncedRow>)
+      .where('[party_type+party_id+created_at]')
+      .between(
+        ['customer', customerId, minCreatedAt],
+        ['customer', customerId, Infinity],
+      )
+      .toArray(),
+  ]);
+  let balance: number;
+  if (balanceRow !== undefined) {
+    balance = Number(balanceRow.balance ?? 0);
+  } else {
+    // A rebuilt/partial cache may not have the customer row yet. Never treat that as
+    // a zero balance and mark open promises kept (28 Dec follow-up).
+    const all = await (w.table('ledger_entries') as Table<SyncedRow>)
+      .where('[party_type+party_id+created_at]')
+      .between(
+        ['customer', customerId, -Infinity],
+        ['customer', customerId, Infinity],
+      )
+      .toArray();
+    balance = all.reduce((sum, entry) => sum + n(entry.amount), 0);
+  }
   for (const promise of promises) {
     const since = entries
       .filter(
@@ -1126,11 +1146,15 @@ export async function chaseList(
   src: TableSource,
   options: { today: string; now?: number },
 ): Promise<ChaseList> {
-  const list = await customerList(src, {
-    filter: 'all',
-    sort: 'oldest',
-    today: options.today,
-  });
+  // No month-payments read: chaseList never shows `receivedThisMonth` (M5).
+  const list = filterCustomerList(
+    { rows: await loadCustomerRows(src), payments: [] },
+    {
+      filter: 'all',
+      sort: 'oldest',
+      today: options.today,
+    },
+  );
   const owing = list.rows.filter((row) => row.balance > 0);
   const now = options.now ?? Date.now();
   const groups: ChaseList['groups'] = [

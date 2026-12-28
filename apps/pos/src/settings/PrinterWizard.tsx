@@ -5,7 +5,7 @@ import { buttonPrimary, buttonQuiet } from '../components/classes.ts';
 import { useToast } from '../components/Toast.tsx';
 import { getDb } from '../data/db.ts';
 import { getKv, setKv } from '../data/kv.ts';
-import type { PrinterKv } from '../data/receipt.ts';
+import type { PrinterKv } from '../data/printerConfig.ts';
 import {
   AGENT_DOWNLOADS,
   AGENT_PROTOCOL,

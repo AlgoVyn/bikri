@@ -7,6 +7,7 @@ import {
 } from '../data/salesHistory.ts';
 import type {
   SalesExportProgress,
+  SalesWorkerCancelRequest,
   SalesWorkerRequest,
   SalesWorkerResponse,
 } from './salesWorker.ts';
@@ -36,6 +37,8 @@ export type SalesCsvExportOptions = {
   onProgress?: (progress: SalesExportProgress) => void;
   /** Test seams; production uses the shared DB worker and the main-thread fallback. */
   createWorker?: () => Worker;
+  /** Reuse the page's worker (kept alive; the CSV listener is detached on settle). */
+  worker?: Worker;
   runFallback?: (
     request: SalesCsvRequest,
     db: BikriDb,
@@ -77,21 +80,31 @@ async function fallbackExport(
   signal: AbortSignal,
 ): Promise<string> {
   throwIfAborted(signal);
+  onProgress({ done: 0, total: 0 });
   const history = await salesHistory(db, request.filter, { signal });
   throwIfAborted(signal);
   const total = history.rows.length;
   onProgress({ done: 0, total });
-  const discounts = await loadSaleLineDiscounts(
-    db,
-    history.rows.map((row) => row.sale.id),
-    undefined,
-    {
-      range: request.range,
-      dense: total >= 2000,
-      signal,
-      onProgress: (done, count) => onProgress({ done, total: count }),
-    },
-  );
+  const bundleTable = (
+    db as unknown as { bundle_items?: { count?: () => Promise<number> } }
+  ).bundle_items;
+  const hasBundles =
+    bundleTable === undefined || typeof bundleTable.count !== 'function'
+      ? true
+      : (await bundleTable.count()) > 0;
+  const discounts = hasBundles
+    ? await loadSaleLineDiscounts(
+        db,
+        history.rows.map((row) => row.sale.id),
+        undefined,
+        {
+          range: request.range,
+          dense: total >= 2000,
+          signal,
+          onProgress: (done, count) => onProgress({ done, total: count }),
+        },
+      )
+    : undefined;
   throwIfAborted(signal);
   return salesCsv(history.rows, request.timeZone ?? 'Asia/Karachi', discounts);
 }
@@ -114,6 +127,7 @@ export function exportSalesCsv(
   const promise = new Promise<string>((resolve, reject) => {
     let settled = false;
     let worker: Worker | null = null;
+    let ownsWorker = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cleanup = () => {
       if (timer !== undefined) clearTimeout(timer);
@@ -122,7 +136,7 @@ export function exportSalesCsv(
         worker.onmessage = null;
         worker.onerror = null;
         worker.onmessageerror = null;
-        worker.terminate();
+        if (ownsWorker) worker.terminate();
         worker = null;
       }
     };
@@ -141,6 +155,12 @@ export function exportSalesCsv(
     cancel = () => {
       if (settled) return;
       abort.abort();
+      if (worker !== null && !ownsWorker) {
+        worker.postMessage({
+          kind: 'sales-cancel',
+          ids: [request.id],
+        } satisfies SalesWorkerCancelRequest);
+      }
       rejectWith(abortError());
     };
     const armTimeout = () => {
@@ -164,7 +184,13 @@ export function exportSalesCsv(
     };
     let created: Worker;
     try {
-      created = (options.createWorker ?? defaultWorker)();
+      if (options.worker !== undefined) {
+        created = options.worker;
+        ownsWorker = false;
+      } else {
+        created = (options.createWorker ?? defaultWorker)();
+        ownsWorker = true;
+      }
     } catch (error) {
       if (error instanceof SalesExportUnavailableError) {
         startFallback();
@@ -185,6 +211,10 @@ export function exportSalesCsv(
       }
       if (message.error !== undefined) {
         rejectWith(new Error(message.error));
+        return;
+      }
+      if (message.csvBuffer !== undefined) {
+        resolveWith(new TextDecoder().decode(message.csvBuffer));
         return;
       }
       if (message.csv !== undefined) {

@@ -24,7 +24,7 @@ import { safeDbQuery } from '../data/safeDb.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
 import { AreaStrings } from '../i18n/areas.tsx';
 import { formatTimestamp } from '../lib/date.ts';
-import { useOnline } from '../shell/TopBarParts.tsx';
+import { useOnline } from '../shell/useOnline.ts';
 import { useCurrentStaff } from '../state/currentStaff.ts';
 import { chunkOpsByTx, MAX_BATCH_OPS } from '../sync/chunk.ts';
 import { OwnerSigninRequired, shopRequest } from '../sync/shopApi.ts';

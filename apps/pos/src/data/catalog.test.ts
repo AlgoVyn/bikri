@@ -996,6 +996,8 @@ describe('categories', () => {
     expect(err).toBeInstanceOf(CategoryInUseError);
     expect(err.count).toBe(1);
     await removeCategory(db, b.id);
+    // Catalogue revisions coalesce bursts for 250 ms (M8).
+    await new Promise((resolve) => setTimeout(resolve, 300));
     expect(
       (await listCategories(db)).map((c) => [c.name_en, c.productCount]),
     ).toEqual([['Chargers', 1]]);
@@ -1350,4 +1352,83 @@ it('attaches soldPrice to paged bill movements, including bundle components, and
       .filter((h) => h.kind === 'movement')
       .every((h) => h.soldPrice === null),
   ).toBe(true);
+});
+
+it('resolves soldPrice for an undated legacy bill alongside dated bills', async () => {
+  const db = await readyDb('cat-sold-undated');
+  const ctx = await ledgerContext(db, 'st-1');
+  const p = await saveNewProduct(
+    db,
+    { ...cable, opening_milli: 5000, barcodes: [] },
+    ctx,
+    { now: NOW - 20_000 },
+  );
+  const day = businessDate(NOW);
+  await db.sales.bulkAdd([
+    { id: 'dated', invoice_no: 'A-A-1', business_date: day, branch_id: 'br-1' },
+    {
+      id: 'undated',
+      invoice_no: 'A-A-2',
+      business_date: '',
+      branch_id: 'br-1',
+    },
+  ] as never);
+  await db.sale_lines.bulkAdd([
+    {
+      id: 'line-dated',
+      sale_id: 'dated',
+      product_id: p.id,
+      qty_milli: 1000,
+      unit_price: 120000,
+      business_date: day,
+    },
+    {
+      id: 'line-undated',
+      sale_id: 'undated',
+      product_id: p.id,
+      qty_milli: 1000,
+      unit_price: 130000,
+      business_date: '',
+    },
+  ] as never);
+  await db.stock_movements.bulkAdd([
+    {
+      id: 'move-dated',
+      product_id: p.id,
+      qty_delta_milli: -1000,
+      reason_code: 'sale',
+      ref_type: 'sale',
+      ref_id: 'dated',
+      unit_cost: null,
+      note: '',
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: day,
+      created_at: NOW - 2,
+    },
+    {
+      id: 'move-undated',
+      product_id: p.id,
+      qty_delta_milli: -1000,
+      reason_code: 'sale',
+      ref_type: 'sale',
+      ref_id: 'undated',
+      unit_cost: null,
+      note: '',
+      branch_id: 'br-1',
+      device_id: 'dev-1',
+      staff_id: 'st-1',
+      business_date: '',
+      created_at: NOW - 1,
+    },
+  ] as never);
+  const detail = await productDetail(db, p.id, NOW);
+  const sold = Object.fromEntries(
+    (detail?.history ?? [])
+      .filter((row) => row.kind === 'movement')
+      .map((row) => [row.movement.id, row.soldPrice]),
+  );
+  expect(sold['move-dated']).toBe(120000);
+  expect(sold['move-undated']).toBe(130000);
 });

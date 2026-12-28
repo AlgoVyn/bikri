@@ -682,7 +682,7 @@ export async function loadLookups(
       const params = chunk.map((_, j) => `?${j + 4}`).join(', ');
       stmts.push(
         db.prepare(
-          `SELECT id, device_id, direction, purpose, method, amount, created_at FROM payments WHERE tenant_id = ?1 AND created_at > ?2 AND created_at <= ?3 AND device_id IN (${params})`,
+          `SELECT id, device_id, direction, purpose, method, amount, created_at FROM payments WHERE tenant_id = ?1 AND created_at > ?2 AND created_at <= ?3 AND method = 'cash' AND device_id IN (${params})`,
           closeStart,
           closeEnd,
           ...chunk,
@@ -700,7 +700,7 @@ export async function loadLookups(
       collectors.push(collectCloseCashMoves);
       stmts.push(
         db.prepare(
-          `SELECT id, device_id, amount, method, reverses_id, created_at FROM expenses WHERE tenant_id = ?1 AND created_at > ?2 AND created_at <= ?3 AND device_id IN (${params})`,
+          `SELECT id, device_id, amount, method, reverses_id, created_at FROM expenses WHERE tenant_id = ?1 AND created_at > ?2 AND created_at <= ?3 AND method = 'cash' AND device_id IN (${params})`,
           closeStart,
           closeEnd,
           ...chunk,
@@ -1123,12 +1123,14 @@ export function applyCloseChanges(look: Lookups, ops: PushOp[]): void {
       });
       look.pushedCloses.set(deviceId, list);
     } else if (op.tbl === 'payments') {
+      const method = String(op.row.method);
+      if (method !== 'cash') continue;
       look.closePayments.set(id, {
         id,
         device_id: deviceId,
         direction: String(op.row.direction),
         purpose: String(op.row.purpose),
-        method: String(op.row.method),
+        method,
         amount: Number(op.row.amount),
         created_at: at,
       });
@@ -1141,11 +1143,13 @@ export function applyCloseChanges(look: Lookups, ops: PushOp[]): void {
         created_at: at,
       });
     } else if (op.tbl === 'expenses') {
+      const method = String(op.row.method);
+      if (method !== 'cash') continue;
       look.closeExpenses.set(id, {
         id,
         device_id: deviceId,
         amount: Number(op.row.amount),
-        method: String(op.row.method),
+        method,
         reverses_id:
           typeof op.row.reverses_id === 'string' ? op.row.reverses_id : null,
         created_at: at,

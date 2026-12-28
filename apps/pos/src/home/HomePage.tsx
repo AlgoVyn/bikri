@@ -34,7 +34,7 @@ import {
   recentBills,
 } from '../data/home.ts';
 import { defaultBranch, deviceInfo } from '../data/localTenant.ts';
-import { hasConfiguredPrinter } from '../data/receipt.ts';
+import { hasConfiguredPrinter, type PrinterKv } from '../data/printerConfig.ts';
 import { expectedCash, summary } from '../data/reports.ts';
 import { useBusinessDates } from '../data/useBusinessDates.ts';
 import { useShopTimeZone } from '../data/useShopTimeZone.ts';
@@ -47,6 +47,7 @@ import { useCurrentStaff } from '../state/currentStaff.ts';
 import { useReadOnly } from '../state/readOnly.ts';
 import { billVisible } from '../state/reportScope.ts';
 import { useSession } from '../state/session.ts';
+import { onPullTables } from '../sync/pullEvents.ts';
 
 type HomeData = {
   branchName: string;
@@ -103,6 +104,8 @@ const ATTENTION_TABLES = new Set([
   'sales',
   'day_closes',
   'devices',
+  'kv',
+  'outbox',
 ]);
 
 /** Kinds recomputed by a changed store, so a partial refresh keeps the other rows. */
@@ -118,6 +121,8 @@ const ATTENTION_KINDS: Record<string, AttentionItem['kind'][]> = {
   sales: ['day_not_closed', 'post_close_sales'],
   day_closes: ['day_not_closed', 'post_close_sales'],
   devices: ['day_not_closed', 'post_close_sales'],
+  kv: ['sync_stale', 'sync_pending_old', 'clock_wrong'],
+  outbox: ['sync_stale', 'sync_pending_old', 'clock_wrong'],
 };
 
 const ATTENTION_ORDER: AttentionItem['kind'][] = [
@@ -231,9 +236,7 @@ export function HomePage() {
   }, []);
   const printerConfigured = useLiveQuery(async () => {
     const row = await getDb().kv.get('printer');
-    return hasConfiguredPrinter(
-      (row?.value ?? null) as import('../data/receipt.ts').PrinterKv | null,
-    );
+    return hasConfiguredPrinter((row?.value ?? null) as PrinterKv | null);
   }, []);
 
   const data = useLiveQuery(async (): Promise<HomeData> => {
@@ -316,16 +319,6 @@ export function HomePage() {
   // the whole catalogue; refreshing it separately still updates after a local write or a
   // pull, and the minute interval covers printer state and a long-idle till.
   const [attention, setAttention] = useState<AttentionItem[]>([]);
-  const lastPull = useLiveQuery(
-    () =>
-      getDb()
-        .kv_runtime.get('last_pull_at')
-        .then((row) => Number(row?.value ?? 0)),
-    [],
-  );
-  // `lastPull` is a trigger, not a value the effect reads: after a pull the attention
-  // rows (conflicts, stock, print failures) can change without a local write.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: retrigger after each pull
   useEffect(() => {
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -368,6 +361,19 @@ export function HomePage() {
     const stop = onLocalWrite((_count, tables) => {
       if (tables.some((table) => ATTENTION_TABLES.has(table))) queue(tables);
     });
+    // Pulls notify the exact changed tables from sync/pullEvents (snapshot/recovery
+    // passes null for a full refresh), so this setup effect no longer tears down on
+    // every non-empty pull.
+    const stopPull = onPullTables((tables) => {
+      if (tables === null) {
+        void load();
+        return;
+      }
+      const changed = [...tables].filter((table) =>
+        ATTENTION_TABLES.has(table),
+      );
+      if (changed.length > 0) queue(changed);
+    });
     const every = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       void load();
@@ -379,11 +385,12 @@ export function HomePage() {
     return () => {
       alive = false;
       stop();
+      stopPull();
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(every);
       if (timer) clearTimeout(timer);
     };
-  }, [today, yesterday, role, lastPull, timeZone]);
+  }, [today, yesterday, role, timeZone]);
 
   const dateText = formatTimestamp(now, i18n.language, timeZone, 'weekdayLong');
   const timeText = (at: number) =>

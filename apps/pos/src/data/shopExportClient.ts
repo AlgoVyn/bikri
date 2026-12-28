@@ -32,7 +32,7 @@ export function exportShopInWorker(
   }
   const id = nextId;
   nextId += 1;
-  const worker = new Worker(new URL('./shopExportWorker.ts', import.meta.url), {
+  const worker = new Worker(new URL('../dbWorker.ts', import.meta.url), {
     type: 'module',
   });
   let settled = false;
@@ -74,6 +74,7 @@ export function exportShopInWorker(
     worker.onmessageerror = () =>
       fail(new Error('export worker message failed'));
     const request: ShopExportWorkerRequest = {
+      kind: 'shop-export',
       id,
       tenantId,
       ...(options.now === undefined ? {} : { now: options.now }),

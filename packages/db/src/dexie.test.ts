@@ -14,6 +14,7 @@ import {
   DEXIE_SCHEMA_V19,
   DEXIE_SCHEMA_V20,
   DEXIE_SCHEMA_V22,
+  DEXIE_SCHEMA_V23,
   DEXIE_SCHEMA_VERSION,
   deleteTenantDb,
   LOCAL_ONLY_TABLES,
@@ -46,7 +47,7 @@ describe('Dexie schema (02 §3)', () => {
   });
 
   it('has every synced table plus devices, sync_conflicts and the local-only tables', () => {
-    const tables = Object.keys(DEXIE_SCHEMA_V22).sort();
+    const tables = Object.keys(DEXIE_SCHEMA_V23).sort();
     expect(tables).toEqual(
       [
         ...MASTER_TABLES,
@@ -58,12 +59,12 @@ describe('Dexie schema (02 §3)', () => {
     );
   });
 
-  it('matches the DEXIE_SCHEMA_V22 block in docs/02-data-model.md', () => {
+  it('matches the DEXIE_SCHEMA_V23 block in docs/02-data-model.md', () => {
     const doc = readFileSync(
       new URL('../../../docs/02-data-model.md', import.meta.url),
       'utf8',
     );
-    const match = /export const DEXIE_SCHEMA_V22 = \{([\s\S]*?)\n\};/u.exec(
+    const match = /export const DEXIE_SCHEMA_V23 = \{([\s\S]*?)\n\};/u.exec(
       doc,
     );
     expect(match).not.toBeNull();
@@ -73,7 +74,7 @@ describe('Dexie schema (02 §3)', () => {
       if (row?.[1] !== undefined && row[2] !== undefined)
         documented[row[1]] = row[2];
     }
-    expect(documented).toEqual(DEXIE_SCHEMA_V22);
+    expect(documented).toEqual(DEXIE_SCHEMA_V23);
   });
 
   it('moves sync runtime keys out of kv on the V20 upgrade', async () => {
@@ -102,6 +103,39 @@ describe('Dexie schema (02 §3)', () => {
     expect(await db.kv.get('device_token')).toEqual({
       key: 'device_token',
       value: 'keep',
+    });
+  });
+
+  it('V22→V23 migrates snapshot_state and backfills refund line product/bundle ids', async () => {
+    const old = new Dexie(tenantDbName('upgrade-v23'));
+    old.version(22).stores(DEXIE_SCHEMA_V22);
+    await old.open();
+    await old.table('kv').put({
+      key: 'snapshot_state',
+      value: { seq: 12, tables: [], index: 0, after: '', done: 0 },
+    });
+    await old.table('sale_lines').put({
+      id: 'sl1',
+      product_id: 'p1',
+      bundle_id: 'b1',
+    });
+    await old.table('refund_lines').add({
+      id: 'rl1',
+      refund_id: 'r1',
+      sale_line_id: 'sl1',
+    });
+    old.close();
+
+    const db = open('upgrade-v23');
+    await db.open();
+    expect(await db.kv.get('snapshot_state')).toBeUndefined();
+    expect(await db.kv_runtime.get('snapshot_state')).toEqual({
+      key: 'snapshot_state',
+      value: { seq: 12, tables: [], index: 0, after: '', done: 0 },
+    });
+    expect(await db.refund_lines.get('rl1')).toMatchObject({
+      product_id: 'p1',
+      bundle_id: 'b1',
     });
   });
 

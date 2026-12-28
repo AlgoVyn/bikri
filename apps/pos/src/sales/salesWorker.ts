@@ -41,6 +41,12 @@ export type SalesWorkerRequest = {
 
 export type SalesExportProgress = { done: number; total: number };
 
+/** Cooperative cancellation for a CSV export sharing the page's worker. */
+export type SalesWorkerCancelRequest = {
+  kind: 'sales-cancel';
+  ids: readonly number[];
+};
+
 export type SalesWorkerResponse = {
   id: number;
   summary?: SalesSummary;
@@ -48,7 +54,11 @@ export type SalesWorkerResponse = {
   pageCount?: number;
   rowCount?: number;
   csv?: string;
+  /** Worker transfers the encoded CSV buffer to avoid structured-cloning a large string. */
+  csvBuffer?: ArrayBuffer;
   progress?: SalesExportProgress;
+  /** The export was cancelled at a chunk boundary. */
+  cancelled?: boolean;
   error?: string;
 };
 
@@ -80,8 +90,12 @@ let lineTextExpiry: ReturnType<typeof setTimeout> | null = null;
 
 function lineTextWithinBounds(text: ReadonlyMap<string, string>): boolean {
   if (text.size > LINE_TEXT_MAX_ENTRIES) return false;
+  // Interned line strings are shared across bills; count each unique string once.
+  const seen = new Set<string>();
   let chars = 0;
   for (const value of text.values()) {
+    if (seen.has(value)) continue;
+    seen.add(value);
     chars += value.length;
     if (chars > LINE_TEXT_MAX_CHARS) return false;
   }
@@ -180,14 +194,27 @@ function subsetText(
   return out;
 }
 
+function abortError(): DOMException {
+  return new DOMException('sales export cancelled', 'AbortError');
+}
+
+function throwIfCancelled(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw abortError();
+}
+
 async function compute(
   request: SalesWorkerRequest,
   yieldTo?: () => Promise<void>,
   onProgress?: (progress: SalesExportProgress) => void,
+  signal?: AbortSignal,
 ): Promise<SalesWorkerResponse> {
   const { id, tenantId, range, filter, page, pageSize, version } = request;
   let db: ReturnType<typeof dbFor> | null = null;
+  const reportProgress = onProgress
+    ? (done: number, total: number) => onProgress({ done, total })
+    : undefined;
   try {
+    throwIfCancelled(signal);
     db = dbFor(tenantId);
     const key = `${range.from}\u0000${range.to}`;
     if (
@@ -200,9 +227,13 @@ async function compute(
         tenantId,
         key,
         version,
-        data: await loadSalesHistory(db, range),
+        data: await loadSalesHistory(db, range, {
+          signal,
+          onProgress: reportProgress,
+        }),
       };
     }
+    throwIfCancelled(signal);
     const query = normalizedQuery(filter);
     if (
       query !== '' &&
@@ -246,7 +277,10 @@ async function compute(
           loadedCandidatesOnly = true;
           lineText = loadedText;
         } else if (candidateIds.size > 0) {
-          loadedText = await loadSalesLineText(db, range);
+          loadedText = await loadSalesLineText(db, range, {
+            signal,
+            onProgress: reportProgress,
+          });
           lineText = loadedText;
         }
         history = filterSalesHistory(cache.data, filter, lineText, onlyIds);
@@ -254,11 +288,15 @@ async function compute(
         if (hadFullText) {
           lineText = cache.lineText;
         } else {
-          loadedText = await loadSalesLineText(db, range);
+          loadedText = await loadSalesLineText(db, range, {
+            signal,
+            onProgress: reportProgress,
+          });
           lineText = loadedText;
         }
         history = filterSalesHistory(cache.data, filter, lineText);
       }
+      throwIfCancelled(signal);
       const matchedIds = new Set(
         history.rows.map((row) => String(row.sale.id)),
       );
@@ -302,25 +340,46 @@ async function compute(
       const total = history.rows.length;
       onProgress?.({ done: 0, total });
       const dense = total >= 2000 && total * 2 >= cache.data.rows.length;
-      const lineDiscounts = await loadSaleLineDiscounts(
-        db,
-        history.rows.map((row) => row.sale.id),
-        yieldTo,
-        {
-          range,
-          dense,
-          onProgress: (done, count) => onProgress?.({ done, total: count }),
-        },
-      );
+      const bundleTable = (
+        db as unknown as { bundle_items?: { count?: () => Promise<number> } }
+      ).bundle_items;
+      const hasBundles =
+        bundleTable === undefined || typeof bundleTable.count !== 'function'
+          ? true
+          : (await bundleTable.count()) > 0;
+      const lineDiscounts = hasBundles
+        ? await loadSaleLineDiscounts(
+            db,
+            history.rows.map((row) => row.sale.id),
+            yieldTo,
+            {
+              range,
+              dense,
+              signal,
+              onProgress: (done, count) => onProgress?.({ done, total: count }),
+            },
+          )
+        : undefined;
+      throwIfCancelled(signal);
+      if (!hasBundles) onProgress?.({ done: total, total });
       await yieldTo?.();
-      return {
-        id,
-        csv: salesCsv(
-          history.rows,
-          request.timeZone ?? 'Asia/Karachi',
-          lineDiscounts,
-        ),
-      };
+      throwIfCancelled(signal);
+      const csv = salesCsv(
+        history.rows,
+        request.timeZone ?? 'Asia/Karachi',
+        lineDiscounts,
+      );
+      throwIfCancelled(signal);
+      const encoded = new TextEncoder().encode(csv);
+      const csvBuffer =
+        encoded.byteOffset === 0 &&
+        encoded.byteLength === encoded.buffer.byteLength
+          ? (encoded.buffer as ArrayBuffer)
+          : (encoded.buffer.slice(
+              encoded.byteOffset,
+              encoded.byteOffset + encoded.byteLength,
+            ) as ArrayBuffer);
+      return { id, csvBuffer };
     }
     const pages = pageOf(history.days, pageSize);
     return {
@@ -331,6 +390,7 @@ async function compute(
       rowCount: history.rows.length,
     };
   } catch (error) {
+    if (signal?.aborted) return { id, cancelled: true };
     // A failed read can leave the worker's connection/caches unusable; the next request
     // should open a fresh handle instead of reusing a poisoned one.
     if (db !== null) dropDb(db);
@@ -344,7 +404,9 @@ async function compute(
 
 let running = false;
 let pending: SalesWorkerRequest | null = null;
-let postResponse: ((response: SalesWorkerResponse) => void) | null = null;
+let postResponse:
+  | ((response: SalesWorkerResponse, transfer?: Transferable[]) => void)
+  | null = null;
 /**
  * A CSV is never superseded: it has no cheaper "latest result" to fall back to, and
  * replacing it made the page fall back to a main-thread full-history read. Keep every
@@ -353,6 +415,18 @@ let postResponse: ((response: SalesWorkerResponse) => void) | null = null;
 const pendingCsv: SalesWorkerRequest[] = [];
 /** Page requests replaced before they ran; they receive the next page result. */
 const superseded = new Set<number>();
+let runningCsv: { id: number; controller: AbortController } | null = null;
+
+/** Aborts an active shared-worker CSV and drops queued exports of the same ids. */
+export function cancelSales(ids: readonly number[]): void {
+  const set = new Set(ids);
+  if (runningCsv !== null && set.has(runningCsv.id))
+    runningCsv.controller.abort();
+  for (let at = pendingCsv.length - 1; at >= 0; at -= 1) {
+    const queued = pendingCsv[at];
+    if (queued !== undefined && set.has(queued.id)) pendingCsv.splice(at, 1);
+  }
+}
 
 async function settlePendingPage(): Promise<void> {
   if (pending === null) return;
@@ -377,14 +451,28 @@ async function pump(): Promise<void> {
       if (request === null) break;
       if (request === pending) pending = null;
       const isCsv = request.csv === true;
-      const response = await compute(
-        request,
-        isCsv ? settlePendingPage : undefined,
-        isCsv
-          ? (progress) => postResponse?.({ id: request.id, progress })
-          : undefined,
+      const controller = isCsv ? new AbortController() : null;
+      if (isCsv && controller !== null) {
+        runningCsv = { id: request.id, controller };
+        postResponse?.({ id: request.id, progress: { done: 0, total: 0 } });
+      }
+      let response: SalesWorkerResponse;
+      try {
+        response = await compute(
+          request,
+          isCsv ? settlePendingPage : undefined,
+          isCsv
+            ? (progress) => postResponse?.({ id: request.id, progress })
+            : undefined,
+          controller?.signal,
+        );
+      } finally {
+        if (isCsv && runningCsv?.controller === controller) runningCsv = null;
+      }
+      postResponse?.(
+        response,
+        response.csvBuffer === undefined ? undefined : [response.csvBuffer],
       );
-      postResponse?.(response);
       // A page that posted while this request ran must settle even when its own
       // request was replaced. The next page result is the current one; never settle
       // those listeners with a CSV response (it has no summary/days).
@@ -401,7 +489,7 @@ async function pump(): Promise<void> {
 /** Adds one sales-history request to the serialized queue. */
 export function enqueueSales(
   request: SalesWorkerRequest,
-  post: (response: SalesWorkerResponse) => void,
+  post: (response: SalesWorkerResponse, transfer?: Transferable[]) => void,
 ): void {
   postResponse = post;
   // `compute` reads and writes the module-level cache across awaits. Serialize requests
