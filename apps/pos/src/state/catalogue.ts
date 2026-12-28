@@ -179,6 +179,8 @@ export function stockKeys(parts: ObservabilitySet): {
 }
 
 let crossTabHooked = false;
+/** Flushes coalesced storagemutated work; local writeAction calls it right after the commit. */
+let flushCataloguePending: (() => void) | null = null;
 
 /**
  * Dexie broadcasts mutations from other tabs through `storagemutated`. The table
@@ -248,6 +250,7 @@ function installCrossTabRevisions(): void {
     }
     bumpStock(false);
   };
+  flushCataloguePending = flush;
   const endBurst = () => {
     burstTimer = null;
     if (hasPending()) flush();
@@ -831,7 +834,12 @@ const WARM_TABLES = new Set([
 // snapshot because they can replay arbitrary rows. The catalogue revision is
 // invalidated by `storagemutated` above; bumping it here as well would reload twice.
 onLocalWrite((_count, tables) => {
-  if (tables.some((table) => WARM_TABLES.has(table))) invalidateWarmCatalogue();
+  const touchesCatalogue = tables.some((table) => WARM_TABLES.has(table));
+  if (touchesCatalogue) invalidateWarmCatalogue();
+  // Same-tab repository writes must stay immediately visible; the 250 ms
+  // coalescing window is for the cross-tab broadcast storm (M8), not a stale UI.
+  if (touchesCatalogue || tables.includes('stock_levels'))
+    flushCataloguePending?.();
 });
 
 export function useSold30(): Map<string, number> | undefined {

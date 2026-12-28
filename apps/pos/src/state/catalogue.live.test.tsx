@@ -4,6 +4,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getDb } from '../data/db.ts';
 import { dropTestDbs } from '../data/testDb.ts';
+import { writeAction, writeScope } from '../data/write.ts';
 import {
   buildCatalogueIndex,
   clearWarmCatalogue,
@@ -94,6 +95,33 @@ describe('live catalogue hooks', () => {
     const started = Date.now();
     await db.products.put(row('p2', 'Cover'));
     await waitFor(() => expect(result.current?.products).toHaveLength(2), {
+      timeout: 150,
+    });
+    expect(Date.now() - started).toBeLessThan(220);
+  });
+
+  it('applies a local writeAction inside an active coalescing window immediately', async () => {
+    clearWarmCatalogue();
+    const db = getDb();
+    await db.products.put(row('p1', 'Phone'));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const { result } = renderHook(() => useCatalogueMaster());
+    await waitFor(() => expect(result.current?.products).toHaveLength(1));
+
+    // A direct write opens the 250 ms coalescing window; the next repository write
+    // must still reach the UI immediately instead of waiting for the timer.
+    await db.products.put(row('p2', 'Cover'));
+    await waitFor(() => expect(result.current?.products).toHaveLength(2));
+    const started = Date.now();
+    await writeAction(
+      db,
+      async (w) => {
+        await w.table('products').put(row('p3', 'Glass'));
+        w.markMutated();
+      },
+      { tables: writeScope('products') },
+    );
+    await waitFor(() => expect(result.current?.products).toHaveLength(3), {
       timeout: 150,
     });
     expect(Date.now() - started).toBeLessThan(220);
