@@ -59,7 +59,7 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
     await expect(line).toContainText('Refunded: 1');
     await expect(line).toContainText('On Bill: 1');
 
-    await clickRecordBack(page, 'Back To Sales');
+    await clickRecordBack(page, 'Back to Sales');
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       clickPageAction(page, 'Export CSV'),
@@ -248,7 +248,7 @@ test.describe('Sales history and refunds (T-040, T-041)', () => {
       1,
     );
 
-    await clickRecordBack(page, 'Back To Sales');
+    await clickRecordBack(page, 'Back to Sales');
     const [sale] = await idbAll<{ id: string }>(page, 'sales');
     expect(sale).toBeDefined();
     await idbPut(page, 'print_jobs', {
@@ -300,7 +300,7 @@ test.describe('Void and reissue (T-042)', () => {
     await reissue.getByRole('button', { name: 'Wrong Price' }).click();
     await reissue.getByRole('button', { name: 'Open Sell' }).click();
     await expect(page.getByTestId('reissue-banner')).toContainText(
-      `Reissue Of ${original ?? ''}`,
+      `Reissue of ${original ?? ''}`,
     );
     await expect(page.getByTestId('cart-line')).toContainText('Earbuds');
     await page.keyboard.press('F8');
@@ -318,7 +318,7 @@ test.describe('Void and reissue (T-042)', () => {
     await expect(page.getByRole('link', { name: /A-A-1/ })).toBeVisible();
     await page.getByRole('link', { name: /A-A-1/ }).click();
     await expect(page.getByTestId('bill-status')).toHaveText('Cancelled');
-    await expect(page.getByText('Replaced By A-A-2')).toBeVisible();
+    await expect(page.getByText('Replaced by A-A-2')).toBeVisible();
     await expect(
       page.getByTestId('sales-detail').getByRole('link', { name: 'A-A-2' }),
     ).toBeVisible();

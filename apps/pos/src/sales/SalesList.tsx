@@ -661,7 +661,7 @@ function SalesListContent({
         showPrimaryInline && canBackdate ? (
           <button
             type="button"
-            className={`${buttonPrimary} whitespace-nowrap px-3 md:px-4`}
+            className={`${detailOpen ? buttonQuiet : buttonPrimary} whitespace-nowrap px-3 md:px-4`}
             data-testid="record-past-sale"
             onClick={() => setBackdateOpen(true)}
           >

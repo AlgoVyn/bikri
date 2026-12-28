@@ -553,7 +553,7 @@ test.describe('Print service agent (docs/14)', () => {
       'BIXOLON SRP-350III',
     );
     await expect(
-      page.getByRole('radio', { name: /^POS \(Drawer And Cut\)/ }),
+      page.getByRole('radio', { name: /^POS \(Drawer and Cut\)/ }),
     ).toBeChecked();
     await page.getByRole('button', { name: 'Next' }).click();
     await page.getByRole('button', { name: 'Test Print' }).click();

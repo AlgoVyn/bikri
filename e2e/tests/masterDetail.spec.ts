@@ -36,11 +36,11 @@ test.describe('desktop master–detail', () => {
     await page.evaluate(async () => {
       await window.__bikriTest?.seedTodaySales();
     });
-    await expect(page.getByText('Select A Bill')).toHaveCount(0);
+    await expect(page.getByText('Select a Bill')).toHaveCount(0);
     await page.getByRole('link', { name: /A-A-1/ }).click();
     await expect(page.getByTestId('sales-detail')).toBeVisible();
     await expect(page.getByTestId('sales-master')).toBeVisible();
-    await expect(page.getByText('Select A Bill')).toHaveCount(0);
+    await expect(page.getByText('Select a Bill')).toHaveCount(0);
     await expect(page.getByTestId('sales-detail').locator('thead')).toHaveCSS(
       'position',
       'sticky',
@@ -73,11 +73,11 @@ test.describe('desktop master–detail', () => {
         { name: 'Samsung Galaxy A15 128GB', price: 5899900, stock: 12 },
       ]);
     });
-    await expect(page.getByText('Select A Product')).toHaveCount(0);
+    await expect(page.getByText('Select a Product')).toHaveCount(0);
     await page.getByRole('link', { name: /Samsung Galaxy A15/ }).click();
     await expect(page.getByTestId('products-detail')).toBeVisible();
     await expect(page.getByTestId('products-master')).toBeVisible();
-    await expect(page.getByText('Select A Product')).toHaveCount(0);
+    await expect(page.getByText('Select a Product')).toHaveCount(0);
     await expectNoHorizontalScroll(page);
   });
 
@@ -146,7 +146,7 @@ test.describe('desktop master–detail', () => {
     ).toBeVisible();
   });
 
-  test('products: the detail has a Back To Products link on desktop', async ({
+  test('products: the detail has a Back to Products link on desktop', async ({
     page,
   }) => {
     await openReadyShop(page, '/bikri/products');
@@ -158,7 +158,7 @@ test.describe('desktop master–detail', () => {
     await page.getByRole('link', { name: /Back button product/ }).click();
     const detail = page.getByTestId('products-detail');
     await expect(detail).toBeVisible();
-    await detail.getByRole('link', { name: 'Back To Products' }).click();
+    await detail.getByRole('link', { name: 'Back to Products' }).click();
     await expect(page).toHaveURL(/\/bikri\/products$/u);
     await expect(page.getByTestId('products-master')).toBeVisible();
     await expect(page.getByTestId('products-detail')).toHaveCount(0);
@@ -237,7 +237,7 @@ test.describe('desktop master–detail', () => {
         balance: 125000,
       });
     });
-    await expect(page.getByText('Select A Customer')).toHaveCount(0);
+    await expect(page.getByText('Select a Customer')).toHaveCount(0);
     await page.getByRole('link', { name: /Bilal Ahmed/ }).click();
     await expect(page.getByTestId('udhaar-detail')).toBeVisible();
     await expect(page.getByTestId('udhaar-master')).toBeVisible();
@@ -363,7 +363,7 @@ test.describe('desktop master–detail', () => {
         phone: '03211234567',
       });
     });
-    await expect(page.getByText('Select A Supplier')).toHaveCount(0);
+    await expect(page.getByText('Select a Supplier')).toHaveCount(0);
     await page.getByRole('link', { name: /Karachi Traders/ }).click();
     const detail = page.getByTestId('suppliers-detail');
     await expect(detail).toBeVisible();
@@ -401,7 +401,7 @@ test('phone sales: one pane at a time', async ({ page }, testInfo) => {
   await page.evaluate(async () => {
     await window.__bikriTest?.seedTodaySales();
   });
-  await expect(page.getByText('Select A Bill')).toBeHidden();
+  await expect(page.getByText('Select a Bill')).toBeHidden();
   await page.getByRole('link', { name: /A-A-1/ }).click();
   await expect(page.getByTestId('sales-detail')).toBeVisible();
   await expect(page.getByTestId('sales-master')).toBeHidden();
@@ -417,9 +417,9 @@ test('1024: the list and detail become one pane each', async ({
   await page.evaluate(async () => {
     await window.__bikriTest?.seedTodaySales();
   });
-  await expect(page.getByText('Select A Bill')).toBeHidden();
+  await expect(page.getByText('Select a Bill')).toBeHidden();
   await page.getByRole('link', { name: /A-A-1/ }).click();
   await expect(page.getByTestId('sales-detail')).toBeVisible();
   await expect(page.getByTestId('sales-master')).toBeHidden();
-  await expect(page.getByRole('link', { name: 'Back To Sales' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to Sales' })).toBeVisible();
 });

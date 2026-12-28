@@ -12,6 +12,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import {
   buttonPrimary,
   buttonQuiet,
+  buttonQuietSoft,
   pageClass,
 } from '../components/classes.ts';
 import { ClockIcon } from '../components/icons.tsx';
@@ -610,21 +611,21 @@ export function DayClosePage() {
                   }
                 >
                   <div className="grid grid-cols-[3.5rem_5rem_6rem] gap-2 text-small text-text-muted">
-                    <span>
+                    <span className="text-end">
                       {t(
                         index === 0
                           ? 'office.dayclose.column_note'
                           : 'office.dayclose.column_coin',
                       )}
                     </span>
-                    <span className="text-center">
+                    <span className="pe-2 text-end">
                       {t('office.dayclose.column_count')}
                     </span>
                     <span className="text-end">
                       {t('office.dayclose.column_amount')}
                     </span>
                   </div>
-                  <ul className="mt-2 flex flex-col gap-2">
+                  <ul className="mt-2 flex flex-col gap-1">
                     {values.map((value) => (
                       <li key={value}>
                         <label className="grid grid-cols-[3.5rem_5rem_6rem] items-center gap-2 text-small">
@@ -704,7 +705,7 @@ export function DayClosePage() {
           {t('office.dayclose.next')}
         </button>
       ) : (
-        <section className="flex flex-col gap-1 rounded-card border border-divider bg-surface p-3 text-small">
+        <section className="mt-2 flex flex-col gap-1 rounded-card border border-divider bg-surface p-3 pb-4 text-small">
           <h2 className="text-title font-semibold">
             {t('office.dayclose.check')}
           </h2>
@@ -848,7 +849,7 @@ export function DayClosePage() {
             {!hasCount && mode === 'notes' ? (
               <button
                 type="button"
-                className={buttonQuiet}
+                className={buttonQuietSoft}
                 onClick={() => setEmptyConfirmed(true)}
               >
                 {t('office.dayclose.confirm_empty')}

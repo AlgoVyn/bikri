@@ -98,7 +98,7 @@ test.describe('Day Close (T-047)', () => {
     );
     await page.goto('/bikri/day-close');
     await expect(
-      page.getByText('Expected In Drawer', { exact: true }),
+      page.getByText('Expected in Drawer', { exact: true }),
     ).toBeVisible();
     await counted(page, '750');
     await expect(page.getByTestId('day-close-difference')).toContainText(
@@ -155,12 +155,12 @@ test.describe('Day Close (T-047)', () => {
     await page.evaluate(() => window.__bikriTest?.unlockAs('cashier'));
     await expect(page.getByRole('button', { name: 'Next' })).toBeVisible();
     await expect(
-      page.getByText('Expected In Drawer', { exact: true }),
+      page.getByText('Expected in Drawer', { exact: true }),
     ).toHaveCount(0);
     await counted(page, '750');
     await page.getByRole('button', { name: 'Next' }).click();
     await expect(
-      page.getByText('Expected In Drawer', { exact: true }),
+      page.getByText('Expected in Drawer', { exact: true }),
     ).toBeVisible();
   });
 

@@ -224,7 +224,7 @@ test.describe('A4 printing (D-330)', () => {
     });
     expect(supplierId).toBeTruthy();
     await page.goto(`/bikri/suppliers/${supplierId}/return/new`);
-    await page.getByLabel('Add A Product').fill('Earbuds');
+    await page.getByLabel('Add a Product').fill('Earbuds');
     await page
       .getByRole('button', { name: /Earbuds/ })
       .last()

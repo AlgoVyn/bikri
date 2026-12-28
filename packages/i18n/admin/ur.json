@@ -118,7 +118,7 @@
     "pin_reset": "PIN بدلیں",
     "pin_weak": "یہ PIN بہت آسان ہے۔",
     "poll": "ہم آہنگی کا وقفہ (سیکنڈ)",
-    "poll_ms": "ہر {{seconds}} سیکنڈ",
+    "poll_ms": "{{seconds}} سیکنڈ",
     "reactivate": "دوبارہ فعال",
     "reactivate_to": "اس حالت میں",
     "reads_today": "آج پڑھی قطاریں",

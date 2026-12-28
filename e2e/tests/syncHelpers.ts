@@ -49,7 +49,7 @@ export async function lastCode(
 export async function enrol(page: Page, code: string, name?: string) {
   await page.goto(`/bikri/enrol?code=${code}`);
   await expect(
-    page.getByRole('heading', { name: 'Connect This Device To Your Shop' }),
+    page.getByRole('heading', { name: 'Connect This Device to Your Shop' }),
   ).toBeVisible();
   // ?code= pre-fills and is removed from the address bar (screens/02).
   await expect(page).not.toHaveURL(/code=/);

@@ -568,7 +568,7 @@ export function BillDetail({
           {role === 'owner' ? (
             <button
               type="button"
-              className="min-h-11 px-2 text-small text-text-muted underline underline-offset-2 hover:text-text"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 text-small text-text-muted underline underline-offset-2 hover:text-text"
               onClick={() => setAuditOpen(true)}
             >
               {t('office.bill.audit')}

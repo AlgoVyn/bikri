@@ -295,7 +295,7 @@ test('repeated unknown barcode warnings collapse so the phone cart stays visible
       .getByRole('button', { name: /Clear|صاف کریں/u })
       .click();
     const back = page.getByRole('button', {
-      name: /Back To Products|پروڈکٹس پر واپس/u,
+      name: /Back to Products|پروڈکٹس پر واپس/u,
     });
     if (await back.isVisible()) await back.click();
   }

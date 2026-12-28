@@ -178,7 +178,7 @@ export function DeliveryDetailDialog({
                   <p dir="ltr">{String(detail.supplier.phone)}</p>
                 ) : null}
                 {String(detail.supplier.address ?? '').trim() ? (
-                  <p className="break-words">
+                  <p dir="auto" className="break-words">
                     {String(detail.supplier.address)}
                   </p>
                 ) : null}

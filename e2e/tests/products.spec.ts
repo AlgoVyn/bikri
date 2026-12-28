@@ -185,14 +185,14 @@ test.describe('Products (T-014)', () => {
     await page.getByRole('button', { name: /^Save/ }).last().click();
     await expect(
       page.getByRole('heading', {
-        name: 'Stop Tracking Stock For Type-C cable 1 m white?',
+        name: 'Stop Tracking Stock for Type-C cable 1 m white?',
       }),
     ).toBeVisible();
     await expect(page.getByText(/Current stock: 20 Pc\./u)).toBeVisible();
     await page.getByRole('button', { name: 'Keep Tracking' }).click();
     await expect(
       page.getByRole('heading', {
-        name: 'Stop Tracking Stock For Type-C cable 1 m white?',
+        name: 'Stop Tracking Stock for Type-C cable 1 m white?',
       }),
     ).toBeHidden();
     await expect(
@@ -316,14 +316,14 @@ test.describe('Products (T-014)', () => {
     for (const name of ['Chargers', 'Cables']) {
       await page.getByLabel('New Category').fill(name);
       await page.getByRole('button', { name: 'Add', exact: true }).click();
-      await expect(page.getByLabel(`Name Of ${name}`)).toBeVisible();
+      await expect(page.getByLabel(`Name of ${name}`)).toBeVisible();
     }
     await page.getByRole('button', { name: 'Move Cables Up' }).click();
-    await expect(page.getByLabel('Name Of Cables')).toBeVisible();
+    await expect(page.getByLabel('Name of Cables')).toBeVisible();
     await expect
       .poll(() =>
         page
-          .locator('input[aria-label^="Name Of"]')
+          .locator('input[aria-label^="Name of"]')
           .evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value)),
       )
       .toEqual(['Cables', 'Chargers']);
@@ -353,7 +353,7 @@ test.describe('Products (T-014)', () => {
       .getByRole('dialog')
       .getByRole('button', { name: 'Delete Cables' })
       .click();
-    await expect(page.getByLabel('Name Of Cables')).toHaveCount(0);
+    await expect(page.getByLabel('Name of Cables')).toHaveCount(0);
     await context.setOffline(false);
   });
 
@@ -369,7 +369,7 @@ test.describe('Products (T-014)', () => {
     const editUrl = page.url();
 
     await page.getByLabel('Name (English)').fill('Changed before leaving');
-    await page.getByRole('link', { name: 'Back To Product' }).click();
+    await page.getByRole('link', { name: 'Back to Product' }).click();
     const discard = page.getByRole('dialog', { name: 'Discard Changes?' });
     await expect(discard).toBeVisible();
     await discard.getByRole('button', { name: 'Cancel' }).click();
@@ -378,7 +378,7 @@ test.describe('Products (T-014)', () => {
       'Changed before leaving',
     );
 
-    await page.getByRole('link', { name: 'Back To Product' }).click();
+    await page.getByRole('link', { name: 'Back to Product' }).click();
     await discard.getByRole('button', { name: 'Discard' }).click();
     await expect(page).toHaveURL(detailUrl);
     await expect(
@@ -400,7 +400,7 @@ test.describe('Products (T-014)', () => {
     await expect(
       page.getByRole('heading', { name: 'Add Product' }),
     ).toBeVisible();
-    await page.getByRole('link', { name: 'Back To Product' }).click();
+    await page.getByRole('link', { name: 'Back to Product' }).click();
     await expect(page).toHaveURL(detailUrl);
   });
 

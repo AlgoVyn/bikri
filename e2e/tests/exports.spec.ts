@@ -16,7 +16,7 @@ test.describe('Exports (T-049)', () => {
       page.getByRole('heading', { name: 'Backup & Export' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('button', { name: 'Download From Server' }),
+      page.getByRole('button', { name: 'Download from Server' }),
     ).toBeDisabled();
     await expect(
       page.getByText(/restore is handled by Algovyn Support/i),

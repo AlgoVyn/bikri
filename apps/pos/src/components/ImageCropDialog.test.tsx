@@ -60,7 +60,7 @@ describe('ImageCropDialog', () => {
         onClose={onClose}
       />,
     );
-    const img1 = screen.getByAltText('Logo Image To Crop');
+    const img1 = screen.getByAltText('Logo Image to Crop');
     mockImageRect(img1);
     fireEvent.load(img1);
 
@@ -109,7 +109,7 @@ describe('ImageCropDialog', () => {
         onClose={onClose}
       />,
     );
-    const img2 = screen.getByAltText('Logo Image To Crop');
+    const img2 = screen.getByAltText('Logo Image to Crop');
     mockImageRect(img2);
     fireEvent.load(img2);
     const cropButton2 = img2.closest('button')!;
@@ -135,7 +135,7 @@ describe('ImageCropDialog', () => {
         onClose={onClose}
       />,
     );
-    const img = screen.getByAltText('Product Photo To Crop');
+    const img = screen.getByAltText('Product Photo to Crop');
     mockImageRect(img);
     fireEvent.load(img);
     const cropButton = img.closest('button')!;

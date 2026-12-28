@@ -38,12 +38,14 @@ type ToastApi = {
 const ToastContext = createContext<ToastApi | null>(null);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   const [items, setItems] = useState<ToastItem[]>([]);
   const [expanded, setExpanded] = useState(false);
   const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const nextId = useRef(1);
+  const language = i18n.language;
+  const previousLanguage = useRef(language);
 
   useEffect(() => {
     if (items.length <= 1) setExpanded(false);
@@ -57,6 +59,28 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }
     setItems((current) => current.filter((item) => item.id !== id));
   }, []);
+
+  // Transient toasts hold already-resolved copy; a language switch must not leave
+  // the previous language's message on screen with a newly translated Dismiss label.
+  useEffect(() => {
+    if (previousLanguage.current === language) return;
+    previousLanguage.current = language;
+    setItems((current) => {
+      const keep: ToastItem[] = [];
+      for (const item of current) {
+        if (item.tone === 'info') {
+          const timer = timers.current.get(item.id);
+          if (timer !== undefined) {
+            clearTimeout(timer);
+            timers.current.delete(item.id);
+          }
+        } else {
+          keep.push(item);
+        }
+      }
+      return keep.length === current.length ? current : keep;
+    });
+  }, [language]);
 
   const push = useCallback(
     (
@@ -109,8 +133,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const isExpanded = collapsible && expanded;
   const visible = collapsible && !expanded ? items.slice(-1) : items;
 
+  const anchoredTop = anchor?.dataset.toastPlacement === 'top';
   const placement = anchor
-    ? 'absolute end-0 bottom-0 w-full max-w-96'
+    ? `absolute end-0 ${anchoredTop ? 'top-0' : 'bottom-0'} w-full max-w-96`
     : 'fixed end-4 bottom-[calc(var(--spacing-tabbar)+0.75rem+env(safe-area-inset-bottom))] w-[min(24rem,calc(100%-2rem))] lg:bottom-6';
   const host = (
     <div
@@ -135,7 +160,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           className={
             item.tone === 'error'
               ? 'bikri-toast pointer-events-auto flex min-h-11 shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-control bg-danger-subtle px-3 py-2 text-danger-subtle-ink shadow-card'
-              : 'bikri-toast pointer-events-auto flex min-h-11 shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-control border border-divider bg-surface px-3 py-2 text-text shadow-card'
+              : 'bikri-toast pointer-events-none flex min-h-11 shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 rounded-control border border-divider bg-surface px-3 py-2 text-text shadow-card'
           }
         >
           <span

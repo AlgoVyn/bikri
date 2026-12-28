@@ -157,7 +157,7 @@ test.describe('Pay (T-017)', () => {
       'Rs 8,000 over the limit of Rs 40,000',
     );
     await expect(pay(page).getByTestId('pay-done')).toHaveText(
-      'Write Rs 43,000 To The Ledger',
+      'Write Rs 43,000 to the Ledger',
     );
     await pay(page).getByTestId('pay-done').click();
     await expect(page.getByTestId('done-udhaar')).toHaveText(
@@ -190,7 +190,7 @@ test.describe('Pay (T-017)', () => {
       'Confirm Payment',
     );
     await expect(pay(page).getByTestId('pay-done')).toHaveAccessibleDescription(
-      'Done — Rs 40,000 paid, Rs 3,000 in the ledger',
+      'Done — Rs 40,000 Paid, Rs 3,000 in the Ledger',
     );
     await pay(page).getByTestId('pay-done').click();
     await expect(page.getByTestId('done-udhaar')).toHaveText(

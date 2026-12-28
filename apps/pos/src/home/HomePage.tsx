@@ -10,13 +10,13 @@ import {
 } from '../components/classes.ts';
 import {
   ChevronRightIcon,
-  ClockIcon,
   CloseIcon,
   CountIcon,
   EyeIcon,
   EyeOffIcon,
   LockIcon,
   ProductsIcon,
+  QuoteIcon,
   SalesIcon,
   SellIcon,
   StoreIcon,
@@ -72,6 +72,7 @@ type QuickTile = {
 const QUICK_DESC: Record<string, string> = {
   '/products': 'home.desc_products',
   '/sales': 'home.desc_sales',
+  '/quotations': 'home.desc_quotations',
   '/udhaar': 'home.desc_udhaar',
   '/suppliers': 'home.desc_suppliers',
   '/expenses': 'home.desc_expenses',
@@ -80,7 +81,7 @@ const QUICK_DESC: Record<string, string> = {
 };
 
 /** Home groups its actions by the job the cashier is doing (screens/04). */
-const RUN_ROUTES = new Set(['/day-close', '/sales', '/udhaar']);
+const RUN_ROUTES = new Set(['/sales', '/quotations', '/udhaar']);
 const TODAY_HIDDEN_KEY = 'bikri.home_today_hidden';
 
 function readTodayHidden(): boolean {
@@ -412,12 +413,12 @@ export function HomePage() {
 
   const tiles: QuickTile[] = [
     {
-      to: '/day-close',
-      label: 'home.day_close',
-      desc: 'home.desc_day_close',
-      keys: 'D',
-      Icon: ClockIcon,
-      perm: 'dayclose.create' as const,
+      to: '/quotations',
+      label: 'home.quotations',
+      desc: 'home.desc_quotations',
+      keys: '',
+      Icon: QuoteIcon,
+      perm: 'sale.create' as const,
     },
     ...NAV.slice(2, 3)
       .filter((item) => !item.hideInNav)
@@ -450,7 +451,7 @@ export function HomePage() {
         ...(item.permAny ? { permAny: item.permAny } : {}),
       })),
   ].filter((tile) =>
-    !readOnly || (tile.to !== '/day-close' && tile.to !== '/stock/count')
+    !readOnly || tile.to !== '/stock/count'
       ? tile.permAny !== undefined
         ? tile.permAny.some((permission) => can(permission))
         : tile.perm === null || can(tile.perm)
@@ -697,7 +698,7 @@ export function HomePage() {
             {readOnly || !can('sale.create') ? null : (
               <Link
                 to="/sell"
-                className="group relative order-1 flex min-h-24 items-center gap-4 overflow-hidden rounded-card border-2 border-accent bg-rail p-4 text-rail-ink shadow-card transition-[filter,box-shadow] duration-150 hover:brightness-105 hover:shadow-card-hover active:brightness-95"
+                className="group relative order-1 flex min-h-24 items-center gap-4 overflow-hidden rounded-card border border-rail-border bg-rail p-4 text-rail-ink shadow-card transition-[filter,box-shadow] duration-150 hover:brightness-105 hover:shadow-card-hover active:brightness-95"
               >
                 <span
                   aria-hidden="true"
@@ -965,7 +966,7 @@ function RegisterCard({
       </div>
       <PrivacyProvider active={privacyActive}>
         <div className="mt-2 sm:mt-4" data-testid="today-sold">
-          <div className="grid grid-cols-2 gap-2 sm:items-start sm:gap-x-6">
+          <div className="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3 sm:items-start sm:gap-x-6">
             <div className="@container min-w-0" data-testid="today-gross-sales">
               <p className="text-small text-text-muted">
                 {t('home.sold_today')}
@@ -996,6 +997,19 @@ function RegisterCard({
                     {t('home.refunds_count', { count: data.today.refundCount })}
                   </span>
                 ) : null}
+              </div>
+            </div>
+            <div
+              className="@container col-span-2 min-w-0 sm:col-span-1"
+              data-testid="today-net-sales"
+            >
+              <p className="text-small text-text-muted">
+                {t('home.net_sales')}
+              </p>
+              <div className="mt-1 flex flex-wrap items-end gap-x-3 gap-y-2">
+                <p className="text-title font-semibold tabular-nums leading-none sm:text-figure">
+                  <MoneyText paisa={data.today.sold} fit />
+                </p>
               </div>
             </div>
           </div>

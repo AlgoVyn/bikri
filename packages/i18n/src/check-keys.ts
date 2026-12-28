@@ -82,6 +82,59 @@ export function unisolatedNumericRanges(value: unknown): string[] {
   return [...found].sort();
 }
 
+const TITLE_CASE_MINOR = new Set([
+  'A',
+  'An',
+  'And',
+  'At',
+  'By',
+  'For',
+  'From',
+  'In',
+  'Of',
+  'On',
+  'Or',
+  'The',
+  'To',
+  'With',
+]);
+
+/**
+ * English title-case labels must not capitalize short articles, prepositions or
+ * conjunctions mid-phrase ("Run the Till", "Back to Shops", "Page 1 of 4").
+ * Sentence-initial words after `.`, `?`, `!` or `:`, the first/last word, and slash
+ * compounds such as `Cash In/Out` are left alone.
+ */
+export function titleCaseMinorWords(value: unknown): string[] {
+  const found = new Set<string>();
+  for (const [key, text] of flattenKeys(value)) {
+    const words = [...text.matchAll(/[A-Za-z]+/gu)];
+    for (let index = 1; index < words.length - 1; index += 1) {
+      const match = words[index];
+      if (match === undefined) continue;
+      const word = match[0];
+      if (!TITLE_CASE_MINOR.has(word)) continue;
+      const start = match.index ?? 0;
+      const end = start + word.length;
+      const before = text[start - 1] ?? '';
+      const after = text[end] ?? '';
+      if (before && /[A-Za-z0-9_-]/u.test(before)) continue;
+      if (after && /[A-Za-z0-9_-]/u.test(after)) continue;
+      let previous = start - 1;
+      while (previous >= 0 && /\s/u.test(text[previous] ?? '')) previous -= 1;
+      if (previous < 0) continue;
+      const prevChar = text[previous] ?? '';
+      if (/[.?!:/]/u.test(prevChar)) continue;
+      let next = end;
+      while (next < text.length && /\s/u.test(text[next] ?? '')) next += 1;
+      if ((text[next] ?? '') === '/') continue;
+      found.add(key);
+      break;
+    }
+  }
+  return [...found].sort();
+}
+
 /**
  * Areas are merged into the active language's single `translation` namespace
  * (`areas.tsx`), so a root key and an area key must never flatten to the same path.
@@ -193,6 +246,13 @@ export async function checkLocaleFiles(rootDir: string): Promise<string[]> {
       if (bucket !== undefined) bucket[area] = parsed;
     }
     errors.push(...compareCatalogs(catalogs).map((e) => `${label}${e}`));
+    if (catalogs.en !== undefined) {
+      errors.push(
+        ...titleCaseMinorWords(catalogs.en).map(
+          (key) => `${label}en: capitalized function word ${key}`,
+        ),
+      );
+    }
     if (catalogs.ur !== undefined) {
       errors.push(
         ...unisolatedNumericRanges(catalogs.ur).map(

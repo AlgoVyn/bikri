@@ -31,8 +31,8 @@ describe('AboutPage update guard', () => {
   it('shows the terms expanded by default', async () => {
     carts({ c1: { lines: [] } });
     render(<AboutPage />);
-    await screen.findByRole('button', { name: 'Restart To Update' });
-    const summary = screen.getByText('Terms Of Use');
+    await screen.findByRole('button', { name: 'Restart to Update' });
+    const summary = screen.getByText('Terms of Use');
     const details = summary.closest('details');
     expect(details?.open).toBe(true);
     expect(screen.getByText(/Who runs Bikri\./u)).not.toBeNull();
@@ -42,7 +42,7 @@ describe('AboutPage update guard', () => {
     carts(undefined);
     render(<AboutPage />);
     const button = await screen.findByRole('button', {
-      name: 'Restart To Update',
+      name: 'Restart to Update',
     });
     expect((button as HTMLButtonElement).disabled).toBe(true);
   });
@@ -51,7 +51,7 @@ describe('AboutPage update guard', () => {
     carts({ c1: { lines: [] }, c2: { lines: [] }, c3: { lines: [] } });
     render(<AboutPage />);
     const restart = await screen.findByRole('button', {
-      name: 'Restart To Update',
+      name: 'Restart to Update',
     });
     expect((restart as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(restart);
@@ -71,7 +71,7 @@ describe('AboutPage update guard', () => {
     expect(
       (
         screen.getByRole('button', {
-          name: 'Restart To Update',
+          name: 'Restart to Update',
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);

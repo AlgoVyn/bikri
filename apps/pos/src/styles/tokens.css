@@ -173,7 +173,7 @@
   --dark-rail-active-ink: #e8eef6;
   --dark-brand-mark: #e8eef6;
   /* Distinct from Card (#4BC2BF) and Cash (#5EA5D4) in the dark payment mix. */
-  --dark-chart-udhaar: #a78bfa;
+  --dark-chart-udhaar: #d6eaf8;
   --dark-focus: #5ea5d4;
   --dark-scrim: rgb(0 0 0 / 0.65);
   /* Elevation in dark comes from lighter surfaces; drop shadows only stay on modals. */

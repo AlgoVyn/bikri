@@ -6,6 +6,7 @@ import {
   checkLocaleFiles,
   compareCatalogs,
   crossAreaDuplicates,
+  titleCaseMinorWords,
   unisolatedNumericRanges,
 } from './check-keys.ts';
 
@@ -110,6 +111,35 @@ describe('unisolatedNumericRanges', () => {
     expect(
       unisolatedNumericRanges({ a: '{{done}} / {{total}}\u2069' }),
     ).toEqual(['a']);
+  });
+});
+
+describe('titleCaseMinorWords', () => {
+  it('flags capitalized short function words mid-phrase', () => {
+    expect(
+      titleCaseMinorWords({
+        home: {
+          run: 'Run The Till',
+          provider: 'Bank Or Wallet',
+          page: 'Page {{page}} Of {{pages}}',
+        },
+      }),
+    ).toEqual(['home.page', 'home.provider', 'home.run']);
+  });
+
+  it('allows sentence-initial, final, slash-compound and code-adjacent uses', () => {
+    expect(
+      titleCaseMinorWords({
+        home: {
+          sentence: 'The list may take a moment. The owner can retry.',
+          sign_in: 'Sign In',
+          is_verb: 'This Shop Is Read-Only',
+          leading_of: 'Of {{limit}}',
+          cash: 'Cash In / Out',
+          code: 'Test A4 Invoice',
+        },
+      }),
+    ).toEqual([]);
   });
 });
 

@@ -50,7 +50,7 @@ test('the lock keypad switches between phone and computer layouts', async ({
   expect(await digits.allTextContents()).toEqual(phone);
 
   await lock
-    .getByRole('button', { name: 'Computer Keypad (7 8 9 On Top)' })
+    .getByRole('button', { name: 'Computer Keypad (7 8 9 on Top)' })
     .click();
   await expect.poll(() => digits.allTextContents()).toEqual(computer);
 
@@ -61,7 +61,7 @@ test('the lock keypad switches between phone and computer layouts', async ({
   await expect.poll(() => digits.allTextContents()).toEqual(computer);
 
   await lock
-    .getByRole('button', { name: 'Phone Keypad (1 2 3 On Top)' })
+    .getByRole('button', { name: 'Phone Keypad (1 2 3 on Top)' })
     .click();
   await expect.poll(() => digits.allTextContents()).toEqual(phone);
   await till.ctx.close();

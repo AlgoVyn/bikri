@@ -125,7 +125,7 @@ for (const locale of ['en', 'ur'] as const) {
     const review = page.getByRole('button', {
       name:
         locale === 'en'
-          ? 'Recover Sales And Closes'
+          ? 'Recover Sales and Closes'
           : 'فروخت اور دن کی بندش بحال کریں',
     });
     await expect(review).toBeVisible();
@@ -138,7 +138,7 @@ for (const locale of ['en', 'ur'] as const) {
       .getByRole('button', {
         name:
           locale === 'en'
-            ? 'Approve And Retry'
+            ? 'Approve and Retry'
             : 'منظور کر کے دوبارہ کوشش کریں',
       })
       .click();
@@ -206,7 +206,7 @@ test.describe('Settings (T-050)', () => {
     await page.goto('/bikri/settings/about');
     await expect(page.getByRole('heading', { name: 'About' })).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: 'Terms Of Use' }),
+      page.getByRole('heading', { name: 'Terms of Use' }),
     ).toBeVisible();
     await expect(page.getByText(/Who runs Bikri\./u)).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Privacy' })).toBeVisible();
@@ -217,7 +217,7 @@ test.describe('Settings (T-050)', () => {
 
   test('a logo crop selects only the dragged area', async ({ page }) => {
     await openReadyShop(page, '/bikri/settings/shop');
-    const image = page.getByAltText('Logo Image To Crop');
+    const image = page.getByAltText('Logo Image to Crop');
     await page.getByTestId('logo-input').setInputFiles({
       name: 'logo.png',
       mimeType: 'image/png',
@@ -314,7 +314,7 @@ test.describe('Settings (T-050)', () => {
     await expect(logoPreview).toBeVisible();
     const receiptLogo = page
       .getByTestId('receipt-preview-card')
-      .getByAltText('Logo As The Printer Prints It');
+      .getByAltText('Logo As the Printer Prints It');
     await expect(receiptLogo).toBeVisible();
     expect(
       await receiptLogo.evaluate((img: HTMLImageElement) => img.naturalWidth),
@@ -358,7 +358,7 @@ test.describe('Settings (T-050)', () => {
     ).toBe(576);
 
     // The logo stays uploaded but can be hidden from printed receipts.
-    await page.getByLabel('Show Logo On Receipts').uncheck();
+    await page.getByLabel('Show Logo on Receipts').uncheck();
     await expect(receiptLogo).toHaveCount(0);
     await expect
       .poll(async () => {
@@ -371,10 +371,10 @@ test.describe('Settings (T-050)', () => {
       .toBe(0);
     await page.goto('/bikri/settings/activity');
     await page.goto('/bikri/settings/shop');
-    await expect(page.getByLabel('Show Logo On Receipts')).not.toBeChecked();
+    await expect(page.getByLabel('Show Logo on Receipts')).not.toBeChecked();
     await expect(logoPreview).toBeVisible();
     await expect(receiptLogo).toHaveCount(0);
-    await page.getByLabel('Show Logo On Receipts').check();
+    await page.getByLabel('Show Logo on Receipts').check();
 
     // Removing the logo is saved immediately too.
     await page.getByRole('button', { name: 'Remove Logo' }).click();
@@ -403,7 +403,7 @@ test.describe('Settings (T-050)', () => {
     await expect(shopName).toBeVisible();
     await expect(shopName).toHaveCSS('font-weight', '700');
 
-    await page.getByLabel('Show Shop Name On Receipts').uncheck();
+    await page.getByLabel('Show Shop Name on Receipts').uncheck();
     await expect(shopName).toHaveCount(0);
     await expect(preview).toContainText('Hall Road');
 
@@ -418,7 +418,7 @@ test.describe('Settings (T-050)', () => {
       .toBe(0);
     await page.goto('/bikri/settings/shop');
     await expect(
-      page.getByLabel('Show Shop Name On Receipts'),
+      page.getByLabel('Show Shop Name on Receipts'),
     ).not.toBeChecked();
     await expect(
       page.getByTestId('receipt-preview').getByText('ALGOVYN MOBILES', {
@@ -428,7 +428,7 @@ test.describe('Settings (T-050)', () => {
   });
 
   for (const [locale, label] of [
-    ['en', 'Show Bundle Contents On Customer Documents'],
+    ['en', 'Show Bundle Contents on Customer Documents'],
     ['ur', 'گاہک کی دستاویزات پر بنڈل کی اشیاء دکھائیں'],
   ] as const) {
     test(`bundle contents switch saves per shop and updates the preview (${locale})`, async ({
@@ -610,7 +610,7 @@ test.describe('Settings (T-050)', () => {
     await expect(
       settings.getByRole('heading', { level: 1, name: 'Settings' }),
     ).toBeVisible();
-    await expect(settings.getByText('Choose A Setting')).toHaveCount(0);
+    await expect(settings.getByText('Choose a setting')).toHaveCount(0);
     await expect(
       settings.getByRole('heading', { name: 'Shop Profile & Receipt' }),
     ).toHaveCount(0);
@@ -733,7 +733,7 @@ test.describe('Settings (T-050)', () => {
     );
     await expect(page.getByRole('link', { name: 'Licence' })).toHaveCount(0);
     await expect(
-      page.getByRole('heading', { name: 'Terms Of Use' }),
+      page.getByRole('heading', { name: 'Terms of Use' }),
     ).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Privacy' })).toBeVisible();
     await expect(
@@ -744,7 +744,7 @@ test.describe('Settings (T-050)', () => {
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready;
     });
-    await page.getByRole('button', { name: 'Check For Updates' }).click();
+    await page.getByRole('button', { name: 'Check for Updates' }).click();
     await expect(page.getByText("You're on the latest version.")).toBeVisible({
       timeout: 15_000,
     });

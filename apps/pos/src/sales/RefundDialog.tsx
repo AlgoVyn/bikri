@@ -941,36 +941,38 @@ export function RefundDialog({
           </dl>
         ) : null}
 
-        <button
-          type="button"
-          className={`${buttonQuiet} max-md:flex-1`}
-          onClick={onClose}
-        >
-          {t('common.cancel')}
-        </button>
-        <button
-          type="button"
-          className={`${buttonDanger} max-md:flex-1`}
-          disabled={!canSave}
-          aria-busy={pending}
-          onClick={() => {
-            if (!can('refund.create')) {
-              setApproving(true);
-              return;
-            }
-            void save(null);
-          }}
-        >
-          {plan && plan.amount > 0
-            ? t('office.refund.button', {
-                amount: money(plan.amount),
-              })
-            : plan && plan.udhaarPart > 0
-              ? t('office.refund.button_khata', {
-                  amount: money(plan.udhaarPart),
+        <div className="flex w-full flex-col-reverse gap-2 md:w-auto md:flex-row md:items-center">
+          <button
+            type="button"
+            className={`${buttonQuiet} max-md:w-full max-md:flex-none`}
+            onClick={onClose}
+          >
+            {t('common.cancel')}
+          </button>
+          <button
+            type="button"
+            className={`${buttonDanger} whitespace-nowrap max-md:w-full max-md:flex-none max-md:px-3 max-md:text-small`}
+            disabled={!canSave}
+            aria-busy={pending}
+            onClick={() => {
+              if (!can('refund.create')) {
+                setApproving(true);
+                return;
+              }
+              void save(null);
+            }}
+          >
+            {plan && plan.amount > 0
+              ? t('office.refund.button', {
+                  amount: money(plan.amount),
                 })
-              : t('office.refund.button_empty')}
-        </button>
+              : plan && plan.udhaarPart > 0
+                ? t('office.refund.button_khata', {
+                    amount: money(plan.udhaarPart),
+                  })
+                : t('office.refund.button_empty')}
+          </button>
+        </div>
       </DialogFooter>
       <ApprovalDialog
         open={approving}

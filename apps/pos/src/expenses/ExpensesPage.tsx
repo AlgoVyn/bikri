@@ -269,6 +269,7 @@ function ExpensesPageContent() {
       />
 
       <DateRangeControls
+        compactOnPhone
         presets={PRESETS.map((item) => ({
           id: item,
           key: `office.expenses.range_${item}`,
@@ -293,7 +294,20 @@ function ExpensesPageContent() {
           data ? (
             <div className="flex flex-wrap items-start justify-between gap-4 py-1">
               <div className="min-w-0 flex-1">
-                {data.byCategory.length > 0 ? (
+                {data.byCategory.length === 1 ? (
+                  <p
+                    className="text-small text-text-muted"
+                    data-testid="expense-category-summary"
+                  >
+                    {t('office.expenses.by_category')}{' '}
+                    <span className="font-medium text-text">
+                      {categoryName(
+                        data.byCategory[0]?.category ?? null,
+                        i18n.language,
+                      )}
+                    </span>
+                  </p>
+                ) : data.byCategory.length > 1 ? (
                   <>
                     <p className="text-small font-medium text-text-muted">
                       {t('office.expenses.by_category')}

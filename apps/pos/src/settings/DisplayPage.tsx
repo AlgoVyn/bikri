@@ -34,16 +34,16 @@ function Segmented<T extends string>({
   return (
     <fieldset className="flex min-w-0 flex-col gap-1 text-small">
       <legend>{label}</legend>
-      <div className="flex flex-wrap gap-1 rounded-control border border-border-strong bg-surface p-1">
+      <div className="inline-flex w-fit max-w-full flex-wrap gap-1 rounded-control border border-divider bg-surface-2 p-1">
         {options.map((option) => (
           <button
             key={option.value}
             type="button"
             aria-pressed={value === option.value}
-            className={`min-h-11 rounded-md px-3 text-small font-medium transition-colors ${
+            className={`min-h-11 rounded-md border px-3 text-small font-medium transition-colors ${
               value === option.value
-                ? 'bg-primary text-primary-ink'
-                : 'text-text-muted hover:bg-surface-2'
+                ? 'border-primary bg-primary-subtle text-primary-subtle-ink shadow-card'
+                : 'border-transparent text-text-muted hover:bg-surface'
             }`}
             onClick={() => onChange(option.value)}
           >

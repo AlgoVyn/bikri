@@ -466,7 +466,9 @@ export function SupplierStatement({
                 </a>
               ) : null}
               {supplierAddress ? (
-                <span className="break-words">{supplierAddress}</span>
+                <span dir="auto" className="break-words">
+                  {supplierAddress}
+                </span>
               ) : null}
             </span>
           ) : undefined

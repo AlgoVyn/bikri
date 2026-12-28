@@ -165,20 +165,35 @@ function ActivityContent() {
     <SettingsPageLayout title={t('office.activity.title')} icon={<ClockIcon />}>
       <div className="rounded-card border border-divider bg-surface">
         <div className="border-b border-divider p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 md:hidden">
+          <div className="flex flex-col gap-2 md:hidden">
             <span className="text-small text-text-muted">
               {longDate(from, i18n.language)} – {longDate(to, i18n.language)}
             </span>
-            <button
-              className={buttonQuiet}
-              type="button"
-              aria-expanded={expanded}
-              aria-controls="activity-filters"
-              onClick={() => setExpanded(!expanded)}
-            >
-              {t('common.filters')}
-              {filterCount ? ` (${filterCount})` : null}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                className={`${buttonQuiet} flex-1`}
+                type="button"
+                aria-expanded={expanded}
+                aria-controls="activity-filters"
+                onClick={() => setExpanded(!expanded)}
+              >
+                {t('common.filters')}
+                {filterCount ? ` (${filterCount})` : null}
+              </button>
+              {can('export.data') ? (
+                <button
+                  type="button"
+                  className={`${buttonQuiet} flex-1`}
+                  disabled={!rows || rows.length === 0}
+                  onClick={() =>
+                    rows &&
+                    downloadText('bikri-activity.csv', auditCsv(rows, timeZone))
+                  }
+                >
+                  {t('office.activity.export_csv')}
+                </button>
+              ) : null}
+            </div>
           </div>
           <div
             id="activity-filters"
@@ -256,7 +271,7 @@ function ActivityContent() {
             </label>
           </div>
           {can('export.data') ? (
-            <div className="mt-2 flex justify-end">
+            <div className="mt-2 hidden justify-end md:flex">
               <button
                 type="button"
                 className={buttonQuiet}

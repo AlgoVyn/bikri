@@ -194,8 +194,12 @@ describe('app shell', () => {
     expect(screen.getByTestId('today-refunds').textContent).not.toContain(
       '1 Refunds',
     );
-    expect(screen.getByTestId('today-sold').textContent).not.toContain('1,000');
-    expect(screen.queryByText('Net Sales')).toBeNull();
+    expect(screen.getByTestId('today-net-sales').textContent).toContain(
+      'Net Sales',
+    );
+    expect(screen.getByTestId('today-net-sales').textContent).toContain(
+      '1,000',
+    );
     expect(screen.queryByTestId('today-profit')).toBeNull();
     expect((await screen.findByTestId('today-cash')).textContent).toContain(
       '750',
@@ -210,7 +214,7 @@ describe('app shell', () => {
     expect(screen.getByText('A-A-2')).toBeTruthy();
   });
 
-  it('keeps gross sales at Rs 0 and shows earlier-day refunds without a negative net amount', async () => {
+  it('keeps gross sales at Rs 0 and shows the earlier-day refund and negative net sales', async () => {
     const db = getDb();
     const now = Date.now();
     const today = businessDate(now);
@@ -301,13 +305,15 @@ describe('app shell', () => {
     expect(screen.getByTestId('today-refunds').textContent).not.toContain(
       '1 Refunds',
     );
-    expect(screen.getByTestId('today-sold').textContent).not.toContain(
+    expect(screen.getByTestId('today-net-sales').textContent).toContain(
+      'Net Sales',
+    );
+    expect(screen.getByTestId('today-net-sales').textContent).toContain(
       '−Rs 1,000',
     );
-    expect(screen.queryByText('Net Sales')).toBeNull();
   });
 
-  it('hides Net Sales and mutes zero refunds when a day has sales and no refunds', async () => {
+  it('shows Net Sales and mutes zero refunds when a day has sales and no refunds', async () => {
     const db = getDb();
     const now = Date.now();
     const today = businessDate(now);
@@ -378,7 +384,12 @@ describe('app shell', () => {
     expect(screen.getByTestId('today-refunds').textContent).not.toContain(
       'refund',
     );
-    expect(screen.queryByText('Net Sales')).toBeNull();
+    expect(screen.getByTestId('today-net-sales').textContent).toContain(
+      'Net Sales',
+    );
+    expect(screen.getByTestId('today-net-sales').textContent).toContain(
+      '1,000',
+    );
   });
 
   it('cashier Home has no drawer cash card and no profit', async () => {
@@ -454,7 +465,7 @@ describe('app shell', () => {
     );
     await renderAt(`${BASE_PATH}/settings/sync`);
     const button = await screen.findByRole('button', {
-      name: 'Recover Sales And Closes',
+      name: 'Recover Sales and Closes',
     });
     await user.click(button);
     const dialog = await screen.findByRole('dialog');
@@ -464,7 +475,7 @@ describe('app shell', () => {
     await user.click(button);
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', {
-        name: 'Approve And Retry',
+        name: 'Approve and Retry',
       }),
     );
     await waitFor(async () => {
@@ -579,7 +590,7 @@ describe('app shell', () => {
     await waitFor(() =>
       expect(avatar.getAttribute('data-sync-state')).toBe('pending'),
     );
-    expect(avatar.getAttribute('aria-label')).toContain('Waiting To Sync');
+    expect(avatar.getAttribute('aria-label')).toContain('Waiting to Sync');
     // A fresh op is normal (the 5 s debounce); only a stale backlog turns amber.
     expect(avatar.getAttribute('data-sync-stale')).toBe('false');
     const db = getDb();

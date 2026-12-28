@@ -105,7 +105,7 @@ test('operator rail compacts from the brand; the operator menu holds the account
   await page.getByTestId('admin-operator-menu').click();
   const panel = page.getByTestId('admin-operator-panel');
   await expect(panel).toContainText('operator@example.com');
-  await expect(panel).toContainText('Protected By Cloudflare Access');
+  await expect(panel).toContainText('Protected by Cloudflare Access');
   await expect(panel.getByRole('radio', { name: 'English' })).toBeChecked();
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);

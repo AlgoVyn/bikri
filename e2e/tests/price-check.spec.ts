@@ -92,7 +92,7 @@ test.describe('Price check (T-022)', () => {
     await expect(card).toContainText('ٹائپ سی کیبل');
     await expect(card.getByTestId('price-card-price')).toHaveText('Rs 450');
     await expect(card.getByTestId('price-card-stock')).toHaveText(
-      '12 Pc In Stock',
+      '12 Pc in Stock',
     );
     await expect(card.getByTestId('price-card-cost')).toContainText('Rs 300');
     await expect(card.getByTestId('price-card-cost')).toContainText('33.3%');
@@ -109,7 +109,7 @@ test.describe('Price check (T-022)', () => {
     await field(page).fill('8903333333333');
     await field(page).press('Enter');
     await expect(dialog(page).getByTestId('price-card-stock')).toHaveText(
-      'Out Of Stock',
+      'Out of Stock',
     );
     await field(page).fill('e');
     await field(page).press('Enter');
