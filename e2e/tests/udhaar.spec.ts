@@ -239,7 +239,7 @@ test.describe('Credit (T-043, T-044)', () => {
       'date,description,reference,debit,credit,balance',
     );
 
-    await clickRecordBack(page, 'Back To Customers');
+    await clickRecordBack(page, 'Back to Customers');
     const [csv] = await Promise.all([
       page.waitForEvent('download'),
       clickPageAction(page, 'Export CSV'),
@@ -252,7 +252,7 @@ test.describe('Credit (T-043, T-044)', () => {
 
     await clickPageAction(page, 'Chase List');
     await expect(page.getByRole('heading', { name: '0–7 Days' })).toBeVisible();
-    await expect(page.getByText('Total Owed To You:')).toBeVisible();
+    await expect(page.getByText('Total Owed to You:')).toBeVisible();
     await expect(page.getByTestId('chase-total')).toContainText('Rs 890');
     expect(ali).toBeTruthy();
   });

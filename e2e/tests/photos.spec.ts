@@ -237,7 +237,7 @@ test.describe('Product Photos (T-015)', () => {
 
     const image = await page
       .getByRole('img', {
-        name: 'Product Photo To Crop',
+        name: 'Product Photo to Crop',
       })
       .boundingBox();
     expect(image).not.toBeNull();

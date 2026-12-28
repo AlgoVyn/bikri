@@ -118,7 +118,7 @@
     "pin_reset": "PIN badlein",
     "pin_weak": "Yeh PIN bahut aasan hai.",
     "poll": "Sync ka waqfa (seconds)",
-    "poll_ms": "Har {{seconds}} second",
+    "poll_ms": "{{seconds}} s",
     "reactivate": "Dobara faal",
     "reactivate_to": "Is halat mein",
     "reads_today": "Aaj parhi qatarein",

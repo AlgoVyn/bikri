@@ -86,7 +86,7 @@ export function SubpageHeader({
             titleLevel === 'h1' ? 'text-h1' : 'text-h2'
           } font-semibold tracking-[-0.01em]`}
         >
-          {title}
+          <bdi dir="auto">{title}</bdi>
         </Heading>
         {subtitle ? (
           <p className="mt-1 max-w-2xl text-small text-text-muted">

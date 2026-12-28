@@ -10,6 +10,10 @@ export const buttonDangerQuiet =
 export const buttonQuiet =
   'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-control border border-border-strong bg-surface px-4 text-text transition-colors duration-150 hover:bg-surface-2 active:bg-surface-2 disabled:pointer-events-none disabled:cursor-default disabled:border-divider disabled:bg-surface-2 disabled:text-text-muted';
 
+/** A quieter outlined action for low-emphasis controls beside a primary or empty state. */
+export const buttonQuietSoft =
+  'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-control border border-border bg-surface px-4 text-text-muted transition-colors duration-150 hover:bg-surface-2 active:bg-surface-2 disabled:pointer-events-none disabled:cursor-default disabled:border-divider disabled:bg-surface-2 disabled:text-text-muted';
+
 /** Column-header band shared by list and detail tables (docs/08 §2). */
 export const tableHeadClass =
   'bg-table-head text-small font-medium text-text-muted';

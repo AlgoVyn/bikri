@@ -148,14 +148,14 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
   await expect(a.page.getByTestId('device-list')).toContainText('Counter 1');
 
   await a.page.getByLabel('Device Name').fill('Counter 2');
-  await a.page.getByRole('button', { name: 'Get A Code' }).click();
+  await a.page.getByRole('button', { name: 'Get a Code' }).click();
   const tillCode = (
     (await a.page.getByTestId('new-code').locator('p').first().textContent()) ??
     ''
   ).trim();
   expect(tillCode).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
   await expect(
-    a.page.getByRole('img', { name: 'QR Code To Connect The New Till' }),
+    a.page.getByRole('img', { name: 'QR Code to Connect the New Till' }),
   ).toBeVisible();
 
   // Till B: lowercase dashed code works (AC 3); shop already set up → straight into the app.
@@ -190,7 +190,7 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
   ).toBeVisible();
   const [serverZip] = await Promise.all([
     a.page.waitForEvent('download'),
-    a.page.getByRole('button', { name: 'Download From Server' }).click(),
+    a.page.getByRole('button', { name: 'Download from Server' }).click(),
   ]);
   const serverBytes = await readFile((await serverZip.path()) ?? '');
   expect(serverBytes.subarray(0, 2).toString('latin1')).toBe('PK');
@@ -239,7 +239,7 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
   await b.page.goto('/bikri/');
   await syncNow(b.page);
   await expect(
-    b.page.getByText('This Device Was Disconnected By The Owner.', {
+    b.page.getByText('This device was disconnected by the owner.', {
       exact: false,
     }),
   ).toBeVisible();
@@ -271,7 +271,7 @@ test('two tills of one shop: enrol, owner sign-in, add a till, data syncs, revok
     .getByRole('button', { name: 'Leave This Shop' })
     .click();
   await expect(
-    a.page.getByRole('heading', { name: 'Connect This Device To Your Shop' }),
+    a.page.getByRole('heading', { name: 'Connect This Device to Your Shop' }),
   ).toBeVisible();
   // The database name may remain after Leave (clear, not delete, so a second tab can
   // never block the handover); no shop rows may remain readable.
@@ -379,7 +379,7 @@ test('catalog syncs to a support till that is view-only; operator read-only bloc
   await expect(banner).toBeHidden();
   await syncNow(s.page);
   await expect(
-    s.page.getByRole('heading', { name: 'Connect This Device To Your Shop' }),
+    s.page.getByRole('heading', { name: 'Connect This Device to Your Shop' }),
   ).toBeVisible();
   await s.ctx.close();
 

@@ -604,7 +604,7 @@ function QuotesListContent({
         showPrimaryInline && !readOnly && canQuote ? (
           <button
             type="button"
-            className={`${buttonPrimary} whitespace-nowrap px-3 md:px-4`}
+            className={`${detailOpen ? buttonQuiet : buttonPrimary} whitespace-nowrap px-3 md:px-4`}
             data-testid="new-quote"
             onClick={() => void newQuote()}
           >

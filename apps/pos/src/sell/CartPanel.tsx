@@ -11,6 +11,7 @@ import {
   buttonDangerQuiet,
   buttonPrimary,
   buttonQuiet,
+  buttonQuietSoft,
 } from '../components/classes.ts';
 import {
   ChevronRightIcon,
@@ -167,7 +168,9 @@ export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
             className="min-h-11 shrink-0 px-2 underline underline-offset-2 lg:any-pointer-fine:min-h-9 lg:any-pointer-coarse:min-h-11!"
             onClick={p.onCancelQuote}
           >
-            {t('sell.quote_cancel_edit')}
+            {p.quote.mode === 'edit' && p.quote.quote_no
+              ? t('sell.quote_cancel_edit')
+              : t('sell.quote_discard')}
           </button>
         </div>
       ) : null}
@@ -212,7 +215,7 @@ export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
               type="button"
               role="tab"
               aria-selected={active}
-              className={`relative flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-control border px-2 py-1 text-small transition-colors duration-150 lg:min-h-12 ${active ? 'border-primary bg-primary font-medium text-primary-ink' : 'border-border bg-surface-2 text-text-muted hover:bg-surface'}`}
+              className={`relative flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-control border px-2 py-1 text-small transition-colors duration-150 lg:min-h-12 ${active ? 'border-primary bg-primary-subtle font-medium text-primary-subtle-ink' : 'border-border bg-surface-2 text-text-muted hover:bg-surface'}`}
               onClick={() => p.onTab(id)}
             >
               <span className="truncate font-medium">
@@ -443,15 +446,7 @@ export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
       <div className="@container" data-testid="cart-actions">
         <div className="flex flex-col gap-1.5 @[30rem]:flex-row @[30rem]:items-center">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5 @[30rem]:flex-1 @[30rem]:flex-nowrap">
-            {p.quote && p.quote.mode !== 'convert' ? (
-              <button
-                type="button"
-                className={`${buttonQuiet} min-h-11 min-w-0 flex-1 basis-auto px-2 text-small lg:min-h-12 @[30rem]:flex-none @[30rem]:px-3`}
-                onClick={p.onCancelQuote}
-              >
-                {t('sell.quote_cancel_edit')}
-              </button>
-            ) : (
+            {p.quote && p.quote.mode !== 'convert' ? null : (
               <>
                 <button
                   type="button"
@@ -463,7 +458,7 @@ export const CartPanel = memo(function CartPanel(p: CartPanelProps) {
                 </button>
                 <button
                   type="button"
-                  className={`${buttonQuiet} min-h-11 min-w-0 flex-1 basis-auto px-2 text-small lg:min-h-12 @[30rem]:flex-none @[30rem]:px-3`}
+                  className={`${p.heldCount > 0 ? buttonQuiet : buttonQuietSoft} min-h-11 min-w-0 flex-1 basis-auto px-2 text-small lg:min-h-12 @[30rem]:flex-none @[30rem]:px-3`}
                   onClick={p.onHeld}
                 >
                   {t('sell.held_bills', { count: p.heldCount })}

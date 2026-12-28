@@ -451,7 +451,7 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
               <button
                 type="button"
                 data-testid="convert-quote"
-                className={wide ? buttonQuiet : buttonPrimary}
+                className={buttonPrimary}
                 disabled={busy}
                 onClick={() =>
                   expired ? setExpiredOpen(true) : void openCart('convert')
@@ -463,7 +463,7 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
               <button
                 type="button"
                 data-testid="print-quote"
-                className={wide ? buttonQuiet : buttonPrimary}
+                className={buttonPrimary}
                 onClick={() => void doPrint()}
               >
                 {t('office.quotations.print')}
@@ -541,6 +541,14 @@ function QuoteDetailBody({ quoteId, data }: { quoteId: string; data: Loaded }) {
             reason: String(quote.cancelled_reason ?? ''),
           })}
         </div>
+      ) : null}
+
+      {desktop ? (
+        <div
+          ref={toast.setAnchor}
+          data-toast-placement="top"
+          className="relative h-0"
+        />
       ) : null}
 
       <div
@@ -1018,7 +1026,7 @@ function QuoteProductLink({
       to="/products/$id"
       params={{ id }}
       aria-label={t('office.bill.open_product', { name })}
-      className={`${classes} underline decoration-dotted underline-offset-2 hover:decoration-solid`}
+      className={`${classes} underline-offset-2 hover:underline`}
       onClick={(event) =>
         openPeek(
           event,

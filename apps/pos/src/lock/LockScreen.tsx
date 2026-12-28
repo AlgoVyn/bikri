@@ -88,7 +88,11 @@ export function LockScreen() {
   }, [db]);
   const [chosen, setChosen] = useState<MasterRow | null>(null);
   const [pin, setPin] = useState('');
-  const [message, setMessage] = useState<string | null>(null);
+  type LockMessage =
+    | { key: 'lock.locked_for'; values: { time: string } }
+    | { key: 'lock.wrong'; values: { count: number } }
+    | { key: 'errors.generic' };
+  const [message, setMessage] = useState<LockMessage | null>(null);
   const [shake, setShake] = useState(false);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -150,19 +154,25 @@ export function LockScreen() {
         setTimeout(() => setShake(false), 200);
         if (res.kind === 'locked') {
           setLocks((l) => ({ ...l, [staffId]: res.until }));
-          setMessage(
-            t('lock.locked_for', { time: mmss(res.until - Date.now()) }),
-          );
-        } else setMessage(t('lock.wrong', { count: res.triesLeft }));
+          setMessage({
+            key: 'lock.locked_for',
+            values: { time: mmss(res.until - Date.now()) },
+          });
+        } else {
+          setMessage({
+            key: 'lock.wrong',
+            values: { count: res.triesLeft },
+          });
+        }
       } catch {
         setPinValue('');
-        setMessage(t('errors.generic'));
+        setMessage({ key: 'errors.generic' });
       } finally {
         submittingRef.current = false;
         setBusy(false);
       }
     },
-    [chosen, db, locks, setPinValue, t, unlock],
+    [chosen, db, locks, setPinValue, unlock],
   );
 
   const press = useCallback(
@@ -202,14 +212,11 @@ export function LockScreen() {
   const length = chosen ? Number(chosen.pin_length ?? 4) || 4 : 4;
   const chosenLock = chosen ? locks[String(chosen.id)] : undefined;
   const isLocked = chosenLock !== undefined && chosenLock > now;
-  const nowText = formatTimestamp(
-    now,
-    i18n.language,
-    timeZone,
-    'weekdayLongTime',
-  );
-  const key =
-    'flex h-16 items-center justify-center rounded-card border border-border bg-surface text-h2 font-semibold transition-[background-color,transform] duration-150 hover:bg-surface-2 active:scale-[0.99] active:bg-surface-2';
+  const dateText = formatTimestamp(now, i18n.language, timeZone, 'weekdayLong');
+  const timeText = formatTimestamp(now, i18n.language, timeZone, 'time');
+  const keyBase =
+    'flex h-16 items-center justify-center rounded-card border border-border bg-surface font-semibold transition-[background-color,transform] duration-150 hover:bg-surface-2 active:scale-[0.99] active:bg-surface-2';
+  const key = `${keyBase} text-h2`;
 
   return (
     <main
@@ -244,7 +251,7 @@ export function LockScreen() {
                 key={String(p.id)}
                 type="button"
                 aria-pressed={chosen?.id === p.id}
-                className={`flex min-h-14 items-center gap-2 rounded-full border px-3 ${chosen?.id === p.id ? 'border-primary bg-primary-subtle text-primary-subtle-ink' : 'border-border bg-surface'}`}
+                className={`flex min-h-14 items-center gap-2 rounded-full border px-3 py-1.5 ${chosen?.id === p.id ? 'border-primary bg-primary-subtle text-primary-subtle-ink' : 'border-border bg-surface'}`}
                 onClick={() => {
                   setChosen(p);
                   setPinValue('');
@@ -299,12 +306,17 @@ export function LockScreen() {
               ))}
             </div>
             {message ? (
-              <p role="alert" className="text-danger">
-                {message}
+              <p role="alert" className="text-center text-danger">
+                {message.key === 'lock.locked_for'
+                  ? t('lock.locked_for', message.values)
+                  : message.key === 'lock.wrong'
+                    ? t('lock.wrong', message.values)
+                    : t('errors.generic')}
               </p>
             ) : null}
             <div
               data-testid="lock-keypad"
+              dir="ltr"
               className="grid w-full max-w-72 grid-cols-3 gap-2"
             >
               {keypadDigits(keypad).map((d) => (
@@ -320,7 +332,7 @@ export function LockScreen() {
               ))}
               <button
                 type="button"
-                className={`${key} text-body`}
+                className={`${keyBase} px-2 text-body`}
                 onClick={() => setPinValue('')}
               >
                 {t('lock.clear')}
@@ -391,7 +403,12 @@ export function LockScreen() {
         ) : null}
       </section>
       <footer className="text-center text-small text-text-muted">
-        <p>{nowText}</p>
+        <p>
+          {dateText} ·{' '}
+          <bdi dir="ltr" className="tabular-nums">
+            {timeText}
+          </bdi>
+        </p>
         <p>{t('lock.kept')}</p>
       </footer>
     </main>

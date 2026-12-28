@@ -77,7 +77,7 @@ async function exportStatement(
   await action.filter({ visible: true }).click();
 }
 
-test.describe('Suppliers And Deliveries (T-045)', () => {
+test.describe('Suppliers and Deliveries (T-045)', () => {
   test('every supplier column sorts in both directions', async ({
     page,
   }, testInfo) => {
@@ -136,7 +136,7 @@ test.describe('Suppliers And Deliveries (T-045)', () => {
 
     await page.getByRole('link', { name: 'Record Delivery' }).click();
     await page.getByLabel('Supplier Invoice No').fill('SUP-552');
-    await page.getByLabel('Add A Product').fill('Phone X');
+    await page.getByLabel('Add a Product').fill('Phone X');
     await page
       .getByRole('button', { name: /Phone X/ })
       .first()
@@ -294,9 +294,9 @@ test.describe('Suppliers And Deliveries (T-045)', () => {
       .getByRole('main')
       .getByRole('button', { name: 'More', exact: true })
       .click();
-    await page.getByRole('link', { name: 'Return To Supplier' }).click();
+    await page.getByRole('link', { name: 'Return to Supplier' }).click();
     await expect(
-      page.getByRole('heading', { name: 'Return To Supplier' }),
+      page.getByRole('heading', { name: 'Return to Supplier' }),
     ).toBeVisible();
     await page.getByLabel('Linked Delivery').selectOption({ index: 1 });
     const linkedQtyBox = await page
@@ -392,7 +392,7 @@ test.describe('Suppliers And Deliveries (T-045)', () => {
     await page.getByRole('button', { name: 'All Time' }).click();
     await expect(page.getByText(/Delivery #SUP-552, 1 Item/)).toBeVisible();
 
-    await clickRecordBack(page, 'Back To Suppliers');
+    await clickRecordBack(page, 'Back to Suppliers');
     await expect(page.getByText('Total You Owe Suppliers')).toBeVisible();
     const [csv] = await Promise.all([
       page.waitForEvent('download'),
@@ -417,7 +417,7 @@ test.describe('Suppliers And Deliveries (T-045)', () => {
     await page.getByRole('link', { name: /Freight Co/ }).click();
     await page.getByRole('link', { name: 'Record Delivery' }).click();
     for (const name of ['A', 'B']) {
-      await page.getByLabel('Add A Product').fill(name);
+      await page.getByLabel('Add a Product').fill(name);
       // Scope to the delivery search; the staff-menu avatar also starts with a name.
       await page
         .locator('search')
@@ -433,7 +433,7 @@ test.describe('Suppliers And Deliveries (T-045)', () => {
     await page.getByLabel('Unit Cost').nth(0).fill('1000');
     await page.getByLabel('Unit Cost').nth(1).fill('1000');
     await page
-      .getByLabel("Other Charges (On The Supplier's Invoice)")
+      .getByLabel("Other Charges (on the Supplier's Invoice)")
       .fill('300');
     await page.getByRole('button', { name: 'Save Delivery' }).click();
     await expect(page.getByTestId('supplier-balance')).toContainText(
@@ -472,7 +472,7 @@ test.describe('Suppliers And Deliveries (T-045)', () => {
     await page.getByRole('link', { name: /Note Supplier/ }).click();
     await page.getByRole('link', { name: 'Record Delivery' }).click();
     for (const name of ['One', 'Two', 'Three', 'Four', 'Five']) {
-      await page.getByLabel('Add A Product').fill(`Note ${name}`);
+      await page.getByLabel('Add a Product').fill(`Note ${name}`);
       await page
         .locator('search')
         .getByRole('button', { name: new RegExp(`^Note ${name}`) })
@@ -505,9 +505,9 @@ test.describe('Suppliers And Deliveries (T-045)', () => {
       .getByRole('main')
       .getByRole('button', { name: 'More', exact: true })
       .click();
-    await page.getByRole('link', { name: 'Return To Supplier' }).click();
+    await page.getByRole('link', { name: 'Return to Supplier' }).click();
     for (const name of ['One', 'Two', 'Three', 'Four', 'Five']) {
-      await page.getByLabel('Add A Product').fill(`Return ${name}`);
+      await page.getByLabel('Add a Product').fill(`Return ${name}`);
       await page
         .getByRole('button', { name: new RegExp(`^Return ${name}(?: ·|$)`) })
         .click();

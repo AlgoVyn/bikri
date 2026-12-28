@@ -492,7 +492,11 @@ export function CustomerStatement({
         subtitle={
           contact || phone || address ? (
             <span className="flex flex-col gap-0.5">
-              {contact ? <span className="break-words">{contact}</span> : null}
+              {contact ? (
+                <span dir="auto" className="break-words">
+                  {contact}
+                </span>
+              ) : null}
               {phone ? (
                 <a
                   href={`tel:${phone}`}
@@ -502,7 +506,11 @@ export function CustomerStatement({
                   {phone}
                 </a>
               ) : null}
-              {address ? <span className="break-words">{address}</span> : null}
+              {address ? (
+                <span dir="auto" className="break-words">
+                  {address}
+                </span>
+              ) : null}
             </span>
           ) : undefined
         }

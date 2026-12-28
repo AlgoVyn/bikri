@@ -86,7 +86,7 @@ test.describe('setup wizard (T-012)', () => {
     await page.goto('/bikri/');
     await expect(page).toHaveURL(/\/bikri\/setup$/);
     await expect(
-      page.getByRole('heading', { name: 'Welcome To Bikri' }),
+      page.getByRole('heading', { name: 'Welcome to Bikri' }),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Start' }).click();
 
@@ -130,7 +130,7 @@ test.describe('setup wizard (T-012)', () => {
 
     // AC5 + AC6: tax 17 and a 3000 px logo.
     await expect(
-      page.getByRole('heading', { name: 'Receipt And Tax' }),
+      page.getByRole('heading', { name: 'Receipt and Tax' }),
     ).toBeVisible();
     await expect(page.getByLabel('Prices Include Tax')).toHaveCount(0);
     await page.getByLabel('Sales Tax %').fill('17');
@@ -150,7 +150,7 @@ test.describe('setup wizard (T-012)', () => {
       page.getByRole('dialog', { name: 'Select Logo Area' }),
     ).toBeVisible();
     await page.getByRole('button', { name: 'Use Selected Area' }).click();
-    const preview = page.getByAltText('Logo As The Printer Prints It');
+    const preview = page.getByAltText('Logo As the Printer Prints It');
     await expect(preview).toBeVisible();
     expect(
       await preview.evaluate((img: HTMLImageElement) => img.naturalWidth),
@@ -286,7 +286,7 @@ test.describe('setup wizard fixes (manual run-through of M1)', () => {
     await page.getByRole('button', { name: 'Next' }).click();
 
     await expect(
-      page.getByRole('heading', { name: 'Receipt And Tax' }),
+      page.getByRole('heading', { name: 'Receipt and Tax' }),
     ).toBeVisible();
     const preview = page.getByTestId('receipt-preview');
     await expect(preview).toContainText('Shop 12, Hall Road, Lahore');
@@ -298,7 +298,7 @@ test.describe('setup wizard fixes (manual run-through of M1)', () => {
     await expect(
       page.getByRole('heading', { name: 'First Products' }),
     ).toBeVisible();
-    await page.getByRole('button', { name: /Import A Spreadsheet/ }).click();
+    await page.getByRole('button', { name: /Import a Spreadsheet/ }).click();
     await expect(page).toHaveURL(/\/bikri\/products\/import$/);
     await expect(
       page.getByRole('heading', { name: 'Import Spreadsheet' }),

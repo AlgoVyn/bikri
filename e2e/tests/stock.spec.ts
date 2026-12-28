@@ -54,7 +54,7 @@ test.describe('Stock adjust (T-021)', () => {
     const [cable] = await shop(page);
     await go(page, `/products/${cable}`);
     await clickPageAction(page, 'Adjust Stock');
-    await expect(dialog(page)).toContainText('On hand 12 Pc');
+    await expect(dialog(page)).toContainText('on hand 12 Pc');
     await dialog(page).getByRole('tab', { name: 'Stock Out' }).click();
     await dialog(page).getByLabel('Reason').selectOption('damaged');
     await dialog(page).getByLabel('Quantity', { exact: true }).fill('3');
@@ -177,7 +177,7 @@ test.describe('Stock adjust (T-021)', () => {
     await page.getByRole('link', { name: 'Stock Count' }).click();
     await page.getByRole('button', { name: 'Start Count' }).click();
     await expect(page.getByTestId('count-row')).toHaveCount(2);
-    const scan = page.getByLabel('Scan To Add 1');
+    const scan = page.getByLabel('Scan to Add 1');
     for (let i = 0; i < 2; i += 1) {
       await scan.fill('8901111111111');
       await scan.press('Enter');

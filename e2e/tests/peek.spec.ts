@@ -38,7 +38,7 @@ test('a bill line opens a product peek and returns to the bill', async ({
 
   let dialog = await openPeek();
   if (phone) {
-    await dialog.getByRole('button', { name: /Back To Bill A-A-/u }).click();
+    await dialog.getByRole('button', { name: /Back to Bill A-A-/u }).click();
   } else {
     await dialog.getByRole('button', { name: 'Close' }).click();
   }
@@ -60,7 +60,7 @@ test('a bill line opens a product peek and returns to the bill', async ({
     await expect(page.getByTestId('topbar-back')).toContainText(/Bill A-A-/u);
   } else {
     await expect(
-      page.getByRole('link', { name: /Back To Bill A-A-/u }).first(),
+      page.getByRole('link', { name: /Back to Bill A-A-/u }).first(),
     ).toBeVisible();
   }
 
@@ -70,7 +70,7 @@ test('a bill line opens a product peek and returns to the bill', async ({
     await topbarBack.click();
   } else {
     await page
-      .getByRole('link', { name: /Back To Bill A-A-/u })
+      .getByRole('link', { name: /Back to Bill A-A-/u })
       .first()
       .click();
   }
@@ -107,7 +107,7 @@ test('a bill customer opens a customer peek, then the ledger', async ({
     await page.getByTestId('topbar-back').click();
   } else {
     await page
-      .getByRole('link', { name: /Back To Bill A-A-/u })
+      .getByRole('link', { name: /Back to Bill A-A-/u })
       .first()
       .click();
   }
@@ -136,7 +136,7 @@ test('double-clicking a record link opens only one peek entry', async ({
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   if (phone) {
-    await dialog.getByRole('button', { name: /Back To Bill A-A-/u }).click();
+    await dialog.getByRole('button', { name: /Back to Bill A-A-/u }).click();
   } else {
     await dialog.getByRole('button', { name: 'Close' }).click();
   }

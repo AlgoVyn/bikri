@@ -1165,7 +1165,9 @@ export function SellPage() {
               className="min-h-11 shrink-0 px-2 underline underline-offset-2 any-pointer-fine:min-h-9 any-pointer-coarse:min-h-11!"
               onClick={stableCancelQuoteMode}
             >
-              {t('sell.quote_cancel_edit')}
+              {cart.quote.mode !== 'new' && cart.quote.quote_no
+                ? t('sell.quote_cancel_edit')
+                : t('sell.quote_discard')}
             </button>
           </div>
         ) : null}

@@ -275,6 +275,13 @@ const textPairs: readonly TokenPair[] = [
     needed: 4.5,
   },
   {
+    name: 'dark chart-udhaar on surface',
+    fg: '#D6EAF8',
+    bg: '#1C2027',
+    ratio: 13.21,
+    needed: 4.5,
+  },
+  {
     name: 'dark danger banner',
     fg: '#F5C8C8',
     bg: '#3A1414',

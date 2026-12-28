@@ -189,7 +189,7 @@ describe('A4 Urdu layout', () => {
     expect(urPartyHeading?.direction).toBe('rtl');
     expect(urPartyHeading?.font).toContain('Naskh');
 
-    // Amount In Words flows directly under the totals on a short bill.
+    // Amount in Words flows directly under the totals on a short bill.
     const urWords = drawn(urDoc?.words);
     const urTotal = drawn(urDoc?.total);
     expect(urWords).toBeDefined();

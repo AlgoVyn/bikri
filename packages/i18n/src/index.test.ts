@@ -40,10 +40,10 @@ describe('@bikri/i18n catalogs', () => {
     );
     expect(office.office.about.terms_1).toMatch(/^Who runs Bikri\./u);
     expect(office.office.about.terms_8).toContain('"Powered by AlgoVyn"');
-    expect(office.office.about.terms).toBe('Terms Of Use');
+    expect(office.office.about.terms).toBe('Terms of Use');
     expect(office.office.about.privacy).toBe('Privacy');
-    expect(office.office.about.check_update).toBe('Check For Updates');
-    expect(office.office.about.restart).toBe('Restart To Update');
+    expect(office.office.about.check_update).toBe('Check for Updates');
+    expect(office.office.about.restart).toBe('Restart to Update');
   });
 
   it('keeps technical identifiers exact in English setup instructions', async () => {

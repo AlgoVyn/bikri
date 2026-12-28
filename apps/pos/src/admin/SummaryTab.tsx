@@ -276,7 +276,7 @@ export function SummaryTab({
                     className="flex h-full flex-1 flex-col justify-end"
                   >
                     <div
-                      className="mx-auto w-full max-w-24 rounded-t-control bg-primary transition-colors hover:bg-primary-hover"
+                      className="mx-auto w-full max-w-8 rounded-t-control bg-primary transition-colors hover:bg-primary-hover"
                       style={{
                         height: `${barPercent(day.rows_written, maxWrite)}%`,
                         minHeight: day.rows_written > 0 ? '4px' : '2px',

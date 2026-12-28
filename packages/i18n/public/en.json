@@ -1,7 +1,7 @@
 {
   "register": {
     "brand": "Shop Registration",
-    "title": "Request A Bikri Shop",
+    "title": "Request a Bikri Shop",
     "subtitle": "Tell us about your shop. We review every request before creating a shop.",
     "intro": "After you submit, we review your request. If it passes the first review, we ask Cloudflare to send a verification email to this address. Click the link in that email; your registration code is issued only after the email is verified and the request is approved. The email comes from Cloudflare, not Bikri.",
     "intro_title": "How Approval Works",
@@ -22,7 +22,7 @@
     "success_body": "We’ll review it first. If it looks good, watch for an email from Cloudflare and click the verification link. Your registration code has not been issued yet.",
     "error_rate": "Too many requests. Try again in a minute.",
     "error_generic": "Could not send the request. Try again.",
-    "status_pending": "Waiting For Review",
+    "status_pending": "Waiting for Review",
     "status_awaiting_email": "Check your email — Cloudflare verification sent",
     "status_email_verified": "Email verified — waiting for approval",
     "status_approved": "Approved — your registration code was sent to your email/WhatsApp",
@@ -30,11 +30,11 @@
     "status_title": "Your Request",
     "status_missing_title": "Status Link Not Found",
     "status_missing_body": "Open the status link from your request confirmation.",
-    "status_error_title": "Could Not Load The Status",
+    "status_error_title": "Could Not Load the Status",
     "status_error_body": "Try again in a moment.",
     "status_reason": "Reason: {{reason}}",
     "status_created": "Requested {{date}}",
-    "status_back": "Back To The Request Form",
+    "status_back": "Back to the Request Form",
     "already_have_code": "Already have a pairing code?",
     "connect_device": "Connect This Device"
   }

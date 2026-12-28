@@ -189,7 +189,7 @@ test('two shops stay apart; a shop over its sync budget keeps selling (I-cases, 
     .getByRole('button', { name: 'Leave This Shop' })
     .click();
   await expect(
-    b.page.getByRole('heading', { name: 'Connect This Device To Your Shop' }),
+    b.page.getByRole('heading', { name: 'Connect This Device to Your Shop' }),
   ).toBeVisible();
   const code = await request.post(
     `${API}/admin/tenants/${shopA.tenant.id}/enrolment-codes`,

@@ -541,7 +541,7 @@ function PeekContent({ target }: { target: PeekTarget }) {
       </bdi>,
       '',
       <span className="flex flex-col gap-0.5">
-        <span className="block">
+        <span dir="auto" className="block">
           {quote.customer_name
             ? String(quote.customer_name)
             : t('office.sales.walk_in')}
@@ -582,7 +582,11 @@ function PeekContent({ target }: { target: PeekTarget }) {
             {phone}
           </span>
         ) : null}
-        {address ? <span className="block break-words">{address}</span> : null}
+        {address ? (
+          <span dir="auto" className="block break-words">
+            {address}
+          </span>
+        ) : null}
         <span className="block text-caption">
           {t('peek.customer_since', {
             date: formatTimestamp(
@@ -615,14 +619,18 @@ function PeekContent({ target }: { target: PeekTarget }) {
     </bdi>,
     '',
     <span className="flex flex-col gap-0.5">
-      <span className="block">{String(supplier.name)}</span>
+      <span dir="auto" className="block">
+        {String(supplier.name)}
+      </span>
       {supplierPhone ? (
         <span dir="ltr" className="block">
           {supplierPhone}
         </span>
       ) : null}
       {supplierAddress ? (
-        <span className="block break-words">{supplierAddress}</span>
+        <span dir="auto" className="block break-words">
+          {supplierAddress}
+        </span>
       ) : null}
       <span className="block text-caption">
         {formatTimestamp(

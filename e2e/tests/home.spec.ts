@@ -37,8 +37,10 @@ test.describe('Home and shell (T-013)', () => {
     await expect(page.getByTestId('today-refunds')).not.toContainText(
       '1 Refunds',
     );
-    await expect(page.getByTestId('today-sold')).not.toContainText('Net Sales');
-    await expect(page.getByTestId('today-sold')).not.toContainText('Rs 1,000');
+    await expect(page.getByTestId('today-net-sales')).toContainText(
+      'Net Sales',
+    );
+    await expect(page.getByTestId('today-net-sales')).toContainText('Rs 1,000');
     await expect(page.getByTestId('today-profit')).toHaveCount(0);
     await expect(page.getByTestId('today-cash')).toContainText('750');
     await expect(page.getByTestId('today-udhaar-given')).toContainText(
@@ -161,7 +163,7 @@ test.describe('Home and shell (T-013)', () => {
     await expect(
       page.getByTestId('today-refunds').getByText('واپسیاں', { exact: true }),
     ).toBeVisible();
-    await expect(page.getByTestId('today-sold')).not.toContainText(
+    await expect(page.getByTestId('today-net-sales')).toContainText(
       'خالص فروخت',
     );
     await expect(
@@ -188,8 +190,8 @@ test.describe('Home and shell (T-013)', () => {
     await expect(
       page.getByTestId('today-refunds').getByText('Wapsiyan', { exact: true }),
     ).toBeVisible();
-    await expect(page.getByTestId('today-sold')).not.toContainText(
-      'Khalis farokht',
+    await expect(page.getByTestId('today-net-sales')).toContainText(
+      'Khaalis farokht',
     );
     await expect(page.getByText('home.welcome')).toHaveCount(0);
     await setLanguage(page, 'en');
@@ -383,7 +385,9 @@ test.describe('Home and shell (T-013)', () => {
     await expect(page.getByTestId('today-cash')).toHaveCount(0);
     await expect(page.getByTestId('today-gross-sales')).toContainText('1,500');
     await expect(page.getByTestId('today-refunds')).toContainText('500');
-    await expect(page.getByTestId('today-sold')).not.toContainText('Net Sales');
+    await expect(page.getByTestId('today-net-sales')).toContainText(
+      'Net Sales',
+    );
     const nav = page.getByRole('navigation', { name: 'Main' });
     // `party.edit` lets a cashier view the supplier list; deliveries remain purchase.create.
     if (isPhone(page)) {

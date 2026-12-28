@@ -19,16 +19,20 @@
   li { margin: 0.25rem 0; }
   a { color: #006bb3; }
   main { overflow-wrap: anywhere; --danger: #b91c1c; --danger-ink: #fff; }
+  .refresh { box-sizing: border-box; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0.45rem 0.8rem; border: 1px solid #64748b; border-radius: 0.45rem; background: #fff; color: #006bb3; text-decoration: none; }
+  .refresh:hover { background: #f1f5f9; }
   button, summary { box-sizing: border-box; min-height: 44px; display: inline-flex; align-items: center; font: inherit; padding: 0.45rem 0.8rem; border: 1px solid var(--danger); border-radius: 0.45rem; background: transparent; color: var(--danger); cursor: pointer; }
   button { background: var(--danger); color: var(--danger-ink); }
   @media (prefers-color-scheme: dark) {
-    body { background: #0f172a; color: #e2e8f0; }
-    main { --danger: #fca5a5; --danger-ink: #0f172a; background: #111c2e; border-color: #334155; }
-    .muted { color: #94a3b8; }
-    .code { background: #082f49; color: #e0f2fe; }
-    .ok { color: #86efac; }
-    .warn { color: #fdba74; }
-    a { color: #7dd3fc; }
+    body { background: #0e1014; color: #e6e8ed; }
+    main { --danger: #e89090; --danger-ink: #0e1014; background: #1c2027; border-color: #2f3541; }
+    .muted { color: #9ba1ac; }
+    .code { background: #143044; color: #d6eaf8; }
+    .ok { color: #4bc2bf; }
+    .warn { color: #d9ae4a; }
+    a { color: #5ea5d4; }
+    .refresh { border-color: #656b7b; background: transparent; color: #5ea5d4; }
+    .refresh:hover { background: #2e333e; }
   }
 </style>
 </head>
@@ -74,7 +78,7 @@
 
   <h2>How it works</h2>
   <p class="muted">The agent uses the printers already installed in Windows, Linux or macOS. Raw ESC/POS jobs keep the cash drawer and cutter working; compatibility mode prints a picture through the printer driver.</p>
-  <p><a href="/">Refresh</a></p>
+  <p><a class="refresh" href="/">Refresh</a></p>
 </main>
 </body>
 </html>

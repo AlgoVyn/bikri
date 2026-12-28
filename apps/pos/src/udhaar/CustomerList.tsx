@@ -473,11 +473,17 @@ export function UdhaarList({
                       className={`${CUSTOMER_GRID} min-h-16 border-s-2 px-3 py-2 transition-colors duration-150 focus-visible:outline-offset-[-2px] hover:bg-surface-2 ${row.customer.id === selectedId ? 'border-s-primary bg-primary-subtle' : 'border-s-transparent'}`}
                     >
                       <span className="col-span-2 min-w-0 sm:col-span-1">
-                        <span className="line-clamp-2 break-words font-medium">
+                        <span
+                          dir="auto"
+                          className="line-clamp-2 break-words font-medium"
+                        >
                           {String(row.customer.name)}
                         </span>
                         {contact ? (
-                          <span className="block truncate text-small text-text-muted">
+                          <span
+                            dir="auto"
+                            className="block truncate text-small text-text-muted"
+                          >
                             {contact}
                           </span>
                         ) : null}

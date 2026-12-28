@@ -18,7 +18,7 @@ async function openSell(page: Page, products: Seed = []): Promise<void> {
       products,
     );
   await expect(
-    page.getByRole('combobox', { name: /Search Or Scan|تلاش یا اسکین/ }),
+    page.getByRole('combobox', { name: /Search or Scan|تلاش یا اسکین/ }),
   ).toBeFocused();
 }
 
@@ -32,7 +32,7 @@ async function showCart(page: Page): Promise<void> {
 async function showProducts(page: Page): Promise<void> {
   if (isPhone(page))
     await page
-      .getByRole('button', { name: /Back To Products|پروڈکٹس پر واپس/ })
+      .getByRole('button', { name: /Back to Products|پروڈکٹس پر واپس/ })
       .click();
 }
 
@@ -54,7 +54,7 @@ test.describe('Sell (T-016)', () => {
       'the cart panel is always visible on desktop',
     );
     await openSell(page, [{ name: 'Cable', price: 50000, stock: 5 }]);
-    const search = page.getByRole('combobox', { name: /Search Or Scan/ });
+    const search = page.getByRole('combobox', { name: /Search or Scan/ });
     await page.getByRole('button', { name: 'Add Items' }).click();
     await expect(search).toBeFocused();
   });
@@ -95,7 +95,7 @@ test.describe('Sell (T-016)', () => {
     const dialog = page.getByRole('dialog', { name: 'Quick Sale' });
     await dialog.getByLabel('Description').fill('Repair labour');
     await dialog.getByLabel('Price').fill('500');
-    await dialog.getByRole('button', { name: 'Add To Cart' }).click();
+    await dialog.getByRole('button', { name: 'Add to Cart' }).click();
     await showCart(page);
     await expect(page.getByTestId('line-name').first()).toHaveText(
       'Repair labour',
@@ -160,7 +160,7 @@ test.describe('Sell (T-016)', () => {
 
     // AC 7 (badge part): 2 phones with 1 in stock.
     await page.getByLabel('Quantity of Galaxy A15').fill('2');
-    await expect(page.getByTestId('badge-stock')).toHaveText('Only 1 In Stock');
+    await expect(page.getByTestId('badge-stock')).toHaveText('Only 1 in Stock');
     await expect(
       page.getByRole('button', { name: 'Sell', exact: true }),
     ).toBeEnabled();
@@ -473,7 +473,7 @@ test.describe('Sell (T-016)', () => {
         barcode: '8800000000203',
       },
     ]);
-    const search = page.getByRole('combobox', { name: /Search Or Scan/ });
+    const search = page.getByRole('combobox', { name: /Search or Scan/ });
     await search.fill('Cable');
     await expect(page.getByTestId('sell-tile')).toHaveCount(2);
     await search.press('Enter');
@@ -517,7 +517,7 @@ test.describe('Sell (T-016)', () => {
     await expect(page.getByTestId('total-to-pay')).toHaveText('Rs 42,500');
     await expect(page.getByTestId('badge-discount')).toHaveText('−Rs 500');
     const percent = line.getByRole('button', {
-      name: /Discount In Rs Or %/,
+      name: /Discount in Rs or %/,
     });
     await percent.click();
     await expect(percent).toHaveAttribute('aria-pressed', 'true');

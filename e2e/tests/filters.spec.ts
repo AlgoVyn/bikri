@@ -104,14 +104,16 @@ test.describe('remembered date filters', () => {
     page,
   }) => {
     await openReadyShop(page, '/bikri/expenses');
-    await page.getByRole('button', { name: 'Last Month' }).click();
+    await openDateRange(page);
+    await page.getByRole('button', { name: 'Last Month', exact: true }).click();
     await expect(
-      page.getByRole('button', { name: 'Last Month' }),
+      page.getByRole('button', { name: 'Last Month', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
     await page.goto('/bikri/');
     await page.goto('/bikri/expenses');
+    await openDateRange(page);
     await expect(
-      page.getByRole('button', { name: 'Last Month' }),
+      page.getByRole('button', { name: 'Last Month', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
 
     await page.getByRole('button', { name: 'Custom', exact: true }).click();
@@ -122,6 +124,7 @@ test.describe('remembered date filters', () => {
     ).toBeVisible();
     await page.goto('/bikri/');
     await page.goto('/bikri/expenses');
+    await openDateRange(page);
     await expect(page.getByLabel('From', { exact: true })).toHaveValue(
       '2026-10-01',
     );

@@ -27,7 +27,7 @@ async function chooseFile(
   page: Page,
   file: Parameters<Page['setInputFiles']>[1],
 ) {
-  await page.getByLabel('Choose A File').setInputFiles(file);
+  await page.getByLabel('Choose a File').setInputFiles(file);
 }
 
 async function downloadText(page: Page, click: () => Promise<void>) {
@@ -128,7 +128,7 @@ test.describe('Import Spreadsheet (T-023)', () => {
       '1 new, 1 updates (matched by SKU or barcode), 2 errors',
     );
     await expect(
-      page.getByText('Stock And Cost Are Not Changed For Matched Products'),
+      page.getByText('Stock and cost are not changed for matched products'),
     ).toBeVisible();
     await expect(page.getByTestId('import-row').nth(1)).toContainText(
       'Price is missing',
@@ -228,7 +228,7 @@ test.describe('Update Prices (T-023)', () => {
     )) as string[];
     await page.getByRole('button', { name: 'More Actions' }).click();
     await page.getByRole('link', { name: 'Update Prices' }).click();
-    await page.getByLabel('Percent (e.g. 10 Or -5)').fill('10');
+    await page.getByLabel('Percent (e.g. 10 or -5)').fill('10');
     await page.getByLabel('Rounding').selectOption({ label: 'To Rs 10' });
     await page.getByRole('button', { name: 'Preview' }).click();
     await expect(page.getByTestId('prices-summary')).toHaveText(
@@ -247,7 +247,7 @@ test.describe('Update Prices (T-023)', () => {
       ),
     ).toEqual([]);
     await expectNoHorizontalScroll(page);
-    await page.getByRole('button', { name: 'Apply To 2 Products' }).click();
+    await page.getByRole('button', { name: 'Apply to 2 Products' }).click();
     await expect(page.getByText('Prices updated for 2 products')).toBeVisible();
     const audit = await idbAll<{ action: string; entity_id: string }>(
       page,
