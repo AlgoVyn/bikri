@@ -966,7 +966,7 @@ function RegisterCard({
       </div>
       <PrivacyProvider active={privacyActive}>
         <div className="mt-2 sm:mt-4" data-testid="today-sold">
-          <div className="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3 sm:items-start sm:gap-x-6">
+          <div className="grid grid-cols-2 gap-2 sm:items-start sm:gap-x-6">
             <div className="@container min-w-0" data-testid="today-gross-sales">
               <p className="text-small text-text-muted">
                 {t('home.sold_today')}
@@ -997,19 +997,6 @@ function RegisterCard({
                     {t('home.refunds_count', { count: data.today.refundCount })}
                   </span>
                 ) : null}
-              </div>
-            </div>
-            <div
-              className="@container col-span-2 min-w-0 sm:col-span-1"
-              data-testid="today-net-sales"
-            >
-              <p className="text-small text-text-muted">
-                {t('home.net_sales')}
-              </p>
-              <div className="mt-1 flex flex-wrap items-end gap-x-3 gap-y-2">
-                <p className="text-title font-semibold tabular-nums leading-none sm:text-figure">
-                  <MoneyText paisa={data.today.sold} fit />
-                </p>
               </div>
             </div>
           </div>
